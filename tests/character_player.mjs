@@ -4,7 +4,7 @@
  *
  * The checks inside the program read a file with the code that wrote it. These have another reader and
  * another player. Two examples are the ones of the README of `alchemesh-edit`: a puppet that a script and
- * a rig make, and a hand on a handle that an edit moves. The third is the frog of `examples/characters`.
+ * a rig make, and a hand on a handle that an edit moves. The others are the characters of `examples/characters`.
  *
  * node tests/character_player.mjs target/ci      (needs `npm ci`, for three.js)
  */
@@ -151,13 +151,21 @@ async function puppet(folder) {
   }
 }
 
+const own = (name, file) => fileURLToPath(new URL(`../examples/characters/${name}/${name}${file}`, import.meta.url));
+
+/** Makes a character with the three commands of its README. */
+function example(folder, name) {
+  const [scene, moves, holds] = ["", "-moves", "-holds"].map((step) => join(folder, `${name}${step}.glb`));
+  const quiet = { stdio: ["ignore", "ignore", "inherit"] };
+  execFileSync(ENGINE, ["eval", "--scene", "--out", scene, own(name, ".alchemesh")], quiet);
+  execFileSync(PROGRAM, ["--input", scene, "--rig", own(name, ".rig.json"), "--output", moves], quiet);
+  execFileSync(PROGRAM, ["--input", moves, "--motion", own(name, ".motion.json"), "--output", holds], quiet);
+  return holds;
+}
+
 /** Whoever looks at Tuck sees the pupil in an open eye and only clay in a closed one, and its feet are on the pad. */
 async function tuck(folder) {
-  const own = (name) => fileURLToPath(new URL(`../examples/characters/tuck/${name}`, import.meta.url));
-  const [scene, moves, holds] = ["tuck.glb", "tuck-moves.glb", "tuck-holds.glb"].map((name) => join(folder, name));
-  execFileSync(ENGINE, ["eval", "--scene", "--out", scene, own("tuck.alchemesh")], { stdio: ["ignore", "ignore", "inherit"] });
-  execFileSync(PROGRAM, ["--input", scene, "--rig", own("tuck.rig.json"), "--output", moves], { stdio: ["ignore", "ignore", "inherit"] });
-  execFileSync(PROGRAM, ["--input", moves, "--motion", own("tuck.motion.json"), "--output", holds], { stdio: ["ignore", "ignore", "inherit"] });
+  const holds = example(folder, "tuck");
   const { scene: frog, animations } = await new GLTFLoader().parseAsync(new Uint8Array(readFileSync(holds)).buffer, "");
 
   // Open, and closed. The times are when a blink of the clip is at its end.
@@ -195,10 +203,52 @@ async function tuck(folder) {
   console.log("Tuck in three.js: nine blinks close both eyes, and the hands and feet stay on the pad");
 }
 
+/** The pieces that Fig is cut into, each with the one that comes after it. */
+const CUTS = [["rump", "waist"], ["waist", "ribs"], ["ribs", "nape"], ["nape", "neck_top"], ["tail_a", "tail_b"], ["tail_b", "tail_c"], ["tail_c", "tail_d"], ["tail_d", "tail_tip"], ...["l", "r"].flatMap((side) => [["ear_top", "ear_mid"], ["ear_mid", "ear_tip"], ["arm", "wrist"], ["haunch", "heel"]].map((pair) => pair.map((name) => `${name}_${side}`)))];
+
+/** The body of Fig is smooth lumps in pieces, and no cut opens. The paws that stand are on the ground, or on the step. */
+async function fig(folder) {
+  const file = readFileSync(example(folder, "fig"));
+  const { motion: { clips } } = JSON.parse(readFileSync(own("fig", ".motion.json"), "utf8"));
+  const still = await player(file), key = (p) => p.toArray().map((v) => v.toFixed(5)).join();
+  const cuts = CUTS.map(([one, other]) => {
+    const places = new Map(still(0, other).map((p, i) => [key(p), i]));
+    const pairs = still(0, one).map((p, i) => [i, places.get(key(p))]).filter(([, there]) => there !== undefined);
+    assert(pairs.length >= 12, `${one} and ${other} have no cut in common`);
+    return [one, other, pairs];
+  });
+  let [widest, stands] = [0, 0];
+  for (const { clip, contacts } of clips) {
+    const points = await player(file, clip);
+    const seconds = clip === "Over the step" ? 5.4 : 1.5;
+    const times = Array.from({ length: 28 }, (_, i) => (i * seconds) / 28);
+    for (const [one, other, pairs] of cuts) {
+      for (const time of times) {
+        const [now, next] = [points(time, one), points(time, other)];
+        for (const [i, j] of pairs) widest = Math.max(widest, now[i].distanceTo(next[j]) * 1000);
+      }
+    }
+    for (const { name, keys } of contacts) {
+      const [side, which] = name.split(" ");
+      keys.forEach(({ time, hold, lift }, i) => {
+        if (lift !== undefined) return;
+        const until = keys[i + 1]?.time ?? time + 0.4;
+        const low = Math.min(...points((time + until) / 2, `foot_${which}_${side[0]}`).map((p) => p.y));
+        const top = hold.on === "step" ? 0.06 : 0;
+        stands++;
+        assert(Math.abs(low - top) < 5e-4, `the ${name} is ${1000 * (low - top)} mm over what it stands on after ${time} s of ${clip}`);
+      });
+    }
+  }
+  console.log(`Fig in three.js: ${CUTS.length} cuts open by at most ${widest.toFixed(4)} mm in three clips, and the paws stand where they should ${stands} times`);
+  assert(widest < 0.05, `a cut opens by ${widest} mm`);
+}
+
 const folder = mkdtempSync(join(tmpdir(), "alchemesh-character-"));
 try {
   await puppet(folder);
   await tuck(folder);
+  await fig(folder);
 
   const [input, motion, output] = ["gate.glb", "gate.json", "gate-2.glb"].map((name) => join(folder, name));
   writeFileSync(input, character());
