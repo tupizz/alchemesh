@@ -372,6 +372,19 @@ Written before the code. Each line names the test that covers it.
 | Someone cancels a video, and gets a file, or cannot make another one | There is no file, and the next one is whole | `e2e/video` |
 | The browser cannot write H.264, and the person finds out at the end | The panel says so before anything starts | `e2e/video` |
 | The encoder or the graphics card stops in the middle, and a broken file is saved | Nothing is saved, and the panel says so | `e2e/video` |
+| A link to a scene, an invitation or a demo at alchemesh.dev, from before the editor had an address of its own, opens the presentation | It opens the same thing in the editor, also when it is pasted into a tab that shows the presentation | `e2e/addresses` |
+| The code of an invitation goes to a server on the way to the editor, or the presentation shows for a moment first | No request has it, and nothing is painted before the editor | `e2e/addresses` |
+| A copy on another computer sends people to alchemesh.dev, or shows the presentation in place of the editor | Only the two names are special. Everywhere else `/` is the editor and every link stays there | `e2e/addresses` |
+| A search finds the editor with a scene of somebody, or the presentation under two addresses | The editor asks not to be listed, and the presentation names its one address | `e2e/addresses` |
+| Someone with projects at alchemesh.dev finds the editor empty | Their projects, files, pictures and conversations are copied at the first visit, with what the last page could not write. The first ones stay | `e2e/addresses` |
+| The key of the person goes along with the projects | It stays where it was, and the person connects again | `e2e/addresses` |
+| The copy runs again, in two tabs, or after it stopped in the middle, and projects are there twice, without a file, or come back after a delete | Each one is there once and whole. One that was deleted stays deleted | `e2e/addresses` |
+| The copy writes over a project that somebody changed at the new address | Both stay: the one from the old address comes as a copy | `e2e/addresses` |
+| The old address does not answer, or this browser keeps nothing | The editor opens as fast as ever | `e2e/addresses` |
+| Another site asks for the projects, or gives the editor projects of its own | It gets no answer, and what it says is not heard | `e2e/addresses` |
+| Safari hides the projects from a frame, and nobody hears of it | The list has a link that brings them, until it was used or put away. Other browsers never show it | `e2e/addresses` |
+| The browser blocks the window that would bring the projects | There is none to block: it is a link, and what it opens closes itself | `e2e/addresses` |
+| Someone opens the presentation and thinks that the projects are gone | A line says that they are here, and opens them in the editor. It is not there for anybody else, and goes away once they are in the editor | `e2e/addresses` |
 | Fifteen people far away have as many triangles as one that fills the view, and a phone cannot turn the view | What is far is drawn with fewer triangles. The count, the clicks, a photo, a video and a file have all of them | `e2e/far` |
 | A part jumps, changes its colour or its shadow, or opens a crack when the camera comes near | It has fewer triangles only while the difference is smaller than half a point of the screen. Its corners, the borders of its colours and its image stay | `unit/far`, `e2e/far` |
 | Someone moves the camera a little to and fro at the distance of the change, and the part trembles | It comes back a little nearer than where it went | `unit/far` |
