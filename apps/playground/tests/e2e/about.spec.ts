@@ -27,10 +27,13 @@ async function light(page: Page, name: string): Promise<number> {
 const countDraws = (page: Page, hasPixels = true) =>
   page.addInitScript((hasPixels) => {
     const { drawElements, drawArrays } = WebGL2RenderingContext.prototype;
-    const it = Object.assign(globalThis, { draws: 0, hasPixels });
+    const it = Object.assign(globalThis, { draws: 0, hasPixels, asked: null as unknown, drawn: () => {} });
     WebGL2RenderingContext.prototype.drawElements = function (...what) {
       it.draws++;
-      if (it.hasPixels) drawElements.apply(this, what);
+      if (!it.hasPixels) return;
+      drawElements.apply(this, what);
+      // After everything the page draws for this picture, and before the browser takes it away.
+      if (this.canvas === it.asked) queueMicrotask(it.drawn);
     };
     WebGL2RenderingContext.prototype.drawArrays = function (...what) {
       if (it.hasPixels) drawArrays.apply(this, what);
@@ -44,20 +47,22 @@ type Place = { x: number; y: number; width: number; height: number };
 const pointsOf = (page: Page, canvas: string, places: Place[]): Promise<string[]> =>
   page.evaluate(
     async ({ canvas, places }) => {
-      const it = globalThis as unknown as { hasPixels: boolean };
+      const it = globalThis as unknown as { hasPixels: boolean; asked: unknown; drawn(): void };
       const context = new OffscreenCanvas(innerWidth, innerHeight).getContext("2d", { willReadFrequently: true })!;
       const seen = document.querySelector<HTMLCanvasElement>(canvas)!;
       const { x, y, width, height } = seen.getBoundingClientRect();
-      // Asked for within a picture, so the next one of the page comes before it.
-      await new Promise(requestAnimationFrame);
-      it.hasPixels = true;
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => {
+      const had = it.hasPixels;
+      // The page may leave a picture out, so this one is taken when it has drawn, and not after a number of pictures.
+      await new Promise<void>((resolve) => {
+        it.drawn = () => {
+          it.drawn = () => {};
           context.drawImage(seen, x, y, width, height);
           resolve();
-        }),
-      );
-      it.hasPixels = false;
+        };
+        it.asked = seen;
+        it.hasPixels = true;
+      });
+      it.hasPixels = had;
       return places.map((place) => context.getImageData(place.x, place.y, place.width, place.height).data.join());
     },
     { canvas, places },
@@ -339,6 +344,41 @@ test.describe("with a pointer", () => {
   });
 });
 
+test("the words of the van leave its lamps and the arm free, also while the camera comes", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/about");
+  await live(page).waitFor();
+  const van = object(page, "Camper van");
+  await van.focus();
+  const isFree = async () => {
+    const [words, body, arm] = await Promise.all([van.locator("span"), van, object(page, "Robot arm")].map((it) => it.boundingBox()));
+    const isOver = (box: typeof words) => words!.x < box!.x + box!.width && words!.x + words!.width > box!.x && words!.y < box!.y + box!.height && words!.y + words!.height > box!.y;
+    return !isOver(body) && !isOver(arm);
+  };
+  for (let i = 0; i < 12; i++) {
+    expect(await isFree()).toBe(true);
+    await page.waitForTimeout(400);
+  }
+});
+
+for (const [who, open] of Object.entries({
+  "the keyboard": async (page: Page) => {
+    await object(page, "Person").focus();
+    await page.keyboard.press("Enter");
+  },
+  // A screen reader asks the link itself, wherever it is by then.
+  "a screen reader": (page: Page) => object(page, "Person").evaluate((link: HTMLElement) => link.click()),
+}))
+  test(`the person who walks opens with ${who}`, async ({ page }) => {
+    await page.goto("/about");
+    await opened(page);
+    const { x } = (await object(page, "Person").boundingBox())!;
+    await expect.poll(async () => Math.abs((await object(page, "Person").boundingBox())!.x - x)).toBeGreaterThan(2);
+    await open(page);
+    await page.waitForURL((url) => url.pathname === "/" && url.hash.startsWith("#s="));
+    await expect(page.locator(".cm-content")).toContainText("person(");
+  });
+
 test("the machines work and the person walks as long as the first screen is seen", async ({ page }) => {
   await drawSteadily(page);
   await countDraws(page, false);
@@ -432,6 +472,15 @@ test("the person stays on the table when the camera leaves, and not on the glass
   }
   await page.waitForTimeout(1500);
   expect(await shirt(page)).toBeLessThan(100);
+});
+
+test("on a phone every line of the scripts fits", async ({ page }) => {
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/about");
+    const wide = await page.locator("[data-station] pre").evaluateAll((scripts) => scripts.filter(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth).map(({ textContent }) => textContent));
+    expect(wide).toEqual([]);
+  }
 });
 
 test("on a phone the words go by under the machine, and never over it", async ({ page }) => {
@@ -638,6 +687,50 @@ test.describe("an object in the hands of the reader", () => {
   };
   /** The machine, without the words. */
   const machine = (page: Page) => page.screenshot({ clip: { x: 640, y: 60, width: 620, height: 680 } });
+
+  test("the orange of the arm stays orange in the strong light", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, "arm");
+    const points = await page.evaluate(async (bytes) => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      let [orange, pink] = [0, 0];
+      for (let i = 0; i < data.length; i += 4) {
+        const [red, green, blue] = data.subarray(i, i + 3);
+        // Much more red than green, so neither the ivory of the arm nor the wood.
+        if (red < 200 || red - green < 80) continue;
+        if (blue > green * 0.75) pink++;
+        else orange++;
+      }
+      return { orange, pink };
+    }, [...(await machine(page))]);
+    expect(points.orange).toBeGreaterThan(1000);
+    expect(points.pink).toBeLessThan(points.orange / 20);
+  });
+
+  test("the page says that it works on a number while the engine takes long, and the machine stays", async ({ page }) => {
+    await countDraws(page);
+    let give = () => {};
+    const waits = new Promise<void>((resolve) => (give = resolve));
+    await page.route("**/*.wasm*", async (route) => {
+      await waits;
+      await route.continue();
+    });
+    await open(page, "engine");
+    const cylinders = page.getByRole("slider", { name: "cylinders" });
+    await cylinders.press("End");
+    const working = page.locator("#engine").getByRole("status").filter({ hasText: "Updating…" });
+    await expect(working).toBeVisible();
+    const [points] = await pointsOf(page, "[data-shows] canvas", [(await stage(page).locator("canvas").boundingBox())!]);
+    // Only the engine is red.
+    const colors = points.split(",").map(Number);
+    expect(colors.filter((red, i) => i % 4 === 0 && red > 90 && colors[i + 1] < red / 3).length).toBeGreaterThan(2000);
+    give();
+    await expect(stage(page)).toHaveAttribute("data-made", /^cylinders = 7$/m);
+    await expect(working).toHaveCount(0);
+  });
 
   test("a number that is dragged changes the machine, and the editor opens what the reader made", async ({ page }) => {
     // Without the motion, only the number changes the picture.
