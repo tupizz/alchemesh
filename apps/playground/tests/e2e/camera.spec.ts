@@ -91,6 +91,33 @@ test("the zero of the number pad and the search do the same", async ({ playgroun
   await expect(frame(page)).toBeVisible();
 });
 
+test("Tab comes to the view directions once, the arrows go around them, and Enter looks from there", async ({ playground, page }) => {
+  /** How far the two ends of the axis are from each other on the screen. Whoever looks along it sees them in one place. */
+  const long = async () => {
+    const [right, left] = await Promise.all(["Right view", "Left view"].map(async (name) => (await compass(page).getByRole("button", { name }).boundingBox())!));
+    return Math.hypot(right.x + right.width / 2 - left.x - left.width / 2, right.y + right.height / 2 - left.y - left.height / 2);
+  };
+  await page.getByRole("region", { name: "3D view" }).focus();
+  await playground.fit("1");
+  expect(await long()).toBeGreaterThan(40);
+  await page.getByRole("radio", { name: "Material" }).focus();
+  const focused = () => page.evaluate(() => [!!document.activeElement!.closest("[aria-label='View direction']"), document.activeElement!.getAttribute("aria-label")]);
+  await page.keyboard.press("Tab");
+  expect(await focused()).toEqual([true, "Right view"]);
+  await page.keyboard.press("ArrowLeft");
+  expect(await focused()).toEqual([true, "Bottom view"]);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await playground.cameraStops();
+  expect(await long()).toBeLessThan(1);
+  // The ends change places while the view turns, and the keyboard stays on its own.
+  expect(await focused()).toEqual([true, "Right view"]);
+  await page.keyboard.press("Tab");
+  expect(await focused()).toEqual([false, "Frame all"]);
+  await page.keyboard.press("Shift+Tab");
+  expect(await focused()).toEqual([true, "Right view"]);
+});
+
 for (const [name, take] of [
   ["a click", (page: Page, x: number, y: number) => page.mouse.click(x, y)],
   ["a drag", async (page: Page, x: number, y: number) => {

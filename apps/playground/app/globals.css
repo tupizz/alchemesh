@@ -1023,6 +1023,15 @@ h2 {
   fill: transparent;
 }
 
+.compass g:focus-visible {
+  outline: none;
+}
+
+.compass g:focus-visible .hit {
+  stroke: var(--select-hover);
+  stroke-width: 2;
+}
+
 .compass text {
   font-size: 10px;
   font-weight: 700;
