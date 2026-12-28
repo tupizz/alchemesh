@@ -50,6 +50,8 @@ export interface ChosenPiece {
   also: ReadonlyMap<string, string>;
   /** Whether a person can take the side out or in. */
   pulls: boolean;
+  /** How far the hand has it out. */
+  pulled: number;
   /** How to round the edge that is chosen, or that the face rounds. `null` for other faces. */
   rounding: Rounding | null;
 }

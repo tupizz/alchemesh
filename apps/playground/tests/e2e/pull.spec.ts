@@ -53,6 +53,34 @@ test("the arrow of a side takes only that side out, with the number beside the h
   await expect.poll(() => text(playground)).toBe(pulled);
 });
 
+test("while a side goes out the panel has its numbers, and it is still chosen after the shape moved along", async ({ playground, page }) => {
+  await playground.work('units("mm")\ncase = box(60, 40, 10)\n', "case");
+  await playground.fit("7");
+  const { x, y } = await playground.middle();
+  await page.mouse.click(x + 70, y + 45);
+  await expect(field(playground)).toBeVisible();
+  await playground.fit("1");
+  const from = await take(page);
+  // The hand goes away from the line of the arrow, and the words stay with the arrow.
+  await page.mouse.move(from.x + 80, from.y - 60, { steps: 8 });
+  const by = Number.parseFloat((await page.locator(".pulled").textContent())!);
+  await expect(field(playground)).toHaveValue(String(by));
+  await expect(playground.properties.getByLabel("box height")).toHaveValue(String(Number((10 + by).toPrecision(6))));
+  await playground.cameraStops();
+  const [words, held] = [(await page.locator(".pulled").boundingBox())!, (await arrow(page).boundingBox())!];
+  expect(Math.abs(words.x + words.width / 2 - held.x - held.width / 2)).toBeLessThan(3);
+  expect(words.y + words.height).toBeLessThanOrEqual(held.y + held.height / 2 - 10);
+  await page.mouse.up();
+  await expect(playground.script).toContainText("at=(0, 0, ");
+  await playground.cameraStops();
+  await expect(field(playground)).toHaveValue("0");
+  await expect(arrow(page)).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(playground.script).not.toContainText("at=");
+  await expect(field(playground)).toHaveValue("0");
+  await expect(arrow(page)).toBeVisible();
+});
+
 test("Escape puts the side back while the hand still has it", async ({ playground, page }) => {
   await open(playground);
   const { x, y } = await take(page);
@@ -62,6 +90,16 @@ test("Escape puts the side back while the hand still has it", async ({ playgroun
   await page.mouse.up();
   await wanted(playground, CASE);
   await expect(page.locator(".pulled")).toBeHidden();
+});
+
+test("a hand that goes too far leaves the side at the last place, and the number says where that is", async ({ playground, page }) => {
+  await open(playground);
+  const { x, y } = await take(page);
+  await page.mouse.move(x, y + 250, { steps: 10 });
+  await expect(page.locator(".pulled")).toHaveText(/^-9(\.\d+)? mm$/);
+  const by = Number.parseFloat((await page.locator(".pulled").textContent())!);
+  await page.mouse.up();
+  await wanted(playground, CASE.replace("40, 10", `40, ${Number((10 + by).toPrecision(6))}`));
 });
 
 test("a number pulls the side, and one that is too far says so and changes nothing", async ({ playground, page }) => {

@@ -13,11 +13,11 @@ import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { isSame, partOf, wordsOf } from "./coat.ts";
 import { Faces } from "./faces.ts";
 import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } from "./origin.ts";
-import { canPull, pulled } from "./pull.ts";
+import { canPull, pulled, pulledTo } from "./pull.ts";
 import { refusalOf } from "./refusal.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Box, Coated, EdgePlace, Extent, Format, Geometry, Measured, Measures, Origin, Part, Place, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Box, Coated, EdgePlace, Extent, Format, Geometry, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -378,10 +378,13 @@ export class Session {
     }
   }
 
-  /** The script where the side with this spot is `by` further out, and all the rest stays. `null` when no number does only that. */
-  pull(script: string, part: string, fields: readonly Field[], spot: Spot, by: number): string | null {
+  /** The script where the side with this spot is `by` further out, and all the rest stays. `null` when no number does only that. `isOnWay` takes the last place before one that it cannot have. */
+  pull(script: string, part: string, fields: readonly Field[], spot: Spot, by: number, isOnWay: boolean): Pulled | null {
     const asked = this.#asked(script, part, fields);
-    return pulled(asked, this.#madeSpot(script, part, asked.build(script), spot), by);
+    const made = this.#madeSpot(script, part, asked.build(script), spot);
+    if (isOnWay) return pulledTo(asked, made, by);
+    const text = pulled(asked, made, by);
+    return text === null ? null : { script: text, by };
   }
 
   #madeSpot(script: string, part: string, made: Solid | null, spot: Spot): Spot {

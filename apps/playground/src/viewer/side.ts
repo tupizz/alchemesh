@@ -15,6 +15,9 @@ export class SidePull extends Pull {
   readonly #place: Vector3;
   readonly #out: Vector3;
   readonly #unit: string;
+  #by = 0;
+  /** The last place in and the last one out, once the engine said so. */
+  #limits: [number, number] = [-Infinity, Infinity];
 
   constructor(sight: Sight, place: Vector3, out: Vector3, unit: string, start: Pointer, pointer: Pointer) {
     super(sight, place, place, start, pointer);
@@ -27,11 +30,24 @@ export class SidePull extends Pull {
   recenter(): void {}
 
   motion(coarse: boolean): Motion {
-    return { kind: "pull", by: round(this.#under(this.now) - this.#under(this.start), this.sight.step(this.#place) * (coarse ? 10 : 1)) };
+    this.#by = round(this.#under(this.now) - this.#under(this.start), this.sight.step(this.#place) * (coarse ? 10 : 1));
+    this.#by = Math.min(this.#limits[1], Math.max(this.#limits[0], this.#by));
+    return { kind: "pull", by: this.#by };
+  }
+
+  /** The side cannot go further than this. */
+  limit(by: number): void {
+    this.#limits[by < 0 ? 0 : 1] = by;
   }
 
   words(motion: Motion): string {
     return motion.kind === "pull" ? `${Number(motion.by.toPrecision(6))} ${this.#unit}` : "";
+  }
+
+  /** The words go with the arrow, also when the hand is beside its way. */
+  get at(): Pointer {
+    const [from, to] = [this.#place, this.#place.clone().addScaledVector(this.#out, this.#by)].map((place) => this.sight.onScreen(place));
+    return { x: this.start.x + to.x - from.x, y: this.start.y + to.y - from.y };
   }
 
   /** How far out the place on the way of the side is that is under the pointer. */

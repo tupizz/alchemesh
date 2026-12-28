@@ -42,6 +42,24 @@ export function pulled(asked: Asked, spot: Spot, by: number): string | null {
   return script && isPulled(asked, script, spot, by) ? script : null;
 }
 
+/** The same, or the last place on the way there when the side cannot go all of it. */
+export function pulledTo(asked: Asked, spot: Spot, by: number): { script: string; by: number } | null {
+  const at = (to: number) => {
+    const script = pulled(asked, spot, to);
+    return script === null ? null : { script, by: to };
+  };
+  let [best, far] = [at(by), by];
+  if (best || !wayTo(asked, spot)) return best;
+  let near = 0;
+  for (let i = 0; i < 12; i++) {
+    const middle = Number(((near + far) / 2).toPrecision(3));
+    const found = middle === near || middle === far ? null : at(middle);
+    if (found) [best, near] = [found, middle];
+    else far = middle;
+  }
+  return best;
+}
+
 /** Whether a person can pull this side. */
 export const canPull = (asked: Asked, spot: Spot): boolean => wayTo(asked, spot) !== null;
 

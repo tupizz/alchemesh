@@ -33,7 +33,8 @@ const range = (script: string) => [0, 1, 2].map((k) => {
   const all = corners(script).map((at) => at[k]);
   return [Math.min(...all), Math.max(...all)].map((value) => Number(value.toFixed(3)));
 });
-const pull = (script: string, spot: Spot, by: number) => session.pull(script, "p", fields(script, "p", OPERATIONS), spot, by);
+const pull = (script: string, spot: Spot, by: number) => session.pull(script, "p", fields(script, "p", OPERATIONS), spot, by, false)?.script ?? null;
+const furthest = (script: string, spot: Spot, by: number) => session.pull(script, "p", fields(script, "p", OPERATIONS), spot, by, true);
 const RIGHT: Spot = { at: [30, 1, 1], normal: [1, 0, 0] };
 
 test("the right side of a box goes out, and the left one stays", () => {
@@ -92,4 +93,12 @@ test("a length that several parts share changes for all of them, and only this o
   const script = "w = 60\np = box(w, 40, 24)\nq = box(w, 10, 5, at=(0, 50, 0))\n";
   assert.equal(pull(script, RIGHT, 10), "w = 70\np = box(w, 40, 24, at=(5, 0, 0))\nq = box(w, 10, 5, at=(0, 50, 0))\n");
   assert.deepEqual(range("p = box(70, 40, 24, at=(5, 0, 0))")[0], [-30, 40]);
+});
+
+test("a hand that goes on past the last place leaves the side there", () => {
+  // The hole ends at 25, so the side can come in from 30 by nearly 5.
+  const stopped = furthest("p = box(60, 40, 24) | cut(cyl(5, 30) | move(20, 0, 0))", RIGHT, -40)!;
+  assert.ok(stopped.by < -4.8 && stopped.by > -5, String(stopped.by));
+  assert.equal(range(stopped.script)[0][1], Number((30 + stopped.by).toFixed(3)));
+  assert.equal(furthest("p = box(60, 40, 24)", RIGHT, 10)!.by, 10);
 });

@@ -244,7 +244,7 @@ test.describe("on a phone", () => {
     const there = await ballAt(page);
     await drag({ x: there.x + 14, y: there.y + 14 }, { x: 0, y: 50 });
     expect(await compass()).toBe(turned);
-    expect(await written()).not.toBe(script);
+    expect(await written()).toMatch(/scale\(|rot\(/);
   });
 
   test("a finger that starts on the line of the ring turns the view, and not the part", async ({ playground, page }) => {

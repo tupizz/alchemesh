@@ -225,7 +225,7 @@ export type Request =
   | { kind: "shares"; script: string; part: string; from: number; other: string }
   | { kind: "extent"; script: string; part: string; fields: readonly Field[] }
   | { kind: "canPull"; script: string; part: string; fields: readonly Field[]; spot: Spot }
-  | { kind: "pull"; script: string; part: string; fields: readonly Field[]; spot: Spot; by: number }
+  | { kind: "pull"; script: string; part: string; fields: readonly Field[]; spot: Spot; by: number; isOnWay: boolean }
   | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
@@ -242,6 +242,12 @@ export interface Extent extends Box {
   can: [boolean | null, boolean | null, boolean | null];
   /** The other parts that change with each of them. */
   also: [string[], string[], string[]];
+}
+
+/** The script with a side further out, and how far that is. */
+export interface Pulled {
+  script: string;
+  by: number;
 }
 
 /** The script with another target. */
@@ -264,7 +270,7 @@ export interface Replies {
   extent: Extent | "later" | null;
   /** "later" is the same here. */
   canPull: boolean | "later";
-  pull: string | null;
+  pull: Pulled | null;
   resize: string | null;
   width: WidthAnswer;
   /** The other parts that change with a number. */

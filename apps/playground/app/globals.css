@@ -615,23 +615,15 @@ h2 {
   touch-action: none;
 }
 
-/* The dark one is the edge of the other. */
-.side-arrow::before,
-.side-arrow::after {
+.side-arrow::before {
   position: absolute;
-  inset: 11px 8px;
-  background: #1d1d1d;
-  clip-path: polygon(0 34%, 50% 34%, 50% 0, 100% 50%, 50% 100%, 50% 66%, 0 66%);
+  inset: 8px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M2 10.5h11V4l13 10-13 10v-6.5H2z' fill='%23ffaf29' stroke='%231d1d1d' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E");
   content: "";
 }
 
-.side-arrow::after {
-  inset: 14px 12px 14px 10px;
-  background: #ffaf29;
-}
-
-.side-arrow:is(:hover, [data-held])::after {
-  background: #ffd287;
+.side-arrow:is(:hover, [data-held])::before {
+  filter: brightness(1.15);
 }
 
 .side-arrow[data-held] {

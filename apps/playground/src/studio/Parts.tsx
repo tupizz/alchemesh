@@ -167,7 +167,7 @@ function Look({ studio, state, part, isPlain }: { studio: Studio; state: State; 
           <div>
             <dt>Pull</dt>
             <dd>
-              <NumberField label="Pull" about={isRefused ? "refusal" : undefined} value={0} step={10 ** Math.floor(Math.log10(Math.max(...(part.measures?.size ?? [1])) / 50))} unit={unit} disabled={busy || state.piece.isOld === true} onStart={() => {}} onChange={(by, moment) => void studio.pull(by, moment)} onCancel={() => studio.cancelChange()} />
+              <NumberField label="Pull" about={isRefused ? "refusal" : undefined} value={state.piece.pulled} step={10 ** Math.floor(Math.log10(Math.max(...(part.measures?.size ?? [1])) / 50))} unit={unit} disabled={busy || state.piece.isOld === true} onStart={() => {}} onChange={(by, moment) => void studio.pull(by, moment)} onCancel={() => studio.cancelChange()} />
             </dd>
             {isRefused && <Refused refusal={state.refusal!} />}
           </div>

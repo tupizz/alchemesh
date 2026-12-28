@@ -541,6 +541,13 @@ export class Viewer {
     this.#draw();
   }
 
+  /** The side in the hand can go no further than this. */
+  limitPull(by: number): void {
+    if (!(this.#grab?.hand instanceof SidePull)) return;
+    this.#grab.hand.limit(by);
+    this.#carry(this.#grab.coarse);
+  }
+
   /** Whether the chosen side has an arrow to pull it with. */
   letPullSide(can: boolean): void {
     const shown = can && this.#chosen && this.#shown.get(this.#chosen.part);

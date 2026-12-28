@@ -796,15 +796,22 @@ export class Studio {
     pulling.by = by;
     this.#set({ refusal: null });
     this.#viewer?.follow("nothing");
-    const script = by === 0 ? before : await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), pulling.spot, by).catch(() => null);
+    // A hand can go on past the last place. Somebody who types a number means that one.
+    const isOnWay = moment === "preview" || pulling.last !== null;
+    const answer = by === 0 ? { script: before, by } : await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), pulling.spot, by, isOnWay).catch(() => null);
     if (this.#disposed || this.#pulling !== pulling) return;
-    if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy) return this.cancelChange();
+    if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy || !this.#chosen?.made || !this.#state.piece) return this.cancelChange();
+    const script = answer?.script ?? null;
     if (script !== null) pulling.last = script;
-    // The hand went on, and its next place has its own answer.
     if (moment === "preview") {
-      if (script === null || pulling.by !== by) return;
-      this.document.preview(script);
-      return void this.#run(script);
+      // The hand went on, and its next place has its own answer.
+      if (!answer || pulling.by !== by) return;
+      this.document.preview(answer.script);
+      this.#rememberPulled(answer.script, part);
+      this.#set({ piece: { ...this.#state.piece!, fields: this.#fieldsOfPiece(), pulled: answer.by } });
+      pulling.by = answer.by;
+      if (answer.by !== by) this.#viewer?.limitPull(answer.by);
+      return void this.#run(answer.script);
     }
     const kept = script ?? pulling.last;
     if (kept === null || kept === before) {
@@ -813,7 +820,16 @@ export class Studio {
       return;
     }
     this.#pulling = null;
+    this.#rememberPulled(kept, part);
     void this.#write(kept, this.#state.selection, false);
+  }
+
+  /** The step that makes the side can get a place, and is still the one of that side. */
+  #rememberPulled(script: string, part: string): void {
+    const { step } = this.#chosen!.made!;
+    const made = { step, pattern: patternOf(script, part, step)! };
+    this.#chosen!.made = made;
+    this.#rounded = { script, made };
   }
 
   /** What goes with the values that stand in a list, a function or another shape, where nobody would look for them. */
@@ -1013,7 +1029,7 @@ export class Studio {
     }
     // The same side again, a little further. The field stays until the new answer.
     const pulls = made !== null && !isEdge && this.#state.piece?.pulls === true;
-    this.#set({ piece: { step: step?.name ?? null, isEdge, alike: origin.alike, fields: own, also, pulls, rounding } });
+    this.#set({ piece: { step: step?.name ?? null, isEdge, alike: origin.alike, fields: own, also, pulls, pulled: 0, rounding } });
     if (step) this.document.markParts([step], !made);
     // The numbers do not wait for it.
     if (isEdge) return;
@@ -1280,6 +1296,7 @@ export class Studio {
 
   cancelChange(): void {
     this.#pulling = null;
+    if (this.#state.piece?.pulled) this.#set({ piece: { ...this.#state.piece, pulled: 0 } });
     const sizing = this.#sizing;
     this.#sizing = null;
     // The panel has the last measure of the hand, and goes back to the one of the script.
