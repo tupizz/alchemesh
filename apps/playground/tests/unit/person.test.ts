@@ -106,6 +106,40 @@ test("a person at the start is the mesh of the scene, and a wrong second changes
   }
 });
 
+for (const [what, script] of [
+  ["who walks, turns and waves", `ana = person(at=(1, 2, 0), turn=90, ${WALK})`],
+  ["who sits down and gets up", 'ana = person(moves=[("sit", 0.6), ("walk", (1, 0, 0))])'],
+  ["with another body, in centimetres", `units("cm")\nana = person(height=1.92, build=1, chest=1, arms=1, moves=[("wave", 1), ("turn", -170)])`],
+] as const) {
+  test(`the bones take each point of someone ${what} to where the skin has it`, () => {
+    const scene = run(script);
+    const [source] = scene.geometries;
+    const person = openPerson(scene.moving!.data.people![0], source);
+    const size = source.positions.reduce((most, value) => Math.max(most, Math.abs(value)), 0);
+    for (const second of [0, 0.37, 1.02, 1.61, scene.moving!.data.seconds, -1, 99]) {
+      person.at(second);
+      const [positions, normals] = [person.positions.slice(), person.normals.slice()];
+      person.at(0.5);
+      person.pose(second);
+      let [far, bent] = [0, 0];
+      for (let vertex = 0; vertex < positions.length / 3; vertex++) {
+        const [point, side] = [new Vector3(), new Vector3()];
+        for (let i = 0; i < 4; i++) {
+          const bone = new Matrix4().fromArray(person.bones, 16 * source.follows![8 * vertex + i]);
+          const part = source.follows![8 * vertex + 4 + i] / 255;
+          point.addScaledVector(new Vector3().fromArray(person.rest.positions, 3 * vertex).applyMatrix4(bone), part);
+          const from = new Vector3().fromArray(person.rest.normals, 3 * vertex).applyMatrix4(bone);
+          side.addScaledVector(from.sub(new Vector3().setFromMatrixPosition(bone)), part);
+        }
+        far = Math.max(far, point.distanceTo(new Vector3().fromArray(positions, 3 * vertex)));
+        bent = Math.max(bent, side.distanceTo(new Vector3().fromArray(normals, 3 * vertex)));
+      }
+      assert.ok(far < 1e-6 * size, `second ${second}: a point is ${far} away`);
+      assert.ok(bent < 1e-5, `second ${second}: a normal is ${bent} away`);
+    }
+  });
+}
+
 test("two people who move in other ways are two geometries, also when they start alike", () => {
   const scene = run('ana = person(moves=("wave", 1))\nleo = person(moves=("stop", 1))\nmia = person()');
   assert.equal(new Set(scene.parts.map(({ geometry }) => geometry)).size, 3);
