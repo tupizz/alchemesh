@@ -249,3 +249,18 @@ test("on a phone the colour and every measure are large enough for a finger, and
   await expect(field(playground, "box width")).toBeInViewport({ ratio: 1 });
   await expect(numbers(playground)).toBeInViewport({ ratio: 1 });
 });
+
+for (const width of [1280, 390])
+  test(`there is a space between a measure and its unit in a window of ${width}`, async ({ playground, page }) => {
+    await playground.open();
+    await playground.work('units("mm")\nplate = box(10, 20, 30)\n', "plate");
+    await page.setViewportSize({ width, height: 844 });
+    if (width < 821) await page.getByRole("tab", { name: "Parts", exact: true }).click();
+    await expect(field(playground, "Width")).toHaveValue("10");
+    const space = await field(playground, "Width").evaluate((input) => {
+      const number = input.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(input).paddingRight);
+      return input.nextElementSibling!.getBoundingClientRect().left - number;
+    });
+    expect(space).toBeGreaterThan(3);
+    expect(space).toBeLessThan(8);
+  });
