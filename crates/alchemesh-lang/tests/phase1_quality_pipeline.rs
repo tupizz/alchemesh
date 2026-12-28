@@ -225,9 +225,9 @@ fn test_decal_anchor_obb_transforms_and_gltf_extras() {
         .expect("export scene glb with decals");
     let (root, _) = parse_glb_chunks(&glb);
 
-    let decals = root["asset"]["extras"]["sculta_decals"]
+    let decals = root["asset"]["extras"]["alchemesh_decals"]
         .as_array()
-        .expect("asset.extras.sculta_decals array");
+        .expect("asset.extras.alchemesh_decals array");
     assert_eq!(decals.len(), 3, "expected 3 world-space decals: {decals:?}");
 
     let caution = decals

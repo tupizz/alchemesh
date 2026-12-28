@@ -1461,7 +1461,7 @@ impl Scene {
     ) -> Result<(), SceneError> {
         let title = part_opt
             .or_else(|| self.last_part_name())
-            .unwrap_or("sculta_part");
+            .unwrap_or("alchemesh_part");
         let mesh = self.merged_mesh(part_opt)?;
         crate::render::write_blueprint_pdf_with_options(&mesh, title, path, self.unit, opts)
             .map_err(SceneError::OpFailed)
@@ -1476,7 +1476,7 @@ impl Scene {
         let mesh = self.merged_scene_mesh()?;
         crate::render::write_blueprint_pdf_with_options(
             &mesh,
-            "sculta_scene",
+            "alchemesh_scene",
             path,
             self.unit,
             opts,
@@ -1506,7 +1506,7 @@ impl Scene {
         let mesh = self.merged_mesh(part_opt)?;
         let title = part_opt
             .or_else(|| self.last_part_name())
-            .unwrap_or("sculta_part");
+            .unwrap_or("alchemesh_part");
         crate::render::write_blueprint_svg_with_options(&mesh, title, path, self.unit, opts)
             .map_err(SceneError::OpFailed)
     }
@@ -1528,7 +1528,7 @@ impl Scene {
         let mesh = self.merged_scene_mesh()?;
         crate::render::write_blueprint_svg_with_options(
             &mesh,
-            "sculta_scene",
+            "alchemesh_scene",
             path,
             self.unit,
             opts,
@@ -1551,7 +1551,7 @@ impl Scene {
         let mesh = self.merged_scene_mesh()?;
         crate::render::render_blueprint_svg_string_with_options(
             &mesh,
-            "sculta_scene",
+            "alchemesh_scene",
             self.unit,
             opts,
         )
@@ -1741,7 +1741,7 @@ impl Scene {
                 .collect();
             alchemesh_meta["decal_anchors"] = serde_json::Value::Array(list);
         }
-        serde_json::json!({ "sculta": alchemesh_meta })
+        serde_json::json!({ "alchemesh": alchemesh_meta })
     }
 
     /// glTF writer options for this scene: model unit plus the scene's export settings.

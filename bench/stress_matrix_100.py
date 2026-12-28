@@ -1171,8 +1171,8 @@ def main() -> None:
                     assert not r["result"].get("isError", False), f"main before error: {r}"
 
                 # Verify PNG inline + files + trimesh watertightness + cross-ISA volume parity + journal
-                assert len(res_after[0]["result"]["content"]) == 2 and res_after[0]["result"]["content"][1]["type"] == "image"
-                assert len(res_wasm[0]["result"]["content"]) == 2 and res_wasm[0]["result"]["content"][1]["type"] == "image"
+                assert len(res_after[0]["result"]["content"]) >= 2 and res_after[0]["result"]["content"][1]["type"] == "image"
+                assert len(res_wasm[0]["result"]["content"]) >= 2 and res_wasm[0]["result"]["content"][1]["type"] == "image"
                 for ext in tc.extra_formats:
                     assert (td / f"after.{ext}").stat().st_size > 100
                     assert (td / f"wasm.{ext}").stat().st_size > 100

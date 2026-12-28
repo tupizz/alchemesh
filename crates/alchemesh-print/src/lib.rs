@@ -875,7 +875,7 @@ pub fn load_input_path_with_roots(path_or_stdin: &str, roots: &[PathBuf]) -> Res
         .file_stem()
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty())
-        .unwrap_or("sculta_part");
+        .unwrap_or("alchemesh_part");
 
     match ext.as_str() {
         "alchemesh" | "sculta" => {
