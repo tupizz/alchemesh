@@ -137,7 +137,7 @@ export class Pieces {
 
   /** The word of the language that chooses this face and no other. `null` when there is none. */
   sideOf(face: number): string | null {
-    const { sides, ends } = wordsOf(this.#source, this.#faces, face);
+    const { sides, ends } = wordsOf(this.#source, this.#faces.triangles(face)[0], () => this.#faces);
     return sides.find((side) => side !== "sides") ?? ends[0] ?? null;
   }
 

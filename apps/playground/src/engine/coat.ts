@@ -15,25 +15,51 @@ const STEEP = 0.7;
 /** What the engine still calls upright. */
 const UPRIGHT = 0.3;
 
-/** Every short word of the language that chooses this face and no other. `ends` are farthest one way, and stay the same side when an edge beside it gets round. */
-export function wordsOf(solid: Solid, faces: Faces, face: number): { sides: string[]; ends: string[] } {
-  const own = new Set(faces.triangles(face));
-  const all = Array.from({ length: solid.indices.length / 3 }, (_, triangle) => {
-    const { at, normal } = spotAt(solid, { triangle, weights: [1 / 3, 1 / 3, 1 / 3] });
-    return { triangle, at, normal };
-  });
-  const isOnly = (found: typeof all) => found.length === own.size && found.every(({ triangle }) => own.has(triangle));
+/**
+ * Every short word of the language that chooses the face with this triangle and no other. `ends` are
+ * farthest one way, and stay the same side when an edge beside it gets round. Knowing the faces takes
+ * long in a fine mesh, so nobody asks for them before a word has the triangle.
+ */
+export function wordsOf(solid: Solid, triangle: number, facesOf: () => Faces): { sides: string[]; ends: string[] } {
+  const total = solid.indices.length / 3;
+  const { normals, middles } = looksOf(solid);
+  const isOnly = (has: (one: number) => boolean) => {
+    if (!has(triangle)) return false;
+    const faces = facesOf();
+    const face = faces.of(triangle);
+    for (let one = 0; one < total; one++) if (has(one) !== (faces.of(one) === face)) return false;
+    return true;
+  };
   const near = sizeOf(solid) * 1e-4;
   const [sides, ends]: [string[], string[]] = [[], []];
   for (const [axis, [low, high]] of SIDES.entries()) {
     for (const [sign, [side, end]] of [[-1, low], [1, high]] as const) {
-      if (isOnly(all.filter(({ normal }) => sign * normal[axis] > STEEP))) sides.push(side);
-      const most = all.reduce((far, { at }) => Math.max(far, sign * at[axis]), -Infinity);
-      if (isOnly(all.filter(({ at }) => most - sign * at[axis] < near))) ends.push(end);
+      if (isOnly((one) => sign * normals[3 * one + axis] > STEEP)) sides.push(side);
+      let most = -Infinity;
+      for (let one = 0; one < total; one++) most = Math.max(most, sign * middles[3 * one + axis]);
+      if (isOnly((one) => most - sign * middles[3 * one + axis] < near)) ends.push(end);
     }
   }
-  if (isOnly(all.filter(({ normal }) => Math.abs(normal[2]) < UPRIGHT))) sides.push("sides");
+  if (isOnly((one) => Math.abs(normals[3 * one + 2]) < UPRIGHT)) sides.push("sides");
   return { sides, ends };
+}
+
+/** Which way each triangle looks, and where its middle is. */
+function looksOf(solid: Solid): { normals: Float64Array; middles: Float64Array } {
+  const { positions, indices } = solid;
+  const normals = new Float64Array(indices.length);
+  const middles = new Float64Array(indices.length);
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [3 * indices[i], 3 * indices[i + 1], 3 * indices[i + 2]];
+    for (let k = 0; k < 3; k++) {
+      const [l, m] = [(k + 1) % 3, (k + 2) % 3];
+      normals[i + k] = (positions[b + l] - positions[a + l]) * (positions[c + m] - positions[a + m]) - (positions[b + m] - positions[a + m]) * (positions[c + l] - positions[a + l]);
+      middles[i + k] = (positions[a + k] + positions[b + k] + positions[c + k]) / 3;
+    }
+    const length = Math.sqrt(normals[i] ** 2 + normals[i + 1] ** 2 + normals[i + 2] ** 2) || 1;
+    for (let k = 0; k < 3; k++) normals[i + k] /= length;
+  }
+  return { normals, middles };
 }
 
 /** Which of the six ways all of these triangles look. `null` when they do not agree. */

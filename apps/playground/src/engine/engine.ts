@@ -83,6 +83,8 @@ export class Engine {
   #isOver = false;
   /** The question about the measures of a part that still matters. */
   #measuring: { script: string } | null = null;
+  /** The question about a side that still matters. */
+  #coating: { script: string } | null = null;
   /** What scripts can load. Each new worker gets them all. */
   #files = new Map<string, Uint8Array>();
   readonly #waits: (work: Work | null) => void;
@@ -106,6 +108,7 @@ export class Engine {
   run(script: string, { isNew, isPiece = false }: { isNew: boolean; isPiece?: boolean }): Promise<RunResult | null> {
     this.#tried = isNew ? script : null;
     if (this.#measuring?.script !== script) this.#measuring = null;
+    if (this.#coating?.script !== script) this.#coating = null;
     if (!isNew) this.#refused = null;
     this.#queue = this.#queue.filter((job) => {
       if (!isRun(job)) return true;
@@ -180,9 +183,17 @@ export class Engine {
     return this.#ask({ kind: "origin", script, part, spot }, true);
   }
 
-  /** What the script calls the side with this spot, to paint no other. `null` when it has no words for it alone. */
-  coat(script: string, part: string, spot: Spot): Promise<Coated | null> {
-    return this.#ask({ kind: "coat", script, part, spot }, true);
+  /**
+   * What the script calls the side with this spot, to paint no other. `null` when it has no words for it
+   * alone, or when another script or another side came before the answer.
+   */
+  async coat(script: string, part: string, spot: Spot): Promise<Coated | null> {
+    const mine = (this.#coating = { script });
+    for (;;) {
+      const answer = await this.#ask({ kind: "coat", script, part, spot }, true);
+      if (mine !== this.#coating) return null;
+      if (answer !== "later") return answer;
+    }
   }
 
   /** How the script can round this edge and no other. `null` when no step of the part has it. */

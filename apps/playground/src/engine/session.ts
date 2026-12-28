@@ -232,7 +232,7 @@ export class Session {
   origin(script: string, part: string, spot: Spot): Origin | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    const build = kept((step) => this.#try(script.slice(0, all[step].to), part));
+    const build = kept((step) => this.#alone(script.slice(0, all[step].to), part));
     try {
       const made = spotThrough(this.#unmoved(script, part, build(all.length - 1)), spot);
       return originOf(all.length, build, made, (step) => /\bat\s*=\s*[[A-Za-z_]/.test(script.slice(all[step].from, all[step].to)));
@@ -249,45 +249,56 @@ export class Session {
     return unmoved(now, made);
   }
 
-  /** What the script can call the side with this spot, to paint it and nothing else. */
-  coat(script: string, part: string, spot: Spot): Coated | null {
+  /**
+   * What the script can call the side with this spot, to paint it and nothing else. It makes the part
+   * several times, and says "later" as `extent` does.
+   */
+  coat(script: string, part: string, spot: Spot, turnMs = Infinity): Coated | "later" | null {
     const all = steps(script, part);
     if (!all?.length) return null;
     const count = all.length;
-    const build = kept((step) => this.#try(script.slice(0, all[step].to), part));
+    const { once } = this.#asked(script, part, [], turnMs);
+    const build = (step: number) => once(`after ${step}`, () => this.#alone(script.slice(0, all[step].to), part));
+    const facesAfter = (step: number) => once(`faces after ${step}`, () => new Faces(build(step)!));
+    const place = JSON.stringify(spot);
     try {
       const now = build(count - 1);
-      const made = spotThrough(this.#unmoved(script, part, now), spot);
+      const made = once(`made ${place}`, () => spotThrough(this.#unmoved(script, part, now), spot));
       const hold = now && find(now, made);
       if (!hold) return null;
-      const faces = new Faces(now);
-      const side = partOf(now, faces.triangles(faces.of(hold.triangle)));
+      const sideOf = () => once(`side ${place}`, () => partOf(now, facesAfter(count - 1).triangles(facesAfter(count - 1).of(hold.triangle))));
       const isIt = (text: string) => {
-        const painted = this.#painted(text.slice(0, steps(text, part)!.at(-1)!.to), part);
-        return painted !== null && isSame(painted, side);
+        const side = sideOf();
+        return once(`paints ${place} ${text}`, () => {
+          const painted = this.#painted(text.slice(0, steps(text, part)!.at(-1)!.to), part);
+          return painted !== null && isSame(painted, side);
+        });
       };
-      return this.#coated(script, part, made, build, isIt);
+      const wordsAt = (step: number) =>
+        once(`words ${step} ${place}`, () => {
+          const solid = build(step);
+          const hold = solid && find(solid, spotBefore(count, build, made, step));
+          return hold ? wordsOf(solid, hold.triangle, () => facesAfter(step)) : null;
+        });
+      return this.#coated(script, part, () => originOf(count, build, made, () => false)?.step ?? count, wordsAt, isIt);
     } catch (error) {
+      if (error === LATER) return "later";
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return null;
     }
   }
 
-  /** `isIt` says whether the trial in a script paints the side and no other. */
-  #coated(script: string, part: string, made: Spot, build: (step: number) => Solid | null, isIt: (text: string) => boolean): Coated | null {
+  /** `wordsAt` gives the words for the side after a step, and `isIt` says whether the trial in a script paints the side and no other. */
+  #coated(script: string, part: string, firstOf: () => number, wordsAt: (step: number) => ReturnType<typeof wordsOf> | null, isIt: (text: string) => boolean): Coated | null {
     const { own, places } = trials(script, part);
     for (const one of own) if (isIt(one.text)) return { faces: one.faces, step: one.step };
-    const count = steps(script, part)!.length;
     let first: number | undefined;
     for (const at of places) {
       // A side has no colour before the step that made it.
-      if (at < places[0] && at <= (first ??= originOf(count, build, made, () => false)?.step ?? count)) break;
-      const solid = build(at - 1);
-      const hold = solid && find(solid, spotBefore(count, build, made, at - 1));
-      if (!hold) continue;
-      const faces = new Faces(solid);
-      const { ends, sides } = wordsOf(solid, faces, faces.of(hold.triangle));
-      for (const word of [...ends.map((end) => `"${end}"`), ...sides]) if (isIt(tried(script, part, word, at))) return { faces: word, at };
+      if (at < places[0] && at <= (first ??= firstOf())) break;
+      const words = wordsAt(at - 1);
+      if (!words) continue;
+      for (const word of [...words.ends.map((end) => `"${end}"`), ...words.sides]) if (isIt(tried(script, part, word, at))) return { faces: word, at };
     }
     return null;
   }
@@ -295,7 +306,7 @@ export class Session {
   /** The sides of the part that the material of a trial is on. */
   #painted(script: string, part: string): Solid | null {
     const bench = this.#workbench;
-    const { nodes } = bench.run(`${script}\n`, { strict: false });
+    const { nodes } = bench.run(`${only(script, part)}\n`, { strict: false });
     const solid = solidOf(bench, nodes, part);
     const node = nodes.find(({ name, copy_of }) => name === part && copy_of === null);
     if (!solid || !node) return null;
@@ -308,11 +319,11 @@ export class Session {
   rounding(script: string, part: string, edge: EdgePlace): Rounding | null {
     const all = steps(script, part);
     if (!all?.length) return null;
-    const build = kept((step) => this.#try(script.slice(0, all[step].to), part));
+    const build = kept((step) => this.#alone(script.slice(0, all[step].to), part));
     // What comes after the statement of the part has no say in its shape.
     const round = (step: number, name: string, width: number) => {
       const text = roundAfter(script, part, step, name, width, true)!;
-      return this.#try(text.slice(0, steps(text, part)!.at(-1)!.to), part);
+      return this.#alone(text.slice(0, steps(text, part)!.at(-1)!.to), part);
     };
     try {
       const back = this.#unmoved(script, part, build(all.length - 1));
@@ -360,16 +371,17 @@ export class Session {
     if (this.#answers?.script !== script || this.#answers.part !== part) this.#answers = { script, part, known: new Map() };
     const { known } = this.#answers;
     const start = performance.now();
-    let isFirst = true;
+    // An answer can need others. Each turn keeps at least one, or the question would never end.
+    let isFurther = false;
     const once = <T>(question: string, work: () => T): T => {
       if (known.has(question)) return known.get(question) as T;
-      if (!isFirst && performance.now() - start >= turnMs) throw LATER;
-      isFirst = false;
+      if (isFurther && performance.now() - start >= turnMs) throw LATER;
       const answer = work();
       known.set(question, answer);
+      isFurther = true;
       return answer;
     };
-    const build = (text: string) => this.#try(only(text, part), part);
+    const build = (text: string) => this.#alone(text, part);
     const [, unit = "m"] = /\bunits?\(\s*["'](\w+)["']/.exec(script) ?? [];
     return { script, part, fields, build, once, metre: IN_A_METRE[unit] ?? 1 };
   }
@@ -390,6 +402,11 @@ export class Session {
     const { words, isBroken } = after(step);
     const refusal = refusalOf(words.filter((one) => !known.includes(one) || !known.splice(known.indexOf(one), 1)), width);
     return { refusal, isTaken: !isBroken && !refusal };
+  }
+
+  /** The same without the rest of the scene, which can take seconds. */
+  #alone(script: string, part: string): Solid | null {
+    return this.#try(only(script, part), part);
   }
 
   /** The part that a script makes, in the scene. Fails with the words of the engine. */

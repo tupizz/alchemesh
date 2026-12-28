@@ -2294,6 +2294,8 @@ dd abbr {
 }
 
 .coat {
+  /* The line around the colour is outside of it. */
+  overflow: visible;
   display: flex;
   align-items: center;
   gap: 4px;

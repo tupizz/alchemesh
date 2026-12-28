@@ -255,9 +255,9 @@ export interface Replies {
   effects: string;
   aim: Aimed;
   origin: Origin | null;
-  coat: Coated | null;
-  rounding: Rounding | null;
   /** "later" means that there is more to do, and that somebody else can go first. */
+  coat: Coated | "later" | null;
+  rounding: Rounding | null;
   extent: Extent | "later" | null;
   resize: string | null;
   width: WidthAnswer;

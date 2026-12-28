@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Matrix4 } from "three";
+import type { AlchemeshEngine } from "../../../../lib/index";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { Faces } from "../../src/engine/faces.ts";
 import { Session } from "../../src/engine/session.ts";
@@ -10,7 +11,7 @@ import { edit, roundAfter } from "../../src/language/change.ts";
 import { paintedSides } from "../../src/language/coat.ts";
 import { Pieces } from "../../src/viewer/piece.ts";
 
-const engine = await loadAlchemesh();
+const engine = (await loadAlchemesh()) as unknown as AlchemeshEngine;
 const WHITE: Vec3 = [1, 1, 1];
 const RED: Vec3 = [1, 0, 0];
 
@@ -24,7 +25,7 @@ interface Face {
 }
 
 function run(script: string): { session: Session; faces: Face[]; geometry: Geometry; place: Matrix4 } {
-  const session = new Session(engine as never);
+  const session = new Session(engine);
   const scene = session.run(script);
   assert.ok(scene.ok, "message" in scene ? `${scene.message}\n${script}` : "");
   const part = scene.parts.find(({ name }) => name === "p")!;
@@ -64,7 +65,7 @@ function choose(script: string, isIt: (face: Face) => boolean): { side: Coated |
   const { session, faces, geometry, place } = run(script);
   const face = faces.find(isIt);
   assert.ok(face, "no such face");
-  const side = session.coat(script, "p", face.spot);
+  const side = session.coat(script, "p", face.spot) as Coated | null;
   return { side, way: new Pieces(geometry).wayOf(place, face.face), face };
 }
 /** Paints the face that is chosen, and nothing else. */
@@ -102,7 +103,7 @@ test("every side of these parts gets a colour of its own, or the page says that 
   for (const start of parts) {
     const { faces, session } = run(start);
     for (const face of faces) {
-      const side = session.coat(start, "p", face.spot);
+      const side = session.coat(start, "p", face.spot) as Coated | null;
       if (!side) {
         nameless.push(start);
         continue;
@@ -214,4 +215,48 @@ test("the panel calls the colours by the sides that they paint", () => {
   assert.deepEqual([...paintedSides('p = box(1, 1, 1) | color(0.86, 0.45, 0.2) | color(1, 1, 1, faces="max_z") | color(1, 0, 0, faces=front)', "p")], [["rgb_1.00_1.00_1.00", "Top"], ["rgb_1.00_0.00_0.00", "Front"]]);
   assert.deepEqual([...paintedSides('p = box(1, 1, 1) | color((1, 1, 1), faces=top) | color(1, 1, 1, faces="min_x") | mat("snow", (1, 1, 1), faces=back)', "p")], [["rgb_1.00_1.00_1.00", "Top, left"], ["snow", "Back"]]);
   assert.deepEqual([...paintedSides('p = box(1, 1, 1) | color(1, 1, 1, faces="z>0.2")', "p")], []);
+});
+
+test("the question about a side makes only its part, so a large scene does not hold up the colour", () => {
+  const made: string[] = [];
+  const counted = new Session(
+    Object.assign(Object.create(engine), {
+      createSession() {
+        const scene = engine.createSession();
+        const { run } = scene;
+        scene.run = (...given) => {
+          const result = run.apply(scene, given);
+          made.push(...result.nodes.map(({ name }) => name));
+          return result;
+        };
+        return scene;
+      },
+    }),
+  );
+  const rest = Array.from({ length: 60 }, (_, i) => `r${i} = sphere(1) | move(${i * 3}, 0, 0)`).join("\n");
+  const script = `${rest}\n_base = box(60, 40, 10)\np = _base | color(0, 0, 1) | rot(0, 0, 30)\n`;
+  assert.equal(counted.run(script).ok, true);
+  assert.ok(made.length > 60);
+  made.length = 0;
+  const top: Spot = { at: [1, 1, 5], normal: UP };
+  assert.equal(counted.origin(script, "p", top)?.step, 0);
+  assert.deepEqual(counted.coat(script, "p", top), { faces: '"max_z"', at: 2 });
+  assert.deepEqual([...new Set(made)], ["p"]);
+});
+
+test("the question about a side comes in turns, so another click can go between them, and it ends with the same answer", () => {
+  const script = "p = box(60, 40, 10) | bevel(vertical, 4) | cut(cyl(5, 30)) | color(0, 0, 1) | rot(0, 0, 30)\n";
+  const { session } = run(script);
+  const top: Spot = { at: [12, 12, 5], normal: UP };
+  const side: Spot = { at: [0, 0, 0], normal: UP };
+  let turns = 0;
+  let answer = session.coat(script, "p", top, 0);
+  for (; answer === "later" && turns < 100; turns++) {
+    // Another face in between has its own answer.
+    if (turns === 1) session.coat(script, "p", side, 0);
+    answer = session.coat(script, "p", top, 0);
+  }
+  assert.ok(turns >= 2 && turns < 100, `${turns} turns`);
+  assert.deepEqual(answer, { faces: '"max_z"', at: 4 });
+  assert.deepEqual(answer, new Session(engine).coat(script, "p", top));
 });

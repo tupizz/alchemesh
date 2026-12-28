@@ -130,7 +130,7 @@ class FakeWorker {
     const say = (value: unknown) => this.onmessage({ data: { id, value } as Reply });
     // The real one runs the script of the scene before, to know what it was.
     if (request.kind === "effects" && request.before.some((script) => calculate(script, this.known).end === "never")) return this.#later(1e12, () => {});
-    if (request.kind === "extent") {
+    if (request.kind === "extent" || request.kind === "coat") {
       FakeWorker.measured.push(request.script);
       return this.#later(30, () => say(FakeWorker.measured.length % FakeWorker.turns ? "later" : { size: [1, 1, 1] }));
     }
@@ -682,6 +682,43 @@ test("a script that never ends is no scene to compare with, and at most one ques
   ask([unknown, "lamp 10"]);
   await clock.pass(LOADING_MS + 500);
   assert.deepEqual(answers, ["desk 10", "no answer", "desk 10"]);
+  engine.dispose();
+});
+
+test("the question about a side gives its turn to what comes later, and ends when another side is chosen or the script changes", async () => {
+  FakeWorker.turns = 20;
+  FakeWorker.measured = [];
+  const engine = new Engine(() => {});
+  const spot = { at: [0, 0, 0], normal: [0, 0, 1] } as const;
+  const ask = (part: string) => {
+    const heard: { said?: unknown } = {};
+    void engine.coat("lamp 10", part, spot as never).then((said) => (heard.said = said));
+    return heard;
+  };
+  void engine.run("lamp 10", { isNew: true });
+  await clock.pass(LOADING_MS + 100);
+  const first = ask("lamp");
+  await clock.pass(100);
+  let isSeen = false;
+  void engine.look("front" as never).then(() => (isSeen = true));
+  // One turn of 30 ms and the picture itself, not all 20 turns.
+  await clock.pass(240);
+  assert.equal(isSeen, true);
+  assert.equal(first.said, undefined);
+
+  const second = ask("desk");
+  await clock.pass(40);
+  assert.equal(first.said, null);
+  await clock.pass(1000);
+  assert.deepEqual(second.said, { size: [1, 1, 1] });
+
+  const old = ask("lamp");
+  await clock.pass(100);
+  void engine.run("lamp 3000", { isNew: true });
+  const turns = FakeWorker.measured.length;
+  await clock.pass(5000);
+  assert.equal(FakeWorker.measured.length, turns);
+  assert.equal(old.said, null);
   engine.dispose();
 });
 
