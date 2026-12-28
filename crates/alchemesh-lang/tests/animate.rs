@@ -274,3 +274,100 @@ f = box(1, 2, 3) | rot(10 * t, 20, 0)
 "#;
     assert_moves(script, "animate(0, 1, seconds=1)", |second| format!("{second}"), &[0.0, 0.3, 0.7, 1.0]);
 }
+
+/// Where a part or a camera of `script` is along x at each second. `V` in the script is what `animate` says.
+fn along_x(scene: &Scene, second: f64) -> f64 {
+    let now = scene.at(second);
+    let part = now.get_part("a").expect("the part").aabb();
+    let at = 0.5 * (part.min.x + part.max.x);
+    assert!((now.cameras()[0].eye.x - at).abs() < 1e-9, "the camera is at {} and the part at {at}", now.cameras()[0].eye.x);
+    at
+}
+
+fn filmed(value: &str) -> Scene {
+    scene(&format!("x = {value}\na = box(1, 1, 1) | move(x, 0, 0)\ncamera(eye=(x, -9, 3), target=(x, 0, 0))\n"))
+}
+
+#[test]
+fn a_value_that_holds_stays_until_the_next_key_and_changes_there() {
+    let scene = filmed("animate(keys=[(0, 1), (1.37, 6), (2.2, 2), (3, 2)], ease=\"hold\")");
+    for (second, expected) in [(0.0, 1.0), (1.3, 1.0), (1.3667, 1.0), (1.3699, 1.0), (1.3701, 6.0), (1.4, 6.0), (2.1999, 6.0), (2.2001, 2.0), (3.0, 2.0)] {
+        assert!((along_x(&scene, second) - expected).abs() < 1e-9, "{} at {second} s", along_x(&scene, second));
+    }
+    assert_eq!(scene.timeline().expect("it moves").cuts, [1.37, 2.2]);
+}
+
+/// Wherever the keys are between two moments of the engine.
+#[test]
+fn a_thirtieth_of_a_second_is_a_cut_and_a_twentieth_is_a_move() {
+    for step in 0..20 {
+        let first = 1.0 + f64::from(step) / 600.0;
+        for (gap, is_cut) in [(0.0001, true), (0.01, true), (1.0 / 30.0, true), (0.05, false), (0.1, false)] {
+            let second = first + gap;
+            let scene = filmed(&format!("animate(keys=[(0, 0), ({first}, 0), ({second}, 6), (3, 6)])"));
+            let cuts = scene.timeline().expect("it moves").cuts.clone();
+            assert_eq!(cuts.len(), usize::from(is_cut), "{first} to {second}");
+            assert_eq!(scene.timeline().expect("it moves").is_quick, gap == 0.05, "{first} to {second}");
+            if is_cut {
+                assert!((cuts[0] - second).abs() < 1e-5);
+                for (at, expected) in [(first - 0.02, 0.0), (first, 0.0), (second - 1e-4, 0.0), (second + 1e-4, 6.0), (second + 0.02, 6.0)] {
+                    assert!((along_x(&scene, at) - expected).abs() < 1e-9, "{} at {at} s, for a cut from {first} to {second}", along_x(&scene, at));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn what_moves_through_a_cut_does_not_stop() {
+    let scene = scene("slow = animate(0, 3, seconds=3)\njump = animate(keys=[(0, 0), (1.415, 9)], ease=\"hold\")\na = box(1, 1, 1) | move(slow, 0, 0)\nb = box(1, 1, 1) | move(jump + slow, 0, 0)\n");
+    for step in 0..300 {
+        let second = f64::from(step) / 100.0 + 0.001;
+        let now = scene.at(second);
+        let x = |name: &str| now.get_part(name).expect("the part").aabb().min.x + 0.5;
+        assert!((x("a") - second).abs() < 2e-5, "a is at {} at {second} s", x("a"));
+        let expected = second + if second < 1.415 { 0.0 } else { 9.0 };
+        assert!((x("b") - expected).abs() < 2e-5, "b is at {} at {second} s", x("b"));
+    }
+}
+
+/// A path that somebody recorded has a key in every frame, and it is a move.
+#[test]
+fn keys_that_are_close_because_the_whole_path_has_many_are_no_cut() {
+    let keys = |rate: f64| (0..60).map(|key| format!("({}, {})", f64::from(key) / rate, (f64::from(key) / 9.0).sin())).collect::<Vec<_>>().join(", ");
+    for rate in [30.0, 60.0] {
+        assert!(filmed(&format!("animate(keys=[{}])", keys(rate))).timeline().expect("it moves").cuts.is_empty(), "{rate} keys in a second");
+    }
+    let steady = filmed("animate(keys=[(0, 0), (1, 10), (1.02, 10.2), (2, 20)])");
+    assert!(steady.timeline().expect("it moves").cuts.is_empty());
+}
+
+#[test]
+fn a_cut_on_the_last_key_shows_only_at_the_end() {
+    for script in ["animate(keys=[(0, 0), (3, 6)], ease=\"hold\")", "animate(keys=[(0, 0), (2.99, 0), (3, 6)])"] {
+        let scene = filmed(script);
+        for second in [0.0, 2.95, 2.98, 2.9999] {
+            assert!(along_x(&scene, second).abs() < 1e-9, "{} at {second} s", along_x(&scene, second));
+        }
+        assert!((along_x(&scene, 3.0) - 6.0).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_later_script_with_other_cuts_keeps_the_ones_of_what_already_moved() {
+    let mut both = scene("a = box(1, 1, 1) | move(animate(keys=[(0, 0), (1.37, 6), (3, 6)], ease=\"hold\"), 0, 0)");
+    eval_script(&mut both, Dialect::Pipe, "b = box(1, 1, 1) | move(0, animate(keys=[(0, 0), (0.55, 4), (2, 4)], ease=\"hold\"), 0)").expect("the second script works");
+    for (second, a, b) in [(0.5499, 0.0, 0.0), (0.5501, 0.0, 4.0), (1.3699, 0.0, 4.0), (1.3701, 6.0, 4.0), (3.0, 6.0, 4.0)] {
+        let now = both.at(second);
+        let (x, y) = (now.get_part("a").expect("a").aabb().min.x + 0.5, now.get_part("b").expect("b").aabb().min.y + 0.5);
+        assert!((x - a).abs() < 1e-6 && (y - b).abs() < 1e-6, "a is at {x} and b at {y} at {second} s");
+    }
+}
+
+#[test]
+fn a_wrong_ease_says_every_ease_that_there_is() {
+    let said = error("a = box(1, 1, 1) | move(animate(0, 1, seconds=1, ease=\"jump\"), 0, 0)");
+    for ease in ["linear", "in", "out", "in_out", "hold"] {
+        assert!(said.contains(&format!("\"{ease}\"")), "{said}");
+    }
+}

@@ -23,6 +23,9 @@ export const hold = (page: Page, ...kinds: string[]) => page.evaluate((kinds) =>
 /** Until one of them waits. */
 export const isHeld = (page: Page) => page.waitForFunction(() => (window as unknown as Gate).waiting.length > 0);
 
+/** The engine gets the ones that wait, and the next ones wait again. */
+export const passOne = (page: Page) => page.evaluate(() => void (window as unknown as Gate).waiting.splice(0).forEach((go) => go()));
+
 /** The engine gets all of them, and has the time to answer. */
 export async function letGo(page: Page): Promise<void> {
   await page.evaluate(() => {

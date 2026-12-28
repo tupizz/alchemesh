@@ -4,6 +4,7 @@
 
 use alchemesh_app::edit::{edit_script, numbers};
 use alchemesh_app::{export_bytes, render, sandboxed_scene, transaction, Preview, Selection};
+use alchemesh_core::scene::MotionNumbers;
 use alchemesh_core::screen::{Screen, ScreenMesh};
 use alchemesh_core::{Format, MeshInvariants, PreviewOptions, Scene};
 use alchemesh_lang::live::{Session, DEFAULT_MEMORY};
@@ -30,6 +31,7 @@ struct WasmState {
     mesh: ScreenMesh,
     /// Where everything goes in the last scene that moves
     motion: Vec<f32>,
+    cuts: Vec<f32>,
     /// What the people of that scene do
     performance: Vec<f32>,
     result_buf: Vec<u8>,
@@ -43,6 +45,7 @@ impl WasmState {
             sessions: BTreeMap::new(),
             mesh: ScreenMesh::default(),
             motion: Vec::new(),
+            cuts: Vec::new(),
             performance: Vec::new(),
             result_buf: Vec::new(),
             result_is_err: 0,
@@ -455,8 +458,13 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
                 one
             }).collect();
         }
-        if let Some((seconds, nodes, places)) = live.scene().motion_numbers() {
+        if let Some(MotionNumbers { seconds, nodes, places, cuts }) = live.scene().motion_numbers() {
             answer["motion"] = json!({"seconds": seconds, "nodes": nodes, "places": [places.as_ptr() as usize, places.len()]});
+            let timeline = live.scene().timeline().expect("a scene that moves");
+            // An empty list says that what looks like a cut is a quick move.
+            if !timeline.cuts.is_empty() || timeline.is_quick {
+                answer["motion"]["cuts"] = json!({"seconds": timeline.cuts, "places": [cuts.as_ptr() as usize, cuts.len()]});
+            }
             if !performance.people.is_empty() {
                 let start = performance.numbers.as_ptr() as usize;
                 answer["motion"]["people"] = performance.people.iter().map(|person| {
@@ -465,7 +473,7 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
                 }).collect();
             }
             // The numbers do not move with the lists that hold them.
-            (s.motion, s.performance) = (places, performance.numbers);
+            (s.motion, s.cuts, s.performance) = (places, cuts, performance.numbers);
         }
         s.set_ok_str(answer.to_string())
     })

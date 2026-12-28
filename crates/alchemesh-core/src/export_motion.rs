@@ -4,7 +4,7 @@
 //! materials and the nodes of a scene that moves are the ones of its first moment.
 
 use crate::instancing::Trs;
-use crate::scene::{moved_by, on, second, Timeline};
+use crate::scene::{moved_by, on, Instant, Timeline};
 use serde_json::Value;
 
 /// Where a node of the file is at each moment, in the space of its parent. `None` when it would lean.
@@ -23,18 +23,24 @@ pub(crate) fn places(node: &Value, track: &[Trs], parent: &Trs, yup: bool, scale
 }
 
 /// The nodes that move, by their number in the file, with their place at every moment.
-pub(crate) type Tracks = Vec<(usize, Vec<Trs>)>;
+pub(crate) type NodeTracks = Vec<(usize, Vec<Trs>)>;
+
+/// What moves in a file. The bones of the people have a place for each moment, and the nodes one for each instant.
+pub(crate) struct Tracks {
+    pub people: NodeTracks,
+    pub nodes: NodeTracks,
+}
 
 /// Adds the animation to a binary glTF file. `tracks` gets the nodes of the file.
 pub(crate) fn add_animation(
     glb: &[u8],
-    seconds: f64,
+    timeline: &Timeline,
     tracks: &mut dyn FnMut(&[Value]) -> Result<Tracks, String>,
 ) -> Result<Vec<u8>, String> {
     append(glb, &mut |root, added| {
         let nodes = root["nodes"].as_array().map_or(&[][..], Vec::as_slice);
         let tracks = tracks(nodes)?;
-        added.animate(root, seconds, &tracks)
+        added.animate(root, timeline, &tracks)
     })
 }
 
@@ -99,14 +105,25 @@ impl Added {
         Ok(())
     }
 
-    fn animate(&mut self, root: &mut Value, length: f64, tracks: &[(usize, Vec<Trs>)]) -> Result<(), String> {
-        let seconds: Vec<f64> = (0..Timeline::moments(length)).map(|moment| second(length, moment)).collect();
-        let input = self.numbers(1, &seconds, root, &format!(r#","min":[0],"max":[{}]"#, length as f32));
+    /// The seconds of an animation, which a sampler goes by.
+    fn seconds(&mut self, seconds: &[f64], root: &Value) -> usize {
+        let end = seconds.last().copied().unwrap_or(0.0) as f32;
+        self.numbers(1, seconds, root, &format!(r#","min":[0],"max":[{end}]"#))
+    }
+
+    fn animate(&mut self, root: &mut Value, timeline: &Timeline, tracks: &Tracks) -> Result<(), String> {
+        let instants = timeline.instants();
+        let moments: Vec<Instant> = instants.iter().copied().filter(|instant| instant.is_moment).collect();
+        let apart = apart(&instants);
         let (mut samplers, mut channels) = (Vec::new(), Vec::new());
-        for (node, places) in tracks {
+        // Without a cut they are the same seconds, and they are in the file once.
+        let mut inputs: [Option<usize>; 2] = [None; 2];
+        let both = tracks.people.iter().map(|track| (0, track)).chain(tracks.nodes.iter().map(|track| (usize::from(!timeline.cuts.is_empty()), track)));
+        for (kind, (node, places)) in both {
+            let instants = if kind == 0 { &moments } else { &instants };
             for (path, width) in [("translation", 3), ("rotation", 4), ("scale", 3)] {
-                let mut numbers: Vec<f64> = Vec::with_capacity(width * seconds.len());
-                for moment in 0..seconds.len() {
+                let mut numbers: Vec<f64> = Vec::with_capacity(width * instants.len());
+                for moment in 0..instants.len() {
                     let place = on(places, moment);
                     let now: &[f64] = match path {
                         "translation" => &place.translation,
@@ -122,9 +139,30 @@ impl Added {
                 if (width..numbers.len()).all(|at| numbers[at] as f32 == numbers[at - width] as f32) {
                     continue;
                 }
+                let changes: Vec<usize> = (1..instants.len()).filter(|at| (0..width).any(|side| numbers[at * width + side] as f32 != numbers[(at - 1) * width + side] as f32)).collect();
+                // What only jumps needs one key for each place. The last one says how long the motion is.
+                let only_jumps = changes.iter().all(|at| instants[*at].is_cut);
+                let (input, interpolation) = if only_jumps {
+                    let mut keys = [&[0], &changes[..]].concat();
+                    if changes.last() != Some(&(instants.len() - 1)) {
+                        keys.push(instants.len() - 1);
+                    }
+                    numbers = keys.iter().flat_map(|at| numbers[at * width..][..width].to_vec()).collect();
+                    (self.seconds(&keys.iter().map(|at| instants[*at].second).collect::<Vec<_>>(), root), "STEP")
+                } else {
+                    if kind == 1 {
+                        numbers = apart.iter().flat_map(|(at, _)| numbers[at * width..][..width].to_vec()).collect();
+                    }
+                    let input = match inputs[kind] {
+                        Some(input) => input,
+                        None if kind == 1 => *inputs[kind].insert(self.seconds(&apart.iter().map(|(_, second)| *second).collect::<Vec<_>>(), root)),
+                        None => *inputs[kind].insert(self.seconds(&instants.iter().map(|instant| instant.second).collect::<Vec<_>>(), root)),
+                    };
+                    (input, "LINEAR")
+                };
                 let output = self.numbers(width, &numbers, root, "");
                 channels.push(format!(r#"{{"sampler":{},"target":{{"node":{node},"path":"{path}"}}}}"#, samplers.len()));
-                samplers.push(format!(r#"{{"input":{input},"output":{output},"interpolation":"LINEAR"}}"#));
+                samplers.push(format!(r#"{{"input":{input},"output":{output},"interpolation":"{interpolation}"}}"#));
             }
         }
         if channels.is_empty() {
@@ -135,4 +173,35 @@ impl Added {
         root["animations"] = serde_json::from_str(&text).map_err(|why| format!("glTF JSON: {why}"))?;
         Ok(())
     }
+}
+
+/// How long before a cut the key before it is, in seconds. Blender makes one key of two that are less than a
+/// hundredth of a frame apart, and then what moves goes straight through the cut.
+const BEFORE_A_CUT: f64 = 5e-4;
+
+/// The instants that get a key, with its second. A moment that is too close to a cut has none: the keys of the
+/// cut say the same.
+fn apart(instants: &[Instant]) -> Vec<(usize, f64)> {
+    let mut keys: Vec<(usize, f64)> = Vec::with_capacity(instants.len());
+    let is_free = |at: usize| at > 0 && at + 1 < instants.len() && instants[at].is_moment && !instants[at].is_cut;
+    for (at, instant) in instants.iter().enumerate() {
+        let is_before = !instant.is_cut && !instant.is_moment;
+        let Some(&(last, known)) = keys.last() else {
+            keys.push((at, instant.second));
+            continue;
+        };
+        if !is_before {
+            if !(is_free(at) && instants[last].is_cut && instant.second - known < BEFORE_A_CUT) {
+                keys.push((at, instant.second));
+            }
+            continue;
+        }
+        let second = instant.second - BEFORE_A_CUT;
+        if is_free(last) && second - known < BEFORE_A_CUT {
+            keys.pop();
+        }
+        let known = keys.last().map_or(0.0, |(_, second)| *second);
+        keys.push((at, if second > known { second } else { 0.5 * (known + instant.second) }));
+    }
+    keys
 }

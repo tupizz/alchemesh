@@ -11,6 +11,7 @@ top = box(60, 40, 3)  # oak
 vase = cyl(5, 12) | on(top)
 `;
 const textOf = (page: Page) => page.locator(".cm-line").evaluateAll((lines) => lines.map((line) => line.textContent).join("\n"));
+const centerOf = (box: { x: number; y: number; width: number; height: number } | null) => ({ x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 });
 const undo = (page: Page) => page.getByRole("button", { name: "Undo" });
 const move = (page: Page) => page.getByRole("status").filter({ hasText: "Move" });
 
@@ -253,6 +254,47 @@ test("Shift and a click in the view add a part and take it out again", async ({ 
   await page.mouse.click(b.x, b.y);
   await expect(heading).toHaveText("a");
   await page.keyboard.up("Shift");
+});
+
+/** A small part on a plate that fills the view, so the plate is under all the handles. */
+const ON_PLATE = 'units("mm")\na = box(20, 20, 20, z0=0)\nplate = box(200, 200, 4, z0=-4)\n';
+
+for (const [name, place] of [
+  ["the ball", async ({ page }: Playground) => centerOf(await page.locator(".pull").boundingBox())],
+  ["an arrow", async (playground: Playground) => playground.middle().then(({ x, y, height }) => ({ x: x + height * 0.12, y }))],
+  ["the ring", async (playground: Playground) => playground.middle().then(({ x, y, height }) => ({ x: x - height * 0.1755, y }))],
+] as const)
+  test(`a click on ${name} is a click on the part that lies under it`, async ({ playground, page }) => {
+    await playground.work(ON_PLATE, "a");
+    await playground.fit("7");
+    const heading = playground.properties.getByRole("heading");
+    const script = await textOf(page);
+    for (const both of ["plate+1", "a"]) {
+      const { x, y } = await place(playground);
+      await page.keyboard.down("Shift");
+      await page.mouse.click(x, y);
+      await page.keyboard.up("Shift");
+      await expect(heading).toHaveText(both);
+    }
+    const { x, y } = await place(playground);
+    await page.mouse.click(x, y);
+    await expect(heading).toHaveText("plate");
+    expect(await textOf(page)).toBe(script);
+  });
+
+test("a click on a handle with nothing under it leaves the selection as it is", async ({ playground, page }) => {
+  await playground.work('units("mm")\na = box(4, 4, 4)\nfar = box(4, 4, 4, at=(200, 0, 0))\n', "a");
+  await playground.fit("7");
+  const { x, y } = centerOf(await page.locator(".pull").boundingBox());
+  await page.mouse.click(x, y);
+  await expect(playground.properties.getByRole("heading")).toHaveText("a");
+  await expect(page.locator(".pull")).toBeVisible();
+  // The ball is still there for a pull.
+  const script = await textOf(page);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y + 60, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => textOf(page)).not.toBe(script);
 });
 
 test("many parts turn around the middle of them all, and land where the view showed them", async ({ playground, page }) => {

@@ -239,12 +239,18 @@ test.describe("on a phone", () => {
       expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, now)).toBe("pull");
     }
 
-    // The far end of its 44 pixels.
+    // The far ends of its 44 pixels. A browser looks for buttons up to 16 pixels around a finger, and a button beside the ball would take these.
     const turned = await compass();
-    const there = await ballAt(page);
-    await drag({ x: there.x + 14, y: there.y + 14 }, { x: 0, y: 50 });
-    expect(await compass()).toBe(turned);
-    expect(await written()).toMatch(/scale\(|rot\(/);
+    for (const [dx, dy] of [[14, 14], [-14, 14], [14, -14], [-14, -14]]) {
+      const there = await ballAt(page);
+      const finger = { x: there.x + dx, y: there.y + dy, radiusX: 16, radiusY: 16 };
+      await hand.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [finger] });
+      await hand.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...finger, y: finger.y + 50 }] });
+      await expect(page.locator(".pulled"), `${dx} and ${dy} from its middle`).toBeVisible();
+      await hand.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+      await playground.cameraStops();
+      expect(await compass()).toBe(turned);
+    }
   });
 
   test("a finger that starts on the line of the ring turns the view, and not the part", async ({ playground, page }) => {
