@@ -52,7 +52,7 @@ const TABS = "(max-width: 820px)";
 const TYPING_MS = 90;
 /** While many files arrive, the scene is calculated this often. */
 const SHOW_MS = 1000;
-/** Long enough to read why a part does not move. */
+/** Long enough to read why a part does not move, after the hand let go. */
 const STUCK_MS = 4000;
 /** An error that disappears while the person is still typing is noise. */
 const ERROR_MS = 450;
@@ -303,8 +303,13 @@ export class Studio {
         const why = untouchable(this.#state) ?? (held ? `A joint holds ${held}` : null);
         clearTimeout(this.#unstuck);
         this.#set({ stuck: why });
-        if (why) this.#unstuck = window.setTimeout(() => this.#set({ stuck: null }), STUCK_MS);
         return why !== null;
+      },
+      // On a slow computer, or with a slow hand, a drag alone can take longer than the words are there.
+      released: () => {
+        if (!this.#state.stuck) return;
+        clearTimeout(this.#unstuck);
+        this.#unstuck = window.setTimeout(() => this.#set({ stuck: null }), STUCK_MS);
       },
       aiming: (joint, at, words) => {
         const lead = (this.#lead ??= { joint, at, words, isFar: false, others: [], isAsking: false, slow: 0 });

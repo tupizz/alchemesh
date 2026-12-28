@@ -166,6 +166,20 @@ test("what no hand can move alone says why, and the scene turns as before", asyn
   await expect(playground.script).not.toContainText("move(");
 });
 
+test("the reason stays for as long as the hand drags, however slow it is, and then goes away", async ({ playground, page }) => {
+  const { fore } = await open(playground, page, arm(), "fore", { fore: isFore });
+  const reason = words(page).filter({ hasText: "A joint holds fore" });
+  await page.mouse.move(fore.x, fore.y);
+  await page.mouse.down();
+  await page.mouse.move(fore.x + 40, fore.y, { steps: 4 });
+  await expect(reason).toBeVisible();
+  await page.waitForTimeout(5000);
+  await page.mouse.move(fore.x + 90, fore.y, { steps: 4 });
+  await page.mouse.up();
+  expect(await reason.isVisible()).toBe(true);
+  await expect(reason).toHaveCount(0);
+});
+
 test("a new shape stands on the chosen part, and beside the scene when none is chosen", async ({ playground, page }) => {
   await playground.work(TABLE, "table");
   const add = async (name: string) => {

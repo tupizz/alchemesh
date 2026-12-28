@@ -9,6 +9,8 @@ interface Events {
   clicked: (x: number, y: number, adds: boolean) => void;
   /** The left button or one finger starts to drag from here. Returns true when that is not for the camera. */
   dragged: (x: number, y: number, pointer: number) => boolean;
+  /** The last button or finger is up. */
+  released: () => void;
 }
 
 /**
@@ -71,6 +73,7 @@ export function navigate(element: HTMLElement, camera: TurntableCamera, events: 
     if (!pointers.delete(event.pointerId)) return;
     spread = 0;
     if (event.type === "pointerup" && button === 0 && travelled < CLICK_PX) events.clicked(event.clientX, event.clientY, event.shiftKey || event.ctrlKey || event.metaKey);
+    if (!pointers.size) events.released();
   };
 
   const wheel = (event: WheelEvent) => {

@@ -72,6 +72,8 @@ export interface ViewerEvents {
   dropped: (motion: Motion | null) => void;
   /** The person drags the selection. Returns true when it cannot move, after saying why. */
   refuses: () => boolean;
+  /** The hand left the view, whatever it did there. */
+  released: () => void;
   /** The target of a joint is in the hand. `at` is `null` when the joint cannot get there. */
   aiming: (joint: string, at: Vec3 | null, words: string) => void;
   /** The person let go of the target of a joint in another place. */
@@ -287,6 +289,7 @@ export class Viewer {
         events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
       },
       dragged: (x, y, pointer) => this.#takeSelection(x, y, pointer),
+      released: () => this.#events.released(),
     });
     const observer = new ResizeObserver(() => this.#resize());
     observer.observe(container);
