@@ -30,4 +30,4 @@ jobs:
       - working-directory: apps/playground
         run: |
           npx playwright install --with-deps --no-shell chromium
-          npx playwright test --project page about.spec.ts -g "a machine goes on after a number changed" --repeat-each 25 --trace off
+          npx playwright test about.spec.ts --project page -g "a machine goes on after a number changed" --repeat-each 25 --trace off
