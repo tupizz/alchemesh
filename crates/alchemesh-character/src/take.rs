@@ -3,12 +3,16 @@
 use crate::bind::{Binding, Bound};
 use crate::contact::{Motion, Part, Ready};
 use crate::model::{Channel, Clip, Model, Pose, Way, What};
-use crate::place::{between, Turn};
+use crate::place::{between, Place, Turn};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The keys that a solved bone gets for each second.
 const RATE: f64 = 30.0;
+/// It gets more where a hand or a foot would leave its place by more than this between two of them.
+const SLIP: f64 = 2.5e-4;
+/// But none closer than this, for a hold that jumps.
+const SHORTEST: f64 = 1.0 / 960.0;
 /// The moments of each second in which a saved file is measured: eight for each key.
 const LOOKS: f64 = 240.0;
 /// A tenth of a millimetre for a character in metres. Less than that is not a miss.
@@ -389,23 +393,54 @@ impl Version {
         let mut wanted: Vec<(usize, What)> = turns.chain(carried.iter().map(|carried| (carried.node, What::At))).collect();
         wanted.sort_unstable_by_key(|(node, what)| (*node, *what == What::Turn));
         wanted.dedup();
-        let mut keys = vec![Vec::with_capacity(4 * times.len()); wanted.len()];
-        let mut worst: Vec<Option<Missed>> = vec![None; ready.len()];
-        for time in &times {
-            let mut pose = model.pose_of(&model.clips[clip].channels, *time);
-            carried.iter().for_each(|carried| carried.apply(model, &mut pose, *time, moved));
-            for (contact, worst) in ready.iter().zip(&mut worst) {
-                let missing = contact.solve(model, &mut pose, *time)?;
-                if missing > worst.as_ref().map_or(CLOSE, |worst| worst.missing) {
-                    *worst = Some(Missed { clip: name.into(), contact: contact.contact.name.clone(), time: *time, missing });
+        let solve = |time: f64| -> Result<(Vec<Place>, Vec<f64>), Problem> {
+            let mut pose = model.pose_of(&model.clips[clip].channels, time);
+            carried.iter().for_each(|carried| carried.apply(model, &mut pose, time, moved));
+            let missing = ready.iter().map(|contact| contact.solve(model, &mut pose, time)).collect::<Result<_, _>>()?;
+            Ok((wanted.iter().map(|(node, _)| pose.nodes[*node]).collect(), missing))
+        };
+        // Halfway between two keys, where a player has each bone on its own way from one to the other.
+        let slips = |time: f64, before: &[Place], after: &[Place]| {
+            let mut pose = model.pose_of(&model.clips[clip].channels, time);
+            for ((node, what), (a, b)) in wanted.iter().zip(before.iter().zip(after)) {
+                match what {
+                    What::At => pose.nodes[*node].at = std::array::from_fn(|k| (a.at[k] + b.at[k]) / 2.0),
+                    _ => pose.nodes[*node].turn = between(a.turn, b.turn, 0.5),
                 }
             }
-            for ((node, what), keys) in wanted.iter().zip(&mut keys) {
+            ready.iter().any(|contact| contact.slip(model, &pose, time).is_some_and(|slip| slip > SLIP))
+        };
+        let mut solved = times.iter().map(|time| Ok((*time, solve(*time)?))).collect::<Result<Vec<_>, Problem>>()?;
+        let mut at = 0;
+        while at + 1 < solved.len() {
+            let (from, (before, short)) = &solved[at];
+            let (to, (after, short_after)) = &solved[at + 1];
+            let middle = (from + to) / 2.0;
+            // One that does not get there at a key slips anyway, and is refused below.
+            let there = short.iter().chain(short_after).all(|missing| *missing <= CLOSE);
+            if there && to - from > SHORTEST && slips(middle, before, after) {
+                let new = solve(middle)?;
+                solved.insert(at + 1, (middle, new));
+            } else {
+                at += 1;
+            }
+        }
+
+        let times: Vec<f64> = solved.iter().map(|(time, _)| *time).collect();
+        let mut keys = vec![Vec::with_capacity(4 * times.len()); wanted.len()];
+        let mut worst: Vec<Option<Missed>> = vec![None; ready.len()];
+        for (time, (places, short)) in &solved {
+            for ((contact, missing), worst) in ready.iter().zip(short).zip(&mut worst) {
+                if *missing > worst.as_ref().map_or(CLOSE, |worst| worst.missing) {
+                    *worst = Some(Missed { clip: name.into(), contact: contact.contact.name.clone(), time: *time, missing: *missing });
+                }
+            }
+            for (((_, what), place), keys) in wanted.iter().zip(places).zip(&mut keys) {
                 if *what == What::At {
-                    keys.extend(pose.nodes[*node].at);
+                    keys.extend(place.at);
                     continue;
                 }
-                let mut turn = pose.nodes[*node].turn;
+                let mut turn = place.turn;
                 // A player goes the short way on its own, but not every one does.
                 if keys.last_chunk::<4>().is_some_and(|last| last.iter().zip(turn).map(|(a, b)| a * b).sum::<f64>() < 0.0) {
                     turn = turn.map(|v: f64| -v);

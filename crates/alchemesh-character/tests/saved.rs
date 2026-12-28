@@ -63,6 +63,28 @@ fn the_slip_is_measured_in_the_file_itself() {
     assert!((loose[0].time - 1.0).abs() < 1e-9, "{loose:?}");
 }
 
+/// The door opens by 30 degrees in a tenth of a second. Three keys on the way are too few for a knob that
+/// goes around the hinge, because a player goes straight from one turn of each bone to the next.
+#[test]
+fn a_fast_hold_gets_the_keys_that_it_needs_and_a_slow_one_no_more() {
+    let keys = |take: &Take| {
+        let json = Model::open(&take.save_glb()).expect("opens").json().clone();
+        let sampler = json["animations"][2]["channels"].as_array().and_then(|all| all.last()?["sampler"].as_u64()).expect("a sampler");
+        let input = json["animations"][2]["samplers"][sampler as usize]["input"].as_u64().expect("times");
+        json["accessors"][input as usize]["count"].as_u64().expect("a count")
+    };
+    let mut take = Take::open(arm(|_| ()), holding()).expect("the arm opens");
+    let slow = keys(&take);
+    take.edit(Edit::Stretch { clip: "open".into(), from: 1.0, to: 2.0, seconds: 0.1 }).expect("a faster door");
+
+    let slips = take.slips(&take.save_glb()).expect("it measures");
+
+    assert!(slips[0].missing < 0.0005, "{slips:?}");
+    // The clip is 3.1 s long now. Sixteen times the keys everywhere would be 1488.
+    let fast = keys(&take);
+    assert!(fast < slow + 60, "{fast} keys, and {slow} before");
+}
+
 /// With a shoulder twice as large, everything in the hand is too: the ball is 2 from the wrist and not 1.
 #[test]
 fn a_foot_rolls_over_its_ball_in_a_scaled_skeleton_too() {

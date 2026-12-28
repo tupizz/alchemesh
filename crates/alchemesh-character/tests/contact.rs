@@ -172,7 +172,7 @@ fn a_knob_out_of_reach_is_refused_and_the_last_good_version_stays() {
     let refused = take.edit(up(9.2)).expect_err("a knob that nobody reaches");
 
     // The knob is then 11 high. At second 2 the door has turned it to (2 + 2 cos 30 + 4 sin 30, 11,
-    // -4 - 2 sin 30 + 4 cos 30), which is 12.457 from the shoulder, and the arm is 7.
+    // -4 - 2 sin 30 + 4 cos 30), which is 12.499 from the shoulder, and the arm is 7.
     let Problem::OutOfReach(places) = &refused else { panic!("{refused:?}") };
     let [found] = &places[..] else { panic!("one contact, and not {places:?}") };
     assert_eq!((&*found.contact, &*found.clip), ("hand on the knob", "open"));
