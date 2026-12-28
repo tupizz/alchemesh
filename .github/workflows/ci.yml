@@ -161,6 +161,12 @@ jobs:
       - name: Check tracked files for hardcoded local paths
         if: always()
         run: python3 scripts/check_local_paths.py
+      - name: Check that no file has the marks of a merge conflict
+        if: always()
+        run: |
+          # git grep answers 1 when it finds nothing, and more than that when it could not look.
+          git grep -nIE '^(<{7}|>{7}|[|]{7})( |$)' && status=0 || status=$?
+          [ "$status" = 1 ]
 
   docker-image:
     name: Docker image
