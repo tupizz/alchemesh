@@ -111,3 +111,47 @@ fn a_material_in_json_keeps_its_rules_too() {
         assert_eq!(&serde_json::from_str::<alchemesh_core::Material>(&text).unwrap(), material);
     }
 }
+
+#[test]
+fn the_numbers_of_a_material_come_out_as_somebody_wrote_them() {
+    // The engine keeps them with 32 bits, and JSON has 64: 0.3 must not come out as 0.30000001192092896.
+    for hundredths in 1..100 {
+        let [number, strength, index] = [0, 100, 200].map(|more| f64::from(hundredths + more) / 100.0);
+        let written = json!({
+            "alphaMode": "MASK",
+            "alphaCutoff": number,
+            "emissiveFactor": [number, number, number],
+            "pbrMetallicRoughness": {"baseColorFactor": [number, number, number, number], "metallicFactor": number, "roughnessFactor": number},
+            "extensions": {
+                "KHR_materials_emissive_strength": {"emissiveStrength": strength},
+                "KHR_materials_transmission": {"transmissionFactor": number},
+                "KHR_materials_ior": {"ior": index},
+            },
+        });
+        let mut scene = Scene::new();
+        scene.insert_asset("in.glb", file(|_, material| *material = written.clone()));
+        eval_script(&mut scene, Dialect::Pipe, "load_scene(\"in.glb\")\n").expect("a scene");
+        let glb = scene.export_scene_glb_bytes(true).expect("a GLB");
+        for material in parts_of(&glb).0["materials"].as_array().expect("materials") {
+            let mut material = material.clone();
+            material.as_object_mut().expect("a material").remove("name");
+            assert_eq!(material, written);
+        }
+    }
+}
+
+#[test]
+fn the_numbers_of_a_material_of_a_script_come_out_as_they_are_in_it() {
+    let mut scene = Scene::new();
+    let script = "p = box(1, 1, 1) | mat(\"m\", color=(1, 1, 1, 0.35), metallic=0.1, roughness=0.35, transmission=0.9, ior=1.33, emissive=(1, 1, 1), emissive_strength=2.7)\n";
+    eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    for glb in [scene.export_scene_glb_bytes(true), scene.export_part_glb_bytes(Some("p"))] {
+        let glb = glb.expect("a GLB");
+        let (doc, _) = parts_of(&glb);
+        let material = &doc["materials"][0];
+        assert_eq!(material["pbrMetallicRoughness"], json!({"baseColorFactor": [1.0, 1.0, 1.0, 0.35], "metallicFactor": 0.1, "roughnessFactor": 0.35}));
+        assert_eq!(material["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"], json!(2.7));
+        assert_eq!(material["extensions"]["KHR_materials_transmission"]["transmissionFactor"], json!(0.9));
+        assert_eq!(material["extensions"]["KHR_materials_ior"]["ior"], json!(1.33));
+    }
+}
