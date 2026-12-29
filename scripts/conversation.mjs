@@ -51,8 +51,8 @@ const line = (text, most = 110) => {
   return flat.length > most ? `${flat.slice(0, most - 1)}…` : flat;
 };
 const steps = (request) => request.blocks.filter((block) => "tool" in block);
-const readTokens = ({ input_tokens = 0, cache_creation_input_tokens: made, cache_readTokensinput_tokens: kept }) => input_tokens + (made ?? 0) + (kept ?? 0);
-const tokens = ({ usage }) => (usage ? `${short(readTokens(usage))} in (${short(usage.cache_readTokensinput_tokens ?? 0)} cached), ${short(usage.output_tokens)} out` : "no tokens known");
+const readTokens = ({ input_tokens = 0, cache_creation_input_tokens: made, cache_read_input_tokens: kept }) => input_tokens + (made ?? 0) + (kept ?? 0);
+const tokens = ({ usage }) => (usage ? `${short(readTokens(usage))} in (${short(usage.cache_read_input_tokens ?? 0)} cached), ${short(usage.output_tokens)} out` : "no tokens known");
 
 /** Where the time of a message went. */
 function phases({ requests, ms }) {
