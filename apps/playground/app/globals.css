@@ -891,7 +891,7 @@ h2 {
 
 /* The keys of the script over time. The rows have the colours that Blender gives them. */
 .dope {
-  --names: 172px;
+  --names: 208px;
   position: relative;
   grid-area: view;
   container: sheet / inline-size;
@@ -1097,8 +1097,9 @@ h2 {
   margin: 0 6px 0 26px;
 }
 
+/* The name stays whole for as long as the numbers beside it can give way. */
 .tracks .name {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   height: 100%;
   overflow: hidden;
@@ -1116,10 +1117,13 @@ h2 {
 }
 
 .tracks [data-value] {
-  flex: none;
-  max-width: 50%;
+  flex: 0 1000 auto;
+  min-width: 36px;
   margin-left: 6px;
   overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-quiet);
   font-variant-numeric: tabular-nums;
 }
@@ -3746,8 +3750,13 @@ kbd {
     margin-left: 12px;
   }
 
+  /* Only a screen reader has room for the numbers here. */
   .tracks [data-value] {
-    display: none;
+    position: absolute;
+    width: 1px;
+    min-width: 0;
+    margin: 0;
+    clip-path: inset(50%);
   }
 }
 
