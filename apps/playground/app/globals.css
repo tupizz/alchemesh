@@ -1959,10 +1959,11 @@ summary.line::-webkit-details-marker {
   outline-offset: -1px;
 }
 
+/* In a low window it is smaller, so that the words above it stay in sight too. */
 .result {
   position: relative;
   width: 100%;
-  max-width: 300px;
+  max-width: min(300px, 33vh);
 }
 
 /* Each has its height before it is there: a conversation that grows later looks as if the person had scrolled up. */
