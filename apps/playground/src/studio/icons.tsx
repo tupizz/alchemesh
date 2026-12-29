@@ -193,3 +193,41 @@ export const Camera = () => (
     <path d="m10.25 7 4-2.25v6.5l-4-2.25" />
   </Icon>
 );
+/** The keys of a motion, one under the other. */
+export const Keyframes = () => (
+  <Icon>
+    <path d="m5 1.75 2.75 2.75L5 7.25 2.25 4.5ZM11 8.75l2.75 2.75L11 14.25 8.25 11.5ZM10 4.5h4M2 11.5h4" />
+  </Icon>
+);
+export const AddKey = () => (
+  <Icon>
+    <path d="M6.5 3.5 11 8l-4.5 4.5L2 8ZM12.5 1.75v4M10.5 3.75h4" />
+  </Icon>
+);
+export const DropKey = () => (
+  <Icon>
+    <path d="M6.5 3.5 11 8l-4.5 4.5L2 8ZM10.5 3.75h4" />
+  </Icon>
+);
+export const ToStart = () => (
+  <Icon fill="currentColor">
+    <path d="M12 4 6 8l6 4Z" />
+    <path d="M3.5 3.75v8.5" />
+  </Icon>
+);
+export const ToEnd = () => (
+  <Icon fill="currentColor">
+    <path d="m4 4 6 4-6 4Z" />
+    <path d="M12.5 3.75v8.5" />
+  </Icon>
+);
+export const PreviousKey = () => (
+  <Icon fill="currentColor" strokeWidth="1">
+    <path d="M7.5 4 1.75 8l5.75 4ZM12 5.5 14.5 8 12 10.5 9.5 8Z" />
+  </Icon>
+);
+export const NextKey = () => (
+  <Icon fill="currentColor" strokeWidth="1">
+    <path d="m8.5 4 5.75 4-5.75 4ZM4 5.5 6.5 8 4 10.5 1.5 8Z" />
+  </Icon>
+);

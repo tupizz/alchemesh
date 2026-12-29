@@ -118,7 +118,7 @@ export class Playground {
   }
 
   async middle(): Promise<{ x: number; y: number; height: number }> {
-    const { x, y, width, height } = (await this.page.locator("canvas").boundingBox())!;
+    const { x, y, width, height } = (await this.page.locator(".viewport canvas").boundingBox())!;
     return { x: x + width / 2, y: y + height / 2, height };
   }
 

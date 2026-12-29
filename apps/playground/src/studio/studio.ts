@@ -26,6 +26,7 @@ import type { Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { coatOf, materialOf } from "../language/coat.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
+import { hasKeys } from "../language/keys.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { heightOf, isPerson, straight } from "../language/shape.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
@@ -44,6 +45,7 @@ import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
+import { type Desk, KeyHand } from "./key-hand.ts";
 import { COPIES, EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
@@ -156,6 +158,8 @@ const saidOf = (result: RunResult | null): readonly string[] => (!result ? [] : 
 
 export class Studio {
   readonly document: ScriptDocument;
+  /** The hand of the sheet with the keys. */
+  readonly keys: KeyHand;
   /** The materials of each geometry on the screen, by its id. */
   materials = new Map<string, Material[]>();
   #state: State = INITIAL;
@@ -276,9 +280,13 @@ export class Studio {
     this.#connection = before ? before.#connection : keptConnection();
     this.#hasTrial = before ? before.#hasTrial : true;
     this.#operations = describe(rows, "");
+    this.keys = new KeyHand(this.#desk());
     this.document = new ScriptDocument(invited ? "" : script, {
       typed: (isAll) => this.#editedByHand(isAll, true),
-      restored: (isAll) => this.#editedByHand(isAll, false),
+      restored: (isAll) => {
+        this.#editedByHand(isAll, false);
+        this.keys.hear(this.document.text);
+      },
       cursor: (at) => this.#selectAt(at),
       undoes: () => this.takeBackUnwritten(),
       changed: (changes) => {
@@ -335,7 +343,10 @@ export class Studio {
         this.#together?.show({ pose: this.#viewer?.pose ?? null });
       },
       pointed: (pointer) => this.#together?.show({ pointer }),
-      ticked,
+      ticked: (second) => {
+        ticked(second);
+        this.keys.ticked?.(second);
+      },
       steered: () => {
         if (this.#together?.following) this.#together.follow(null);
         // Whoever moves the camera wants to see what it sees.
@@ -1485,6 +1496,10 @@ export class Studio {
    */
   takeBackUnwritten(): boolean {
     if (this.#state.busy) return false;
+    if (this.keys.state.by !== null) {
+      this.keys.letGo(false);
+      return true;
+    }
     if (this.#viewer?.key("Escape", false)) return true;
     if (!this.#hasUnwritten) return false;
     const aim = this.#aims.at(-1);
@@ -1503,6 +1518,8 @@ export class Studio {
   }
 
   cancelChange(): void {
+    this.keys.forget();
+    this.#viewer?.holdInstant(null);
     this.#noteUnwritten(false);
     this.#pulling = null;
     if (this.#state.piece?.pulled) this.#set({ piece: { ...this.#state.piece, pulled: 0 } });
@@ -2562,6 +2579,65 @@ export class Studio {
     if (this.#state.time?.isPlaying) this.playMotion(false);
   }
 
+  /** Opens the sheet with the keys of the script, or closes it. */
+  showSheet(isOpen = !this.#state.showsSheet): void {
+    this.keys.open(isOpen);
+    this.#set({ showsSheet: isOpen });
+  }
+
+  /** What the hand of that sheet does to the page. */
+  #desk(): Desk {
+    const studio = this;
+    /** This time that the hand has something. An answer for one that let go comes too late. */
+    let hand = { needsWhole: false };
+    return {
+      get settled() {
+        return studio.document.settled;
+      },
+      get time() {
+        return studio.#viewer?.time ?? null;
+      },
+      closed: () => closed(this.#state) ?? (this.#state.video ? "Close the video first" : null),
+      show: (script) => {
+        const { time } = this.#viewer ?? {};
+        const mine = hand;
+        this.document.preview(script);
+        this.#noteHistory();
+        if (!time || mine.needsWhole || this.#drawn === null) return void this.#run(script);
+        this.#engine.instant(script, time.second, this.#drawn).then(
+          (instant) => instant && mine === hand && !this.#disposed && this.#viewer?.holdInstant(instant),
+          // Such as another colour at the start. The whole scene has all that a script can say.
+          () => {
+            if (mine !== hand || this.#disposed) return;
+            mine.needsWhole = true;
+            void this.#run(this.document.text);
+          },
+        );
+      },
+      restore: () => {
+        hand = { needsWhole: false };
+        this.#viewer?.holdInstant(null);
+        this.document.restore();
+        this.#noteHistory();
+        // The scene in the view can be one that the hand made, or someone else changed it.
+        if (!this.#isCurrent) void this.#run(this.document.text, false);
+      },
+      write: async (script) => {
+        hand = { needsWhole: false };
+        this.#viewer?.follow("nothing");
+        await this.#write(script, this.#state.selection, false);
+      },
+      play: (isPlaying) => this.playMotion(isPlaying),
+      goTo: (second) => this.goToSecond(second),
+      say: (gesture) => this.#set({ gesture }),
+      refuse: (stuck) => {
+        clearTimeout(this.#unstuck);
+        this.#set({ stuck });
+        this.#unstuck = window.setTimeout(() => this.#set({ stuck: null }), STUCK_MS);
+      },
+    };
+  }
+
   #noteTime(): void {
     const { length, isPlaying } = this.#viewer?.time ?? { length: 0, isPlaying: false };
     const { time } = this.#state;
@@ -2598,7 +2674,8 @@ export class Studio {
     this.#hold(scene.rig, script === this.#ahead);
     this.#viewer?.show(scene.parts, scene.geometries, scene.images, scene.unit, hand, scene.moving && new Movement(scene.moving), scene.lights);
     this.#noteTime();
-    this.#set({ hasCamera: hasCamera(script) });
+    this.#set({ hasCamera: hasCamera(script), hasKeys: hasKeys(script) });
+    if (script === this.document.text || script === this.document.settled) this.keys.hear(script);
     if (!this.#state.hasCamera) this.lookThroughCamera(false);
     if (this.#state.video || this.#state.isThroughCamera) void this.#findCameras();
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
