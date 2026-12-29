@@ -38,7 +38,7 @@ test("a script that makes other parts, or does not run, is no trial of a colour"
 
 test("a material that no scene has any more is given back", () => {
   const materials = new Materials(() => {});
-  const tone = (i: number): Material => ({ name: "paint", color: [i / 100, 0, 0], opacity: 1, metallic: 0, roughness: 0.5, emissive: [0, 0, 0], transmission: 0, doubleSided: false, image: null, glow: null });
+  const tone = (i: number): Material => ({ name: "paint", color: [i / 100, 0, 0], opacity: 1, metallic: 0, roughness: 0.5, emissive: [0, 0, 0], transmission: 0, ior: 1.5, doubleSided: false, image: null, glow: null });
   const given = new Set<number>();
   for (let i = 0; i < 30; i++) {
     const material = materials.get(tone(i), "material", false);

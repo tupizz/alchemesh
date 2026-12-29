@@ -152,6 +152,22 @@ for (const { name, shape, look, shading, camera, size } of VIEWS)
     if (shading === "Solid") for (const x of [0.02, 0.98]) for (let y = 0.02; y < 1; y += 0.01) expect(Math.abs(frame.colour(x, y, 1)[1] - 59)).toBeLessThan(4);
   });
 
+test("a ball of glass turns what is behind it around in the video too", async ({ playground, page }) => {
+  const script = `units("m")
+t = animate(0, 1, seconds=0.5)
+left = box(5, 0.1, 5, at=(-2.5, 4, 0)) | color(0.9, 0, 0)
+right = box(5, 0.1, 5, at=(2.5, 4, 0)) | color(0, 0.1, 0.9)
+ball = sphere(1, segs=96) | mat("glass", color=(1, 1, 1), transmission=1, roughness=0)
+dot = box(0.1, 0.1, 0.1, at=(t, 0, 3))
+camera(eye=(0, -20, 0), target=(0, 0, 0), fov=30)`;
+  await open(playground, page, script, ["ball", "dot", "left", "right"]);
+  await panel(page).getByRole("combobox", { name: "Camera" }).selectOption("camera_0");
+  const [frame] = await (await save(page)).frames([6]);
+  // The ball is a tenth of the width.
+  expect([0.4, 0.482, 0.518, 0.6].map((x) => isBlue(...frame.colour(x, 0.5)))).toEqual([false, true, false, true]);
+  expect([0.4, 0.482, 0.518, 0.6].map((x) => isRed(...frame.colour(x, 0.5)))).toEqual([true, false, true, false]);
+});
+
 test("someone who looks through the camera of the script sees the picture of the video", async ({ playground, page }) => {
   await playground.replaceScript(scene(0.5).replace(`eye=(5, ${-EYE}, 2)`, `eye=(5 + 4 * t, ${-EYE}, 2 + 3 * t)`));
   await expect(playground.partNames).toHaveText(PARTS);
