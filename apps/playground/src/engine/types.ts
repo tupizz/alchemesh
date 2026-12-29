@@ -36,6 +36,8 @@ export interface Material {
   roughness: number;
   emissive: Vec3;
   transmission: number;
+  /** How much glass bends the light. */
+  ior: number;
   doubleSided: boolean;
   /** It multiplies `color`. */
   image: MaterialImage | null;
