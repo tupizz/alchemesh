@@ -714,6 +714,11 @@ h2 {
   font-weight: 600;
 }
 
+.stats strong {
+  margin-right: 10px;
+  font-weight: 600;
+}
+
 .stats span {
   margin-left: 10px;
   color: #c4c4c4;

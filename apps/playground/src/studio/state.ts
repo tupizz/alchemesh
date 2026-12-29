@@ -99,6 +99,8 @@ export interface State {
   /** False until the first scene is on the screen. */
   ready: boolean;
   parts: Part[];
+  /** They are from before a change that arrives, or that did not run, and the script on the page is another one. */
+  isEarlier: boolean;
   /** What the parts are made of while a colour for them is in the hand, by name. */
   dyed: ReadonlyMap<string, Material[]>;
   unit: string;
@@ -243,6 +245,7 @@ export const INITIAL: State = {
   ready: false,
   opening: null,
   parts: [],
+  isEarlier: false,
   dyed: new Map(),
   unit: "m",
   warnings: [],

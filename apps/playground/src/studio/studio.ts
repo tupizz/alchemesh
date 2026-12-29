@@ -2782,7 +2782,10 @@ export class Studio {
       selected: () => this.#state.selection,
       reference: () => this.#engine.reference(),
       writing: (script) => {
-        if (!this.#arriving) this.#viewer?.follow("scene");
+        if (!this.#arriving) {
+          this.#viewer?.follow("scene");
+          this.#noteEarlier();
+        }
         this.#arriving = "script";
         this.#built?.begins("script");
         document().preview(script, true);
@@ -2816,7 +2819,7 @@ export class Studio {
         if (lines !== null) built?.leaves(text);
         // A page that goes away stops the answer too, and never gets this far. It comes back to the scene from before.
         const played = this.#played;
-        this.#ending = this.#run(text).then((result) => {
+        this.#ending = this.#run(text, true, true, false).then((result) => {
           const isEmpty = result?.ok && !result.parts.length;
           if (lines !== null && result && (isEmpty || (!result.ok && !result.trouble && !this.#isWaiting))) built?.failed(text);
           if (!this.#disposed) this.#keep(played);
@@ -2864,6 +2867,8 @@ export class Studio {
     void this.#engine.run(script, { isNew, isPiece: true }).then((result) => {
       if (!result || this.#disposed) return;
       if (!result.ok) return this.#set({ trouble: result.trouble ?? null });
+      // Numbers and functions come first, and make nothing to look at. The scene of before is worth more until then.
+      if (!result.parts.length && this.#state.parts.length) return this.#noteEarlier();
       this.#show(result, script);
       void this.#mix();
       performance.measure("alchemesh:line-to-scene", { start });
@@ -2875,7 +2880,13 @@ export class Studio {
     void this.#run(this.document.text, false, !this.#isLinked);
   }
 
-  async #run(script: string, isNew = true, isLimited = isNew): Promise<RunResult | null> {
+  /** The scene in the view is not the one of the script that arrives. */
+  #noteEarlier(): void {
+    if (this.#state.parts.length && !this.#state.isEarlier) this.#set({ isEarlier: true });
+  }
+
+  /** `isWhole` says that a scene without parts is what the script is meant to give, and not a text that broke off. */
+  async #run(script: string, isNew = true, isLimited = isNew, isWhole = true): Promise<RunResult | null> {
     this.#lastLive = "";
     clearTimeout(this.#typing);
     this.#typing = 0;
@@ -2891,7 +2902,7 @@ export class Studio {
     this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
     // Only when it begins, so that a person who moves the camera in the meantime keeps it.
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
-    if (result.ok) {
+    if (result.ok && (isWhole || result.parts.length)) {
       this.#show(result, script);
       this.#lookAsSeen(result.parts.map(({ name }) => name));
       this.#isAnother = false;
@@ -2903,6 +2914,7 @@ export class Studio {
     }
     const trouble = result.ok ? null : (result.trouble ?? null);
     const error = result.ok || trouble ? null : result;
+    if (!result.ok && (this.#state.busy || this.#together?.someoneBuilds)) this.#noteEarlier();
     if (error) this.#lateError = window.setTimeout(() => this.#blame(error), this.#state.busy ? 0 : ERROR_MS);
     else this.#blame(null);
     this.#set({ trouble });
@@ -3034,7 +3046,7 @@ export class Studio {
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
     const { selection } = this.#state;
-    this.#set({ ready: true, trouble: null, parts: scene.parts, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
+    this.#set({ ready: true, trouble: null, parts: scene.parts, isEarlier: false, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
     this.#paintLater();
     if (!selection.length) return;
     const names = new Set(scene.parts.map(({ name }) => name));
