@@ -128,7 +128,7 @@ fn there(shapes: &[Shape], spots: &[Spot]) -> Vec<Vec<usize>> {
 }
 
 /// More pairs of outlines that lie over each other than this take longer than a person waits.
-const MAX_OVER: usize = 100_000_000;
+const MAX_OVER: u64 = 100_000_000;
 
 /// What these outlines cover when each one inside another one is its hole, and those that cross count once.
 /// With it comes whether some cross, or are the same: then an area is in two of them, and neither is inside the other.
@@ -143,7 +143,7 @@ pub fn nest(outlines: &[Vec<Pt2>]) -> Result<(Flat, bool), String> {
         let mut over = there(shapes, spots);
         let (mut pairs, mut whole, mut areas) = (0, 0.0, vec![0.0; count]);
         for (spot, over) in spots.iter().zip(&over) {
-            pairs += over.len() * over.len();
+            pairs += over.len() as u64 * over.len() as u64;
             whole += if over.is_empty() { 0.0 } else { spot.area };
             for &one in over {
                 areas[one] += spot.area;

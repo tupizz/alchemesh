@@ -372,8 +372,8 @@ impl<'a> Cutter<'a> {
     fn join(&self, parts: &[(Outlines, bool)], shows: &dyn Fn(f64, &[usize]) -> bool) -> Result<Outlines, u16> {
         let parts: Vec<Cover> = parts.iter().map(|(outlines, even_odd)| (&outlines[..], *even_odd)).collect();
         let sides: usize = parts.iter().map(|(outlines, _)| corners_of(outlines)).sum();
-        // More of them take longer each.
-        self.spend(sides.saturating_add(sides.saturating_mul(sides) / 20_000))?;
+        // More of them take longer each. In the WebAssembly module a usize is too small for the square.
+        self.spend(sides.saturating_add((sides as u64 * sides as u64 / 20_000) as usize))?;
         Ok(flat_where(&parts, shows).map_err(|_| self.give_up())?.outlines())
     }
 
