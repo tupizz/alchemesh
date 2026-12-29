@@ -7,6 +7,7 @@ use alchemesh_core::math::Vec3;
 use alchemesh_core::mesh::PolyMesh;
 use alchemesh_core::ops::{decimate_mesh, mirror_mesh, op_vcolor, VColorParams};
 use alchemesh_core::primitives::{make_box, make_sphere};
+use alchemesh_core::remesh::bisect_mesh;
 use alchemesh_core::selector::FaceSelector;
 use alchemesh_core::{MeshInvariants, Scene};
 
@@ -331,6 +332,51 @@ fn mirror_of_overlapping_halves_keeps_vertex_colors() {
     let (colored, plain) = check_gradient(&res, at, "-", 1e-4);
     assert!(colored > 0 && plain == 0);
     assert!(res.aabb().min.x < -1.5, "the reflected half is there");
+}
+
+#[test]
+fn bisect_keeps_vertex_colors_and_mixes_them_where_it_cuts() {
+    let at = Vec3::new(0.0, 0.0, 0.0);
+    let painted = painted_sphere(at);
+    // Flat, upright and slanted. The last one is far from the middle, so it cuts many short edges.
+    for (normal, offset) in [(Vec3::Z, 0.13), (Vec3::X, -0.2), (Vec3::new(1.0, 2.0, 3.0), 0.7)] {
+        for clear_inner in [false, true] {
+            let res = bisect_mesh(&painted, normal, offset, clear_inner, 3).expect("bisect");
+            assert!(res.faces.iter().any(|f| f.has_tag("bisect_cap")));
+            // The points of the cap are the ones of the cut, so it has their colors.
+            let (colored, plain) = check_gradient(&res, at, "-", 1e-6);
+            assert!(colored == res.faces.len() && plain == 0, "{normal:?} {offset} {clear_inner}");
+        }
+    }
+}
+
+#[test]
+fn bisect_keeps_the_colors_of_each_face_where_two_meet() {
+    // Red above, blue below and nothing on the sides, on a plate that is much thinner than its faces are wide.
+    let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+    let mut plate = make_box(2.0, 2.0, 0.001, 1);
+    let color_of = |z: f64| if z > 0.9 { Some(red) } else if z < -0.9 { Some(blue) } else { None };
+    for fi in 0..plate.faces.len() {
+        plate.faces[fi].colors = color_of(plate.face_normal(fi).z).map_or(Vec::new(), |c| vec![c; 4]);
+    }
+    let res = bisect_mesh(&plate, Vec3::new(3.0, 1.0, 0.0), 0.2, false, 3).expect("bisect");
+    for (fi, f) in res.faces.iter().enumerate().filter(|(_, f)| !f.has_tag("bisect_cap")) {
+        let want = color_of(res.face_normal(fi).z).map_or(Vec::new(), |c| vec![c; f.verts.len()]);
+        assert_eq!(f.colors, want, "face {fi} looks to {:?}", res.face_normal(fi));
+    }
+}
+
+#[test]
+fn bisect_keeps_the_colors_of_an_open_surface() {
+    let at = Vec3::new(0.0, 0.0, 0.0);
+    let mut open = painted_sphere(at);
+    // Without the faces around one pole the surface is open there, and the cut stays open too.
+    let keep: Vec<bool> = (0..open.faces.len()).map(|fi| open.face_centroid(fi).z > -0.9).collect();
+    let mut kept = keep.iter();
+    open.faces.retain(|_| *kept.next().expect("one for each face"));
+    let res = bisect_mesh(&open, Vec3::Z, 0.4, false, 3).expect("bisect");
+    let (colored, plain) = check_gradient(&res, at, "-", 1e-6);
+    assert!(colored > 0 && plain == 0);
 }
 
 #[test]
