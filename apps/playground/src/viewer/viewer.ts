@@ -586,8 +586,8 @@ export class Viewer {
   holdInstant(instant: Instant | null): void {
     this.#movement?.hold(instant);
     this.#filmed?.stage?.goTo(this.#player.second, true);
-    this.#showMoment();
-    this.#draw();
+    // Only the picture of the video has the camera of the script.
+    if (this.#showMoment() || this.#filmed) this.#draw();
   }
 
   /** The camera of the script as it is at a second, also while a hand changes its keys. */
@@ -1318,22 +1318,25 @@ export class Viewer {
   #pose(targets: ReadonlyMap<string, Vec3> = this.#aimed): boolean {
     const placed = this.#joints?.pose(targets);
     if (!placed) return false;
-    for (const shown of this.#putAll(placed)) {
+    this.#putAll(placed);
+    for (const part of new Set(placed.map(({ part }) => part))) {
+      const shown = this.#shown.get(part);
+      if (!shown) continue;
       // A new part that still arrives would leave the joint.
       shown.arrived = 0;
       place(shown.group, null);
     }
+    this.#shadowIsOld = true;
     this.#draw();
     return true;
   }
 
-  #putAll(placed: Placed[]): Set<Shown> {
+  /** Returns false when all of them are there already. */
+  #putAll(placed: Placed[]): boolean {
     const moved = new Set<Shown>();
     for (const one of placed) {
       const shown = this.#shown.get(one.part);
-      if (!shown) continue;
-      put(shown, one);
-      moved.add(shown);
+      if (shown && put(shown, one)) moved.add(shown);
     }
     for (const shown of moved) {
       shown.isPosed = true;
@@ -1341,22 +1344,24 @@ export class Viewer {
       const solid = solidOf(shown.group);
       if (solid instanceof InstancedMesh) solid.computeBoundingSphere();
     }
+    if (!moved.size) return false;
     this.#shadowIsOld = true;
-    return moved;
+    return true;
   }
 
-  /** Puts everything where it is at the second of now. */
-  #showMoment(): void {
-    if (!this.#movement) return;
+  /** Puts everything where it is at the second of now. Returns false when the scene looks as it did. */
+  #showMoment(): boolean {
+    if (!this.#movement) return false;
     this.#bend();
-    this.#putAll(this.#movement.at(this.#player.second));
+    let isOther = this.#putAll(this.#movement.at(this.#player.second));
     for (const shown of this.#shown.values()) {
       const shape = this.#shapes.get(shown.part.geometry)!;
       if (!shape.skin) continue;
       shown.box = boxOf(shape, shown.places);
-      this.#shadowIsOld = true;
+      this.#shadowIsOld = isOther = true;
     }
     this.#events.ticked(this.#player.second);
+    return isOther;
   }
 
   /** Puts the skin of the people where it is at a second. A photo or a video can have left it at another one. */
