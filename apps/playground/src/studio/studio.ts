@@ -2434,7 +2434,8 @@ export class Studio {
       agent.told(problem.text);
     }
     if (!this.#state.scripted && this.document.settled !== before) await this.#showResult();
-    recorder.end({ how: !error ? "done" : isStopped ? "stopped" : "failed", error, words: problem?.text ?? null });
+    if (nobody) recorder.takeBack();
+    else recorder.end({ how: !error ? "done" : isStopped ? "stopped" : "failed", error, words: problem?.text ?? null });
     if (this.#disposed) return false;
     this.#set({
       busy: false,

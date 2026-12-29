@@ -115,6 +115,11 @@ export class Recorder {
     turn.end = { how, error: error ? failure(error) : null, words };
   }
 
+  /** Takes back the last message, which went to nobody and is asked again once there is somebody. */
+  takeBack(): void {
+    this.turns.pop();
+  }
+
   hear(event: AgentEvent): void {
     const turn = this.turns.at(-1);
     // An answer that was stopped can still say something, and that is about no other turn.
