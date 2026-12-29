@@ -2946,7 +2946,7 @@ fn bevel_general_polyhedron_multi(
         let (out, clamped) = bevel_general_polyhedron(mesh, selected_edges, width, 1, op_id)?;
         return Ok((out, clamped, false));
     }
-    if let Ok((cand, clamped)) =
+    if let Ok((mut cand, clamped)) =
         bevel_general_polyhedron(mesh, selected_edges, width, segments, op_id)
     {
         let inv = MeshInvariants::compute(&cand);
@@ -2954,11 +2954,10 @@ fn bevel_general_polyhedron_multi(
             use alchemesh_geometry::boolean::{
                 check_self_intersections, OverlapCheck, SELF_INTERSECTION_BUDGET,
             };
-            let clean_self = check_self_intersections(&cand, SELF_INTERSECTION_BUDGET)
-                == OverlapCheck::Clear
-                || check_self_intersections(mesh, SELF_INTERSECTION_BUDGET)
-                    == OverlapCheck::Overlap;
-            if clean_self {
+            let is_clear = check_self_intersections(&cand, SELF_INTERSECTION_BUDGET) == OverlapCheck::Clear;
+            if is_clear || check_self_intersections(mesh, SELF_INTERSECTION_BUDGET) == OverlapCheck::Overlap {
+                // The scene makes the same check with the same budget when it keeps the part.
+                cand.add_certificates(is_clear, false);
                 return Ok((cand, clamped, false));
             }
         }
