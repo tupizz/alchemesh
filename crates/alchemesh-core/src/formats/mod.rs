@@ -49,7 +49,7 @@ use xml_formats::{read_amf, read_dae, read_x3d};
 use crate::codecs::{base64_encode, read_zip_entries};
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::invariants::MeshInvariants;
-use crate::limits::{check_file_size, limits, most_unpacked, most_verts, too_many_faces, too_many_verts};
+use crate::limits::{check_file_size, limits, most_unpacked, most_verts, room_for, too_many_faces, too_many_verts};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
 use crate::units::Unit;
@@ -1619,9 +1619,9 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                         matches!(p.name.as_str(), "red" | "r" | "green" | "g" | "blue" | "b")
                     });
                     has_vert_colors = color_present;
-                    raw_verts.reserve(elem.count);
+                    raw_verts.reserve(room_for(elem.count, bytes));
                     if color_present {
-                        vert_colors.reserve(elem.count);
+                        vert_colors.reserve(room_for(elem.count, bytes));
                     }
                     for _ in 0..elem.count {
                         let line = body_lines.next().ok_or("truncated ASCII PLY vertex data")?;
@@ -1674,7 +1674,7 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     let face_has_color = elem.props.iter().any(|p| {
                         matches!(p.name.as_str(), "red" | "r" | "green" | "g" | "blue" | "b")
                     });
-                    raw_faces.reserve(elem.count);
+                    raw_faces.reserve(room_for(elem.count, bytes));
                     for _ in 0..elem.count {
                         let line = body_lines.next().ok_or("truncated ASCII PLY face data")?;
                         let mut toks = words(line);
@@ -1749,9 +1749,9 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                         matches!(p.name.as_str(), "red" | "r" | "green" | "g" | "blue" | "b")
                     });
                     has_vert_colors = color_present;
-                    raw_verts.reserve(elem.count);
+                    raw_verts.reserve(room_for(elem.count, bytes));
                     if color_present {
-                        vert_colors.reserve(elem.count);
+                        vert_colors.reserve(room_for(elem.count, bytes));
                     }
                     for _ in 0..elem.count {
                         let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
@@ -1794,7 +1794,7 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     let face_has_color = elem.props.iter().any(|p| {
                         matches!(p.name.as_str(), "red" | "r" | "green" | "g" | "blue" | "b")
                     });
-                    raw_faces.reserve(elem.count);
+                    raw_faces.reserve(room_for(elem.count, bytes));
                     for _ in 0..elem.count {
                         let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
                         let mut fcol = [1.0f32; 4];

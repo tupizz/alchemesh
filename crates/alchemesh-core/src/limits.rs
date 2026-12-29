@@ -17,8 +17,14 @@ pub const SERVER: Limits = Limits { faces: 200_000, file_bytes: 32 << 20 };
 
 /// All parts of a scene together. It leaves room in the 4 GB of the web module to write a file.
 pub const SCENE_FACES: usize = 8_000_000;
+const SESSION_FACES: usize = 13_000_000;
 
 impl Limits {
+    /// The scene with its checkpoints and the steps that `undo` can take back: 64 steps of a part of 200,000.
+    pub(crate) fn session_faces(&self) -> usize {
+        self.scene_faces().saturating_add(SESSION_FACES - SCENE_FACES)
+    }
+
     /// Two of the largest parts always fit.
     pub fn scene_faces(&self) -> usize {
         SCENE_FACES.max(self.faces.saturating_mul(2))
@@ -62,6 +68,12 @@ pub(crate) fn too_many_faces(format: &str) -> String {
 
 pub(crate) fn too_many_verts(format: &str) -> String {
     format!("{format} exceeds max vertex budget ({}). {ADVICE}", most_verts())
+}
+
+/// How many of the things that a file says it has can really be in it, at three bytes for each. The rest is not worth
+/// any memory: the file ends before them.
+pub(crate) fn room_for(count: usize, file: &[u8]) -> usize {
+    count.min(file.len() / 3 + 1)
 }
 
 pub(crate) fn check_file_size(format: &str, bytes: &[u8]) -> Result<(), String> {

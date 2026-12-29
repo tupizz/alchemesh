@@ -6,7 +6,7 @@ use super::{
 };
 use super::weld::VertexWeld;
 use super::words::words;
-use crate::limits::{check_file_size, limits, most_verts, too_many_faces, too_many_verts};
+use crate::limits::{check_file_size, limits, most_verts, room_for, too_many_faces, too_many_verts};
 use crate::import::GlbImportWarnings;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
@@ -85,9 +85,9 @@ fn read_off(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<PolyMesh, 
         return Err(too_many_faces("OFF"));
     }
 
-    let mut raw_verts = Vec::with_capacity(num_verts);
+    let mut raw_verts = Vec::with_capacity(room_for(num_verts, bytes));
     let mut vert_colors: Vec<Option<[f32; 4]>> =
-        Vec::with_capacity(if has_colors { num_verts } else { 0 });
+        Vec::with_capacity(if has_colors { room_for(num_verts, bytes) } else { 0 });
 
     for _ in 0..num_verts {
         let line = lines.next().ok_or("truncated OFF vertex list")?;
