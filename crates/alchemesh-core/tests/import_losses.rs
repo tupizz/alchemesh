@@ -22,6 +22,8 @@ struct Case {
     additions: &'static [(&'static str, &'static str, &'static str)],
 }
 
+const CUT_SHORT: &str = "outlines from a mistake in them on";
+
 const CASES: &[Case] = &[
     Case {
         ext: "gltf",
@@ -186,6 +188,9 @@ Connections:  {
             ("f 1", "l 1 2\n", "lines and points"),
             ("f 1", "curv 0 1 1 2 3\n", "free-form curves and surfaces"),
             ("f 1", "v 0 0 1 1 0 0\n", "vertex colors"),
+            ("f 1", "lattice 1 2\n", "lattice lines"),
+            // What says how to show the model or how to read its curves is no loss of its own.
+            ("f 1", "# 1\nmtllib a.mtl\ng all\ns off\nvn 0 0 1\nf 1 2 \\\n 3\n", ""),
         ],
     },
     Case {
@@ -207,6 +212,10 @@ property list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2
             ("0\nCIRCLE", "0\nTEXT\n1\nhello\n", "texts and dimensions"),
             ("0\nCIRCLE", "0\n3DFACE\n10\n0\n", "3D faces and solids"),
             ("0\nCIRCLE", "0\nLINE\n10\n0\n20\n9\n11\n5\n21\n9\n", "open contours"),
+            ("0\nCIRCLE", "0\nREGION\n8\n0\n", "REGION"),
+            ("0\nCIRCLE", "0\nMLINE\n8\n0\n0\nREGION\n8\n0\n0\nMLINE\n8\n0\n", "MLINE (2), REGION"),
+            // Every sheet to print has one, and it draws nothing.
+            ("0\nCIRCLE", "0\nVIEWPORT\n8\n0\n", ""),
         ],
     },
     Case {
@@ -225,6 +234,15 @@ property list uchar int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n3 0 1 2
             ("<rect", r#"<style>.edge { stroke: black }</style><path d="M2 3H22" fill="none" class="edge"/>"#, "CSS style sheets"),
             ("x=\"0\"", "rx=\"1\" ", ""),
             ("x=\"0\"", "rx=\"10%\" ", "rounded corners of rectangles in percent or units"),
+            ("<rect", "<gear r=\"9\"/><gear r=\"3\"/>", "gear elements (2)"),
+            ("<rect", "<animateTransform attributeName=\"transform\"/>", "animations"),
+            ("<rect", "<g style=\"mix-blend-mode: multiply\"><rect x=\"9\" width=\"2\" height=\"2\"/></g>", "blend modes"),
+            ("<rect", "<path d=\"M9 0h2v2h-2z L oops\"/>", CUT_SHORT),
+            // A number after the end of an outline kept the reader there for ever.
+            ("<rect", "<path d=\"M9 0h2v2h-2z 5\"/>", CUT_SHORT),
+            ("<rect", "<polygon points=\"9,0 11,0 11,2 9\"/>", CUT_SHORT),
+            ("<rect", "<path d=\"none\"/><path d=\"M9 0h2v2h-2z \"/>", ""),
+            ("<rect", "<title>a</title><metadata/><sodipodi:namedview/><linearGradient id=\"a\"><stop/></linearGradient>", ""),
         ],
     },
 ];
@@ -310,4 +328,75 @@ fn a_3mf_says_what_it_leaves_out() {
         let expected = format!("3MF features not kept on import: {name}");
         assert_eq!(message(&xml), Some(expected));
     }
+}
+
+#[test]
+fn an_stl_says_that_its_colors_stay_out() {
+    let stl = |header: &[u8], color: u16| {
+        let mut file = header.to_vec();
+        file.resize(80, 0);
+        file.extend(1u32.to_le_bytes());
+        file.extend([0f32, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].map(f32::to_le_bytes).concat());
+        file.extend(color.to_le_bytes());
+        left_out("stl", &file)
+    };
+    let told = Some("STL features not kept on import: colors".to_string());
+
+    assert_eq!(stl(b"plain", 0), None);
+    // Some programs count with these two bytes, and only the highest bit says that they are a color.
+    assert_eq!(stl(b"plain", 12), None);
+    assert_eq!(stl(b"plain", 0x801f), told);
+    assert_eq!(stl(b"COLOR=\xff\x00\x00\xff,MATERIAL=", 0x001f), told);
+}
+
+#[test]
+fn an_off_keeps_a_color_and_says_when_it_has_only_the_number_of_one() {
+    let off = |head: &str, corner: &str, face: &str| left_out("off", format!("{head}\n3 1 0\n0 0 0{corner}\n1 0 0{corner}\n0 1 0{corner}\n3 0 1 2{face}\n").as_bytes());
+
+    assert_eq!(off("OFF", "", " 255 0 0"), None);
+    assert_eq!(off("COFF", " 255 0 0 255", ""), None);
+    assert_eq!(off("OFF", "", " 4").as_deref(), Some("OFF features not kept on import: colors from a palette"));
+    assert_eq!(off("STOFF", " 0 1", "").as_deref(), Some("OFF features not kept on import: UV coordinates"));
+}
+
+/// A circle on each of these layers. The first one is the plain part.
+fn layers(table: &str, entities: &[(&str, &str)]) -> Vec<u8> {
+    let circles: Vec<String> = entities.iter().enumerate().map(|(i, (layer, more))| format!("0\nCIRCLE\n8\n{layer}\n{more}10\n{}\n20\n0\n40\n5\n", 20 * i)).collect();
+    format!("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n{table}0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}0\nENDSEC\n0\nEOF\n", circles.concat()).into_bytes()
+}
+
+#[test]
+fn what_a_dxf_hides_comes_in_and_the_message_names_its_layer() {
+    let table = "0\nLAYER\n2\nwalls\n70\n0\n62\n7\n0\nLAYER\n2\nOld walls\n70\n0\n62\n-7\n0\nLAYER\n2\nnotes\n70\n1\n62\n7\n0\nLAYER\n2\nempty\n70\n1\n62\n7\n";
+    let said = |entities: &[(&str, &str)]| left_out("dxf", &layers(table, entities));
+
+    assert_eq!(said(&[("walls", "")]), None);
+    // Programs write the name of one layer in more than one case.
+    assert_eq!(
+        said(&[("walls", ""), ("Old walls", ""), ("OLD WALLS", ""), ("notes", ""), ("walls", "60\n1\n")]).as_deref(),
+        Some("DXF hides these shapes, and they came in too: layer \"Old walls\" (2), layer \"notes\", hidden shapes on layer \"walls\"")
+    );
+    // Old programs write a name in the letters of their country. Nothing tells which of two such layers is hidden.
+    let table = format!("{}0\nLAYER\n2\nP@tio\n70\n0\n62\n7\n", table.replace("Old walls", "T@rreo"));
+    let old = |file: Vec<u8>| left_out("dxf", &file.into_iter().map(|c| if c == b'@' { 0xe9 } else { c }).collect::<Vec<_>>());
+    assert_eq!(old(layers(&table, &[("walls", ""), ("P@tio", ""), ("P@tio", ""), ("T@rreo", "")])), None);
+    assert_eq!(old(layers(&table, &[("P@tio", "60\n1\n"), ("notes", "")])).as_deref(), Some("DXF hides these shapes, and they came in too: hidden shapes, layer \"notes\""));
+
+    let table = table.replace("T@rreo", "Old walls").replace("P@tio", "Yard");
+    let mut scene = Scene::new();
+    scene.insert_asset("plan.dxf", layers(&table, &[("walls", ""), ("Old walls", "")]));
+    let around = scene.load_asset_mesh("plan.dxf").expect("a plan").aabb();
+    assert!((around.max.x - around.min.x - 30.0).abs() < 1e-6, "both circles are there");
+}
+
+/// The names come from the file, so a file can have as many and as long ones as it wants.
+#[test]
+fn a_file_with_many_unknown_names_gives_a_short_message() {
+    let many: String = (0..5_000).map(|i| format!("0\nODD{i}{}\n8\n0\n", "X".repeat(500))).collect();
+    let file = String::from_utf8(layers("", &[("0", "")])).expect("text").replace("0\nCIRCLE", &format!("{many}0\nCIRCLE"));
+
+    let message = left_out("dxf", file.as_bytes()).expect("a message");
+
+    assert!(message.starts_with("DXF features not kept on import: ODD0X") && message.ends_with("and others"), "{message}");
+    assert!(message.len() < 500, "{} letters", message.len());
 }

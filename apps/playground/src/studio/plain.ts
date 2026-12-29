@@ -9,8 +9,9 @@ const NOT_PRINT = "so it may not print in 3D";
  */
 export function plain(warning: string): string[] {
   const [, format, leftOut] = /(\w+) features not kept on import: (.+)$/s.exec(warning) ?? [];
+  const [, from, hidden] = /(\w+) hides these shapes, and they came in too: (.+?)(?=\. \w+ features not kept|$)/s.exec(warning) ?? [];
   const ofPart = plainOfPart(warning);
-  return [...(warning.includes("set yup=true") ? [ON_SIDE] : []), ...(leftOut ? [`Left out of the ${format}: ${leftOut}`] : []), ...(ofPart ? [ofPart] : [])];
+  return [...(warning.includes("set yup=true") ? [ON_SIDE] : []), ...(hidden ? [`Hidden in the ${from}, and here all the same: ${hidden}`] : []), ...(leftOut ? [`Left out of the ${format}: ${leftOut}`] : []), ...(ofPart ? [ofPart] : [])];
 }
 
 function plainOfPart(warning: string): string | null {
