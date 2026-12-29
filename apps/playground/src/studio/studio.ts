@@ -15,7 +15,6 @@ import { replay } from "../agent/replay.ts";
 import type { Demo } from "../demo/demo.ts";
 import type { Listed } from "../demo/demos.ts";
 import { persist, unlessStopped } from "../arrival.ts";
-import { toPicture } from "../engine/picture.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
 import { hasCamera, type ScriptCamera } from "../engine/cameras.ts";
@@ -51,7 +50,7 @@ import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { type Desk, KeyHand } from "./key-hand.ts";
-import { COPIES, EARLIER, look } from "./look.ts";
+import { COPIES, develop, EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
 import { aspectOf, framesIn, sizeOf, type VideoSetup } from "../video/setup.ts";
@@ -652,8 +651,8 @@ export class Studio {
     const photo = this.#viewer?.photograph("iso", null, false);
     if (!photo) return;
     const isWhole = !this.#state.absent.length;
-    const { bytes, type } = await toPicture(photo.canvas);
-    await this.#project.paint(new Blob([bytes], { type }), script, isWhole);
+    const picture = await develop(this.#viewer!, photo.canvas);
+    if (picture) await this.#project.paint(new Blob([picture.bytes], { type: picture.type }), script, isWhole);
   }
 
   /** Once the scene stays as it is. */
@@ -2561,7 +2560,7 @@ export class Studio {
 
   async #takeWide(): Promise<Picture | null> {
     const canvas = this.#viewer?.photographWide();
-    return canvas ? toPicture(canvas) : null;
+    return canvas ? develop(this.#viewer!, canvas) : null;
   }
 
   /** What the answer that goes on now did to the script. */

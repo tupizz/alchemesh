@@ -1,5 +1,6 @@
 /** A colour that somebody drags: the card paints every tone, and the engine makes the last one. */
 import type { Locator, Page } from "@playwright/test";
+import { loseAndWait, LOSSES } from "./card.ts";
 import { engineRests, withCount, withWholeShapes, workOf } from "./engine-work.ts";
 import { hold, isHeld, letGo, withGate } from "./held-engine.ts";
 import { Picture } from "./picture.ts";
@@ -281,10 +282,12 @@ test("with an error in the script the colour gets into its line, and the view wa
   await shows(page, isBlue, ...BESIDE);
 });
 
-test("another shading in the middle keeps the tone", async ({ playground, page }) => {
+test("another shading and a lost graphics card in the middle keep the tone", async ({ playground, page }) => {
   await open(playground, CASE, "case");
   await over(field(playground), TO_BLUE);
   await shows(page, isBlue, ...BESIDE);
   await page.getByRole("radio", { name: "Solid" }).click();
+  await shows(page, isBlue, ...BESIDE);
+  await loseAndWait(page, LOSSES["loses its memory"]);
   await shows(page, isBlue, ...BESIDE);
 });
