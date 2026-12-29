@@ -21,6 +21,8 @@ use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{FileBytes, Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
+use crate::proofs::{Elsewhere, Proof, Proofs};
+use crate::room::CloseFaces;
 use crate::ops;
 use crate::primitives;
 use crate::rig::Motion;
@@ -451,7 +453,11 @@ pub struct Scene {
     /// Persistent seam-wrinkle hints recorded by uncreased `subsurf()` for `lint()` (#764).
     pub subsurf_seam_warnings: Vec<String>,
     op_cache: Option<Arc<Mutex<OpCache>>>,
+    proofs: Arc<Mutex<Proofs>>,
 }
+
+/// No shell overlaps another, and no face crosses another.
+const ALL_CLEAR: (Option<OverlapCheck>, Option<OverlapCheck>) = (Some(OverlapCheck::Clear), Some(OverlapCheck::Clear));
 
 impl Default for Scene {
     fn default() -> Self {
@@ -484,6 +490,7 @@ impl Scene {
             eval_warnings: Vec::new(),
             subsurf_seam_warnings: Vec::new(),
             op_cache: None,
+            proofs: Arc::default(),
         }
     }
 
@@ -2206,11 +2213,14 @@ impl Scene {
         (total_omitted > 0).then_some((last, omitted, total_omitted))
     }
 
+    /// The mesh of a part, if there is one. For a question: [`Scene::get_part`] writes a message with the names of
+    /// all the parts when there is none.
+    pub fn find_part(&self, name: &str) -> Option<&Arc<PolyMesh>> {
+        self.parts.get(name).map(|entry| &entry.mesh)
+    }
+
     pub fn get_part(&self, name: &str) -> Result<&Arc<PolyMesh>, SceneError> {
-        self.parts
-            .get(name)
-            .map(|entry| &entry.mesh)
-            .ok_or_else(|| SceneError::UnknownPart(name.to_string(), self.part_list_str()))
+        self.find_part(name).ok_or_else(|| SceneError::UnknownPart(name.to_string(), self.part_list_str()))
     }
 
     /// Return cached `MeshInvariants` for a named part without recomputing.
@@ -2611,14 +2621,14 @@ impl Scene {
         Some((cp.checks.overlap.get().copied(), cp.checks.self_ix.get().copied()))
     }
 
-    /// The instance set that already exports a node called `name`: a one-member set is
-    /// named `set`, a larger one `set_0`, `set_1`, ...
     /// Whether no part and no other set can have the name of a copy of `set`.
     pub fn has_room_for_copies(&self, set: &str) -> bool {
         let is_copy = |node: &str, of: &str| node.strip_prefix(of).and_then(|rest| rest.strip_prefix('_')).is_some_and(|index| index.parse::<usize>().is_ok());
         !self.parts.keys().any(|part| part == set || is_copy(part, set)) && !self.instances.keys().any(|other| is_copy(other, set) || is_copy(set, other))
     }
 
+    /// The instance set that already exports a node called `name`: a one-member set is
+    /// named `set`, a larger one `set_0`, `set_1`, ...
     fn instance_set_with_node<'a>(&'a self, name: &'a str) -> Option<&'a str> {
         if self
             .instances
@@ -2735,8 +2745,16 @@ impl Scene {
             inv = MeshInvariants::compute_known(&mesh, manifold_ok);
         }
         let (final_certs, (cached_overlap, cached_self_ix)) = if self.strict_manifold {
+            let shape = mesh.geometry_fingerprint();
+            let known_checks = match known_checks {
+                (None, None) if self.proof_of(shape).is_clear => ALL_CLEAR,
+                known => known,
+            };
             let checks =
                 Self::validate_strict_solid(&name, "result", &mesh, &inv, si_ok, known_checks)?;
+            if checks == ALL_CLEAR {
+                self.keep_proof(shape, Proof { is_clear: true, ..self.proof_of(shape) });
+            }
             // Later booleans on this part then only re-check the faces they create, and later
             // invariant passes skip the edge and vertex-fan checks just made.
             let newly_mf = !manifold_ok
@@ -2810,8 +2828,52 @@ impl Scene {
     pub fn fresh_with_same_cache(&self) -> Self {
         Self {
             op_cache: self.op_cache.clone(),
+            proofs: Arc::clone(&self.proofs),
             ..Self::new()
         }
+    }
+
+    fn proof_of(&self, shape: u128) -> Proof {
+        self.proofs.lock().map(|mut proofs| proofs.of(shape)).unwrap_or_default()
+    }
+
+    fn keep_proof(&self, shape: u128, proof: Proof) {
+        if let Ok(mut proofs) = self.proofs.lock() {
+            proofs.keep(shape, proof);
+        }
+    }
+
+    /// For a mesh that is free of overlaps, the faces to look at again when it is moved, turned or gets another
+    /// size as a whole. `None` when that needs the whole check. It looks once for each shape.
+    #[doc(hidden)]
+    pub fn close_faces(&self, mesh: &PolyMesh) -> Option<Arc<CloseFaces>> {
+        if mesh.is_person() {
+            return None;
+        }
+        let shape = mesh.geometry_fingerprint();
+        let known = self.proof_of(shape);
+        match known.elsewhere {
+            Elsewhere::Only(close) => return Some(close),
+            Elsewhere::Everything => return None,
+            Elsewhere::NobodyLooked => {}
+        }
+        let is_clear = |close: &CloseFaces| {
+            known.is_clear || !close.cross(mesh) && crate::boolean::check_overlapping_components(mesh) == OverlapCheck::Clear
+        };
+        let close = CloseFaces::of(mesh).filter(is_clear).map(Arc::new);
+        let elsewhere = close.clone().map_or(Elsewhere::Everything, Elsewhere::Only);
+        self.keep_proof(shape, Proof { is_clear: known.is_clear || close.is_some(), elsewhere });
+        close
+    }
+
+    /// Whether `mesh`, a shape with these [`Scene::close_faces`] at another place, is still free of overlaps.
+    #[doc(hidden)]
+    pub fn is_clear_elsewhere(&self, mesh: &PolyMesh, close: &Arc<CloseFaces>) -> bool {
+        let is_clear = !close.cross(mesh);
+        if is_clear {
+            self.keep_proof(mesh.geometry_fingerprint(), Proof { is_clear, elsewhere: Elsewhere::Only(Arc::clone(close)) });
+        }
+        is_clear
     }
 
     fn lock_op_cache(&self) -> Option<std::sync::MutexGuard<'_, OpCache>> {

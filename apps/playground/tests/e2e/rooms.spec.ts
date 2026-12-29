@@ -8,6 +8,7 @@ import { drop, filesOnDisk, LOGO } from "./dropping.ts";
 import { Picture } from "./picture.ts";
 import { ENDLESS, expect, Playground, test } from "./playground.ts";
 import { Posed, scene } from "./posed.ts";
+import { CHANNEL, scene as crate, Graph, KEYS, Sheet } from "./sheet.ts";
 
 // Each test opens two or three pages, and a machine without a graphics card can need half a minute for one.
 test.describe.configure({ timeout: 180_000 });
@@ -788,6 +789,40 @@ for (const [what, change] of [
     for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(`${TABLE}leg_2 = sphere(8, at=(0, 0, 100))\n`);
     await expect(ana.partNames).toHaveText(["leg", "leg_2", "top"]);
     await expect(ana.properties.getByRole("heading")).toHaveText("leg");
+  });
+}
+
+for (const when of ["before the drag", "in the middle of the drag"] as const) {
+  test(`a number that is dragged on a copy, which loses its name to a friend ${when}, never goes to another part`, async ({ browser, claude }) => {
+    const ana = await Guest.outside(browser);
+    await withSlowEngine(ana);
+    await ana.page.goto("/");
+    await ana.work(TABLE, "leg");
+    const bea = await Guest.arrive(browser, await ana.invite());
+    await expect(bea.faces).toHaveCount(1);
+    await ana.page.keyboard.press("Escape");
+    await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+    await ana.page.keyboard.press("Shift+D");
+    await expect(bea.script).toContainText("leg_2");
+    for (const key of ["x", "-", "4", "0"]) await ana.page.keyboard.press(key);
+    await expect(bea.script).toContainText("move(-40, 0, 0)");
+    const goOn = when === "before the drag" ? null : await scrub(ana, "radius", 21);
+    if (goOn) await expect(ana.properties.getByRole("textbox", { name: "radius" })).toHaveValue("12");
+    await holdScenes(ana);
+    await bea.script.click();
+    await bea.page.keyboard.press("ControlOrMeta+End");
+    await bea.page.keyboard.type("leg_2 = sphere(8, at=(0, 0, 100))\n");
+    await expect(ana.script).toContainText("leg_2 = sphere(8, at=(0, 0, 100))");
+    await expect(ana.properties.getByRole("heading")).toHaveText("leg_2");
+    await (goOn ? goOn(30) : scrub(ana, "radius", 21));
+    // The hand goes on after the page let go of the copy, and the panel is about another part by then.
+    await expect(ana.properties.getByRole("heading")).toHaveText("leg");
+    const { x, y } = (await ana.properties.getByRole("textbox", { name: "radius" }).boundingBox())!;
+    await ana.page.mouse.move(x + 60, y + 5, { steps: 6 });
+    await ana.page.mouse.up();
+    await letScenesCome(ana);
+    await expect(ana.partNames).toHaveText(["leg", "leg_2", "top"]);
+    await bothHave([ana, bea], `${TABLE}leg_2 = sphere(8, at=(0, 0, 100))\n`);
   });
 }
 
@@ -1618,3 +1653,118 @@ for (const [what, before] of [
     await bothHave([ana, bea], top(before));
   });
 }
+
+/** Two people at the red crate, each with the keys of it open. */
+async function twoAtTheKeys(browser: Browser, keys = KEYS): Promise<[ana: Guest, bea: Guest, sheets: [Sheet, Sheet]]> {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.replaceScript(crate(keys));
+  await expect(ana.partNames).toHaveText(["crate", "floor"]);
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await expect(bea.partNames).toHaveText(["crate", "floor"]);
+  await expect(bea.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+  return [ana, bea, [await Sheet.open(ana, ana.page), await Sheet.open(bea, bea.page)]];
+}
+
+test("two people drag one key at once: the first one has it until they let go, and each undo takes back their own", async ({ browser }) => {
+  const [ana, bea, [anas, beas]] = await twoAtTheKeys(browser);
+  const name = await nameOf(bea);
+  await anas.drag(CHANNEL, 60, 75);
+  await bothHave([ana, bea], crate("[(0, 1), (2.5, 9), (4, 9)]"));
+  await beas.drag(CHANNEL, 75, 30);
+  await isTold(bea, name);
+  await bea.page.mouse.up();
+  await anas.point(CHANNEL, 90);
+  await ana.page.mouse.up();
+  await bothHave([ana, bea], crate("[(0, 1), (3, 9), (4, 9)]"));
+  await expect(async () => {
+    await beas.drag(CHANNEL, 90, 45);
+    await bea.page.mouse.up();
+    expect(await bea.text).toBe(crate("[(0, 1), (1.5, 9), (4, 9)]"));
+  }).toPass();
+  await bothHave([ana, bea], crate("[(0, 1), (1.5, 9), (4, 9)]"));
+  await bea.undo.click();
+  await bothHave([ana, bea], crate("[(0, 1), (3, 9), (4, 9)]"));
+  await ana.undo.click();
+  await bothHave([ana, bea], crate());
+});
+
+test("two people drag one point of a curve at once: the first one has its value, and the other one is told", async ({ browser }) => {
+  const [ana, bea, sheets] = await twoAtTheKeys(browser);
+  const name = await nameOf(bea);
+  const [anas, beas] = [await Graph.of(sheets[0], ana.page), await Graph.of(sheets[1], bea.page)];
+  await anas.take(60, 9);
+  await anas.point(60, 5);
+  await expect(bea.script).toContainText(/\(2, (4\.9|5|5\.1)\d*\)/);
+  const hold = await bea.text;
+  await beas.take(60, 5);
+  await beas.point(60, 2);
+  await isTold(bea, name);
+  await bea.page.mouse.up();
+  await bothHave([ana, bea], hold);
+  await ana.page.mouse.up();
+  await bothHave([ana, bea], hold);
+  await ana.undo.click();
+  await bothHave([ana, bea], crate());
+});
+
+test("one drags the value of a key and the other one its time: a key is one value, and the first one has it", async ({ browser }) => {
+  const [ana, bea, [anas, sheet]] = await twoAtTheKeys(browser);
+  const name = await nameOf(ana);
+  const beas = await Graph.of(sheet, bea.page);
+  await beas.take(60, 9);
+  await beas.point(60, 5);
+  await expect(ana.script).toContainText(/\(2, (4\.9|5|5\.1)\d*\)/);
+  const held = await ana.text;
+  await anas.drag(CHANNEL, 60, 75);
+  await isTold(ana, name);
+  await ana.page.mouse.up();
+  await bothHave([ana, bea], held);
+  await bea.page.mouse.up();
+  await expect(async () => {
+    await anas.drag(CHANNEL, 60, 75);
+    await ana.page.mouse.up();
+    expect(await ana.text).toBe(held.replace("(2, ", "(2.5, "));
+  }).toPass();
+  await bothHave([ana, bea], held.replace("(2, ", "(2.5, "));
+  await ana.undo.click();
+  await bothHave([ana, bea], held);
+  await bea.undo.click();
+  await bothHave([ana, bea], crate());
+});
+
+for (const [what, end, left] of [
+  ["lets go of it later", "up", "[(0, 1), (2, 5), (3, 9), (4, 9)]"],
+  ["gives up", "Escape", "[(0, 1), (2, 5), (2.5, 9), (4, 9)]"],
+] as const) {
+  test(`one puts a key where the key in the hand of the other one was, who then ${what}: both keys are there`, async ({ browser }) => {
+    const [ana, bea, [anas, beas]] = await twoAtTheKeys(browser, "[(0, 1), (1, 5), (2, 9), (4, 9)]");
+    await beas.drag(CHANNEL, 60, 75);
+    await expect(ana.script).toContainText("(1, 5), (2.5, 9)");
+    await anas.drag(CHANNEL, 30, 60);
+    await ana.page.mouse.up();
+    await bothHave([ana, bea], crate("[(0, 1), (2, 5), (2.5, 9), (4, 9)]"));
+    if (end === "up") {
+      await beas.point(CHANNEL, 90);
+      await bea.page.mouse.up();
+    } else await bea.page.keyboard.press(end);
+    await bothHave([ana, bea], crate(left));
+    for (const { page } of [ana, bea]) await expect(page.locator(".message.error")).toHaveCount(0);
+  });
+}
+
+test("a key in the hand of somebody stays in the sheet of the other one, who asks to delete it", async ({ browser }) => {
+  const [ana, bea, [anas, beas]] = await twoAtTheKeys(browser);
+  const name = await nameOf(bea);
+  await anas.drag(CHANNEL, 60, 75);
+  await expect(bea.script).toContainText("(2.5, 9)");
+  await beas.click(CHANNEL, 75);
+  await bea.page.keyboard.press("Delete");
+  await isTold(bea, name);
+  await ana.page.mouse.up();
+  await bothHave([ana, bea], crate("[(0, 1), (2.5, 9), (4, 9)]"));
+  // The key is still there to take, and still the chosen one.
+  await bea.page.keyboard.press("Delete");
+  await bothHave([ana, bea], crate("[(0, 1), (4, 9)]"));
+});

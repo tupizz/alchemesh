@@ -267,9 +267,14 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 `load()`, `load_scene()`, `load_solid()`, `alchemesh inspect` and `alchemesh convert` give one warning with everything that the file has and the part does not, such as `DAE features not kept on import: cameras, images`.
 The kinds are cameras, lights, images, animations, skeletons, vertex colors, UV coordinates, lines and points, shapes that the reader does not know, and, in formats that read one material for each part, the other materials.
 In a `.dxf` they are also splines, ellipses, blocks, texts and contours that do not close.
-In an `.svg` they are also the stroke of filled shapes, dashes, texts, shapes repeated with `use`, clips, masks, patterns and markers. A clip does not cut the shape that uses it.
+An entity of a `.dxf`, an element of an `.svg` or a line of an `.obj` that the reader does not know is told by its own name, with how often it comes, such as `REGION (3)`.
+A layer of a `.dxf` that is off or frozen comes in all the same, and so does an entity that is marked as hidden. The warning names the layer.
+In an `.svg` they are also the stroke of filled shapes, dashes, texts, clips, masks, patterns, markers, animations and blend modes. A path or a polygon with a mistake in it is read up to the mistake. A clip does not cut the shape that uses it.
+A shape that `use` repeats is in each place where the drawing puts it (after 0.4.8). It is left out, with a warning, when it is in another file, repeats itself, or asks for more than 8 MB of copies. When a part with the copies would have more than 200,000 faces or cannot be made, the drawing comes in without them.
+Shapes in `defs` or `symbol` that nothing repeats are not drawn. A file that has nothing else, such as a set of icons, keeps them all, and a warning says so.
 What the drawing hides, with `display`, `visibility` or an opacity of 0, is left out. A style sheet is not read, so what only a class hides still comes in.
 [With its colors](#a-drawing-with-colors) (after 0.4.8), an `.svg` keeps the stroke of filled shapes and the simple rules of its style sheet, such as `.cls-1 { fill: red }`, and a gradient becomes its mean color.
+A binary `.stl` loses the colors that some programs write in it. An `.off` keeps its colors, except those that are only the number of a palette.
 In a `.usda` or `.usdz` they are also the variant sets for which the file selects no variant.
 Normals are always computed again, without a warning.
 
@@ -321,6 +326,7 @@ Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file si
 Each evaluation of Alchemesh-Pipe has a work budget of 80,000,000 units.
 A value that is calculated costs 1, and so does each list item that is made or copied.
 A mesh that goes in or out of an operation costs 3 for each face, 4 for each vertex and 40 for itself, and a line that a call adds to the answer, such as a `section()` report, costs 1,000.
+A mesh that goes in or out of a function of the script (`def`) costs only the 40: it is the same mesh, and the operations in the function count what they read and make.
 Loops, macro calls, joined lists, `scatter()` and `fn=` formulas share this budget and have no limit of their own: 20,000 grass blades that each have their own turn and size need about 1,000,000 units.
 The count does not depend on the computer, so a script that fits runs everywhere.
 
