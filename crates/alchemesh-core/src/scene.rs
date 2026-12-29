@@ -2213,11 +2213,14 @@ impl Scene {
         (total_omitted > 0).then_some((last, omitted, total_omitted))
     }
 
+    /// The mesh of a part, if there is one. For a question: [`Scene::get_part`] writes a message with the names of
+    /// all the parts when there is none.
+    pub fn find_part(&self, name: &str) -> Option<&Arc<PolyMesh>> {
+        self.parts.get(name).map(|entry| &entry.mesh)
+    }
+
     pub fn get_part(&self, name: &str) -> Result<&Arc<PolyMesh>, SceneError> {
-        self.parts
-            .get(name)
-            .map(|entry| &entry.mesh)
-            .ok_or_else(|| SceneError::UnknownPart(name.to_string(), self.part_list_str()))
+        self.find_part(name).ok_or_else(|| SceneError::UnknownPart(name.to_string(), self.part_list_str()))
     }
 
     /// Return cached `MeshInvariants` for a named part without recomputing.

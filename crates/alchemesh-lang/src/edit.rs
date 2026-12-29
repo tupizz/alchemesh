@@ -131,7 +131,7 @@ impl Working {
         let named = |statement: &&Statement| matches!(&statement.kind, StatementKind::Assign { name, .. } if name == part);
         let assigned = self.tree.statements.iter().rfind(named);
         // The scene shows the name of the set, and `legs = inst(...)` has one in the text too.
-        let is_part = self.scene.get_part(part).is_ok();
+        let is_part = self.scene.find_part(part).is_some();
         let sets = || self.makers.sets.iter().filter(|_| !is_part);
         let is_its_set = |(_, start): &&(String, usize)| assigned.is_some_and(|statement| statement.span.start == *start);
         let set = sets().find(|(set, _)| set == part).or_else(|| sets().find(is_its_set));
@@ -166,7 +166,7 @@ impl Working {
         if let Some(set) = self.scene.set_of_copy(part).filter(|set| *set != part) {
             let line = self.makers.sets.iter().find(|(name, _)| name == set).and_then(|(_, start)| self.tree.statements.iter().find(|statement| statement.span.start == *start));
             let line = line.map_or(String::new(), |statement| format!(" of line {}", statement.line));
-            return match self.scene.get_part(set).is_ok() {
+            return match self.scene.find_part(set).is_some() {
                 false => format!("'{part}' is one of the copies in '{set}'{line}, and they change together. Change '{set}'"),
                 true => format!("'{part}' is one of the copies in '{set}'{line}, which has the name of a part. Give the copies another one, such as name=\"{set}_copies\""),
             };
@@ -204,7 +204,7 @@ impl Session {
         if let (Some((_, error)), false) = (own_error, matches!(change, Change::Number { .. })) {
             return Err(error.clone());
         }
-        let mesh = before.scene.get_part(part).ok();
+        let mesh = before.scene.find_part(part);
         let place = match set {
             Some(set) => Place::of_copies(before.scene.copies(set)),
             None => mesh.map(|mesh| Place::of(mesh)),
@@ -299,7 +299,7 @@ impl Session {
         };
         match after.broken.into_iter().find(|(start, _)| !is_known(*start)) {
             None => Ok(after.scene),
-            Some((_, error)) if before.scene.get_part(part).is_ok() || before.scene.target_of(part).is_some() || before.makers.sets.iter().any(|(_, start)| *start == statement.span.start) => Err(format!("the script would stop with this change: {error}")),
+            Some((_, error)) if before.scene.find_part(part).is_some() || before.scene.target_of(part).is_some() || before.makers.sets.iter().any(|(_, start)| *start == statement.span.start) => Err(format!("the script would stop with this change: {error}")),
             Some((_, error)) => Err(format!("'{part}' is not a part of the scene: {error}")),
         }
     }
@@ -387,7 +387,7 @@ fn texts(call: &Call) -> Vec<String> {
 fn shown<'a>(scene: &'a Scene, part: &str, set: Option<&str>) -> Option<&'a PolyMesh> {
     match set {
         Some(set) => scene.copies(set).first().map(|copy| &*copy.mesh),
-        None => scene.get_part(part).ok().map(|mesh| &**mesh),
+        None => scene.find_part(part).map(|mesh| &**mesh),
     }
 }
 

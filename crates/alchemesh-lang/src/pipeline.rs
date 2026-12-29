@@ -4,7 +4,7 @@
 //! `evaluate.rs` walks the tree and calls this file.
 
 use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, Given};
-use crate::budget::{mesh_units, TEXT};
+use crate::budget::{mesh_units, SAME_MESH, TEXT};
 use crate::csv;
 use crate::evaluate::{CallValues, Evaluator, LambdaDef};
 use crate::faces;
@@ -363,10 +363,19 @@ pub(crate) fn check_finite(v: f64, ctx: &str) -> Result<f64, String> {
 }
 
 /// What the meshes in a value take of the work budget.
-fn units_in(value: &Val) -> usize {
+pub(crate) fn units_in(value: &Val) -> usize {
     match value {
         Val::Mesh(mesh) => mesh_units(mesh),
         Val::List(items) => items.iter().map(units_in).sum(),
+        _ => 0,
+    }
+}
+
+/// What the meshes in a value take when they are handed over and nobody reads them.
+fn units_of_same(value: &Val) -> usize {
+    match value {
+        Val::Mesh(_) => SAME_MESH,
+        Val::List(items) => items.iter().map(units_of_same).sum(),
         _ => 0,
     }
 }
@@ -1219,12 +1228,14 @@ impl Evaluator<'_> {
         arg_names: &ArgNames,
         line: usize,
     ) -> Result<Val, String> {
-        self.budget.spend(pos.iter().chain(kw.values()).map(units_in).sum(), line)?;
+        // A function of the script only hands meshes over. The steps in it pay for what they read and make.
+        let units = if self.macros.contains_key(name) { units_of_same } else { units_in };
+        self.budget.spend(pos.iter().chain(kw.values()).map(units).sum(), line)?;
         let lines = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         let value = self
             .eval_call_inner(name, pos, kw, arg_names, line)
             .map_err(|err| if self.macros.contains_key(name) { err } else { attach_topic_usage_hint(name, err) })?;
-        self.budget.spend(units_in(&value) + value.copied_items(), line)?;
+        self.budget.spend(units(&value) + value.copied_items(), line)?;
         let lines_now = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         self.budget.spend_lines(lines_now.saturating_sub(lines), line)?;
         Ok(value)
@@ -2231,11 +2242,11 @@ impl Evaluator<'_> {
                 check_scene_default(name, pos.len(), &kw, &ctx)?;
                 let part_opt = kw.get("part").map(|v| v.as_str(&ctx)).transpose()?;
                 let target_mesh = match part_opt {
-                    Some(p) => self.scene.get_part(p).ok(),
+                    Some(p) => self.scene.find_part(p),
                     None => self
                         .scene
                         .last_part_name()
-                        .and_then(|p| self.scene.get_part(p).ok()),
+                        .and_then(|p| self.scene.find_part(p)),
                 };
                 let anchor = parse_decal_anchor_val(
                     &pos,
@@ -3432,7 +3443,7 @@ impl Evaluator<'_> {
                 let names = self.scene.part_names();
                 let meshes: Vec<(String, Arc<PolyMesh>)> = names
                     .into_iter()
-                    .filter_map(|n| self.scene.get_part(&n).ok().map(|m| (n, Arc::clone(m))))
+                    .filter_map(|n| self.scene.find_part(&n).map(|m| (n, Arc::clone(m))))
                     .collect();
                 let refs: Vec<(&str, &PolyMesh)> =
                     meshes.iter().map(|(n, m)| (n.as_str(), m.as_ref())).collect();
