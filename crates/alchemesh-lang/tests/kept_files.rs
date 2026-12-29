@@ -123,11 +123,12 @@ fn the_kept_files_stay_inside_the_memory_of_the_session() {
     let names = ["a.svg", "b.svg", "c.svg", "d.svg"];
     let files: Vec<_> = names.iter().zip([20.0, 21.0, 22.0, 23.0]).map(|(name, side)| (*name, drawing(side))).collect();
     let line = |name: &str, x: usize| format!("p = load(\"{name}\") | move({x}, 0, 0)");
-    let one = {
-        let mut alone = session(DEFAULT_MEMORY, &files);
-        alone.run(&line("a.svg", 0)).expect("a drawing");
-        alone.scene().get_part("p").expect("the part").heap_bytes()
-    };
+    let mut scene = Scene::new();
+    scene.insert_asset("a.svg", files[0].1.clone());
+    let loaded = scene.load_asset_mesh_with_opts("a.svg", None).expect("a drawing");
+    // The lists of a mesh reserve room while they grow, and a copy has none of it.
+    let one = loaded.clone().heap_bytes();
+    assert!(loaded.heap_bytes() > one, "the reader left no room to test with");
 
     // Half of the memory is for these results, so two and a half fit.
     let mut live = session(5 * one, &files);
@@ -137,8 +138,10 @@ fn the_kept_files_stay_inside_the_memory_of_the_session() {
     assert_eq!(read_by(&mut live, &files, &line("d.svg", 10)), 0, "the last one is there");
     assert_eq!(read_by(&mut live, &files, &line("a.svg", 11)), 1, "the first one made room");
 
-    // One that would take more than half of that room is not kept.
-    let mut small = session(3 * one, &files);
-    assert_eq!(read_by(&mut small, &files, &line("a.svg", 1)), 1);
-    assert_eq!(read_by(&mut small, &files, &line("a.svg", 2)), 1);
+    // One can take half of that room and no more.
+    for (memory, read) in [(4 * one, 0), (4 * one - 8, 1)] {
+        let mut small = session(memory, &files);
+        assert_eq!(read_by(&mut small, &files, &line("a.svg", 1)), 1);
+        assert_eq!(read_by(&mut small, &files, &line("a.svg", 2)), read, "{memory} bytes for one of {one}");
+    }
 }
