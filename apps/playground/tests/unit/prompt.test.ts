@@ -6,6 +6,8 @@ import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { systemPrompt } from "../../src/agent/prompt.ts";
 import { TOOLS } from "../../src/agent/tools.ts";
 import { Session } from "../../src/engine/session.ts";
+import { fields } from "../../src/language/change.ts";
+import { describe, readRows } from "../../src/language/operations.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
 const session = new Session(engine);
@@ -64,7 +66,7 @@ test("every call that the text cites runs as it is written", async () => {
     if (!call.includes("...")) cited.add(call);
   }
   for (const known of ['units("mm")', "align_z0(0)", "range(6)"]) assert.ok(cited.has(known), known);
-  const before = "i = 1\nr = 35\nm = box(1, 1, 1)\ndef oak(m) = m\n";
+  const before = "i = 1\nr = 35\nlift = 5\nm = box(1, 1, 1)\ndef oak(m) = m\n";
   const from = async (path: string) => new Uint8Array(await readFile(new URL(`../../../../${path}`, import.meta.url)));
   // The text says that the page has these three.
   const page = new Session(engine);
@@ -76,6 +78,27 @@ test("every call that the text cites runs as it is written", async () => {
     const places = [`${call}\n${before}`, `${before}x = ${call}`, `${before}a = box(1, 1, 1) | ${call}`];
     assert.ok(places.some((script) => page.run(script).ok), `${call} runs nowhere`);
   }
+});
+
+test("words need no file, and look the way the text says", () => {
+  const [, call, high, deep] = /(text3d\("[A-Z]+", (\d+), (\d+)\))(?! *\|)/.exec(guide) ?? assert.fail("the text has no words without a file");
+  const { size } = run(`units("mm")\na = ${call}`).parts[0].measures!;
+  assert.ok(Math.abs(size[1] - +high) < 0.1 && Math.abs(size[2] - +deep) < 0.01, size.join());
+  // Another scene each time, because the engine does not send again what it has.
+  const shape = (words: string) => new Session(engine).run(`a = text3d("${words}", 14, 3)`) as { geometries: { positions: ArrayLike<number> }[] };
+  const same = (one: string, other: string) => assert.deepEqual(shape(one).geometries[0].positions, shape(other).geometries[0].positions, `${one} ${other}`);
+  assert.match(guide, /capitals without accents/);
+  same("acao", "ACAO");
+  same("AÇÃO", "ACAO");
+});
+
+test("a number that the script has as the text asks for it is in Properties under its name, and one in a formula is not", async () => {
+  const step = example(/\| move\(0, 0, lift\)/);
+  const page = async (name: string) => readFile(new URL(`../../../../docs/reference/${name}.md`, import.meta.url), "utf8");
+  const operations = describe(readRows(await page("operations"), await page("language-and-formats")), reference);
+  const labels = (step: string) => fields(`lift = 0\nlid = box(40, 40, 3) ${step}`, "lid", operations).map(({ label }) => label);
+  assert.ok(labels(step).includes("lift"), labels(step).join());
+  assert.ok(!labels(step.replace("lift", "3 + lift")).includes("lift"));
 });
 
 test("a tilted leg, and three of them in a list, stand on the floor when they end as the text says", () => {
@@ -133,6 +156,14 @@ test("each limit that is only said once is one of the engine", () => {
   const row = (count: number) => `a = box(1, 1, 1) | array(${count}, (2, 0, 0))`;
   const holes = (count: number) => `a = box(2000, 4, 1) | cut(box(1, 1, 2), at=[(3 * i - 900, 0, 0) for i in range(${count})])`;
   assert.deepEqual([row(+places), row(+places + 1), holes(+copies), holes(+copies + 1)].map((script) => session.run(script).ok), [true, false, true, false]);
+});
+
+test("what is left out of the reference leaves whole lines behind", () => {
+  const open = (line: string) => [...line.replace(/"[^"]*"/g, "")].reduce((depth, letter) => depth + ({ "(": 1, ")": -1 }[letter] ?? 0), 0);
+  const before = new Set(reference.split("\n").filter((line) => open(line)));
+  const [, rest] = prompt.split("# Language reference");
+  assert.deepEqual(rest.split("\n").filter((line) => open(line) && !before.has(line)), []);
+  assert.doesNotMatch(rest, /Arc<|O\(1\)|WT=ok/);
 });
 
 test("every other operation of the reference stays, with the help for parts that people print", () => {
