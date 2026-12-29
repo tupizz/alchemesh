@@ -8,6 +8,7 @@ use crate::instancing::{select_canonical_frame, solve_trs_between, Trs};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh, PERSON};
 use crate::rig::Motion;
+use crate::sorting::SharedSort as _;
 use crate::scene::{after, back, motion_of, on, slerp, Instant, Timeline, Track, MOMENTS_PER_SECOND};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
@@ -429,7 +430,7 @@ impl crate::Scene {
             // A copy of someone does the same without the thing.
             let Some((skin, place)) = timeline.person(person.mesh).filter(|_| self.get_part(person.name).is_ok()) else { continue };
             let mut names: Vec<&str> = skin.deeds.iter().filter(|deed| deed.verb == Verb::Take && deed.moment.is_some()).filter_map(|deed| deed.thing.as_deref()).collect();
-            names.sort_unstable();
+            names.sort_shared();
             names.dedup();
             let there = |at: usize| {
                 let own = after(&motion_of(&person.trs), &motion_of(&place));

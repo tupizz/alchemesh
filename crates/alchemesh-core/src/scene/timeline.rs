@@ -11,6 +11,7 @@ use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::person::{Deed, People, Things, Verb};
 use crate::rig::Motion;
+use crate::sorting::SharedSort as _;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -40,7 +41,7 @@ pub struct Instant {
 pub fn in_order(mut cuts: Vec<f64>) -> Vec<f64> {
     // What jumps at the start is not seen before it.
     cuts.retain(|cut| *cut > NEAR);
-    cuts.sort_by(f64::total_cmp);
+    cuts.sort_shared_by(f64::total_cmp);
     cuts.dedup_by(|next, known| *next - *known < NEAR);
     cuts
 }
