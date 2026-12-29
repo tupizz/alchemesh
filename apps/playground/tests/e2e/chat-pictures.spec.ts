@@ -104,7 +104,7 @@ test("a message can be only a picture, and Enter sends it", async ({ playground,
   expect(sent(claude, 0)).toHaveLength(1);
 });
 
-test("files that cannot be used say why, and the good ones beside them stay", async ({ page }) => {
+test("files that cannot be used say why, and the good ones beside them stay", async ({ playground: _, page }) => {
   await add(page, png("good.png"), png("broken.png", squares().subarray(0, 60)), { name: "phone.heic", mimeType: "image/heic", buffer: Buffer.from("no") }, { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("no") });
   await expect(problem(page)).toContainText("broken.png cannot be opened");
   await expect(problem(page)).toContainText("This browser cannot open HEIC");
