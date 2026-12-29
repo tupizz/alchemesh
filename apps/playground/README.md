@@ -111,6 +111,12 @@ npm run build -w apps/playground
 npm run demo-pictures -w apps/playground -- camper-van    # without a name, all of them
 ```
 
+## When a conversation goes wrong
+
+“Download the conversation” is in the window of the conversation and in the search.
+The page keeps every request in its memory for that file, also the ones that failed and those from before the conversation started again.
+`src/agent/record.ts` has its shape, and leaves out keys, tickets and the codes of shared scenes.
+
 ## Projects
 
 A scene is kept in IndexedDB with the first change, and again with every one after it.
