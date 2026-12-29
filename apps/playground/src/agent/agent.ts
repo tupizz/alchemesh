@@ -9,7 +9,7 @@ import { type Before, Conversation, type Scene } from "./conversation.ts";
 import { type Said, systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
 import type { Reference } from "./reference.ts";
-import { MAX_REQUESTS, messageRequest } from "./request.ts";
+import { MAX_REQUESTS, messageRequest, TITLES } from "./request.ts";
 import { type Size, sizeOf } from "./size.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 
@@ -66,6 +66,8 @@ export class Agent {
   #emit: (event: AgentEvent) => void;
   /** The conversation has the last message, because an answer to it began. */
   #isHeard = false;
+  /** Whether this account gets titles for the thinking. `null` until a request with them had an answer. */
+  #getsTitles: boolean | null = null;
 
   constructor(workspace: Workspace, emit: (event: AgentEvent) => void, before?: Before) {
     this.#workspace = workspace;
@@ -145,7 +147,7 @@ export class Agent {
     throw new AgentError("steps");
   }
 
-  async #request({ client, name, goesOn }: Line, model: ModelId, signal: AbortSignal, isAnswered: boolean): Promise<Anthropic.Message> {
+  async #request({ client, name, goesOn, hasTitles = false }: Line, model: ModelId, signal: AbortSignal, isAnswered: boolean): Promise<Anthropic.Message> {
     for (let attempt = 0; ; attempt++) {
       let tool: { id: string; name: ToolName } | null = null;
       let json = "";
@@ -156,12 +158,13 @@ export class Agent {
         tool = null;
       };
       const { messages } = this.#conversation;
+      const wantsTitles = hasTitles && this.#getsTitles !== false;
       this.#emit({ kind: "asks", sent: { messages: messages.length, ...sizeOf(messages) } });
       try {
         const stream = client.messages.stream(
-          messageRequest(name(model), this.#system!, messages, 64_000),
+          messageRequest(name(model), this.#system!, messages, 64_000, wantsTitles ? "titles" : "summarized"),
           // An answer that could not be read was one too.
-          { signal, headers: isAnswered || attempt ? goesOn : undefined },
+          { signal, headers: { ...((isAnswered || attempt) && goesOn), ...(wantsTitles && TITLES) } },
         );
         stream.on("text", (delta) => this.#emit({ kind: "text", delta }));
         stream.on("thinking", (_, text) => this.#emit({ kind: "thinking", text: (thought = text), done: false }));
@@ -172,6 +175,7 @@ export class Agent {
           }
           if (event.type === "content_block_stop") written();
           if (event.type !== "content_block_start") return;
+          if (wantsTitles) this.#getsTitles = true;
           this.#isHeard = true;
           if (event.content_block.type === "thinking") this.#emit({ kind: "thinking", text: (thought = ""), done: false });
           const block = event.content_block;
@@ -200,6 +204,12 @@ export class Agent {
         written();
         this.#emit({ kind: "lost", error });
         if (writes) this.#workspace.interrupted();
+        // Some organizations may not use a beta, and nothing else is wrong with their request.
+        if (wantsTitles && this.#getsTitles === null && (error as { status?: number }).status === 400 && !signal.aborted) {
+          this.#getsTitles = false;
+          attempt--;
+          continue;
+        }
         // The client reads the input of a tool, and fails when it is not JSON. The turn never entered the history, so ask again.
         const isBrokenInput = error instanceof Error && error.cause instanceof SyntaxError;
         if (signal.aborted || !isBrokenInput) throw error;

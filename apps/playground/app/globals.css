@@ -1722,8 +1722,13 @@ ul.message {
   color: var(--text-quiet);
 }
 
-.line small {
+.line small,
+.clock {
   font-variant-numeric: tabular-nums;
+}
+
+.clock {
+  flex: none;
 }
 
 summary.line {

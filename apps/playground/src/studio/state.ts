@@ -23,7 +23,7 @@ export type Entry =
   /** `about` is the part that went along. It `startsAnew` when the model got nothing of what is above it. */
   | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean; pictures?: readonly Attached[]; /** How many an earlier visit sent. */ lost?: number }
   | { id: string; kind: "answer"; text: string }
-  /** `seconds` is `null` until the thinking ends. */
+  /** `started` is when the wait for it began, which can be long before its first word. `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
   | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null }
   /** The scene after an answer that changed it. */
@@ -181,6 +181,8 @@ export interface State {
   isAimed: boolean;
   /** An answer is arriving. */
   busy: boolean;
+  /** When the model began what it does now, as `performance.now()` had it. */
+  since: number;
   dollars: number;
   model: ModelId;
   /** Who answers with the person's own account. `null` leaves the free trial. */
@@ -289,6 +291,7 @@ export const INITIAL: State = {
   shown: 0,
   isAimed: false,
   busy: false,
+  since: 0,
   dollars: 0,
   model: "claude-opus-5-6",
   connection: null,

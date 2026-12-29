@@ -2635,7 +2635,7 @@ export class Studio {
     if (this.#typing) void this.#run(this.document.text);
     const built = (this.#built = new Built(this.document.text));
     this.document.lock(true);
-    this.#set({ busy: true });
+    this.#set({ busy: true, since: performance.now() });
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
@@ -2729,6 +2729,8 @@ export class Studio {
   #hear(event: AgentEvent): void {
     const { log } = this.#state;
     const last = log.at(-1);
+    // A thought lasts since the end of what came before it. Its first words can arrive when it is over.
+    if (event.kind === "text" || event.kind === "tool" || event.kind === "result") this.#set({ since: performance.now() });
     switch (event.kind) {
       case "text":
         if (last?.kind === "answer") this.#set({ log: [...log.slice(0, -1), { ...last, text: last.text + event.delta }] });
@@ -2736,8 +2738,8 @@ export class Studio {
         break;
       case "thinking":
         if (last?.kind === "thinking" && last.seconds === null) this.#set({ log: [...log.slice(0, -1), { ...last, text: event.text }] });
-        else this.#log({ kind: "thinking", text: event.text, started: performance.now(), seconds: null });
-        if (event.done) this.#set({ log: this.#state.log.map(thoughtOut) });
+        else this.#log({ kind: "thinking", text: event.text, started: this.#state.since, seconds: null });
+        if (event.done) this.#set({ since: performance.now(), log: this.#state.log.map(thoughtOut) });
         break;
       case "tool": {
         const known = log.some((entry) => entry.id === event.id);

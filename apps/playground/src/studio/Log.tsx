@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ToolName } from "../agent/tools.ts";
 import { diff, shorten } from "../language/diff.ts";
 import { Ways } from "./Connect.tsx";
@@ -41,11 +41,33 @@ export function Log({ studio, state }: { studio: Studio | null; state: State }) 
       {waits && (
         <p className="waiting" role="status">
           <i />
-          {(last?.kind === "thinking" && last.seconds === null && last.text) || "Thinking"}
+          <span>{(last?.kind === "thinking" && last.seconds === null && nowOn(last.text)) || "Thinking"}</span>
+          <Clock since={state.since} />
         </p>
       )}
       <div ref={end} />
     </div>
+  );
+}
+
+/** What the model thinks about now, in the words of its last title, or of the last whole sentence of a summary. */
+const nowOn = (thinking: string) => thinking.split(/(?<=[.!?])\s+|\n/).slice(0, -1).findLast((piece) => piece.trim())?.replace(/\.$/, "");
+
+const duration = (seconds: number) => (seconds < 60 ? `${seconds} s` : [`${Math.floor(seconds / 60)} min`, seconds % 60 && `${seconds % 60} s`].filter(Boolean).join(" "));
+
+/** The seconds that passed, for whoever looks. A screen reader finds them, and does not read each one aloud. */
+function Clock({ since }: { since: number }) {
+  const [now, setNow] = useState(since);
+  const passed = Math.max(0, now - since);
+  useEffect(() => {
+    const timer = setTimeout(() => setNow(performance.now()), 1000 - (passed % 1000));
+    return () => clearTimeout(timer);
+  });
+  const seconds = Math.floor(passed / 1000);
+  return (
+    <span className="clock" role="timer" aria-live="off">
+      {seconds > 0 && duration(seconds)}
+    </span>
   );
 }
 
@@ -83,9 +105,9 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
       return <p className="answer">{prose(entry.text)}</p>;
     case "thinking":
       if (entry.seconds === null) return null;
-      return <Fold open={entry.text && <p className="thought">{entry.text}</p>}>{`Thought for ${entry.seconds} s`}</Fold>;
+      return <Fold open={entry.text && <p className="thought">{entry.text}</p>}>{`Thought for ${duration(entry.seconds)}`}</Fold>;
     case "step":
-      return <Step entry={entry} />;
+      return <Step entry={entry} since={entry.state === "running" && entry === state.log.at(-1) ? state.since : null} />;
     case "result":
       return <Picture src={entry.image} name="The scene after this answer" className="result" hasTools />;
     case "notice":
@@ -105,7 +127,8 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
   }
 }
 
-function Step({ entry: { tool, input, state, image, before, after } }: { entry: Extract<Entry, { kind: "step" }> }) {
+/** `since` is for the step that goes on now. */
+function Step({ entry: { tool, input, state, image, before, after }, since }: { entry: Extract<Entry, { kind: "step" }>; since: number | null }) {
   const { part = "" } = input as { part?: string };
   const about = part || (tool === "look" ? "the scene" : "");
   // One without a result was cut or stopped.
@@ -120,6 +143,7 @@ function Step({ entry: { tool, input, state, image, before, after } }: { entry: 
           {about && ` ${about}`}
         </span>
         {change && <small>{change}</small>}
+        {since !== null && <Clock since={since} />}
       </Fold>
       {image && <Picture src={image} name="The scene at this step" className="picture" />}
     </div>
