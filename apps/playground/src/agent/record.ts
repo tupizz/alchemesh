@@ -5,7 +5,8 @@
  * file that the person asks for.
  */
 import type { Picture } from "../engine/types.ts";
-import { type AgentEvent, base64 } from "./agent.ts";
+import type { AgentEvent } from "./agent.ts";
+import { base64 } from "./base64.ts";
 import type { ModelId, Usage } from "./models.ts";
 import type { Said } from "./prompt.ts";
 import type { ProviderId } from "./providers.ts";

@@ -2,7 +2,8 @@
 import { wornBy } from "../language/person.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
-import { Agent, AgentError, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
+import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
+import { base64 } from "../agent/base64.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type Asked, Recorder, toFile } from "../agent/record.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
