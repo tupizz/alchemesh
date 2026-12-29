@@ -1862,6 +1862,11 @@ summary.line > svg:last-child {
   max-width: 300px;
 }
 
+/* Each has its height before it is there: a conversation that grows later looks as if the person had scrolled up. */
+.picture img {
+  aspect-ratio: 1;
+}
+
 /* The one that the model saw is a square. */
 .result img {
   aspect-ratio: 3 / 2;

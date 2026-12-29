@@ -260,6 +260,16 @@ test("another company gets the picture only when the person sends the earlier me
   expect(sent(claude, 2)).toHaveLength(0);
 });
 
+test("the conversation ends at the picture of the scene, also when it is longer than its place", async ({ playground, page, claude }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  claude.willAnswer({ blocks: [{ thinking: "A seat and a leg." }, ...write(STOOL).blocks] }, look("iso"), say("A stool with one leg, as wide as the one in your pictures and as high as a chair."));
+  await add(page, png("1.png"), png("2.png"), png("3.png"));
+  await playground.ask("Like these");
+  await playground.giveKey();
+  await answered(playground, "A stool with one leg, as wide as the one in your pictures and as high as a chair.");
+  await expect(playground.conversation.getByRole("img", { name: "The scene after this answer" })).toBeInViewport({ ratio: 0.9 });
+});
+
 test("the last look at the finished scene is not shown twice, and a picture opens large, is saved and is copied", async ({ playground, page, claude, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   claude.willAnswer(write(STOOL), look("iso"), say("A stool."));
@@ -267,7 +277,6 @@ test("the last look at the finished scene is not shown twice, and a picture open
   await playground.giveKey();
   await answered(playground, "A stool.");
   await expect(playground.conversation.getByRole("img")).toHaveCount(1);
-  await expect(playground.conversation.getByRole("img")).toBeInViewport({ ratio: 0.9 });
   await playground.conversation.getByRole("button", { name: "The scene after this answer, open it large" }).click();
   const large = page.getByRole("dialog", { name: "The scene after this answer" });
   await large.getByRole("button", { name: "Copy the picture" }).click();

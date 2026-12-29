@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ToolName } from "../agent/tools.ts";
 import { diff, shorten } from "../language/diff.ts";
 import { Ways } from "./Connect.tsx";
@@ -14,8 +14,7 @@ export function Log({ studio, state }: { studio: Studio | null; state: State }) 
   const pinned = useRef(true);
   const { log, busy } = state;
 
-  // Before the browser tells of a scroll: it would find the new entry out of sight, as if the person had gone away from the end.
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (log.length && pinned.current) end.current?.scrollIntoView({ block: "end" });
   }, [log]);
   useEffect(() => {
