@@ -2,802 +2,586 @@
 //!
 //! A boolean leaves a flat face with holes as long thin triangles that run between the holes and the
 //! outline. Subdivision moves each point toward the middle of the faces around it, so it would pull a
-//! hole toward wherever those triangles happen to go. [`even_out`] makes the faces again from their
-//! outlines, so that only the shape counts:
+//! hole toward wherever those triangles happen to go. [`even_out`] puts a strip of quads along both
+//! sides of each edge that turns, so that only the shape counts. What is left of a flat face inside
+//! its strips gets new triangles, and subdivision never moves those.
 //!
-//! - along each outline goes one ring of quads, as wide everywhere;
-//! - what is inside the rings has triangles that never move, because all around them is flat;
-//! - edges that end at a ring get a point near each end, so that the rounding stays near the corner.
+//! The web module has little room left, so this is written with plain loops and few types.
 
-use alchemesh_geometry::fasthash::{map_with_capacity, FastMap};
 use alchemesh_geometry::math::Vec3;
-use alchemesh_geometry::mesh::{Face, PolyMesh};
+use alchemesh_geometry::mesh::PolyMesh;
 use alchemesh_geometry::polygon2d::{poly_area_2d, triangulate_polygon_with_holes_2d};
-use smallvec::SmallVec;
 
-use crate::subdivide::{edge_runs, Creases, HalfEdge};
+use crate::subdivide::{edge_runs, HalfEdge};
 
-/// How far a point may be from a plane, or from a line, to lie on it, in sizes of the part.
-const ON_PLANE: f64 = 1e-6;
 /// Two faces look the same way when the cosine between them is above this (0.08 degrees).
 const SAME_WAY: f64 = 1.0 - 1e-6;
-/// How much of the room up to the next outline a ring may take. Two rings can share that room.
-const ROOM: f64 = 0.4;
-/// The widest ring, in lengths of the shortest edge that leaves its outline: how deep the rounding
-/// goes on one side of a corner, and how wide it is on the other.
-const DEPTH: f64 = 0.2;
-/// An outline goes on through a corner that turns less than this (50 degrees), as around a hole.
-const GOES_ON: f64 = 0.643;
+/// An edge that turns more than this (35 degrees) gets strips. The wall of a round hole has none.
+const TURNS: f64 = 0.819;
+/// How far, squared, the inner side of a strip goes at a point where its edge turns by 50 degrees, in
+/// widths of the strip.
+const SHARP: f64 = 1.217;
+/// How much of the way to the nearest thing in front of it a strip takes.
+const ROOM: f64 = 0.2;
 
-/// A mesh whose flat faces were made again, with the plane that each face lies in.
-pub(crate) struct Even {
-    pub mesh: PolyMesh,
-    pub planes: Vec<u32>,
+/// A corner of a face, and the edge that starts there.
+struct Corner {
+    face: usize,
+    vert: usize,
+    /// The next corner of the face.
+    next: usize,
+    /// The corner where the other side of the edge starts.
+    mate: usize,
+    has_strip: bool,
+    /// Where the corner is once the strips are there, and how far it goes for each width of a strip.
+    placed: usize,
+    moves: Vec3,
+    /// How many faces its fan has, and whether an outline goes through it. The first one knows.
+    faces: usize,
+    is_end: bool,
+    /// The first of the new points on the edge, and on the inner side of its strip.
+    cuts: [usize; 2],
+    /// How many new points are near this end of the edge, and near the other one.
+    count: [usize; 2],
+    /// How far the first new point is from its end, in lengths of the edge.
+    share: f64,
+    is_done: bool,
 }
 
-/// The faces of one plane that touch each other and look alike.
-struct Region {
-    faces: Vec<usize>,
-    normal: Vec3,
-    /// Each outline, with the region on its left.
-    loops: Vec<Vec<usize>>,
-    kind: Kind,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    /// Stays as it is, apart from new points on its edges.
-    Kept,
-    Quad,
-    /// Gets a ring along each outline.
-    Ringed,
-}
-
-/// Where an edge gets new points, as parts of its length, the same from both ends.
-type Cuts = SmallVec<[f64; 4]>;
-
-/// The mesh with its cut flat faces made again, or `None` when it has none that smoothing would pull
-/// out of shape. This is the only place that decides it.
-pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], creases: &Creases) -> Option<Even> {
-    let normals: Vec<Vec3> = (0..mesh.faces.len()).map(|fi| mesh.face_normal(fi)).collect();
-    if !has_split_flat_face(&normals, half_edges) {
-        return None;
-    }
-    let size = mesh.aabb().size().len();
-    let edge_faces = faces_across(mesh, half_edges)?;
-    let (mut regions, region_of) = regions_of(mesh, &normals, &edge_faces, ON_PLANE * size);
-    trace_outlines(mesh, &mut regions, &region_of, &edge_faces, ON_PLANE * size)?;
-
-    let uneven: Vec<bool> = regions
-        .iter()
-        .map(|region| region.kind == Kind::Ringed && region.faces.len() > 1 && !pulls_evenly(mesh, region))
-        .collect();
-    let pulled = |fi: usize| {
-        uneven[region_of[fi]]
-            && edge_faces[fi].iter().any(|&other| {
-                region_of[other] != region_of[fi]
-                    && normals[fi].dot(normals[other]) < SAME_WAY
-                    && !creases.keep(mesh, &normals, fi, other)
-            })
-    };
-    if !(0..mesh.faces.len()).any(pulled) {
-        return None;
-    }
-    Builder::new(mesh, &regions, planes_of(mesh, &regions, &region_of, &edge_faces, ON_PLANE * size)).build()
-}
-
-/// Whether two faces share an edge and a plane.
-fn has_split_flat_face(normals: &[Vec3], half_edges: &[HalfEdge]) -> bool {
-    edge_runs(half_edges).any(|run| matches!(run, [a, b] if normals[a.1 as usize].dot(normals[b.1 as usize]) > SAME_WAY))
-}
-
-/// Whether the faces lie in rings around one middle, as `revolve` makes them: one edge goes into the
-/// region at each point of an outline, and four faces meet at each point inside, but for the middle.
-/// Such faces pull each point straight toward the middle.
-fn pulls_evenly(mesh: &PolyMesh, region: &Region) -> bool {
-    let mut faces_at: FastMap<usize, u32> = map_with_capacity(region.faces.len() * 2);
-    for &v in region.faces.iter().flat_map(|&fi| &mesh.faces[fi].verts) {
-        *faces_at.entry(v).or_insert(0) += 1;
-    }
-    let ends = region.loops.iter().flatten().all(|v| faces_at.remove(v) == Some(2));
-    ends && faces_at.values().filter(|&&faces| faces != 4).count() <= 1
-}
-
-/// The face on the other side of each edge of each face. `None` when the mesh is not closed.
-fn faces_across(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<Vec<SmallVec<[usize; 4]>>> {
-    let mut across: Vec<SmallVec<[usize; 4]>> =
-        mesh.faces.iter().map(|f| SmallVec::from_elem(usize::MAX, f.verts.len())).collect();
-    let mut first_corner = Vec::with_capacity(mesh.faces.len());
-    let mut corners = 0;
-    for face in &mesh.faces {
-        first_corner.push(corners);
-        corners += face.verts.len();
-    }
-    for run in edge_runs(half_edges) {
-        let [a, b] = run else { return None };
-        for (me, other) in [(a, b), (b, a)] {
-            let fi = me.1 as usize;
-            across[fi][me.2 as usize - first_corner[fi]] = other.1 as usize;
-        }
-    }
-    across.iter().flatten().all(|&fi| fi != usize::MAX).then_some(across)
-}
-
-/// Gather the faces of each plane, from the largest one so that a thin sliver never sets the plane.
-fn regions_of(
-    mesh: &PolyMesh,
-    normals: &[Vec3],
-    edge_faces: &[SmallVec<[usize; 4]>],
-    near: f64,
-) -> (Vec<Region>, Vec<usize>) {
-    let areas: Vec<f64> = (0..mesh.faces.len()).map(|fi| mesh.face_area(fi)).collect();
-    let mut order: Vec<usize> = (0..mesh.faces.len()).collect();
-    order.sort_by(|&a, &b| areas[b].total_cmp(&areas[a]).then(a.cmp(&b)));
-    let mut region_of = vec![usize::MAX; mesh.faces.len()];
-    let mut regions: Vec<Region> = Vec::new();
-    for seed in order {
-        if region_of[seed] != usize::MAX {
-            continue;
-        }
-        let normal = normals[seed];
-        let mut faces = vec![seed];
-        region_of[seed] = regions.len();
-        let mut kind = Kind::Kept;
-        if lies_in(mesh, seed, mesh.verts[mesh.faces[seed].verts[0]], normal, near) {
-            kind = Kind::Ringed;
-            let mut next = 0;
-            while let Some(&fi) = faces.get(next) {
-                next += 1;
-                for (corner, &other) in edge_faces[fi].iter().enumerate() {
-                    if region_of[other] == usize::MAX
-                        && same_plane(mesh, normals, other, seed, normal, near, areas[other])
-                        && look_alike(mesh, fi, corner, other)
-                    {
-                        region_of[other] = regions.len();
-                        faces.push(other);
-                    }
-                }
-            }
-        }
-        regions.push(Region { faces, normal, loops: Vec::new(), kind });
-    }
-    (regions, region_of)
-}
-
-fn lies_in(mesh: &PolyMesh, fi: usize, origin: Vec3, normal: Vec3, near: f64) -> bool {
-    mesh.faces[fi].verts.iter().all(|&v| (mesh.verts[v] - origin).dot(normal).abs() <= near)
-}
-
-fn same_plane(mesh: &PolyMesh, normals: &[Vec3], fi: usize, seed: usize, normal: Vec3, near: f64, area: f64) -> bool {
-    // The normal of a sliver says little, because its corners are almost on one line.
-    let sliver = area <= near * near.sqrt();
-    (sliver || normals[fi].dot(normal) > SAME_WAY)
-        && lies_in(mesh, fi, mesh.verts[mesh.faces[seed].verts[0]], normal, near)
-}
-
-/// Whether face `other`, across the edge at `corner` of face `fi`, has the same names, material and
-/// paint there.
-fn look_alike(mesh: &PolyMesh, fi: usize, corner: usize, other: usize) -> bool {
-    let (a, b) = (&mesh.faces[fi], &mesh.faces[other]);
-    let ends = [a.verts[corner], a.verts[(corner + 1) % a.verts.len()]];
-    let color = |face: &Face, v: usize| face.verts.iter().position(|&w| w == v).and_then(|i| face.colors.get(i).copied());
-    a.mat_id == b.mat_id && a.tags == b.tags && ends.iter().all(|&v| color(a, v) == color(b, v))
-}
-
-/// Follow the outlines of each region, leave out points in the middle of a straight edge, and see
-/// which regions are plain quads. `None` when an outline touches itself.
-fn trace_outlines(
-    mesh: &PolyMesh,
-    regions: &mut [Region],
-    region_of: &[usize],
-    edge_faces: &[SmallVec<[usize; 4]>],
-    near: f64,
-) -> Option<()> {
-    // For each point, up to two neighbours on outlines, and how many there are.
-    let mut beside = vec![([usize::MAX; 2], 0u32); mesh.verts.len()];
-    for (index, region) in regions.iter_mut().enumerate() {
-        let mut next: FastMap<usize, usize> = map_with_capacity(region.faces.len());
-        let mut starts = Vec::new();
-        for &fi in &region.faces {
-            let verts = &mesh.faces[fi].verts;
-            for (corner, &other) in edge_faces[fi].iter().enumerate() {
-                if region_of[other] == index {
-                    continue;
-                }
-                let (from, to) = (verts[corner], verts[(corner + 1) % verts.len()]);
-                if next.insert(from, to).is_some() {
-                    return None;
-                }
-                starts.push(from);
-                let (known, count) = &mut beside[from];
-                if let Some(place) = known.get_mut(*count as usize) {
-                    *place = to;
-                }
-                *count += 1;
-            }
-        }
-        for start in starts {
-            let mut outline = Vec::new();
-            let mut at = start;
-            while let Some(to) = next.remove(&at) {
-                outline.push(at);
-                at = to;
-            }
-            if !outline.is_empty() {
-                region.loops.push(outline);
-            }
-        }
-    }
-    // Every edge was seen from both sides, so a point in the middle of one has two neighbours.
-    let in_the_middle = |v: usize| {
-        let ([a, b], count) = beside[v];
-        count == 2 && {
-            let (a, b, p) = (mesh.verts[a], mesh.verts[b], mesh.verts[v]);
-            let along = (b - a).normalized();
-            (p - a).cross(along).len() <= near && (p - a).dot(along) > 0.0 && (b - p).dot(along) > 0.0
-        }
-    };
-    let passed: Vec<bool> = (0..mesh.verts.len()).map(in_the_middle).collect();
-    for region in regions {
-        for outline in &mut region.loops {
-            outline.retain(|&v| !passed[v]);
-            if outline.len() < 3 {
-                return None;
-            }
-        }
-        let corners = region.loops.first().map_or(0, Vec::len);
-        if region.loops.len() == 1 && corners <= 4 {
-            region.kind = if corners == 4 && is_convex(mesh, &region.loops[0], region.normal) {
-                Kind::Quad
-            } else if region.faces.len() == 1 || corners == 3 {
-                Kind::Kept
-            } else {
-                region.kind
-            };
-        } else if is_disc_around_a_point(mesh, region) {
-            region.kind = Kind::Kept;
-        }
-        // What stays has one outline to write again.
-        if region.kind == Kind::Kept && region.loops.len() != 1 {
-            return None;
-        }
-    }
-    Some(())
-}
-
-fn is_convex(mesh: &PolyMesh, outline: &[usize], normal: Vec3) -> bool {
-    let n = outline.len();
-    (0..n).all(|i| {
-        let [a, b, c] = [outline[i], outline[(i + 1) % n], outline[(i + 2) % n]].map(|v| mesh.verts[v]);
-        (b - a).cross(c - b).dot(normal) > 0.0
-    })
-}
-
-/// A disc whose triangles all meet in its middle, as `revolve` makes it, pulls evenly already.
-fn is_disc_around_a_point(mesh: &PolyMesh, region: &Region) -> bool {
-    region.faces.len() > 2
-        && region.loops.len() == 1
-        && region.loops[0].len() == region.faces.len()
-        && mesh.faces[region.faces[0]].verts.iter().any(|v| {
-            !region.loops[0].contains(v) && region.faces.iter().all(|&fi| mesh.faces[fi].verts.contains(v))
-        })
-}
-
-/// A number for the plane of each region. Regions that touch in one plane, such as two colors on one
-/// face, share it.
-fn planes_of(
-    mesh: &PolyMesh,
-    regions: &[Region],
-    region_of: &[usize],
-    edge_faces: &[SmallVec<[usize; 4]>],
-    near: f64,
-) -> Vec<u32> {
-    let mut sets = Sets::new(regions.len());
-    for (fi, others) in edge_faces.iter().enumerate() {
-        for &other in others {
-            let (a, b) = (&regions[region_of[fi]], &regions[region_of[other]]);
-            if region_of[fi] < region_of[other]
-                && a.normal.dot(b.normal) > SAME_WAY
-                && lies_in(mesh, b.faces[0], mesh.verts[mesh.faces[a.faces[0]].verts[0]], a.normal, near)
-            {
-                sets.join(region_of[fi], region_of[other]);
-            }
-        }
-    }
-    (0..regions.len()).map(|i| sets.find(i) as u32).collect()
-}
-
-/// Groups that can be joined.
-struct Sets(Vec<usize>);
-
-impl Sets {
-    fn new(n: usize) -> Self {
-        Self((0..n).collect())
-    }
-
-    fn find(&mut self, mut i: usize) -> usize {
-        while self.0[i] != i {
-            self.0[i] = self.0[self.0[i]];
-            i = self.0[i];
-        }
-        i
-    }
-
-    fn join(&mut self, a: usize, b: usize) {
-        let (a, b) = (self.find(a), self.find(b));
-        self.0[a.max(b)] = a.min(b);
-    }
-}
-
-/// An outline of a ringed region, seen from above its plane.
-struct Ring {
-    flat: Vec<(f64, f64)>,
-    /// How each point moves when the ring gets wider by one.
-    inward: Vec<(f64, f64)>,
-    /// The direction into the region from the edge that starts at each point.
-    normals: Vec<(f64, f64)>,
+/// A point of the mesh.
+#[derive(Clone)]
+struct Spot {
+    /// The edges with strips here added up, how many they are, and whether they turn sharply.
+    bend: Vec3,
+    strips: usize,
+    is_sharp: bool,
+    /// How wide the strips are that touch here. Only the first point of a group knows.
     width: f64,
 }
 
-/// The place of the flat drawing of a region in space.
-struct Frame {
-    origin: Vec3,
-    u: Vec3,
-    v: Vec3,
+/// Faces of one plane that touch each other and look alike. The first face knows them.
+struct Side {
+    /// The corners where the edges to other sides start.
+    border: Vec<usize>,
+    is_split: bool,
+    /// More than one when its pieces would pull unevenly.
+    odd: usize,
 }
 
-impl Frame {
-    fn of(mesh: &PolyMesh, region: &Region) -> Self {
-        let normal = region.normal;
-        let away = if normal.x.abs() < 0.6 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 1.0, 0.0) };
-        let u = away.cross(normal).normalized();
-        Self { origin: mesh.verts[region.loops[0][0]], u, v: normal.cross(u) }
-    }
-
-    fn flat(&self, p: Vec3) -> (f64, f64) {
-        ((p - self.origin).dot(self.u), (p - self.origin).dot(self.v))
-    }
-
-    fn lift(&self, (x, y): (f64, f64)) -> Vec3 {
-        self.origin + self.u * x + self.v * y
-    }
+/// A point of the new mesh, and where it is on which edge.
+#[derive(Clone, Copy)]
+struct Point {
+    vert: usize,
+    corner: usize,
+    along: f64,
 }
 
-struct Builder<'a> {
+struct Net<'a> {
     mesh: &'a PolyMesh,
-    regions: &'a [Region],
-    planes: Vec<u32>,
-    /// The number of each edge that is left, by its lower and higher point.
-    edges: FastMap<(usize, usize), usize>,
-    lengths: Vec<f64>,
+    normals: Vec<Vec3>,
+    corners: Vec<Corner>,
+    spots: Vec<Spot>,
+    sides: Vec<Side>,
+    /// The side of each face.
+    side_of: Vec<usize>,
+    /// The corners at each point that nothing comes between.
+    fans: Vec<usize>,
+    /// The points that strips join.
+    web: Vec<usize>,
     out: PolyMesh,
-    /// The region of each new face.
-    out_regions: Vec<usize>,
-    /// Where each old point went.
-    moved: Vec<usize>,
-    /// The new points of each edge, from its lower point to its higher one.
-    on_edge: Vec<SmallVec<[usize; 4]>>,
 }
 
-fn key(a: usize, b: usize) -> (usize, usize) {
-    (a.min(b), a.max(b))
+/// The first member of the group of `i`.
+fn find(groups: &[usize], mut i: usize) -> usize {
+    while groups[i] != i {
+        i = groups[i];
+    }
+    i
 }
 
-fn sides(outline: &[usize]) -> impl Iterator<Item = (usize, usize)> + '_ {
-    outline.iter().copied().zip(outline.iter().copied().cycle().skip(1))
+#[inline(never)]
+fn join(groups: &mut [usize], a: usize, b: usize) {
+    let (a, b) = (find(groups, a), find(groups, b));
+    groups[a.max(b)] = a.min(b);
 }
 
-impl<'a> Builder<'a> {
-    fn new(mesh: &'a PolyMesh, regions: &'a [Region], planes: Vec<u32>) -> Self {
-        let mut out = PolyMesh::new();
-        out.materials = mesh.materials.clone();
-        out.surfaces = mesh.surfaces.clone();
-        out.smooth_angle_deg = mesh.smooth_angle_deg;
-        out.weighted_normals = mesh.weighted_normals;
-        out.pivot = mesh.pivot;
-        out.render_meta = mesh.render_meta.clone();
-        Self {
-            mesh,
-            regions,
-            planes,
-            edges: map_with_capacity(mesh.faces.len() * 2),
-            lengths: Vec::new(),
-            out,
-            out_regions: Vec::new(),
-            moved: vec![usize::MAX; mesh.verts.len()],
-            on_edge: Vec::new(),
-        }
+/// Let each member name the first one of its group.
+#[inline(never)]
+fn settle(groups: &mut [usize]) {
+    for i in 0..groups.len() {
+        groups[i] = groups[groups[i]];
+    }
+}
+
+#[inline(never)]
+fn singles(n: usize) -> Vec<usize> {
+    (0..n).collect()
+}
+
+impl Net<'_> {
+    #[inline(never)]
+    fn at(&self, c: usize) -> Vec3 {
+        self.mesh.verts[self.corners[c].vert]
     }
 
-    fn build(mut self) -> Option<Even> {
-        for region in self.regions {
-            for (a, b) in region.loops.iter().flat_map(|outline| sides(outline)) {
-                let next = self.lengths.len();
-                if *self.edges.entry(key(a, b)).or_insert(next) == next {
-                    self.lengths.push((self.mesh.verts[a] - self.mesh.verts[b]).len());
-                }
-            }
-        }
-        let mut rings: Vec<Vec<Ring>> = Vec::with_capacity(self.regions.len());
-        let leaving = self.leaving();
-        for region in self.regions {
-            rings.push(if region.kind == Kind::Ringed { self.rings(region, &leaving) } else { Vec::new() });
-        }
-        let cuts = self.cuts(&rings);
-        self.place_points(&cuts);
-        for (index, region) in self.regions.iter().enumerate() {
-            let is_cut = |(a, b)| !cuts[self.edges[&key(a, b)]].is_empty();
-            match region.kind {
-                Kind::Quad => self.write_quad(index, &cuts),
-                // The middle of a triangle with many points on its edges would pull unevenly.
-                Kind::Kept if region.loops[0].len() == 3 && sides(&region.loops[0]).any(is_cut) => {
-                    let rings = self.rings(region, &leaving);
-                    self.write_rings(index, &rings, &cuts)?;
-                }
-                Kind::Kept => {
-                    let verts = sides(&region.loops[0]).flat_map(|(a, b)| self.side(a, b)).collect();
-                    self.write(index, verts);
-                }
-                Kind::Ringed => self.write_rings(index, &rings[index], &cuts)?,
-            }
-        }
-        if !self.mesh.faces.iter().all(|face| face.colors.is_empty()) {
-            self.paint();
-        }
-        let planes = self.out_regions.iter().map(|&region| self.planes[region]).collect();
-        Some(Even { mesh: self.out, planes })
+    #[inline(never)]
+    fn along(&self, c: usize) -> Vec3 {
+        self.at(self.corners[c].next) - self.at(c)
     }
 
-    /// The edges at each point: how long they are and where they go.
-    fn leaving(&self) -> Vec<SmallVec<[(f64, usize); 6]>> {
-        let mut leaving = vec![SmallVec::new(); self.mesh.verts.len()];
-        for (&(a, b), &edge) in &self.edges {
-            leaving[a].push((self.lengths[edge], b));
-            leaving[b].push((self.lengths[edge], a));
-        }
-        leaving
+    /// The direction from the edge into its face.
+    #[inline(never)]
+    fn inward(&self, c: usize) -> Vec3 {
+        self.normals[self.corners[c].face].cross(self.along(c)).normalized()
     }
 
-    /// The outlines of a region with the width of the ring along each of them.
-    fn rings(&self, region: &Region, leaving: &[SmallVec<[(f64, usize); 6]>]) -> Vec<Ring> {
-        let frame = Frame::of(self.mesh, region);
-        let mut rings: Vec<Ring> = region
-            .loops
-            .iter()
-            .map(|outline| {
-                let mut ring = Ring::new(outline.iter().map(|&v| frame.flat(self.mesh.verts[v])).collect());
-                let n = outline.len();
-                for (i, &v) in outline.iter().enumerate() {
-                    let beside = [outline[(i + n - 1) % n], outline[(i + 1) % n]];
-                    for (length, _) in leaving[v].iter().filter(|(_, end)| !beside.contains(end)) {
-                        ring.width = ring.width.min(length * DEPTH);
-                    }
-                }
-                ring
-            })
-            .collect();
-        for a in 0..rings.len() {
-            for b in 0..rings.len() {
-                let room = ROOM * rings[a].room_to(&rings[b], rings[a].width.max(rings[b].width) / ROOM);
-                rings[a].width = rings[a].width.min(room);
-                rings[b].width = rings[b].width.min(room);
-            }
-        }
-        rings
+    #[inline(never)]
+    fn side(&self, c: usize) -> usize {
+        self.side_of[self.corners[c].face]
     }
 
-    /// Where each edge gets new points. Edges on opposite sides of a quad get the same ones, all the
-    /// way around a hole, so that its wall stays a grid.
-    fn cuts(&self, rings: &[Vec<Ring>]) -> Vec<Cuts> {
-        let mut sets = Sets::new(self.lengths.len());
-        let edge = |a: usize, b: usize| self.edges[&key(a, b)];
-        for region in self.regions.iter().filter(|region| region.kind == Kind::Quad) {
-            let [a, b, c, d] = [0, 1, 2, 3].map(|i| region.loops[0][i]);
-            sets.join(edge(a, b), edge(c, d));
-            sets.join(edge(b, c), edge(d, a));
-        }
-        // The width of the narrowest ring that a point lies on.
-        let mut width_at = vec![f64::INFINITY; self.mesh.verts.len()];
-        let mut goes_along = vec![false; self.lengths.len()];
-        let mut is_tight = vec![false; self.lengths.len()];
-        for (region, rings) in self.regions.iter().zip(rings) {
-            for (outline, ring) in region.loops.iter().zip(rings) {
-                for (i, (a, b)) in sides(outline).enumerate() {
-                    width_at[a] = width_at[a].min(ring.width);
-                    goes_along[edge(a, b)] |= ring.goes_on_along(i);
-                    is_tight[edge(a, b)] |= ring.is_tight_along(i);
-                }
-            }
-        }
-        let mut shares = vec![f64::INFINITY; self.lengths.len()];
-        for (&(a, b), &edge) in &self.edges {
-            if !goes_along[edge] || is_tight[edge] {
-                let set = sets.find(edge);
-                shares[set] = shares[set].min(width_at[a].min(width_at[b]) / self.lengths[edge]);
-            }
-        }
-        (0..self.lengths.len())
-            .map(|edge| match shares[sets.find(edge)] {
-                f64::INFINITY => Cuts::new(),
-                // A long edge would pull its first point far along it, so a second one holds that.
-                share if share < 0.125 => Cuts::from_slice(&[share, 3.0 * share, 1.0 - 3.0 * share, 1.0 - share]),
-                share => {
-                    let share = share.min(0.25);
-                    Cuts::from_slice(&[share, 1.0 - share])
-                }
-            })
-            .collect()
+    #[inline(never)]
+    fn mate(&self, c: usize) -> usize {
+        self.corners[c].mate
     }
 
-    fn place_points(&mut self, cuts: &[Cuts]) {
-        let mut ends = vec![(0, 0); self.lengths.len()];
-        for (&(a, b), &edge) in &self.edges {
-            ends[edge] = (a, b);
-        }
-        for (cuts, (a, b)) in cuts.iter().zip(ends) {
-            for v in [a, b] {
-                if self.moved[v] == usize::MAX {
-                    self.moved[v] = self.out.add_vert(self.mesh.verts[v]);
-                }
-            }
-            let (from, to) = (self.mesh.verts[a], self.mesh.verts[b]);
-            self.on_edge.push(cuts.iter().map(|&t| self.out.add_vert(from + (to - from) * t)).collect());
-        }
+    #[inline(never)]
+    fn next(&self, c: usize) -> usize {
+        self.corners[c].next
     }
 
-    /// The points from `a` up to `b`, without `b`.
-    fn side(&self, a: usize, b: usize) -> SmallVec<[usize; 6]> {
-        let points = &self.on_edge[self.edges[&key(a, b)]];
-        let mut side = SmallVec::from_slice(&[self.moved[a]]);
-        if a < b {
-            side.extend(points.iter().copied());
+    fn is_inside(&self, c: usize) -> bool {
+        self.side(c) == self.side(self.mate(c))
+    }
+
+    /// The cosine of the turn over the edge.
+    fn turn(&self, c: usize) -> f64 {
+        self.normals[self.corners[c].face].dot(self.normals[self.corners[self.mate(c)].face])
+    }
+
+    #[inline(never)]
+    fn color(&self, c: usize) -> Option<[f32; 4]> {
+        let face = &self.mesh.faces[self.corners[c].face];
+        let place = face.verts.iter().position(|&v| v == self.corners[c].vert)?;
+        face.colors.get(place).copied()
+    }
+
+    /// Whether the faces on both sides of an edge have the same names, material and paint there.
+    fn looks_alike(&self, c: usize) -> bool {
+        let m = self.mate(c);
+        let (a, b) = (&self.mesh.faces[self.corners[c].face], &self.mesh.faces[self.corners[m].face]);
+        a.mat_id == b.mat_id
+            && a.tags == b.tags
+            && self.color(c) == self.color(self.next(m))
+            && self.color(m) == self.color(self.next(c))
+    }
+
+    /// Part the corners at each point where a strip is, or where a flat side ends.
+    #[inline(never)]
+    fn part(&mut self, by_strips: bool) {
+        let mut fans = singles(self.corners.len());
+        for c in 0..fans.len() {
+            if if by_strips { !self.corners[c].has_strip } else { self.is_inside(c) } {
+                join(&mut fans, c, self.next(self.mate(c)));
+            }
+        }
+        settle(&mut fans);
+        self.fans = fans;
+    }
+
+    /// The outline of a flat side from the edge of `start` on.
+    #[inline(never)]
+    fn outline(&self, start: usize) -> Vec<usize> {
+        let mut outline = Vec::new();
+        let mut c = start;
+        while outline.is_empty() || c != start {
+            outline.push(c);
+            c = self.next(c);
+            while self.is_inside(c) {
+                c = self.next(self.mate(c));
+            }
+        }
+        outline
+    }
+
+    /// Whether a flat side has one outline with at most four turns.
+    #[inline(never)]
+    fn is_plain(&self, side: &Side) -> bool {
+        let outline = self.outline(side.border[0]);
+        let mut turns = 0;
+        for (i, &c) in outline.iter().enumerate() {
+            let before = outline[if i == 0 { outline.len() } else { i } - 1];
+            turns += usize::from(self.inward(before).dot(self.inward(c)) < SAME_WAY);
+        }
+        outline.len() == side.border.len() && turns <= 4
+    }
+
+    /// Point `i` of an edge or of the inner side of its strip. The edge and how far the point is along
+    /// it give the color.
+    #[inline(never)]
+    fn point(&self, c: usize, i: usize, inner: usize) -> Point {
+        let corner = &self.corners[c];
+        let count = self.new_points(c);
+        let end = if i == 0 { corner } else { &self.corners[corner.next] };
+        let vert = if i == 0 || i > count {
+            if inner == 0 { end.vert } else { end.placed }
+        } else if inner == 0 && corner.mate < c {
+            self.corners[corner.mate].cuts[0] + count - i
         } else {
-            side.extend(points.iter().rev().copied());
-        }
-        side
-    }
-
-    fn write(&mut self, region: usize, verts: SmallVec<[usize; 4]>) {
-        let mut face = self.mesh.faces[self.regions[region].faces[0]].clone();
-        face.verts = verts;
-        face.uvs = Vec::new();
-        face.colors = Vec::new();
-        self.out.faces.push(face);
-        self.out_regions.push(region);
-    }
-
-    fn write_quad(&mut self, region: usize, cuts: &[Cuts]) {
-        let [a, b, c, d] = [0, 1, 2, 3].map(|i| self.regions[region].loops[0][i]);
-        let whole = |from: usize, to: usize| {
-            let mut side = self.side(from, to);
-            side.push(self.moved[to]);
-            side
+            corner.cuts[inner] + i - 1
         };
-        let (near, far, left, right) = (whole(a, b), whole(d, c), whole(a, d), whole(b, c));
-        let part = |from: usize, to: usize, i: usize| cuts[self.edges[&key(from, to)]][i - 1];
-        let mut rows = vec![near];
-        for j in 1..left.len() - 1 {
-            let mut row: SmallVec<[usize; 6]> = SmallVec::from_slice(&[left[j]]);
-            for i in 1..far.len() - 1 {
-                let (s, t) = (part(a, b, i), part(b, c, j));
-                let [a, b, c, d] = [a, b, c, d].map(|v| self.mesh.verts[v]);
-                let (low, high) = (a + (b - a) * s, d + (c - d) * s);
-                row.push(self.out.verts.len());
-                self.out.verts.push(low + (high - low) * t);
-            }
-            row.push(right[j]);
-            rows.push(row);
-        }
-        rows.push(far);
-        for pair in rows.windows(2) {
-            for i in 1..pair[0].len() {
-                self.write(region, SmallVec::from([pair[0][i - 1], pair[0][i], pair[1][i], pair[1][i - 1]]));
-            }
+        Point { vert, corner: c, along: self.place_of(c, i) }
+    }
+
+    /// How far point `i` is along the edge, in lengths of it.
+    #[inline(never)]
+    fn place_of(&self, c: usize, i: usize) -> f64 {
+        let corner = &self.corners[c];
+        if i == 0 {
+            0.0
+        } else if i <= corner.count[0] {
+            corner.share * (2 * i - 1) as f64
+        } else {
+            1.0 - self.place_of(corner.mate, self.new_points(c) + 1 - i)
         }
     }
 
-    /// Write the rings of a region and the triangles inside them. `None` when they do not fill it.
-    fn write_rings(&mut self, region: usize, rings: &[Ring], cuts: &[Cuts]) -> Option<()> {
-        let regions = self.regions;
-        let frame = Frame::of(self.mesh, &regions[region]);
-        let mut inside: Vec<(Vec<(f64, f64)>, Vec<usize>)> = Vec::with_capacity(rings.len());
-        for (outline, ring) in regions[region].loops.iter().zip(rings) {
-            let corners = ring.inner();
-            if !ring.is_sound(&corners) {
-                return None;
+    /// Add a face like the one of `c`, without the points that come twice.
+    #[inline(never)]
+    fn write(&mut self, c: usize, points: &[Point]) {
+        let mut face = self.mesh.faces[self.corners[c].face].clone();
+        face.uvs.clear();
+        face.verts.clear();
+        face.colors.clear();
+        let mut before = points[points.len() - 1].vert;
+        for point in points {
+            if point.vert != before {
+                face.verts.push(point.vert);
+                if let (Some(mut color), Some(next)) = (self.color(point.corner), self.color(self.next(point.corner))) {
+                    for i in 0..4 {
+                        color[i] += (next[i] - color[i]) * point.along as f32;
+                    }
+                    face.colors.push(color);
+                }
             }
-            let mut outer = Vec::new();
-            let mut flat = Vec::new();
-            for (i, (a, b)) in sides(outline).enumerate() {
-                outer.extend(self.side(a, b));
-                let (from, to) = (corners[i], corners[(i + 1) % corners.len()]);
-                flat.push(from);
-                let cuts = &cuts[self.edges[&key(a, b)]];
-                flat.extend(cuts.iter().map(|t| (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t)));
-            }
-            let first = self.out.verts.len();
-            self.out.verts.extend(flat.iter().map(|&p| frame.lift(p)));
-            let n = flat.len();
-            for i in 0..n {
-                let j = (i + 1) % n;
-                self.write(region, SmallVec::from([outer[i], outer[j], first + j, first + i]));
-            }
-            inside.push((flat, (first..first + n).collect()));
+            before = point.vert;
         }
-        // The triangles are cut in a drawing of size one, which is what their limits are made for.
-        let reach = inside.iter().flat_map(|(flat, _)| flat).fold(0.0_f64, |reach, p| reach.max(p.0.abs()).max(p.1.abs()));
-        for (flat, _) in &mut inside {
-            for p in flat {
-                *p = (p.0 / reach, p.1 / reach);
+        if face.verts.len() > 2 {
+            self.out.faces.push(face);
+        }
+    }
+
+    /// Find the flat sides, and which of them have pieces that pull unevenly.
+    #[inline(never)]
+    fn find_sides(&mut self) {
+        let mut side_of = singles(self.normals.len());
+        for c in 0..self.corners.len() {
+            if self.turn(c) > SAME_WAY && self.looks_alike(c) {
+                join(&mut side_of, self.corners[c].face, self.corners[self.mate(c)].face);
             }
         }
-        let area: f64 = inside.iter().map(|(flat, _)| poly_area_2d(flat)).sum();
-        let base = inside.first()?.1[0];
-        let place: Vec<(f64, f64)> = inside.iter().flat_map(|(flat, _)| flat.iter().copied()).collect();
-        let outer = inside.iter().position(|(flat, _)| poly_area_2d(flat) > 0.0)?;
-        let (flat, points) = inside.swap_remove(outer);
-        let mut filled = 0.0;
-        for triangle in triangulate_polygon_with_holes_2d(&flat, &points, &inside) {
-            let part = poly_area_2d(&triangle.map(|v| place[v - base]));
-            if part <= 0.0 {
-                return None;
+        settle(&mut side_of);
+        self.side_of = side_of;
+        self.part(false);
+        for c in 0..self.corners.len() {
+            let (side, fan, after) = (self.side(c), self.fans[c], self.fans[self.next(c)]);
+            self.corners[fan].faces += 1;
+            if self.is_inside(c) {
+                self.sides[side].is_split = true;
+            } else {
+                self.sides[side].border.push(c);
+                self.corners[fan].is_end = true;
+                self.corners[after].is_end = true;
             }
-            filled += part;
-            self.write(region, SmallVec::from_slice(&triangle));
         }
-        ((filled - area).abs() <= 1e-9).then_some(())
-    }
-
-    /// Give each new corner the color that its place had before.
-    fn paint(&mut self) {
-        let sources: Vec<Vec<[(Vec3, [f32; 4]); 3]>> = self
-            .regions
-            .iter()
-            .map(|region| {
-                let faces = region.faces.iter().filter(|&&fi| !self.mesh.faces[fi].colors.is_empty());
-                faces
-                    .flat_map(|&fi| {
-                        let face = &self.mesh.faces[fi];
-                        let corner = |c: usize| (self.mesh.verts[face.verts[c]], face.colors[c % face.colors.len()]);
-                        self.mesh.triangulate_face_corners(fi).into_iter().map(move |t| t.map(corner))
-                    })
-                    .collect()
-            })
-            .collect();
-        for (face, &region) in self.out.faces.iter_mut().zip(&self.out_regions) {
-            let normal = self.regions[region].normal;
-            face.colors = face.verts.iter().filter_map(|&v| color_at(self.out.verts[v], normal, &sources[region])).collect();
+        // Rings and discs around a middle, as `revolve` makes them, pull evenly: one edge goes into the
+        // side at each point of an outline, and four faces meet at each point inside.
+        for c in 0..self.corners.len() {
+            let Corner { faces, is_end, .. } = self.corners[c];
+            let (even, odd) = if is_end { (2, 2) } else { (4, 1) };
+            if self.fans[c] == c && faces != even {
+                let side = self.side(c);
+                self.sides[side].odd += odd;
+            }
+        }
+        for i in 0..self.sides.len() {
+            let side = &self.sides[i];
+            if !side.is_split || side.border.is_empty() || self.is_plain(side) {
+                self.sides[i].odd = 0;
+            }
         }
     }
-}
 
-/// The color at `p` in the triangle that holds it best.
-fn color_at(p: Vec3, normal: Vec3, triangles: &[[(Vec3, [f32; 4]); 3]]) -> Option<[f32; 4]> {
-    let first = triangles.first()?[0].1;
-    if triangles.iter().flatten().all(|(_, color)| *color == first) {
-        return Some(first);
-    }
-    let mut best = (f64::NEG_INFINITY, first);
-    for [(a, ca), (b, cb), (c, cc)] in triangles {
-        let area = (*b - *a).cross(*c - *a).dot(normal);
-        if area <= 0.0 {
-            continue;
+    /// Choose the edges that get strips, and say whether a flat side needs them.
+    #[inline(never)]
+    fn find_strips(&mut self) -> bool {
+        let mut is_pulled = false;
+        for c in 0..self.corners.len() {
+            let turn = self.turn(c);
+            self.corners[c].has_strip = turn < TURNS;
+            is_pulled |= turn < SAME_WAY && self.sides[self.side(c)].odd > 1;
         }
-        let u = (*b - p).cross(*c - p).dot(normal) / area;
-        let v = (*c - p).cross(*a - p).dot(normal) / area;
-        let w = 1.0 - u - v;
-        let held = u.min(v).min(w);
-        if held > best.0 {
-            let mix = |i: usize| (f64::from(ca[i]) * u + f64::from(cb[i]) * v + f64::from(cc[i]) * w) as f32;
-            best = (held, std::array::from_fn(mix));
+        is_pulled
+    }
+
+    /// Find where each corner goes when the strips get wider by one, together with those of its fan.
+    #[inline(never)]
+    fn find_moves(&mut self) {
+        self.part(true);
+        self.web = singles(self.spots.len());
+        for c in 0..self.corners.len() {
+            if self.corners[c].has_strip {
+                let (next, vert, along, inward) = (self.next(c), self.corners[c].vert, self.along(c), self.inward(c));
+                self.corners[self.fans[c]].moves += inward;
+                self.corners[self.fans[next]].moves += inward;
+                self.spots[vert].bend += along;
+                self.spots[vert].strips += 1;
+                join(&mut self.web, vert, self.corners[next].vert);
+            }
+        }
+        settle(&mut self.web);
+        for corner in &mut self.corners {
+            let length = corner.moves.len_sq();
+            corner.moves = if length > 0.04 { corner.moves * (2.0 / length) } else { Vec3::ZERO };
+            self.spots[corner.vert].is_sharp |= corner.moves.len_sq() > SHARP;
         }
     }
-    Some(best.1)
-}
 
-fn minus(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
-    (a.0 - b.0, a.1 - b.1)
-}
-
-fn dot(a: (f64, f64), b: (f64, f64)) -> f64 {
-    a.0 * b.0 + a.1 * b.1
-}
-
-fn cross(a: (f64, f64), b: (f64, f64)) -> f64 {
-    a.0 * b.1 - a.1 * b.0
-}
-
-impl Ring {
-    fn new(flat: Vec<(f64, f64)>) -> Self {
-        let n = flat.len();
-        let normals: Vec<(f64, f64)> = (0..n)
-            .map(|i| {
-                let (x, y) = minus(flat[(i + 1) % n], flat[i]);
-                let length = x.hypot(y);
-                (-y / length, x / length)
-            })
-            .collect();
-        let inward: Vec<(f64, f64)> = (0..n)
-            .map(|i| {
-                let (before, after) = (normals[(i + n - 1) % n], normals[i]);
-                let along = (1.0 + dot(before, after)).max(0.02);
-                ((before.0 + after.0) / along, (before.1 + after.1) / along)
-            })
-            .collect();
-        // The inner side of each edge keeps at least 40% of its length.
-        let width = (0..n)
-            .map(|i| {
-                let j = (i + 1) % n;
-                let edge = minus(flat[j], flat[i]);
-                0.6 * dot(edge, edge) / dot(minus(inward[i], inward[j]), edge).max(1e-12)
-            })
-            .fold(f64::INFINITY, f64::min);
-        Self { flat, inward, normals, width }
+    fn limit(&mut self, c: usize, width: f64) {
+        let spot = &mut self.spots[self.web[self.corners[c].vert]];
+        spot.width = spot.width.min(width);
     }
 
-    fn inner(&self) -> Vec<(f64, f64)> {
-        self.flat.iter().zip(&self.inward).map(|(p, d)| (p.0 + d.0 * self.width, p.1 + d.1 * self.width)).collect()
-    }
-
-    /// Whether each quad between the outline and the inner one turns left at its four corners.
-    fn is_sound(&self, inner: &[(f64, f64)]) -> bool {
-        let n = inner.len();
-        self.width > 0.0
-            && (0..n).all(|i| {
-                let j = (i + 1) % n;
-                let quad = [self.flat[i], self.flat[j], inner[j], inner[i]];
-                (0..4).all(|k| cross(minus(quad[(k + 1) % 4], quad[k]), minus(quad[(k + 2) % 4], quad[(k + 1) % 4])) > 0.0)
-            })
-    }
-
-    /// Whether the outline goes on along the edge from point `i`: around a hole and not around the
-    /// corner of a plate. An edge much longer than the ones beside it is a straight side.
-    fn goes_on_along(&self, i: usize) -> bool {
-        let n = self.flat.len();
-        let (before, j) = ((i + n - 1) % n, (i + 1) % n);
-        let length = |i: usize| {
-            let (x, y) = minus(self.flat[(i + 1) % n], self.flat[i]);
-            x.hypot(y)
-        };
-        dot(self.normals[before], self.normals[i]) > GOES_ON
-            && dot(self.normals[i], self.normals[j]) > GOES_ON
-            && length(i) <= 4.0 * length(before).min(length(j))
-    }
-
-    /// Whether rounding the outline at an end of the edge from point `i` could push it over the ring.
-    fn is_tight_along(&self, i: usize) -> bool {
-        let n = self.flat.len();
-        [i, (i + 1) % n].iter().any(|&p| {
-            let bend = minus(minus(self.flat[(p + 1) % n], self.flat[p]), minus(self.flat[p], self.flat[(p + n - 1) % n]));
-            // Rounding a line of points moves each of them by a sixth of its bend.
-            self.width < bend.0.hypot(bend.1) / 3.0
-        })
-    }
-
-    /// The distance from a point of this outline to an edge of `other` that faces it, if it is less
-    /// than `limit`.
-    fn room_to(&self, other: &Ring, limit: f64) -> f64 {
-        let (n, m) = (self.flat.len(), other.flat.len());
-        let mut room = limit;
-        for (i, &p) in self.flat.iter().enumerate() {
-            let normals = [self.normals[(i + n - 1) % n], self.normals[i]];
-            for j in 0..m {
-                let (a, b) = (other.flat[j], other.flat[(j + 1) % m]);
-                let along = minus(b, a);
-                let from = minus(p, a);
-                // How far `p` is in front of the edge. The nearest point of the edge is not nearer.
-                let front = dot(from, other.normals[j]);
-                if front <= 0.0 || front >= room {
+    /// Strips that touch are equally wide: a part of the way to the nearest thing in front of them.
+    #[inline(never)]
+    fn find_widths(&mut self) {
+        for side in 0..self.sides.len() {
+            let border = std::mem::take(&mut self.sides[side].border);
+            for &c in &border {
+                if !self.corners[c].has_strip {
                     continue;
                 }
-                let t = (dot(from, along) / dot(along, along)).clamp(0.0, 1.0);
-                let to = (a.0 + along.0 * t - p.0, a.1 + along.1 * t - p.1);
-                let length = to.0.hypot(to.1);
-                if length < room && length > 0.0 && front > 0.1 * length && normals.iter().any(|&n| dot(n, to) > 0.3 * length) {
-                    room = length;
+                let (edge, inward) = (self.along(c), self.inward(c));
+                let part = edge * (1.0 / edge.len_sq());
+                let moves = |c: usize| self.corners[self.fans[c]].moves;
+                let shrinks = (moves(c) - moves(self.next(c))).dot(part);
+                self.limit(c, 0.6 / shrinks.max(1e-9));
+                for &p in &border {
+                    let from = self.at(p) - self.at(c);
+                    let gap = (from - edge * from.dot(part).max(0.0).min(1.0)).len();
+                    if from.dot(inward) > 0.1 * gap && self.corners[self.fans[p]].moves.dot(inward) <= 0.0 {
+                        self.limit(c, ROOM * gap);
+                        self.limit(p, ROOM * gap);
+                    }
+                }
+            }
+            self.sides[side].border = border;
+        }
+    }
+
+    #[inline(never)]
+    fn place(&mut self) {
+        for c in 0..self.corners.len() {
+            let Corner { vert, moves, .. } = self.corners[c];
+            if self.fans[c] == c && moves != Vec3::ZERO {
+                // Rounding a line of points moves each by a sixth of its bend, and the middle of the
+                // strip with it, so a strip on that side takes at least half of the bend.
+                let bulge = if self.is_smooth(vert) { 0.5 * self.spots[vert].bend.dot(moves) / moves.len_sq() } else { 0.0 };
+                let width = self.spots[self.web[vert]].width.max(bulge);
+                self.corners[c].placed = self.out.add_vert(self.at(c) + moves * width);
+            }
+            self.corners[c].placed = self.corners[self.fans[c]].placed;
+        }
+        // An edge has new points near a corner. A long one would pull the first far along it, so a
+        // second one holds that.
+        for c in 0..self.corners.len() {
+            if self.corners[c].has_strip {
+                let (vert, next) = (self.corners[c].vert, self.next(c));
+                let share = (self.spots[self.web[vert]].width / self.along(c).len()).min(0.25);
+                let steps = 1 + usize::from(share < 0.125);
+                self.corners[c].share = share;
+                self.corners[c].count[0] = if self.is_smooth(vert) { 0 } else { steps };
+                self.corners[c].count[1] = if self.is_smooth(self.corners[next].vert) { 0 } else { steps };
+            }
+        }
+        for c in 0..self.corners.len() {
+            if self.corners[c].has_strip {
+                if c < self.mate(c) {
+                    self.add_points(c, 0);
+                }
+                self.add_points(c, 1);
+            }
+        }
+    }
+
+    /// Whether strips go on through a point without a corner.
+    #[inline(never)]
+    fn is_smooth(&self, vert: usize) -> bool {
+        self.spots[vert].strips == 2 && !self.spots[vert].is_sharp
+    }
+
+    #[inline(never)]
+    fn add_points(&mut self, c: usize, inner: usize) {
+        let from = self.out.verts[self.point(c, 0, inner).vert];
+        let way = self.out.verts[self.point(self.next(c), 0, inner).vert] - from;
+        self.corners[c].cuts[inner] = self.out.verts.len();
+        for i in 1..=self.new_points(c) {
+            self.out.add_vert(from + way * self.place_of(c, i));
+        }
+    }
+
+    #[inline(never)]
+    fn write_strips(&mut self) {
+        for c in 0..self.corners.len() {
+            if self.corners[c].has_strip {
+                for i in 0..=self.new_points(c) {
+                    let quad = [self.point(c, i, 0), self.point(c, i + 1, 0), self.point(c, i + 1, 1), self.point(c, i, 1)];
+                    self.write(c, &quad);
                 }
             }
         }
-        room
     }
+
+    #[inline(never)]
+    fn new_points(&self, c: usize) -> usize {
+        let [near, far] = self.corners[c].count;
+        near + far
+    }
+
+    /// Whether subdivision keeps what is inside the strips of a side as it is.
+    #[inline(never)]
+    fn is_fixed(&self, side: &Side) -> bool {
+        side.odd > 1 || side.border.iter().all(|&c| self.corners[c].has_strip)
+    }
+
+    /// Write what is left of a side inside its strips: one face, or the triangles between its
+    /// outlines. `None` when they do not fill it.
+    #[inline(never)]
+    fn write_inside(&mut self, border: &[usize], is_plain: bool) -> Option<()> {
+        // A drawing of about size one, seen from above, is what the limits of the triangles are made for.
+        let first = border[0];
+        let scale = 1.0 / self.mesh.aabb().size().len();
+        let (u, v) = (self.along(first).normalized() * scale, self.inward(first) * scale);
+        let origin = self.at(first);
+        let mut points = Vec::new();
+        let mut outer = (Vec::new(), Vec::new());
+        let mut holes = Vec::new();
+        for &start in border {
+            if self.corners[start].is_done {
+                continue;
+            }
+            let mut outline = (Vec::new(), Vec::new());
+            for c in self.outline(start) {
+                self.corners[c].is_done = true;
+                for i in 0..=self.new_points(c) {
+                    let point = self.point(c, i, 1);
+                    let from = self.out.verts[point.vert] - origin;
+                    outline.0.push((from.dot(u), from.dot(v)));
+                    outline.1.push(points.len());
+                    points.push(point);
+                }
+            }
+            if poly_area_2d(&outline.0) > 0.0 {
+                outer = outline;
+            } else {
+                holes.push(outline);
+            }
+        }
+        if is_plain {
+            self.write(first, &points);
+            return Some(());
+        }
+        let triangles = triangulate_polygon_with_holes_2d(&outer.0, &outer.1, &holes);
+        for t in &triangles {
+            self.write(first, &[points[t[0]], points[t[1]], points[t[2]]]);
+        }
+        (triangles.len() + 2 == points.len() + 2 * holes.len()).then_some(())
+    }
+
+    /// Put strips along the edges, when a flat side needs them. Gives the first face that must stay.
+    #[inline(never)]
+    fn even_out(&mut self) -> Option<usize> {
+        self.find_sides();
+        if !self.find_strips() {
+            return None;
+        }
+        self.find_moves();
+        self.find_widths();
+        self.place();
+        self.write_strips();
+        let mut first_fixed = 0;
+        for is_fixed in [false, true] {
+            first_fixed = self.out.faces.len();
+            for i in 0..self.sides.len() {
+                let side = &self.sides[i];
+                if !side.border.is_empty() && self.is_fixed(side) == is_fixed {
+                    let is_plain = self.is_plain(side);
+                    let border = std::mem::take(&mut self.sides[i].border);
+                    self.write_inside(&border, is_plain)?;
+                }
+            }
+        }
+        self.out.compact_unused_verts();
+        Some(first_fixed)
+    }
+}
+
+/// A mesh with strips along its edges, and the first of its faces that must stay as they are. `None`
+/// when it has no flat face that smoothing would pull out of shape: this is the only place that
+/// decides it.
+pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(PolyMesh, usize)> {
+    let mut normals = Vec::with_capacity(mesh.faces.len());
+    for face in 0..mesh.faces.len() {
+        normals.push(mesh.face_normal(face));
+    }
+    let is_split = |run: &[HalfEdge]| run.len() == 2 && normals[run[0].1 as usize].dot(normals[run[1].1 as usize]) > SAME_WAY;
+    if !edge_runs(half_edges).any(is_split) {
+        return None;
+    }
+    let mut net = Net {
+        mesh,
+        normals,
+        corners: Vec::new(),
+        spots: vec![Spot { bend: Vec3::ZERO, strips: 0, is_sharp: false, width: f64::INFINITY }; mesh.verts.len()],
+        sides: Vec::new(),
+        side_of: Vec::new(),
+        fans: Vec::new(),
+        web: Vec::new(),
+        out: mesh.clone(),
+    };
+    net.out.faces.clear();
+    for (face, f) in mesh.faces.iter().enumerate() {
+        net.sides.push(Side { border: Vec::new(), is_split: false, odd: 0 });
+        let first = net.corners.len();
+        for (i, &vert) in f.verts.iter().enumerate() {
+            let next = if i + 1 < f.verts.len() { first + i + 1 } else { first };
+            net.corners.push(Corner {
+                face,
+                vert,
+                next,
+                mate: usize::MAX,
+                has_strip: false,
+                placed: vert,
+                moves: Vec3::ZERO,
+                faces: 0,
+                is_end: false,
+                cuts: [0; 2],
+                count: [0; 2],
+                share: 0.0,
+                is_done: false,
+            });
+        }
+    }
+    for run in edge_runs(half_edges) {
+        if let [a, b] = run {
+            net.corners[a.2 as usize].mate = b.2 as usize;
+            net.corners[b.2 as usize].mate = a.2 as usize;
+        }
+    }
+    // Each edge of a closed mesh has two sides.
+    if net.corners.iter().any(|corner| corner.mate == usize::MAX) {
+        return None;
+    }
+    let first_fixed = net.even_out()?;
+    Some((net.out, first_fixed))
 }

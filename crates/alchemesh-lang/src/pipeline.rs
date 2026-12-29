@@ -4316,20 +4316,18 @@ impl Evaluator<'_> {
                     }
                 }
                 let before_sharp = if eff_lv > 0 && crease_deg.is_none() {
-                    Some(alchemesh_core::ops::count_sharp_dihedral_edges(plan.mesh(), 15.0))
+                    Some(alchemesh_core::ops::count_sharp_dihedral_edges(&mesh, 15.0))
                 } else {
                     None
                 };
-                // Flat faces that were made again round each of their corners evenly. The steps share
-                // a corner between 2^levels lines of 2^levels edges, and none of those is a wrinkle.
-                let lines = if plan.is_evened() { 4usize.saturating_pow(eff_lv as u32) } else { 2 };
-                let out = plan.run(op_id);
+                // Flat faces that were made again have no seam to wrinkle.
+                let (out, is_evened) = plan.run(op_id);
                 if let Some((conv_before, conc_before)) = before_sharp {
-                    if conc_before >= 4 {
+                    if conc_before >= 4 && !is_evened {
                         let (conv_after, _) =
                             alchemesh_core::ops::count_sharp_dihedral_edges(&out, 15.0);
                         if conv_after >= conv_before + 12
-                            && conv_after > conv_before.saturating_mul(lines)
+                            && conv_after > conv_before.saturating_mul(2)
                         {
                             let new_spikes = conv_after - conv_before;
                             let msg = format!(
