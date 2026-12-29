@@ -544,6 +544,13 @@ impl Evaluator<'_> {
         self.moments.is_some() && self.scene.traces_since(mark, 0).is_some()
     }
 
+    /// The statement of now made `name` without saying it.
+    pub(crate) fn moves_as(&mut self, name: &str) {
+        if let Some(moments) = self.moments.as_deref_mut().filter(|moments| moments.is_moving) {
+            moments.moving.insert(name.to_string());
+        }
+    }
+
     /// Writes down what a statement gave to a name. `is_quiet` when it did nothing else.
     pub(crate) fn gave(&mut self, line: usize, name: &str, value: &Val, is_quiet: bool) {
         let Some(moments) = self.moments.as_deref_mut() else { return };

@@ -324,6 +324,7 @@ impl<'a> Evaluator<'a> {
                 let part = self.scene.placed_part("result");
                 let outcome = Outcome { value: Val::Mesh(mesh), certs, checks, part };
                 self.keep(statement, Target::Part("result"), outcome, finished);
+                self.moves_as("result");
                 Ok(())
             }
             Val::Mesh(_) => {
