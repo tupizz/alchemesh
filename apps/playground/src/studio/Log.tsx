@@ -3,6 +3,7 @@ import { isEdit, type ToolName } from "../agent/tools.ts";
 import { diff, shorten } from "../language/diff.ts";
 import { Ways } from "./Connect.tsx";
 import { Check, Chevron, Cross, Part } from "./icons.tsx";
+import { blocksOf, type List } from "./lists.ts";
 import { Picture } from "./Picture.tsx";
 import type { Entry, Scene, State } from "./state.ts";
 import { type Outcome, type StepEntry, weigh } from "./weigh.ts";
@@ -103,7 +104,7 @@ function Item({ entry, studio, state, outcome }: { entry: Entry; studio: Studio 
         </div>
       );
     case "answer":
-      return <p className="answer">{prose(entry.text)}</p>;
+      return <Answer text={entry.text} />;
     case "thinking":
       if (entry.seconds === null) return null;
       return <Fold open={entry.text && <p className="thought">{entry.text}</p>}>{`Thought for ${duration(entry.seconds)}`}</Fold>;
@@ -192,7 +193,24 @@ function Lines({ before, after }: { before: string; after: string }) {
   );
 }
 
-/** The short answers of a model use bold and code, and nothing else from Markdown. */
+function Answer({ text }: { text: string }) {
+  const blocks = useMemo(() => blocksOf(text), [text]);
+  return <div className="answer">{blocks.map((block, i) => (typeof block === "string" ? <p key={i}>{prose(block)}</p> : <Points key={i} list={block} />))}</div>;
+}
+
+function Points({ list: { start, items } }: { list: List }) {
+  const points = items.map(({ text, lists }, i) => (
+    <li key={i}>
+      {prose(text)}
+      {lists.map((list, i) => (
+        <Points key={i} list={list} />
+      ))}
+    </li>
+  ));
+  return start === null ? <ul>{points}</ul> : <ol start={start}>{points}</ol>;
+}
+
+/** The short answers of a model use lists, bold and code, and nothing else from Markdown. */
 function prose(text: string) {
   return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((piece, i) => {
     if (piece.length > 2 && piece.startsWith("`") && piece.endsWith("`")) return <code key={i}>{piece.slice(1, -1)}</code>;

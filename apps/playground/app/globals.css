@@ -1699,8 +1699,39 @@ ul.message {
 }
 
 .answer {
+  display: grid;
+  gap: 8px;
   white-space: pre-wrap;
   text-wrap: pretty;
+}
+
+.answer :is(ul, ol) {
+  display: grid;
+  gap: 4px;
+  padding-left: 16px;
+  white-space: normal;
+}
+
+.answer ul {
+  list-style: disc;
+}
+
+.answer ol {
+  padding-left: 20px;
+  list-style: decimal;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer li {
+  white-space: pre-wrap;
+}
+
+.answer li > :is(ul, ol) {
+  margin-top: 4px;
+}
+
+.answer li::marker {
+  color: var(--text-quiet);
 }
 
 .answer code {
