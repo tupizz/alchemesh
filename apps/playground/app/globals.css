@@ -704,7 +704,7 @@ h2 {
 
 /* As beside their pointer. */
 .stats b {
-  margin: 0 6px 0 -3px;
+  margin: 0 2px 0 -3px;
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--person);
