@@ -709,8 +709,9 @@ fn dxf_pairs(bytes: &[u8]) -> Result<Vec<(i32, &str)>, String> {
     Ok(pairs)
 }
 
-/// The layers that the program hides, as it writes them. One with letters that are not UTF-8 has no name here.
-fn hidden_layers<'a>(pairs: &[(i32, &'a str)]) -> Vec<Option<&'a str>> {
+/// The layers that the program hides, as it writes them. One with letters that are not UTF-8 is not here:
+/// nothing tells it from the other ones that cannot be read.
+fn hidden_layers<'a>(pairs: &[(i32, &'a str)]) -> Vec<&'a str> {
     let mut hidden = Vec::new();
     for (i, pair) in pairs.iter().enumerate() {
         if *pair != (0, "LAYER") {
@@ -726,9 +727,7 @@ fn hidden_layers<'a>(pairs: &[(i32, &'a str)]) -> Vec<Option<&'a str>> {
                 _ => {}
             }
         }
-        if is_hidden {
-            hidden.push(name);
-        }
+        hidden.extend(name.filter(|_| is_hidden));
     }
     hidden
 }
@@ -774,15 +773,11 @@ pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
         let body = &pairs[start..idx];
         if DXF_DRAWN.contains(&entity.as_str()) {
             let layer = body.iter().find(|(code, _)| *code == 8).map(|(_, name)| *name);
-            let is_same = |other: &&Option<&str>| match (other, layer) {
-                (Some(other), Some(layer)) => other.to_lowercase() == layer.to_lowercase(),
-                (other, layer) => other.is_none() && layer.is_none(),
-            };
-            let name = |layer: Option<&str>| layer.map_or("a layer with unreadable letters".into(), |layer| format!("layer \"{}\"", short_name(layer)));
-            if let Some(layer) = hidden.iter().find(is_same) {
-                came_too.add(&name(*layer));
+            let name = |layer| format!("layer \"{}\"", short_name(layer));
+            if let Some(layer) = layer.and_then(|layer| hidden.iter().find(|hidden| hidden.to_lowercase() == layer.to_lowercase())) {
+                came_too.add(&name(layer));
             } else if body.contains(&(60, "1")) {
-                came_too.add(&format!("hidden shapes on {}", name(layer)));
+                came_too.add(&layer.map_or("hidden shapes".into(), |layer| format!("hidden shapes on {}", name(layer))));
             }
         } else if !DXF_NOTHING.contains(&entity.as_str()) && DXF_LEFT_OUT.iter().all(|(left, _)| *left != entity) {
             left_out.unknown(&short_name(&entity));
