@@ -1766,6 +1766,22 @@ impl SvgShape {
     pub fn is_filled(&self) -> bool {
         self.paint.fills() && self.lines.iter().any(|(points, _)| points.len() >= 3)
     }
+
+    /// What its stroke covers.
+    pub fn ink(&self) -> Vec<Vec<(f64, f64)>> {
+        let mut ink = Vec::new();
+        if self.paint.strokes() && self.paint.pen.width > 0.0 {
+            for (points, closed) in &self.lines {
+                ink.extend(outline(points, *closed, self.paint.pen));
+            }
+        }
+        ink
+    }
+
+    /// The box around all of its points.
+    fn edge(&self) -> [f64; 4] {
+        box_of(self.lines.iter().flat_map(|(points, _)| points))
+    }
 }
 
 /// [`read_svg_extruded`], which also gives the unit that the file declares and says what it leaves out.
@@ -1834,9 +1850,8 @@ impl SvgDrawing<'_> {
         // Why the shapes cannot be a part in one color.
         let mut why = None;
         if colors != Some(true) {
-            let (mut loops, is_cut) = with_strokes(read(None, left_out).shapes, cutter, left_out);
-            fit_page(loops.iter_mut().flatten(), page);
-            match in_one_color(&loops, depth, is_cut, colors == Some(false)) {
+            let inked = with_strokes(read(None, left_out).shapes, cutter, left_out);
+            match inked.solid(depth, page, colors == Some(false)) {
                 Ok(mesh) => {
                     if colors.is_none() && (shows_more_in_colors(&painted, cutter) || left_out.has(LENGTHS)) {
                         left_out.note("was read in one color, and a shape inside another one is its hole. In load(), colors=true keeps each color in its place, and colors=false keeps the part as it is without this warning");
@@ -1865,29 +1880,56 @@ impl SvgDrawing<'_> {
 /// A clip can leave more corners than this in one outline, and `extrude_2d_loops` takes minutes for ten times as many.
 const LONG_OUTLINE: usize = 4_000;
 
-/// The solid of these outlines, where one inside another one is its hole and those that cross count once.
-/// Without `every_way`, an error says that the drawing is better read in its colors.
-fn in_one_color(loops: &[Vec<(f64, f64)>], depth: f64, is_cut: bool, every_way: bool) -> Result<PolyMesh, String> {
-    if loops.is_empty() {
-        return Err("no closed shape is left".into());
+/// A drawing in one color.
+struct Inked {
+    /// What its fills cover. An outline inside another one is its hole.
+    filled: Vec<Vec<(f64, f64)>>,
+    /// What its strokes cover, holes or not.
+    lines: Vec<Vec<(f64, f64)>>,
+    /// Whether a clip or a mask took a part of it.
+    is_cut: bool,
+}
+
+impl Inked {
+    /// The outlines of all of it on paper, when those of its fills are these.
+    fn outlines(&self, filled: &[Vec<(f64, f64)>], page: Option<(Unit, f64)>) -> Vec<Vec<(f64, f64)>> {
+        let mut outlines = if self.lines.is_empty() { filled.to_vec() } else { cover_2d(filled, &self.lines) };
+        fit_page(outlines.iter_mut().flatten(), page);
+        outlines
     }
-    if has_too_many_pairs(loops) {
-        return Err("it has too many long lines side by side".into());
-    }
-    let nested = |flat: Flat| flat.extrude(0.0, depth).ok_or_else(|| "no closed shape is left".into());
-    if is_cut && loops.iter().any(|line| line.len() > LONG_OUTLINE) {
-        return nested(nest(loops)?.0);
-    }
-    let plain = extrude_2d_loops(loops, depth);
-    let is_enough = if plain.is_ok() { !do_meet(loops) } else { !every_way };
-    if is_enough {
-        return plain;
-    }
-    match nest(loops) {
+
+    /// The solid, where what two shapes cover together counts once.
+    /// Without `every_way`, an error says that the drawing is better read in its colors.
+    fn solid(&self, depth: f64, page: Option<(Unit, f64)>, every_way: bool) -> Result<PolyMesh, String> {
+        let outlines = self.outlines(&self.filled, page);
+        if outlines.is_empty() {
+            return Err("no closed shape is left".into());
+        }
+        if has_too_many_pairs(&outlines) {
+            return Err("it has too many long lines side by side".into());
+        }
+        let is_long = self.is_cut && outlines.iter().any(|line| line.len() > LONG_OUTLINE);
+        let plain = if is_long { Err(String::new()) } else { extrude_2d_loops(&outlines, depth) };
+        let is_enough = if plain.is_ok() { !do_meet(&self.filled) } else { !every_way && !is_long };
+        if is_enough {
+            return plain;
+        }
+        let solid = |flat: Flat| flat.extrude(0.0, depth).ok_or_else(|| "no closed shape is left".to_string());
+        let has_lines = !self.lines.is_empty();
+        let (flat, do_cross) = match nest(if has_lines { &self.filled } else { &outlines }) {
+            Ok(nested) => nested,
+            Err(why) => return plain.map_err(|_| why),
+        };
         // Outlines that only touch are as they were, unless a clip made them so.
-        Ok((flat, do_cross)) if do_cross || is_cut || plain.is_err() => nested(flat),
-        Err(why) => plain.map_err(|_| why),
-        Ok(_) => plain,
+        if plain.is_ok() && !do_cross && (has_lines || !self.is_cut) {
+            return plain;
+        }
+        if !has_lines {
+            return solid(flat);
+        }
+        let outlines = self.outlines(&flat.outlines(), page);
+        let drawn = if is_long { Err(String::new()) } else { extrude_2d_loops(&outlines, depth) };
+        drawn.or_else(|_| solid(nest(&outlines)?.0))
     }
 }
 
@@ -1925,7 +1967,7 @@ fn shows_more_in_colors(shapes: &[SvgShape], cutter: &Cutter) -> bool {
     let thinnest = thinnest_ink(shapes, cutter);
     let (mut seen, mut boxes) = (Vec::new(), Vec::new());
     for shape in shapes {
-        let around = cutter.edge(shape.cut, box_of(shape.lines.iter().flat_map(|(points, _)| points)));
+        let around = cutter.edge(shape.cut, shape.edge());
         if !shape.cut.is_whole() && (around[0] > around[2] || around[1] > around[3]) {
             continue;
         }
@@ -1969,11 +2011,7 @@ fn in_colors(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImportWar
         if paint.strokes() && stroke[3] > 0.0 && paint.pen.width > 0.0 && paint.dashed {
             left_out.record("dashes (the line is whole)");
         }
-        let outlines: Vec<_> = if paint.strokes() && paint.pen.width > 0.0 {
-            shape.lines.iter().flat_map(|(points, closed)| outline(points, *closed, paint.pen)).collect()
-        } else {
-            Vec::new()
-        };
+        let outlines = shape.ink();
         if shape.is_filled() && fill[3] > 0.0 {
             add(contours(shape.lines).collect(), paint.even_odd, fill, shape.cut, left_out);
         }
@@ -2341,8 +2379,8 @@ fn thinnest_ink(shapes: &[SvgShape], cutter: &Cutter) -> f64 {
     (right - left).max(top - bottom) * THINNEST_INK
 }
 
-/// What the fills cover, and what the shapes without a fill draw. With it comes whether a clip or a mask took a part.
-fn with_strokes(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImportWarnings) -> (Vec<Vec<(f64, f64)>>, bool) {
+/// What the fills cover, and what the shapes without a fill draw.
+fn with_strokes(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImportWarnings) -> Inked {
     let mut any_cut = false;
     let mut cut = |outlines, even_odd, by, left_out: &mut GlbImportWarnings| {
         let (outlines, is_cut) = cut_or_tell(cutter, outlines, even_odd, by, left_out);
@@ -2356,23 +2394,22 @@ fn with_strokes(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImport
         if shape.is_filled() {
             loops.extend(cut(contours(shape.lines).collect(), shape.paint.even_odd, shape.cut, left_out));
         } else if shape.paint.strokes() {
-            strokes.push((shape.lines, shape.paint, shape.cut));
+            strokes.push(shape);
         }
     }
     let is_ink = |paint: &SvgPaint| paint.pen.width > thinnest;
     let mut ink = Vec::new();
-    for (lines, paint, by) in &strokes {
-        if is_ink(paint) {
-            let outlines = lines.iter().flat_map(|(points, closed)| outline(points, *closed, paint.pen)).collect();
-            ink.extend(cut(outlines, false, *by, left_out));
-            if paint.dashed {
+    for shape in &strokes {
+        if is_ink(&shape.paint) {
+            ink.extend(cut(shape.ink(), false, shape.cut, left_out));
+            if shape.paint.dashed {
                 left_out.record("dashes (the line is whole)");
             }
         }
     }
     // More corners than this take longer than a person waits.
     let is_drawn = ink.iter().map(Vec::len).sum::<usize>() < 12_000;
-    for (lines, paint, by) in strokes {
+    for SvgShape { lines, paint, cut: by } in strokes {
         if is_ink(&paint) && is_drawn {
             left_out.note("strokes wider than 1.5% of the drawing were read as drawn lines: what their width covers is solid");
             continue;
@@ -2384,13 +2421,5 @@ fn with_strokes(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImport
         });
         loops.extend(cut(contours(lines).collect(), paint.even_odd, by, left_out));
     }
-    if is_drawn && !ink.is_empty() {
-        if !has_too_many_pairs(&loops) && do_meet(&loops) {
-            if let Ok((flat, true)) = nest(&loops) {
-                loops = flat.outlines();
-            }
-        }
-        return (cover_2d(&loops, &ink), any_cut);
-    }
-    (loops, any_cut)
+    Inked { filled: loops, lines: if is_drawn { ink } else { Vec::new() }, is_cut: any_cut }
 }

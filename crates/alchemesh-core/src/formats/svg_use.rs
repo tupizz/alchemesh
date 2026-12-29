@@ -105,15 +105,13 @@ impl<'a> Index<'a> {
     /// the nearest thing to it.
     fn stand_ins(&self, defs: &Defs) -> HashSet<usize> {
         // How many shapes are drawn before each event, and which shape each clip repeats.
-        let (mut drawn, mut repeats) = (vec![0], Vec::new());
-        let mut draws = HashSet::new();
+        let (mut drawn, mut repeats, mut stand_ins) = (vec![0], Vec::new(), HashSet::new());
         let (mut hidden_to, mut waits_to, mut clip, mut has_image) = (0, 0, 0, false);
         let is_image = |at: usize| self.tag(at).is_some_and(|tag| tag.local_name() == "image");
         for at in 0..self.events.len() {
             let mut count = 0;
             if let Some(tag) = self.tag(at).filter(|tag| !tag.is_end) {
                 let name = tag.local_name();
-                let target = target_of(tag, &self.ids).filter(|_| name == "use");
                 if SVG_NOT_DRAWN.contains(&name) && at >= hidden_to {
                     (hidden_to, clip) = (self.ends[at], at);
                 }
@@ -121,27 +119,35 @@ impl<'a> Index<'a> {
                     waits_to = waits_to.max(self.ends[at]);
                 }
                 has_image |= name == "image";
-                match target {
-                    Some(start) if at < hidden_to => repeats.push((clip, start)),
-                    Some(start) => _ = draws.insert(start),
-                    None => {}
+                let target = target_of(tag, &self.ids).filter(|_| name == "use");
+                if let Some(start) = target {
+                    // What the drawing repeats itself has no clip.
+                    repeats.push((if at < hidden_to { clip } else { usize::MAX }, start));
                 }
-                let is_drawn = SHAPES.contains(&name) || target.is_some_and(|start| !is_image(start));
-                count = usize::from(is_drawn && at >= hidden_to.max(waits_to));
+                count = usize::from(at >= hidden_to.max(waits_to) && (SHAPES.contains(&name) || target.is_some_and(|start| !is_image(start))));
             }
             drawn.push(drawn[at] + count);
         }
-        if !has_image || repeats.is_empty() {
-            return HashSet::new();
+        if !has_image {
+            return stand_ins;
         }
-        let mut cuts_shapes = HashSet::new();
+        // The clips that cut a shape, and the drawing itself.
+        let mut others = HashSet::from([usize::MAX]);
         for at in 0..self.events.len() {
             if let Some(tag) = self.tag(at).filter(|tag| !tag.is_end && drawn[self.ends[at] + 1] > drawn[at]) {
                 let style = defs.style(tag);
-                cuts_shapes.extend(["clip-path", "mask"].iter().filter_map(|name| self.ids.get(reference(tag, &style, name)?).copied()));
+                for name in ["clip-path", "mask"] {
+                    others.extend(reference(tag, &style, name).and_then(|id| self.ids.get(id)));
+                }
             }
         }
-        repeats.into_iter().filter(|(clip, start)| !cuts_shapes.contains(clip) && !draws.contains(start)).map(|(_, start)| start).collect()
+        stand_ins.extend(repeats.iter().map(|(_, start)| *start));
+        for (clip, start) in repeats {
+            if others.contains(&clip) {
+                stand_ins.remove(&start);
+            }
+        }
+        stand_ins
     }
 }
 
