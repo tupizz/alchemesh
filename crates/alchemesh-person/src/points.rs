@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::reach;
 
-use crate::bend::{SIDES, Turn, after, around, back, between, half, lowest, mix, turn};
+use crate::bend::{SIDES, Turn, after, around, back, between, half, lowest, mix, turn, unit};
 use crate::number::sin_cos;
 use crate::{Body, Pose, Shaped, Side};
 
@@ -340,7 +340,7 @@ impl Body {
         // The collar bone goes with the arm and takes the shoulder along, so the arm asks again from there.
         let (was, folded) = (after(pose.turns[collar], pose.turns[arm]), pose.turns[elbow]);
         for _ in 0..12 {
-            let from = self.gone(shaped, pose)[arm].1;
+            let from = gone[collar].1 + turn(after(chest, unit(pose.turns[collar])), shaped.joints[arm] - shaped.joints[collar]);
             let bones = ARM.bring(side, &now, turn(back(chest), goal - from), near, &clear);
             let upper = point_to((shaped.joints[elbow] - shaped.joints[arm]).normalized(), was, bones.middle, near);
             pose.arm(self, side, upper);

@@ -201,7 +201,7 @@ pub(crate) fn lowest(points: &[Vec3]) -> f64 {
     points.iter().map(|p| p.z).fold(f64::MAX, f64::min)
 }
 
-fn unit(turn: Turn) -> Turn {
+pub(crate) fn unit(turn: Turn) -> Turn {
     let size = turn.iter().map(|q| q * q).sum::<f64>().sqrt();
     if size > 0.0 && size.is_finite() { turn.map(|q| q / size) } else { [0.0, 0.0, 0.0, 1.0] }
 }
