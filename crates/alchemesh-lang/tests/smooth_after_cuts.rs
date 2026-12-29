@@ -76,7 +76,7 @@ fn heights(tris: &[[Vec3; 3]], x: f64, y: f64) -> Vec<f64> {
             let u = ((b.x - x) * (c.y - y) - (b.y - y) * (c.x - x)) / area;
             let v = ((c.x - x) * (a.y - y) - (c.y - y) * (a.x - x)) / area;
             let w = 1.0 - u - v;
-            (area.abs() > 1e-12 && u >= 0.0 && v >= 0.0 && w >= 0.0).then(|| a.z * u + b.z * v + c.z * w)
+            (area.abs() > 1e-12 && u >= 0.0 && v >= 0.0 && w >= 0.0).then_some(a.z * u + b.z * v + c.z * w)
         })
         .collect();
     found.sort_by(f64::total_cmp);

@@ -52,6 +52,23 @@ struct Corner {
     peer: usize,
 }
 
+const BLANK: Corner = Corner {
+    face: 0,
+    vert: 0,
+    next: 0,
+    mate: NONE,
+    has_strip: false,
+    placed: 0,
+    moves: Vec3::ZERO,
+    faces: 0,
+    is_end: false,
+    cuts: [0; 2],
+    count: [0; 2],
+    share: 0.0,
+    is_done: false,
+    peer: NONE,
+};
+
 /// A point of the mesh.
 #[derive(Clone)]
 struct Spot {
@@ -93,12 +110,13 @@ struct Net<'a> {
     fans: Vec<usize>,
     /// The points that strips join.
     web: Vec<usize>,
-    out: PolyMesh,
+    out: &'a mut PolyMesh,
 }
 
-/// The first member of the group of `i`.
-fn find(groups: &[usize], mut i: usize) -> usize {
+/// The first member of the group of `i`. It also makes the way there shorter for the next time.
+fn find(groups: &mut [usize], mut i: usize) -> usize {
     while groups[i] != i {
+        groups[i] = groups[groups[i]];
         i = groups[i];
     }
     i
@@ -370,7 +388,7 @@ impl Net<'_> {
             let mut p = self.sides[self.side(c)].border;
             while p != NONE {
                 let from = self.at(p) - self.at(c);
-                let gap = (from - edge * from.dot(part).max(0.0).min(1.0)).len();
+                let gap = (from - edge * from.dot(part).clamp(0.0, 1.0)).len();
                 if from.dot(inward) > 0.1 * gap && self.moves(p).dot(inward) <= 0.0 {
                     self.limit(c, ROOM * gap);
                     self.limit(p, ROOM * gap);
@@ -514,7 +532,22 @@ impl Net<'_> {
 
     /// Put strips along the edges, when a flat side needs them. Gives the first face that must stay.
     #[inline(never)]
-    fn even_out(&mut self) -> Option<usize> {
+    fn even_out(&mut self, half_edges: &[HalfEdge]) -> Option<usize> {
+        for (face, f) in self.mesh.faces.iter().enumerate() {
+            self.sides.push(Side { border: NONE, edges: 0, is_split: false, odd: 0 });
+            let first = self.corners.len();
+            for &vert in &f.verts {
+                let next = self.corners.len() + 1;
+                self.corners.push(Corner { face, vert, next, placed: vert, ..BLANK });
+            }
+            self.corners[first + f.verts.len() - 1].next = first;
+        }
+        for run in edge_runs(half_edges) {
+            // Each edge of a closed mesh has two sides.
+            let [a, b] = run else { return None };
+            self.corners[(a.2 / 2) as usize].mate = (b.2 / 2) as usize;
+            self.corners[(b.2 / 2) as usize].mate = (a.2 / 2) as usize;
+        }
         self.find_sides();
         if !self.find_strips() {
             return None;
@@ -544,9 +577,11 @@ impl Net<'_> {
 pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(PolyMesh, usize)> {
     let normals = face_normals(mesh);
     let is_split = |run: &[HalfEdge]| run.len() == 2 && normals[run[0].1 as usize].dot(normals[run[1].1 as usize]) > SAME_WAY;
-    if !edge_runs(half_edges).any(is_split) {
+    if !edge_runs(half_edges).any(is_split) || mesh.faces.iter().any(|f| f.verts.len() < 3) {
         return None;
     }
+    let mut out = mesh.clone();
+    out.faces.clear();
     let mut net = Net {
         mesh,
         normals,
@@ -556,42 +591,9 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(Poly
         side_of: Vec::new(),
         fans: Vec::new(),
         web: Vec::new(),
-        out: mesh.clone(),
+        out: &mut out,
     };
-    net.out.faces.clear();
-    for (face, f) in mesh.faces.iter().enumerate() {
-        net.sides.push(Side { border: NONE, edges: 0, is_split: false, odd: 0 });
-        let first = net.corners.len();
-        for (i, &vert) in f.verts.iter().enumerate() {
-            let next = if i + 1 < f.verts.len() { first + i + 1 } else { first };
-            net.corners.push(Corner {
-                face,
-                vert,
-                next,
-                mate: NONE,
-                has_strip: false,
-                placed: vert,
-                moves: Vec3::ZERO,
-                faces: 0,
-                is_end: false,
-                cuts: [0; 2],
-                count: [0; 2],
-                share: 0.0,
-                is_done: false,
-                peer: NONE,
-            });
-        }
-    }
-    for run in edge_runs(half_edges) {
-        if let [a, b] = run {
-            net.corners[(a.2 / 2) as usize].mate = (b.2 / 2) as usize;
-            net.corners[(b.2 / 2) as usize].mate = (a.2 / 2) as usize;
-        }
-    }
-    // Each edge of a closed mesh has two sides.
-    if net.corners.iter().any(|corner| corner.mate == NONE) {
-        return None;
-    }
-    let first_fixed = net.even_out()?;
-    Some((net.out, first_fixed))
+    let first_fixed = net.even_out(half_edges);
+    drop(net);
+    first_fixed.map(|first| (out, first))
 }
