@@ -51,6 +51,7 @@ import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
+import { Calculation, forgive, hasFallen } from "./fallen.ts";
 import { type Desk, KeyHand } from "./key-hand.ts";
 import { COPIES, develop, EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
@@ -75,6 +76,8 @@ interface Sizing {
   /** A hand that has the number: the last length that the part got, and the one where it stopped, with what the hand asked for there. */
   drag?: { before: string; last: Sized | null; end: (Sized & { asked: number }) | null } | null;
 }
+
+const FALLEN = "The page closed while it calculated this script, so it did not start by itself. Change the script, or choose Calculate again.";
 
 const withSide = (extent: NonNullable<State["extent"]>, side: Side, length: number): NonNullable<State["extent"]> => ({ ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 });
 /** While many files arrive, the scene is calculated this often. */
@@ -501,6 +504,7 @@ export class Studio {
     this.#forgetUnkept();
     void this.#project?.leave();
     this.#engine.dispose();
+    this.#calculation.dispose();
     this.#viewer?.dispose();
     this.document.view.destroy();
   }
@@ -1906,7 +1910,7 @@ export class Studio {
         this.document.lock(!this.#canEdit || this.#state.busy);
         this.#set({ opening: null });
         this.#project?.note({ script: this.document.settled });
-        if (!this.#state.ready) void this.#run(this.document.text, false);
+        if (!this.#state.ready) void this.#runUnlessFallen(false);
         this.#choose(this.#state.selection, false);
       },
       received: (at) => this.#received(at),
@@ -2881,7 +2885,24 @@ export class Studio {
 
   /** Runs a scene that this browser kept, which can be too slow for it. The computer of whoever made a link may be faster. */
   #runFirst(): void {
-    void this.#run(this.document.text, false, !this.#isLinked);
+    void this.#runUnlessFallen(!this.#isLinked);
+  }
+
+  readonly #calculation = new Calculation();
+  /** The script that waits because an earlier page fell on it. */
+  #fallen: string | null = null;
+
+  /** Runs what the page opens with. A script that took an earlier page down waits for the person. */
+  async #runUnlessFallen(isLimited: boolean): Promise<void> {
+    const script = this.document.text;
+    const isFallen = await hasFallen(script);
+    if (this.#disposed || script !== this.document.text) return;
+    if (!isFallen) return void this.#run(script, false, isLimited);
+    this.#fallen = script;
+    this.#blame({ ok: false, line: null, message: FALLEN });
+    this.#set({ trouble: "stopped" });
+    this.showScript();
+    this.#begin();
   }
 
   async #run(script: string, isNew = true, isLimited = isNew): Promise<RunResult | null> {
@@ -2890,8 +2911,10 @@ export class Studio {
     this.#typing = 0;
     this.#set({ trouble: null });
     this.#running++;
+    this.#calculation.begins(script);
     const result = await this.#engine.run(script, { isNew, isLimited });
     this.#running--;
+    if (!this.#running && !result?.ok) this.#calculation.ends();
     // What the hand has now goes on in the new scene.
     if (this.#brush) queueMicrotask(() => void this.#mix());
     if (!result || this.#disposed) return result;
@@ -2902,6 +2925,8 @@ export class Studio {
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
     if (result.ok) {
       this.#show(result, script);
+      void this.#endDrawn();
+      if (this.#fallen === script) void forgive(script);
       this.#lookAsSeen(result.parts.map(({ name }) => name));
       this.#isAnother = false;
       this.#set({ warnings: result.warnings });
@@ -2917,6 +2942,12 @@ export class Studio {
     this.#set({ trouble });
     if (trouble !== "missing") this.#begin();
     return result;
+  }
+
+  /** The graphics card gets the scene with the next frame, and that takes memory too. */
+  async #endDrawn(): Promise<void> {
+    for (let frame = 0; frame < 2; frame++) await new Promise((drawn) => requestAnimationFrame(drawn));
+    if (!this.#running) this.#calculation.ends();
   }
 
   /** The first scene of a link starts as its maker saw it. */
