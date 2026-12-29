@@ -274,15 +274,28 @@ const OBJ_LEFT_OUT: &LeftOut = &[
     ("surf", "free-form curves and surfaces"),
 ];
 
+/// What the OBJ readers use, and what only says how to show the model or how to read its curves.
+const OBJ_KNOWN: [&str; 33] = [
+    "v", "vn", "vp", "f", "g", "o", "s", "mg", "mtllib", "maplib", "usemap", "lod", "bevel", "c_interp", "d_interp", "shadow_obj", "trace_obj", "ctech",
+    "stech", "cstype", "deg", "bmat", "step", "curv2", "parm", "trim", "hole", "scrv", "sp", "end", "con", "call", "csh",
+];
+
 /// What the OBJ readers leave out.
 pub(super) fn obj_left_out(bytes: &[u8], left_out: &mut GlbImportWarnings) {
+    let mut goes_on = false;
     for line in crate::import::obj_lines(&String::from_utf8_lossy(bytes)) {
+        let line = obj_line_strip_comment(line);
+        // The rest of a line that ends with a backslash has no word of its own.
+        if std::mem::replace(&mut goes_on, line.ends_with('\\')) {
+            continue;
+        }
         let mut words = words(line);
         match words.next() {
             // Some programs write a color after x, y and z.
             Some("v") if words.nth(5).is_some_and(|word| word.parse::<f64>().is_ok()) => left_out.record("vertex colors"),
-            Some(tag) => left_out.seen(tag, OBJ_LEFT_OUT),
-            None => {}
+            Some(tag) if OBJ_LEFT_OUT.iter().any(|(left, _)| *left == tag) => left_out.seen(tag, OBJ_LEFT_OUT),
+            Some(tag) if !OBJ_KNOWN.contains(&tag) => left_out.unknown(&format!("{} lines", crate::import::short_name(tag))),
+            _ => {}
         }
     }
 }

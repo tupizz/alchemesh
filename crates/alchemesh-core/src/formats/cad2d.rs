@@ -9,7 +9,7 @@ use super::stroke2d::{outline, Cap, Join, Pen};
 use super::svg_paint::{amount, declared, Defs, Rgba, BLACK};
 use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag, MAX_IMPORT_BYTES};
 use crate::curves::make_extrude_2d_with_holes;
-use crate::import::{GlbImportWarnings, LeftOut};
+use crate::import::{short_name, Counted, GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::painted::{extrude_painted, has_too_many_pairs, Painted};
@@ -609,6 +609,12 @@ const DXF_LEFT_OUT: &LeftOut = &[
     ("3DSOLID", "3D faces and solids"),
 ];
 
+/// What the DXF reader makes a part from.
+const DXF_DRAWN: [&str; 5] = ["LINE", "LWPOLYLINE", "POLYLINE", "CIRCLE", "ARC"];
+
+/// What draws nothing: the window of a sheet to print, and the points and the end of a polyline.
+const DXF_NOTHING: [&str; 3] = ["VIEWPORT", "VERTEX", "SEQEND"];
+
 const SVG_LEFT_OUT: &LeftOut = &[
     ("style", "CSS style sheets"),
     ("text", "texts"),
@@ -619,7 +625,21 @@ const SVG_LEFT_OUT: &LeftOut = &[
     ("pattern", "patterns"),
     ("marker", "markers"),
     ("foreignObject", "pieces of a web page"),
+    ("animate", "animations"),
+    ("animateColor", "animations"),
+    ("animateMotion", "animations"),
+    ("animateTransform", "animations"),
+    ("set", "animations"),
 ];
+
+/// What draws nothing by itself. The kinds of `SVG_LEFT_OUT` are not here.
+const SVG_NOTHING: [&str; 20] = [
+    "defs", "symbol", "switch", "view", "script", "title", "desc", "metadata", "stop", "linearGradient", "radialGradient", "filter", "tspan", "textPath", "font",
+    "font-face", "glyph", "missing-glyph", "cursor", "color-profile",
+];
+
+/// An outline is read up to the first mistake in it, as a browser does.
+const CUT_SHORT: &str = "outlines from a mistake in them on";
 
 /// Metres in each unit of `$INSUNITS`, by its code in the DXF reference. The code 0 has no unit.
 const DXF_UNITS_IN_METERS: [f64; 25] = [
@@ -687,12 +707,38 @@ fn dxf_pairs(bytes: &[u8]) -> Result<Vec<(i32, &str)>, String> {
     Ok(pairs)
 }
 
+/// The layers that the program hides, as it writes them. One with letters that are not UTF-8 has no name here.
+fn hidden_layers<'a>(pairs: &[(i32, &'a str)]) -> Vec<Option<&'a str>> {
+    let mut hidden = Vec::new();
+    for (i, pair) in pairs.iter().enumerate() {
+        if *pair != (0, "LAYER") {
+            continue;
+        }
+        let (mut name, mut is_hidden) = (None, false);
+        for &(code, value) in pairs[i + 1..].iter().take_while(|(code, _)| *code != 0) {
+            match code {
+                2 => name = Some(value),
+                // A layer that is off has a color below zero, and one that is frozen has the first flag.
+                62 => is_hidden |= value.starts_with('-'),
+                70 => is_hidden |= value.parse::<i32>().is_ok_and(|flags| flags & 1 != 0),
+                _ => {}
+            }
+        }
+        if is_hidden {
+            hidden.push(name);
+        }
+    }
+    hidden
+}
+
 /// [`read_dxf_extruded`], which also gives the unit that the file declares and says what it leaves out.
 pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("DXF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
     let pairs = dxf_pairs(bytes)?;
+    let hidden = hidden_layers(&pairs);
+    let mut came_too = Counted::default();
 
     let mut loops: Vec<Vec<(f64, f64)>> = Vec::new();
     let mut open_segs: Vec<((f64, f64), (f64, f64))> = Vec::new();
@@ -724,6 +770,21 @@ pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
             idx += 1;
         }
         let body = &pairs[start..idx];
+        if DXF_DRAWN.contains(&entity.as_str()) {
+            let layer = body.iter().find(|(code, _)| *code == 8).map(|(_, name)| *name);
+            let is_same = |other: &&Option<&str>| match (other, layer) {
+                (Some(other), Some(layer)) => other.to_lowercase() == layer.to_lowercase(),
+                (other, layer) => other.is_none() && layer.is_none(),
+            };
+            let name = |layer: Option<&str>| layer.map_or("a layer with unreadable letters".into(), |layer| format!("layer \"{}\"", short_name(layer)));
+            if let Some(layer) = hidden.iter().find(is_same) {
+                came_too.add(&name(*layer));
+            } else if body.contains(&(60, "1")) {
+                came_too.add(&format!("hidden shapes on {}", name(layer)));
+            }
+        } else if !DXF_NOTHING.contains(&entity.as_str()) && DXF_LEFT_OUT.iter().all(|(left, _)| *left != entity) {
+            left_out.unknown(&short_name(&entity));
+        }
 
         match entity.as_str() {
             "LINE" => {
@@ -890,6 +951,10 @@ pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
     let (closed, open) = chain_segments_into_loops(&open_segs);
     if open {
         left_out.record("open contours");
+    }
+    let came_too: Vec<String> = came_too.said().collect();
+    if !came_too.is_empty() {
+        left_out.note(&format!("hides these shapes, and they came in too: {}", came_too.join(", ")));
     }
     loops.extend(closed);
     let mut mesh = extrude_2d_loops(loops, depth)?;
@@ -1112,8 +1177,10 @@ fn sample_svg_arc(
 /// The points of a line, and whether it ends where it starts.
 type SvgLine = (Vec<(f64, f64)>, bool);
 
-fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
+/// The lines of a path, and whether it has no mistake.
+fn parse_svg_path(d: &str, xf: SvgXf) -> (Vec<SvgLine>, bool) {
     let mut loops = Vec::new();
+    let mut is_whole = true;
     let mut cur_loop: Vec<(f64, f64)> = Vec::new();
     let mut cur = (0.0f64, 0.0f64);
     let mut start_pt = (0.0f64, 0.0f64);
@@ -1187,6 +1254,10 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
         if bytes[i].is_ascii_alphabetic() {
             cmd = bytes[i];
             i += 1;
+        } else if matches!(cmd, b'Z' | b'z') {
+            // The end of an outline takes no number.
+            is_whole = false;
+            break;
         }
         match cmd {
             b'M' | b'm' => {
@@ -1208,6 +1279,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                     // Subsequent pairs after M/m are implicit L/l.
                     cmd = if cmd == b'm' { b'l' } else { b'L' };
                 } else {
+                    is_whole = false;
                     break;
                 }
             }
@@ -1222,6 +1294,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                     prev_quad_ctrl = None;
                     cur_loop.push(svg_xf_apply(xf, cur.0, cur.1));
                 } else {
+                    is_whole = false;
                     break;
                 }
             }
@@ -1232,6 +1305,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                     prev_quad_ctrl = None;
                     cur_loop.push(svg_xf_apply(xf, cur.0, cur.1));
                 } else {
+                    is_whole = false;
                     break;
                 }
             }
@@ -1242,6 +1316,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                     prev_quad_ctrl = None;
                     cur_loop.push(svg_xf_apply(xf, cur.0, cur.1));
                 } else {
+                    is_whole = false;
                     break;
                 }
             }
@@ -1282,6 +1357,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                     prev_quad_ctrl = None;
                     cur = p3;
                 } else {
+                    is_whole = false;
                     break;
                 }
             }
@@ -1320,6 +1396,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                     prev_quad_ctrl = None;
                     cur = p3;
                 } else {
+                    is_whole = false;
                     break;
                 }
             }
@@ -1348,6 +1425,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                     prev_cubic_ctrl = None;
                     cur = p2;
                 } else {
+                    is_whole = false;
                     break;
                 }
             }
@@ -1375,6 +1453,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                     prev_cubic_ctrl = None;
                     cur = p2;
                 } else {
+                    is_whole = false;
                     break;
                 }
             }
@@ -1410,6 +1489,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                     prev_quad_ctrl = None;
                     cur = p1;
                 } else {
+                    is_whole = false;
                     break;
                 }
             }
@@ -1422,6 +1502,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
                 }
             }
             _ => {
+                is_whole = false;
                 while i < bytes.len() && !bytes[i].is_ascii_alphabetic() {
                     i += 1;
                 }
@@ -1431,7 +1512,7 @@ fn parse_svg_path(d: &str, xf: SvgXf) -> Vec<SvgLine> {
     if cur_loop.len() >= 2 {
         loops.push((cur_loop, false));
     }
-    loops
+    (loops, is_whole)
 }
 
 /// Import 2D shapes from an `.svg` (`<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<path>`,
@@ -1545,6 +1626,7 @@ struct SvgPaint {
     dashed: bool,
     /// Of the element alone, as a group is told once.
     filtered: bool,
+    blended: bool,
     /// The color, and whether it stands for a gradient.
     fill_color: (Rgba, bool),
     stroke_color: (Rgba, bool),
@@ -1569,6 +1651,7 @@ impl SvgPaint {
         pen: Pen { width: 1.0, cap: Cap::Butt, join: Join::Miter },
         dashed: false,
         filtered: false,
+        blended: false,
         fill_color: (BLACK, false),
         stroke_color: (BLACK, false),
         fill_opacity: 1.0,
@@ -1636,6 +1719,7 @@ impl SvgPaint {
             visible: visible.unwrap_or(self.visible),
             pen,
             filtered: says("filter").is_some_and(|v| !v.eq_ignore_ascii_case("none")),
+            blended: says("mix-blend-mode").is_some_and(|v| !v.eq_ignore_ascii_case("normal")),
             dashed: says("stroke-dasharray").map_or(self.dashed, |v| !v.eq_ignore_ascii_case("none")),
             hidden: self.hidden || says("display").is_some_and(|v| v.eq_ignore_ascii_case("none")) || shows("opacity") == Some(false),
         }
@@ -1855,6 +1939,9 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
         if !paint.hidden && paint.filtered {
             left_out.record("filters, such as shadows and blur");
         }
+        if !paint.hidden && paint.blended {
+            left_out.record("blend modes");
+        }
 
         if matches!(local, "g" | "a" | "svg") {
             let mut frame = SvgFrame { xf: cur_xf, paint, ..around };
@@ -1877,6 +1964,12 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
         }
         if local != "style" || defs.is_none_or(|defs| defs.has_other_rules) {
             left_out.seen(local, SVG_LEFT_OUT);
+        }
+        // Programs keep notes of their own in elements with a prefix.
+        let is_drawn = matches!(local, "rect" | "circle" | "ellipse" | "polygon" | "polyline" | "path" | "line");
+        let is_known = is_drawn || SVG_NOTHING.contains(&local) || local.starts_with("fe") || SVG_LEFT_OUT.iter().any(|(left, _)| *left == local);
+        if !is_known && (tag.name == local || tag.name.starts_with("svg:")) {
+            left_out.unknown(&format!("{} elements", short_name(local)));
         }
         if !paint.fills() && !paint.strokes() {
             continue;
@@ -1971,6 +2064,9 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
             "polygon" | "polyline" => {
                 if let Some(pts_attr) = tag.attr("points") {
                     let nums = parse_svg_f64_list(pts_attr);
+                    if nums.len() % 2 != 0 {
+                        left_out.record(CUT_SHORT);
+                    }
                     let pts: Vec<(f64, f64)> = nums
                         .chunks_exact(2)
                         .map(|c| svg_xf_apply(cur_xf, c[0], c[1]))
@@ -1979,8 +2075,12 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
                 }
             }
             "path" => {
-                if let Some(d) = tag.attr("d") {
-                    lines = parse_svg_path(d, cur_xf);
+                if let Some(d) = tag.attr("d").filter(|d| d.trim() != "none") {
+                    let is_whole;
+                    (lines, is_whole) = parse_svg_path(d, cur_xf);
+                    if !is_whole {
+                        left_out.record(CUT_SHORT);
+                    }
                 }
             }
             "line" => {
