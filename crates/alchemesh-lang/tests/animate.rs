@@ -365,6 +365,46 @@ fn a_later_script_with_other_cuts_keeps_the_ones_of_what_already_moved() {
 }
 
 #[test]
+fn a_key_says_how_its_value_goes_to_the_next_one() {
+    let scene = filmed("animate(keys=[(0, 0), (1, 8, \"in\"), (2, 0), (3, 4, \"hold\"), (4, 9)])");
+    for (second, value) in [(0.5, 4.0), (1.5, 6.0), (2.5, 2.0), (3.0, 4.0), (3.9, 4.0), (4.0, 9.0)] {
+        assert!((along_x(&scene, second) - value).abs() < 1e-9, "{} at {second} s", along_x(&scene, second));
+    }
+    assert_eq!(scene.timeline().expect("it moves").cuts, [4.0]);
+}
+
+#[test]
+fn the_word_of_a_key_wins_over_the_ease_of_all() {
+    let scene = filmed("animate(keys=[(0, 0), (1, 8, \"linear\"), (2, 0)], ease=\"hold\")");
+    for (second, value) in [(0.9, 0.0), (1.0, 8.0), (1.5, 4.0), (2.0, 0.0)] {
+        assert!((along_x(&scene, second) - value).abs() < 1e-9, "{} at {second} s", along_x(&scene, second));
+    }
+    assert_eq!(scene.timeline().expect("it moves").cuts, [1.0]);
+}
+
+#[test]
+fn a_word_in_each_key_is_the_same_as_one_for_all() {
+    for ease in ["linear", "in", "out", "in_out", "hold"] {
+        // Nothing comes after the last key, so its word changes nothing.
+        let each = filmed(&format!("animate(keys=[(0, 1, \"{ease}\"), (1.37, 6, \"{ease}\"), (2, 2, \"in\")])"));
+        let all = filmed(&format!("animate(keys=[(0, 1), (1.37, 6), (2, 2)], ease=\"{ease}\")"));
+        assert_eq!(tracks(&each), tracks(&all), "{ease}");
+        assert_eq!(each.timeline().expect("it moves").cuts, all.timeline().expect("it moves").cuts, "{ease}");
+    }
+}
+
+#[test]
+fn a_wrong_word_in_a_key_is_refused_wherever_it_is() {
+    for keys in ["(0, 0, \"jump\"), (1, 5)", "(0, 0), (1, 5, \"jump\")"] {
+        let said = error(&format!("a = box(1, 1, 1) | move(animate(keys=[{keys}]), 0, 0)"));
+        assert!(said.contains("\"in_out\"") && said.contains("\"jump\""), "{said}");
+    }
+    for keys in ["(0, 0, 3), (1, 5)", "(0, 0, \"in\", 1), (1, 5)", "(0), (1, 5)"] {
+        error(&format!("a = box(1, 1, 1) | move(animate(keys=[{keys}]), 0, 0)"));
+    }
+}
+
+#[test]
 fn a_wrong_ease_says_every_ease_that_there_is() {
     let said = error("a = box(1, 1, 1) | move(animate(0, 1, seconds=1, ease=\"jump\"), 0, 0)");
     for ease in ["linear", "in", "out", "in_out", "hold"] {
