@@ -384,11 +384,15 @@ export class Viewer {
       dragged: (x, y, pointer) => this.#takeSelection(x, y, pointer),
       released: () => this.#events.released(),
     });
+    // After three.js, which listens since it was made.
+    const isBack = () => this.#paintAgain();
+    renderer.domElement.addEventListener("webglcontextrestored", isBack);
     const observer = new ResizeObserver(() => this.#resize());
     observer.observe(container);
     this.#stop = () => {
       stopHands();
       stopNavigation();
+      renderer.domElement.removeEventListener("webglcontextrestored", isBack);
       observer.disconnect();
     };
     this.#resize();
@@ -755,15 +759,7 @@ export class Viewer {
   shade(shading: Shading): void {
     if (shading === this.#shading) return;
     this.#shading = shading;
-    this.#lighting.use(ENVIRONMENTS[shading], this.#lamps);
-    for (const [name, shown] of this.#shown) {
-      this.#remove(shown);
-      this.#shown.set(name, this.#build(shown.part, 0));
-    }
-    this.#putTone();
-    this.#sweep();
-    this.#showMoment();
-    this.#refresh();
+    this.#dress();
   }
 
   get pose(): Pose {
@@ -846,6 +842,11 @@ export class Viewer {
     if (this.#following === "nothing") this.#following = "whole";
   }
 
+  /** The graphics card answers. */
+  get canDraw(): boolean {
+    return !this.#renderer.getContext().isContextLost();
+  }
+
   /**
    * A picture of what the script makes, for someone who is not at the screen. It has nothing of the
    * person in it, not even what they hid, and they see nothing of it. No name stands for the whole
@@ -862,7 +863,7 @@ export class Viewer {
   }
 
   #photographed<T>(take: (photographer: Photographer) => T, isAsked: boolean): T | null {
-    if (!this.#shown.size || this.#renderer.getContext().isContextLost()) return null;
+    if (!this.#shown.size || !this.canDraw) return null;
     const start = performance.now();
     if (start < this.#restsUntil || (this.#isSlowAtPhotos && !isAsked)) return null;
     const isFirst = this.#photographer === null;
@@ -1534,6 +1535,33 @@ export class Viewer {
   #dropFar(shape: Shape): void {
     if (shape.far) dropFew(shape.far);
     shape.far = null;
+  }
+
+  /** Everything on the screen, in the light and the materials of now, with the tone of a colour that is still in the hand. */
+  #dress(): void {
+    this.#lighting.use(ENVIRONMENTS[this.#shading], this.#lamps);
+    for (const [name, shown] of this.#shown) {
+      this.#remove(shown);
+      this.#shown.set(name, this.#build(shown.part, 0));
+    }
+    this.#putTone();
+    this.#sweep();
+    this.#showMoment();
+    this.#refresh();
+    this.#keepHold();
+  }
+
+  /**
+   * A graphics card that was lost comes back empty. three.js sends the shapes again, but what was
+   * drawn into a texture is gone, and after a crash also what the browser painted for one.
+   */
+  #paintAgain(): void {
+    this.#materials.forget();
+    this.#backdrops.dispose();
+    this.#photographer?.dispose();
+    this.#photographer = null;
+    this.#isPosed = false;
+    this.#dress();
   }
 
   #refresh(): void {

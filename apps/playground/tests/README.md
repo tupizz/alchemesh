@@ -224,7 +224,7 @@ Written before the code. Each line names the test that covers it.
 | Another company gets the pictures of the messages before it | They go with the earlier messages, only when the person ticks that | `e2e/chat-pictures` |
 | The page forgets the pictures on a reload, and the model answers as if it saw them | The page and the model both read that they are gone | `unit/conversation`, `e2e/chat-pictures` |
 | An answer changes the scene and then fails, and the picture of the scene takes the place of “Try again” or of the ways to connect | The picture stands above the words about what went wrong | `e2e/chat-pictures` |
-| The picture of the scene cannot be made, and the page stays busy | The answer ends as it would without it | `e2e/chat-pictures` |
+| The picture of the scene cannot be made, or is black because the graphics card went away in the middle of it, and the page stays busy or shows it | The answer ends as it would without it | `e2e/chat-pictures` |
 | The picture of the scene arrives below the end of the conversation, and nobody sees it | The conversation follows it, unless the person scrolled up | `e2e/chat-pictures` |
 | The file shows a problem, and nobody can repeat it without paying | The command writes the answers, and playing them ends in the same script with the same failures | `unit/record` |
 | Another tab changes the kept key while this one reads or writes it, or a page of an earlier version does, and the key passes for the account before it | The key and its account are one value. A key alone is a new account | `unit/connection`, `e2e/conversation` |
@@ -330,7 +330,8 @@ Written before the code. Each line names the test that covers it.
 | Feet, screws or a wire that a person sees in the picture are called too thin, and the model gets one without them | They are in it, alone when others hide them | `e2e/look` |
 | A sheet of paper that nothing hides, or an open sheet from behind, gives an empty picture and words that blame other parts | It is shown from the side where it is largest, or in the whole scene, and the answer says so. Of four views it names only the ones without it | `e2e/look` |
 | The engine draws one of many copies, and the model thinks that the others are missing | It reads how many there are | `e2e/look` |
-| The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
+| The page is in the background, or cannot draw, or loses the graphics card in the middle of it, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
+| The graphics card crashes or loses its memory, and what comes back has black metal, no shadows, no image or no background | The person and the model see the same as before | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
 | Someone drops a file and the browser leaves the page to show it, or writes it in the middle of the script | It becomes a part beside the scene, in one step to undo | `e2e/drop` |
