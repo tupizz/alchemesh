@@ -2,6 +2,7 @@
 import { type Page } from "@playwright/test";
 import { hold, isHeld, letGo, passOne, withGate } from "./held-engine.ts";
 import { expect, type Playground, test } from "./playground.ts";
+import { isReadable } from "./readable.ts";
 
 const CASE = `units("mm")
 case = box(60, 40, 10, z0=0) | cut(cyl(5, 60)) | color(0.86, 0.45, 0.2) | color(1, 1, 1, faces="max_z")
@@ -169,6 +170,11 @@ test("a number pulls the side, and one that is too far says so and changes nothi
   await page.keyboard.press("Enter");
   await expect(playground.properties.getByRole("alert")).toHaveText(/The side cannot go there\. It can go in by up to 14\.\d+ mm\./);
   expect(await text(playground)).toBe(high);
+  await isReadable(playground.properties.getByRole("alert"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "Parts" }).click();
+  await isReadable(playground.properties.getByRole("alert"));
+  await page.setViewportSize({ width: 1280, height: 800 });
   await field(playground).fill("-5");
   await page.keyboard.press("Enter");
   await wanted(playground, CASE);

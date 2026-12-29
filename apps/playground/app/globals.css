@@ -2763,7 +2763,8 @@ dd abbr {
   color: var(--code-call);
 }
 
-.numbers div:has(.also, .refused) {
+.numbers div:has(.also),
+dl div:has(.refused) {
   height: auto;
   grid-template-rows: 24px auto;
   row-gap: 0;
@@ -2802,17 +2803,20 @@ dd abbr {
   accent-color: var(--select);
 }
 
-.numbers .refused {
+.refused {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
   padding: 2px 0 6px;
+  white-space: normal;
+  text-align: right;
   color: #ffb4a8;
 }
 
 .refused button {
+  flex-shrink: 0;
   height: 20px;
   padding: 0 8px;
   border-radius: 4px;
@@ -3543,6 +3547,10 @@ kbd {
     height: 36px;
   }
 
+  .numbers div:has(.refused) {
+    grid-template-rows: 36px auto;
+  }
+
   .number {
     height: 32px;
     font-size: 16px;
@@ -3552,7 +3560,7 @@ kbd {
     height: 50px;
   }
 
-  .look div:has(.also) {
+  .look div:has(.also, .refused) {
     grid-template-rows: 50px auto;
   }
 
