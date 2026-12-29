@@ -1,67 +1,109 @@
-//! Room between the faces of a solid: what makes the answer "no face crosses another" true at every place.
+//! The faces of a solid that are close to each other: all that has to be looked at again at another place.
 //!
 //! The checks in [`crate::boolean`] measure in a frame scaled to the box of the shape. A turn changes the box,
-//! so a gap near their tolerance can pass at one angle and fail at another (#830). With clear room between
-//! every two faces that share no corner, no angle and no rounding changes the answer.
+//! so a gap near their tolerance can pass at one angle and fail at another (#830). Two faces with clear room
+//! between them give the same answer at every angle. The others are few, and [`CloseFaces::cross`] asks them again.
 
+use crate::boolean::{close_faces_cross, connected_face_groups, OVERLAP_WORLD_BUDGET, SELF_INTERSECTION_BUDGET};
 use crate::bvh4::Bvh4;
 use crate::math::{Aabb, Vec3};
 use crate::mesh::PolyMesh;
 
-/// The room to ask for, as a part of the longest side of the shape. The checks compare with 1e-7 of that side,
-/// and a turn makes it at most 1.74 times longer.
+/// Room enough, as a part of the longest side of the shape. The checks compare with 1e-7 of that side, and a
+/// turn makes it at most 1.74 times longer.
 const ROOM: f64 = 1e-6;
-/// Pairs of triangles to look at before giving up
-const MOST_PAIRS: u64 = 6_000_000;
+/// More close faces than this take as long as the whole check.
+const MOST_CLOSE: usize = 4096;
 /// Rounding can turn a triangle that is thinner than this, for its length, out of its plane.
 const THINNEST: f64 = 1e-8;
 /// Two diagonals closer than this, for their length, can change places by rounding.
 const SAME_LENGTH: f64 = 1e-9;
 
-/// Whether every two faces that share no corner have room between them. `false` also when that is not known.
-pub fn has_room_between_faces(mesh: &PolyMesh) -> bool {
-    let bounds = mesh.aabb();
-    let size = bounds.size();
-    let longest = size.x.max(size.y).max(size.z);
-    if !longest.is_finite() || longest <= 0.0 {
-        return false;
-    }
-    let center = bounds.center();
-    let corners: Vec<Vec3> = mesh.verts.iter().map(|&corner| (corner - center) * (1.0 / longest)).collect();
-    let mut triangles: Vec<[usize; 3]> = Vec::with_capacity(mesh.faces.len() * 2);
-    for face in 0..mesh.faces.len() {
-        if !add_every_cut(mesh, &corners, face, &mut triangles) {
-            return false;
+/// Two faces that share no corner or are cut so that a part of them shares none, with less than [`ROOM`] between
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ClosePair {
+    pub(crate) faces: [u32; 2],
+    pub(crate) is_one_shell: bool,
+}
+
+/// Every two faces of a shape that are close. The same ones are close wherever it is moved or turned, and at any
+/// equal size.
+#[derive(Debug, Default)]
+pub struct CloseFaces {
+    pairs: Vec<ClosePair>,
+    /// The checks turn a shape with this many neighbours, and measure at other angles too.
+    is_crowded: bool,
+}
+
+impl CloseFaces {
+    /// `None` when there are too many of them to be worth it, or a triangle is almost a line.
+    pub fn of(mesh: &PolyMesh) -> Option<Self> {
+        let bounds = mesh.aabb();
+        let size = bounds.size();
+        let longest = size.x.max(size.y).max(size.z);
+        if !longest.is_finite() || longest <= 0.0 {
+            return None;
         }
-    }
-    let points = |triangle: usize| triangles[triangle].map(|corner| corners[corner]);
-    let tree = Bvh4::build(
-        triangles.len(),
-        |triangle| {
-            let [a, b, c] = points(triangle);
-            Aabb { min: a.min(b).min(c), max: a.max(b).max(c) }
-        },
-        |triangle| {
-            let [a, b, c] = points(triangle);
-            a + b + c
-        },
-    );
-    let (mut has_room, mut pairs) = (true, 0u64);
-    tree.for_each_self_overlap_leaf_pair(ROOM, |some, others, is_same_leaf| {
-        for (at, &one) in some.iter().enumerate() {
-            for &other in &others[if is_same_leaf { at + 1 } else { 0 }..] {
-                pairs += 1;
-                let (one, other) = (one as usize, other as usize);
-                let meet = triangles[one].iter().any(|corner| triangles[other].contains(corner));
-                if pairs > MOST_PAIRS || !meet && !are_apart(&points(one), &points(other)) {
-                    has_room = false;
-                    return false;
+        let center = bounds.center();
+        let corners: Vec<Vec3> = mesh.verts.iter().map(|&corner| (corner - center) * (1.0 / longest)).collect();
+        let mut triangles: Vec<[usize; 3]> = Vec::with_capacity(mesh.faces.len() * 2);
+        let mut face_of: Vec<u32> = Vec::with_capacity(mesh.faces.len() * 2);
+        for face in 0..mesh.faces.len() {
+            if !add_every_cut(mesh, &corners, face, &mut triangles) {
+                return None;
+            }
+            face_of.resize(triangles.len(), face as u32);
+        }
+        let points = |triangle: usize| triangles[triangle].map(|corner| corners[corner]);
+        let tree = Bvh4::build(
+            triangles.len(),
+            |triangle| {
+                let [a, b, c] = points(triangle);
+                Aabb { min: a.min(b).min(c), max: a.max(b).max(c) }
+            },
+            |triangle| {
+                let [a, b, c] = points(triangle);
+                a + b + c
+            },
+        );
+        let (mut close, mut looked) = (std::collections::BTreeSet::new(), 0u64);
+        tree.for_each_self_overlap_leaf_pair(ROOM, |some, others, is_same_leaf| {
+            for (at, &one) in some.iter().enumerate() {
+                for &other in &others[if is_same_leaf { at + 1 } else { 0 }..] {
+                    looked += 1;
+                    let (one, other) = (one as usize, other as usize);
+                    let meet = triangles[one].iter().any(|corner| triangles[other].contains(corner));
+                    if !meet && !are_apart(&points(one), &points(other)) {
+                        let (one, other) = (face_of[one], face_of[other]);
+                        close.insert([one.min(other), one.max(other)]);
+                    }
                 }
             }
+            looked <= SELF_INTERSECTION_BUDGET && close.len() <= MOST_CLOSE
+        });
+        if looked > SELF_INTERSECTION_BUDGET || close.len() > MOST_CLOSE {
+            return None;
         }
-        true
-    });
-    has_room
+        let mut shell_of = vec![0u32; if close.is_empty() { 0 } else { mesh.faces.len() }];
+        if !close.is_empty() {
+            for (shell, faces) in connected_face_groups(mesh).iter().enumerate() {
+                faces.iter().for_each(|&face| shell_of[face] = shell as u32);
+            }
+        }
+        let is_one_shell = |[one, other]: [u32; 2]| shell_of[one as usize] == shell_of[other as usize];
+        let pairs = close.into_iter().map(|faces| ClosePair { faces, is_one_shell: is_one_shell(faces) }).collect();
+        // The rest of the checks look at each pair of neighbours from both sides.
+        Some(Self { pairs, is_crowded: looked > OVERLAP_WORLD_BUDGET / 4 })
+    }
+
+    pub fn count(&self) -> usize {
+        self.pairs.len()
+    }
+
+    /// Whether two of them cross, for `mesh`, which is the shape at another place. It says yes in doubt.
+    pub fn cross(&self, mesh: &PolyMesh) -> bool {
+        !self.pairs.is_empty() && close_faces_cross(mesh, &self.pairs, self.is_crowded)
+    }
 }
 
 /// The triangles of the faces with more than four corners, which are cut again at each place.
@@ -108,7 +150,7 @@ fn longest_side_sq([a, b, c]: [Vec3; 3]) -> f64 {
 }
 
 /// Whether a direction shows more than [`ROOM`] between two triangles. The room that it shows is never more
-/// than their distance, so a wrong answer can only be `false`.
+/// than their distance, so in doubt they are close.
 fn are_apart(one: &[Vec3; 3], other: &[Vec3; 3]) -> bool {
     let shows_room = |direction: Vec3| {
         let ends = |triangle: &[Vec3; 3]| {

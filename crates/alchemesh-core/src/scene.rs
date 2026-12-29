@@ -21,7 +21,8 @@ use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{FileBytes, Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
-use crate::proofs::{Proof, Proofs};
+use crate::proofs::{Elsewhere, Proof, Proofs};
+use crate::room::CloseFaces;
 use crate::ops;
 use crate::primitives;
 use crate::rig::Motion;
@@ -2816,27 +2817,37 @@ impl Scene {
         }
     }
 
-    /// Whether a mesh is free of overlaps, and stays so wherever it is moved or turned and at any equal size.
-    /// It looks once for each shape.
+    /// For a mesh that is free of overlaps, the faces to look at again when it is moved, turned or gets another
+    /// size as a whole. `None` when that needs the whole check. It looks once for each shape.
     #[doc(hidden)]
-    pub fn is_clear_at_every_place(&self, mesh: &PolyMesh) -> bool {
+    pub fn close_faces(&self, mesh: &PolyMesh) -> Option<Arc<CloseFaces>> {
         if mesh.is_person() {
-            return false;
+            return None;
         }
         let shape = mesh.geometry_fingerprint();
         let known = self.proof_of(shape);
-        known.at_every_place.unwrap_or_else(|| {
-            let is_kept = crate::room::has_room_between_faces(mesh)
-                && (known.is_clear || crate::boolean::check_overlapping_components(mesh) == OverlapCheck::Clear);
-            self.keep_proof(shape, Proof { is_clear: known.is_clear || is_kept, at_every_place: Some(is_kept) });
-            is_kept
-        })
+        match known.elsewhere {
+            Elsewhere::Only(close) => return Some(close),
+            Elsewhere::Everything => return None,
+            Elsewhere::NobodyLooked => {}
+        }
+        let is_clear = |close: &CloseFaces| {
+            known.is_clear || !close.cross(mesh) && crate::boolean::check_overlapping_components(mesh) == OverlapCheck::Clear
+        };
+        let close = CloseFaces::of(mesh).filter(is_clear).map(Arc::new);
+        let elsewhere = close.clone().map_or(Elsewhere::Everything, Elsewhere::Only);
+        self.keep_proof(shape, Proof { is_clear: known.is_clear || close.is_some(), elsewhere });
+        close
     }
 
-    /// `mesh` is a shape that [`Scene::is_clear_at_every_place`], at another place.
+    /// Whether `mesh`, a shape with these [`Scene::close_faces`] at another place, is still free of overlaps.
     #[doc(hidden)]
-    pub fn is_the_same_at_another_place(&self, mesh: &PolyMesh) {
-        self.keep_proof(mesh.geometry_fingerprint(), Proof { is_clear: true, at_every_place: Some(true) });
+    pub fn is_clear_elsewhere(&self, mesh: &PolyMesh, close: &Arc<CloseFaces>) -> bool {
+        let is_clear = !close.cross(mesh);
+        if is_clear {
+            self.keep_proof(mesh.geometry_fingerprint(), Proof { is_clear, elsewhere: Elsewhere::Only(Arc::clone(close)) });
+        }
+        is_clear
     }
 
     fn lock_op_cache(&self) -> Option<std::sync::MutexGuard<'_, OpCache>> {

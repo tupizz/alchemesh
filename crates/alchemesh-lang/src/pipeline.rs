@@ -24,7 +24,7 @@ use alchemesh_core::change::ShapePrint;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::mesh::Face;
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
-use alchemesh_core::room::cuts_of_wide_faces;
+use alchemesh_core::room::{cuts_of_wide_faces, CloseFaces};
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::sorting::SharedSort as _;
 use alchemesh_core::uv::ImageFit;
@@ -57,18 +57,12 @@ pub(crate) type CachedChecks = (
 pub(crate) type PipeVal = (Val, Option<(bool, bool)>, CachedChecks);
 
 /// What is still known about a mesh after a step. A closed surface is about its faces, and not about places.
-#[derive(Clone, Copy)]
-pub(crate) enum Kept {
+enum Kept {
     Nothing,
     Closed(bool),
-    /// Free of overlaps at every place
-    Clear { is_closed: bool },
-}
-
-impl Kept {
-    pub(crate) fn is_clear(self) -> bool {
-        matches!(self, Self::Clear { .. })
-    }
+    /// Free of overlaps when these faces still do not cross. `wide` has the triangles of the faces with more than
+    /// four corners, which the checks cut again.
+    Clear { is_closed: bool, close: Arc<CloseFaces>, wide: Vec<[usize; 3]> },
 }
 
 /// A solid with fewer faces is checked again in less time than it takes to keep anything.
@@ -3861,7 +3855,6 @@ impl Evaluator<'_> {
         }
         let mark = self.scene.op_mark();
         let placed = self.kept_when_placed(&mesh, known_certs, known_checks, op_name, &pos);
-        let wide = placed.is_clear().then(|| cuts_of_wide_faces(&mesh)).unwrap_or_default();
 
         let if_unchanged = operations::advice_if_unchanged(op_name).map(|advice| (advice, ShapePrint::of(&mesh)));
         let (res, events) = alchemesh_core::boolean::with_tool_nudge_report(|| {
@@ -3871,7 +3864,7 @@ impl Evaluator<'_> {
             } else {
                 self.apply_pipe_op_inner(Arc::unwrap_or_clone(mesh), op_name, pos, kw, line)
                     .map(|m| {
-                        let (certs, checks) = self.known_after(placed, &wide, &m);
+                        let (certs, checks) = self.known_after(&placed, &m);
                         (m, certs, checks)
                     })
             }
@@ -3905,7 +3898,7 @@ impl Evaluator<'_> {
 
     /// What a step that only takes another place keeps of what is known about a mesh. A large solid is proved
     /// before it goes anywhere, because the proof is good for the next place too.
-    pub(crate) fn kept_when_placed(
+    fn kept_when_placed(
         &self,
         mesh: &PolyMesh,
         certs: Option<(bool, bool)>,
@@ -3923,21 +3916,20 @@ impl Evaluator<'_> {
         let is_worth_it = checks != (None, None)
             || self.scene.strict_manifold && (is_proved || is_checked && mesh.faces.len() >= WORTH_A_PROOF);
         let is_closed = certs.is_some_and(|(_, is_closed)| is_closed);
-        match is_worth_it && self.scene.is_clear_at_every_place(mesh) {
-            true => Kept::Clear { is_closed },
-            false => Kept::Closed(is_closed),
+        match is_worth_it.then(|| self.scene.close_faces(mesh)).flatten() {
+            Some(close) => Kept::Clear { is_closed, close, wide: cuts_of_wide_faces(mesh) },
+            None => Kept::Closed(is_closed),
         }
     }
 
-    /// `wide` has the triangles that the faces of the mesh had before: the checks read them again here.
-    pub(crate) fn known_after(&self, kept: Kept, wide: &[[usize; 3]], mesh: &PolyMesh) -> (Option<(bool, bool)>, CachedChecks) {
+    /// What is known about a mesh that was placed.
+    fn known_after(&self, kept: &Kept, mesh: &PolyMesh) -> (Option<(bool, bool)>, CachedChecks) {
         let clear = Some(alchemesh_core::boolean::OverlapCheck::Clear);
         match kept {
-            Kept::Clear { is_closed } if cuts_of_wide_faces(mesh) == wide => {
-                self.scene.is_the_same_at_another_place(mesh);
-                (Some((true, is_closed)), (clear, clear))
+            Kept::Clear { is_closed, close, wide } if cuts_of_wide_faces(mesh) == *wide && self.scene.is_clear_elsewhere(mesh, close) => {
+                (Some((true, *is_closed)), (clear, clear))
             }
-            Kept::Clear { is_closed: true } | Kept::Closed(true) => (Some((false, true)), (None, None)),
+            Kept::Clear { is_closed: true, .. } | Kept::Closed(true) => (Some((false, true)), (None, None)),
             _ => (None, (None, None)),
         }
     }
