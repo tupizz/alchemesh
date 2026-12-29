@@ -2,13 +2,14 @@
 /**
  * Take the messages of panics out of a WebAssembly module, before `wasm-opt`.
  *
- *   node scripts/quiet_panics.mjs <in.wasm> <out.wasm> <places>
+ *   node scripts/quiet_panics.mjs <in.wasm> <out.wasm> <places> [some]
  *
  * A panic in the module can write to nobody: the caller gets `RuntimeError: unreachable` and nothing else.
  * The compiler still prepares a message at each place that can panic, with its file, line and column.
  * Here the functions that start a panic stop at once, and the places become zeros. `wasm-opt` then removes
  * what prepared the messages. `<places>` is about how many places the module has, so that a compiler that
- * writes them in another way stops the build.
+ * writes them in another way stops the build. The large module has every panic of the list below, and
+ * the build stops when one is missing. `some` is for the small modules, which have only some of them.
  *
  * With ALCHEMESH_WASM_DEBUG=1 the module stays as it is.
  */
@@ -134,7 +135,7 @@ function namesOf(module, sections) {
   return names;
 }
 
-function panicsAmong(names) {
+function panicsAmong(names, hasAll) {
   const found = new Map();
   const unknown = new Set();
   for (const [index, name] of names) {
@@ -144,7 +145,8 @@ function panicsAmong(names) {
     else if (LIBRARY.test(path) && !AFTER_A_PANIC.test(path) && path.split("::").some((part) => LIKE_A_PANIC.test(part))) unknown.add(path);
   }
   const missing = PANICS.filter((panic) => ![...found.values()].includes(panic));
-  if (missing.length) throw new Error(`these panics are not in the module, so take them out of PANICS or correct their names: ${missing.join(", ")}`);
+  if (!found.size) throw new Error("the module has no panics that this script knows");
+  if (hasAll && missing.length) throw new Error(`these panics are not in the module, so take them out of PANICS or correct their names: ${missing.join(", ")}`);
   if (unknown.size) throw new Error(`these functions look like panics. Add to PANICS the ones that never return: ${[...unknown].join(", ")}`);
   return found;
 }
@@ -182,14 +184,17 @@ function clearPlaces(module, { start }) {
   return places;
 }
 
-/** The same module, whose panics stop without a message. `places` is about how many places of panics it has. */
-export function quietPanics(bytes, { places }) {
+/**
+ * The same module, whose panics stop without a message. `places` is about how many places of panics it has,
+ * and `hasAll` is whether it has every panic of the list.
+ */
+export function quietPanics(bytes, { places, hasAll = true }) {
   const module = Buffer.from(bytes);
   const sections = sectionsOf(module);
   const names = namesOf(module, sections);
   if (!names.size) throw new Error("the module has no names of functions. Build it with strip = \"debuginfo\"");
   if (sections.some(({ id }) => id === IMPORT)) throw new Error("the module has imports, which move the numbers of its functions");
-  const panics = panicsAmong(names);
+  const panics = panicsAmong(names, hasAll);
 
   const found = clearPlaces(module, sections.find(({ id }) => id === DATA));
   if (found < places * 0.75 || found > places * 1.25) {
@@ -209,11 +214,11 @@ export function quietPanics(bytes, { places }) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const [from, to, places] = process.argv.slice(2);
+  const [from, to, places, some] = process.argv.slice(2);
   try {
-    if (!(Number(places) > 0)) throw new Error("usage: quiet_panics.mjs <in.wasm> <out.wasm> <places>");
+    if (!(Number(places) > 0) || ![undefined, "some"].includes(some)) throw new Error("usage: quiet_panics.mjs <in.wasm> <out.wasm> <places> [some]");
     const module = readFileSync(from);
-    writeFileSync(to, process.env.ALCHEMESH_WASM_DEBUG ? module : quietPanics(module, { places: Number(places) }));
+    writeFileSync(to, process.env.ALCHEMESH_WASM_DEBUG ? module : quietPanics(module, { places: Number(places), hasAll: !some }));
   } catch (error) {
     console.error(`ERR: quiet_panics: ${error.message}`);
     process.exit(1);
