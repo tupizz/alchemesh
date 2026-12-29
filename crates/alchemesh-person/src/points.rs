@@ -168,8 +168,8 @@ impl Body {
         let goal = |part: Part| goals.iter().find(|(there, _)| *there == part).map(|(_, goal)| *goal);
         let before = self.gone(shaped, pose);
         let feet = [Part::LeftFoot, Part::RightFoot].map(|foot| {
-            let (joint, under) = self.held(shaped, foot);
-            (goal(foot).map(|goal| goal - under), before[joint])
+            // Where the sole is takes a look at the whole body.
+            (goal(foot).map(|goal| goal - self.held(shaped, foot).1), before[self.joint(foot.name())])
         });
         let (hips, head, start) = (goal(Part::Hips), goal(Part::Head), pose.shift);
         if let Some(hips) = hips {

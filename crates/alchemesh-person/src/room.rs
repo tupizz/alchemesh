@@ -27,6 +27,8 @@ const BEFORE: f64 = 0.003;
 const NEAR: f64 = 0.05;
 /// Skin that is further away than this is not beside the arm, in metres.
 const BESIDE: f64 = 0.16;
+/// No skin of a hand is further than this from the middle of its palm, in metres.
+const LONGEST: f64 = 0.16;
 /// An arm this deep in the body is good enough, in metres.
 const CLOSE: f64 = 1e-3;
 /// An arm that hangs does not have to be further from the body than this.
@@ -64,6 +66,10 @@ fn beside(surface: &[Piece], points: &[Vec3]) -> Vec<Option<(f64, usize)>> {
         }));
     }
     found
+}
+
+fn rounded(side: f64) -> f64 {
+    (side * 100.0).round() / 100.0
 }
 
 impl Body {
@@ -110,11 +116,14 @@ impl Body {
         let (rest, [hand]) = (self.trunk(&bones), self.limb(side, ["hand"]));
         let skin = self.skin_from(&bones, hand);
         // An arm does not carry any of it, so it stays while the hand looks for its place.
-        let now = self.surface(shaped, &self.motions(shaped, pose), &rest);
+        let all = self.surface(shaped, &self.motions(shaped, pose), &rest);
         let (part, asked) = goals[at];
         let mut free = asked;
         for _ in 0..TRIES {
             let points = self.places(shaped, &self.motions(shaped, pose), &skin);
+            let palm = self.point(shaped, pose, part);
+            let mut now = all.clone();
+            now.retain(|(at, _)| (*at - palm).len() < BESIDE + LONGEST);
             // All that is in the body says where to, the deepest most of all, so that the hand slides and does not jump.
             let (mut way, mut most) = (Vec3::ZERO, 0.0_f64);
             for (near, p) in beside(&now, &points).into_iter().zip(points) {
@@ -125,13 +134,13 @@ impl Body {
                 most = most.max(deep);
             }
             // An arm that is too short has the hand somewhere else, and from there it does not bend in the same way.
-            let short = self.point(shaped, pose, part) - goals[at].1;
+            let short = palm - goals[at].1;
             if most == 0.0 && (free == asked || short.len() < THERE) {
                 break;
             }
             free += short + way.normalized() * most;
             // The script has whole centimetres, so that is where the hand has to be free.
-            goals[at].1 = Vec3::from_array(free.to_array().map(|side| (side * 100.0).round() / 100.0));
+            goals[at].1 = Vec3::new(rounded(free.x), rounded(free.y), rounded(free.z));
             *pose = start.clone();
             missed = self.bring(shaped, pose, &goals);
             missed.retain(|(there, _)| *there != part);
