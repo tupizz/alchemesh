@@ -65,10 +65,23 @@ export function resized(asked: Asked, side: Side, length: number): string | null
   if (!own || !world) return null;
   const now = sizeOf(own)[side];
   const recipe = recipesOf(asked, fields, own)[side];
-  const grown = recipe ? byNumber(asked, recipe, recipe.field.value as number + (length - now) / recipe.slope, world) : scales(asked) && now > 0 ? byScale(script, part, side, length / now, world) : null;
-  const after = grown === null ? null : ownBox(asked, grown);
+  const lengthOf = (text: string | null) => {
+    const box = text === null ? null : ownBox(asked, text);
+    return box && sizeOf(box)[side];
+  };
+  const start = recipe?.field.value as number;
+  let value = recipe ? start + (length - now) / recipe.slope : 0;
+  let grown = recipe ? byNumber(asked, recipe, value, world) : scales(asked) && now > 0 ? byScale(script, part, side, length / now, world) : null;
+  let after = lengthOf(grown);
+  // A small change measures the slope, and of a thin part far from the middle it measures the noise too. The whole way knows it better.
+  if (recipe && after !== null && after !== now && Math.abs(after - length) > NOISE * Math.max(length, now)) {
+    value = start + ((length - now) * (value - start)) / (after - now);
+    const better = byNumber(asked, recipe, value, world);
+    const there = lengthOf(better);
+    if (there !== null && Math.abs(there - length) < Math.abs(after - length)) [grown, after] = [better, there];
+  }
   // A number can stop being the longest one on the way.
-  return after && Math.abs(sizeOf(after)[side] - length) <= 1e-4 * Math.max(length, now) ? grown : null;
+  return after !== null && Math.abs(after - length) <= 1e-4 * Math.max(length, now) ? grown : null;
 }
 
 function byScale(script: string, part: string, side: Side, by: number, world: Box): string | null {

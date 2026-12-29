@@ -189,3 +189,12 @@ test("a number that other parts use changes them too, and the panel can say whic
   assert.deepEqual(extent("w = 2\na = box(w, 1, 1)\nb = box(w, 3, 3)\n").also[WIDTH], ["b"]);
   assert.deepEqual(extent("a = box(2, 1, 1)\nb = box(2, 3, 3)\n").also[WIDTH], []);
 });
+
+test("a thin part high up gets the length that a person asks for, and not one beside it", () => {
+  const coffee = 'units("mm")\na = cyl(31.5, 2, segs=64, at=(330, -60, 76))\n';
+  for (const height of [190, 196, 200, 1000]) {
+    const now = resize(coffee, HEIGHT, height);
+    assert.match(now ?? "", new RegExp(`cyl\\(31\\.5, ${height},`));
+    near([extent(now!).min[2]], [75], 1e-3);
+  }
+});
