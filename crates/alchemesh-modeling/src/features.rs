@@ -580,76 +580,79 @@ fn detect_analytic_cylinders(
     out
 }
 
-/// How near two axes are when they are the same but for rounding.
-const SAME_AXIS: f64 = 1e-9;
-
 thread_local! {
-    static GATHERED: Cell<u64> = const { Cell::new(0) };
+    static LOOKED_AT: Cell<u64> = const { Cell::new(0) };
 }
 
-/// How many faces [`extract_features`] gathered on this thread while it looked for round faces. A test
-/// of its work reads this, because a time depends on the machine.
+/// How many faces [`extract_features`] looked at on this thread to find round ones: the neighbors of each
+/// face that it went to, and the faces that it measured. A test of its work reads this, because a time
+/// depends on the machine.
 #[doc(hidden)]
-pub fn gathered_faces() -> u64 {
-    GATHERED.get()
+pub fn faces_looked_at() -> u64 {
+    LOOKED_AT.get()
 }
 
-/// A number for a set of patches, whatever their order.
-fn mark_of(patch: usize) -> u64 {
-    // The numbers are far apart, so that the sums of two sets are not the same by chance.
-    let mixed = (patch as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    (mixed ^ (mixed >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9)
-}
+/// How far a patch of a cylinder may lean toward its axis.
+const LEAN: f64 = 0.06;
 
-/// Some points of a patch that is large in the part: the ones furthest out in a few directions, and a
-/// few of the others. Empty for a small patch, which costs little to measure.
-fn points_across(mesh: &PolyMesh, patch: &CoplanarPatch, diag: f64) -> Vec<Vec3> {
+/// Whether no cylinder that [`detect_cylinders`] accepts can have this flat side, whatever its axis: the
+/// side is wide in the part, and it has points at both ends and in its middle.
+///
+/// An accepted cylinder has two patches at least 1.6 times its radius apart, so the radius is at most
+/// `most`, and its points are within `tol` of it. For a point `t` of the way from `a` to `b`, and `off`
+/// beside that line, the square of its distance from any center is the mean of theirs less
+/// `t (1 - t) |ab|^2`, give or take twice `off` times the largest distance. When that is less than
+/// `most - tol` squared can be, one of the three is not on the cylinder.
+///
+/// The axis lies in the side but for [`LEAN`]. It is tried in 64 directions, with the same three points
+/// for each and for the next one: in between, `ab` is not shorter than at both.
+fn is_never_round(mesh: &PolyMesh, patch: &CoplanarPatch, size: Vec3, diag: f64) -> bool {
+    const WAYS: usize = 64;
+    // A small side costs little to measure with the others.
     if patch.faces.len() < 64 || patch.bbox.size().len() < 0.25 * diag {
-        return Vec::new();
+        return false;
     }
-    let ids = patch.faces.iter().flat_map(|&fi| &mesh.faces[fi].verts);
-    let mut points: Vec<Vec3> = ids.clone().step_by(patch.faces.len() / 16).map(|&vi| mesh.verts[vi]).collect();
-    let u = patch.normal.cross(if patch.normal.z.abs() < 0.9 { Vec3::Z } else { Vec3::X }).normalized();
-    let v = patch.normal.cross(u);
-    let mut ends = [(f64::NEG_INFINITY, Vec3::ZERO); 16];
-    for &vi in ids {
-        let p = mesh.verts[vi];
+    let n = patch.normal;
+    let u = n.cross(if n.z.abs() < 0.9 { Vec3::Z } else { Vec3::X }).normalized();
+    let v = n.cross(u);
+    let flat = |vi: &usize| (mesh.verts[*vi].dot(u), mesh.verts[*vi].dot(v));
+    let points = patch.faces.iter().flat_map(|&fi| &mesh.faces[fi].verts).map(flat);
+    let turn = |i: usize| (i as f64 * std::f64::consts::PI / WAYS as f64).sin_cos();
+    // The points furthest out in 16 directions, and a few of all.
+    let mut ends = [(f64::NEG_INFINITY, (0.0, 0.0)); 16];
+    for p in points.clone() {
         for (i, end) in ends.iter_mut().enumerate() {
-            let (sin, cos) = (i as f64 * std::f64::consts::TAU / 16.0).sin_cos();
-            let out = p.dot(u) * cos + p.dot(v) * sin;
+            let (sin, cos) = turn(i * WAYS / 8);
+            let out = p.0 * cos + p.1 * sin;
             if out > end.0 {
                 *end = (out, p);
             }
         }
     }
-    points.extend(ends.map(|end| end.1));
-    points
-}
+    let middles: Vec<(f64, f64)> = points.step_by(patch.faces.len() / 16).collect();
 
-/// Whether no cylinder with a radius of at most `most` goes through these points, within what
-/// [`detect_cylinders`] lets a point be off. A flat side with points at both ends and in its middle is
-/// not round.
-///
-/// For a point `t` of the way from `a` to `b` and `off` beside that line, the square of its distance from
-/// any center is the mean of theirs less `t (1 - t) |ab|^2`, and `off` changes it by less than twice
-/// `off` times the largest distance.
-fn are_on_no_cylinder(points: &[Vec3], u: Vec3, v: Vec3, most: f64, diag: f64) -> bool {
-    let flat = |p: &Vec3| (p.dot(u), p.dot(v));
-    let Some(first) = points.first().map(flat) else { return false };
-    let far = |from: (f64, f64)| {
-        let away = |p: (f64, f64)| (p.0 - from.0) * (p.0 - from.0) + (p.1 - from.1) * (p.1 - from.1);
-        points.iter().map(flat).fold(from, |best, p| if away(p) > away(best) { p } else { best })
+    // For an axis across direction `i`: the most that the radius can be, and the tolerance then.
+    let limits: Vec<(f64, f64)> = (0..=WAYS)
+        .map(|i| {
+            let (sin, cos) = turn(i);
+            let width = |way: Vec3| size.x * way.x.abs() + size.y * way.y.abs() + size.z * way.z.abs();
+            let most = 1.002 * (width(u * cos + v * sin).hypot(width(n)) + LEAN * diag) / 1.6;
+            (most, (0.04 * most).max(1e-4 * diag))
+        })
+        .collect();
+    let is_off = |i: usize, a: (f64, f64), b: (f64, f64), p: (f64, f64)| {
+        let (sin, cos) = turn(i);
+        let across = |q: (f64, f64)| (q.0 - a.0) * cos + (q.1 - a.1) * sin;
+        let along = |q: (f64, f64)| (q.1 - a.1) * cos - (q.0 - a.0) * sin;
+        let (length, t) = (across(b), across(p) / across(b));
+        let off = LEAN * (along(p) - t * along(b)).abs() + 1e-3 * diag;
+        let (most, tol) = limits[i];
+        length > 0.0 && t * (1.0 - t) * length * length > 1.01 * (4.0 * most * tol + 2.0 * off * (most + tol))
     };
-    let a = far(first);
-    let b = far(a);
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let length = dx * dx + dy * dy;
-    let tol = (0.04 * most).max(1e-4 * diag);
-    points.iter().map(flat).any(|p| {
-        let (x, y) = (p.0 - a.0, p.1 - a.1);
-        let t = (x * dx + y * dy) / length;
-        let off = (x * dy - y * dx).abs() / length.sqrt();
-        t * (1.0 - t) * length > 1.01 * (4.0 * most * tol + 2.0 * off * (most + tol))
+    (0..WAYS).all(|i| {
+        ends.iter().any(|&(_, a)| {
+            ends.iter().any(|&(_, b)| middles.iter().any(|&p| is_off(i, a, b, p) && is_off(i + 1, a, b, p)))
+        })
     })
 }
 
@@ -689,19 +692,12 @@ fn detect_cylinders(
     let mut cluster_of = vec![usize::MAX; np];
     let mut gathered_for = vec![usize::MAX; mesh.verts.len()];
 
-    // The normals of the neighbors side by side: a large flat side has thousands, and the search reads
-    // them for each of the small faces beside it.
-    let normals_beside: Vec<Vec<Vec3>> = patch_adj.iter().map(|beside| beside.iter().map(|&nb| patches[nb].normal).collect()).collect();
-    // The neighbors that lie along the axis, for each patch of a cluster, and where those of the next begin.
-    let mut along: Vec<usize> = Vec::new();
-    let mut along_ends: Vec<usize> = Vec::new();
-    let across: Vec<Vec<Vec3>> = patches.iter().map(|p| points_across(mesh, p, diag)).collect();
-    // The axes for which a set of patches was measured. A set that became a cylinder is claimed and does
-    // not come back, so whatever is here was none.
-    let mut measured: FastMap<u64, Vec<Vec3>> = map_with_capacity(0);
+    // Around a hole are many small faces, and all of them touch the large flat one. Each can start the
+    // search, so it stops where no cylinder can go on.
+    let never_round: Vec<bool> = patches.iter().map(|p| is_never_round(mesh, p, size, diag)).collect();
 
     for p0 in 0..np {
-        if claimed[p0] {
+        if claimed[p0] || never_round[p0] {
             continue;
         }
         // Find a smooth curved neighbor to establish a candidate cylinder axis.
@@ -725,41 +721,42 @@ fn detect_cylinders(
 
         // Grow connected patch cluster whose normals stay perpendicular to `init_axis`
         // and transition smoothly across shared edges.
-        along.clear();
-        along_ends.clear();
         let mut cluster: Vec<usize> = Vec::new();
         let mut queue = VecDeque::new();
         cluster_of[p0] = p0;
         queue.push_back(p0);
 
+        let mut is_round = true;
         while let Some(cur) = queue.pop_front() {
+            if never_round[cur] {
+                is_round = false;
+                break;
+            }
             cluster.push(cur);
-            for (&nb, normal) in patch_adj[cur].iter().zip(&normals_beside[cur]) {
-                if normal.dot(init_axis).abs() > 0.05 {
-                    continue;
-                }
-                along.push(nb);
+            LOOKED_AT.set(LOOKED_AT.get() + patch_adj[cur].len() as u64);
+            for &nb in &patch_adj[cur] {
                 if claimed[nb] || cluster_of[nb] == p0 {
                     continue;
                 }
-                let dot = patches[cur].normal.dot(*normal);
+                if patches[nb].normal.dot(init_axis).abs() > 0.05 {
+                    continue;
+                }
+                let dot = patches[cur].normal.dot(patches[nb].normal);
                 if dot >= min_cos {
                     cluster_of[nb] = p0;
                     queue.push_back(nb);
                 }
             }
-            along_ends.push(along.len());
         }
 
-        if cluster.len() < 5 {
+        if !is_round || cluster.len() < 5 {
             continue;
         }
 
         // Refine cylinder axis from all smooth internal pairs in the cluster.
         let mut axis_acc = Vec3::ZERO;
-        let mut from = 0;
-        for (&a, &end) in cluster.iter().zip(&along_ends) {
-            for &b in &along[from..end] {
+        for &a in &cluster {
+            for &b in &patch_adj[a] {
                 if b > a && cluster_of[b] == p0 {
                     let cross = patches[a].normal.cross(patches[b].normal);
                     if cross.len_sq() > 1e-10 {
@@ -772,7 +769,6 @@ fn detect_cylinders(
                     }
                 }
             }
-            from = end;
         }
         let axis = if axis_acc.len_sq() > 1e-12 {
             canonical_axis(axis_acc)
@@ -781,7 +777,7 @@ fn detect_cylinders(
         };
 
         // Re-verify all patches remain perpendicular to the refined axis.
-        if cluster.iter().any(|&p| patches[p].normal.dot(axis).abs() > 0.06) {
+        if cluster.iter().any(|&p| patches[p].normal.dot(axis).abs() > LEAN) {
             continue;
         }
 
@@ -790,29 +786,12 @@ fn detect_cylinders(
         let u = ref_v.cross(axis).normalized();
         let v = axis.cross(u);
 
-        // The arc that a cylinder needs has two patches at least 1.6 times its radius apart, and they are
-        // not further apart than the part is wide.
-        let width = |way: Vec3| size.x * way.x.abs() + size.y * way.y.abs() + size.z * way.z.abs();
-        let most = width(u).hypot(width(v)) / 1.6;
-        if cluster.iter().any(|&p| are_on_no_cylinder(&across[p], u, v, most, diag)) {
-            continue;
-        }
-
-        // Each face around a hole can start the search, and most find the same patches again. From here on
-        // only the patches and the axis count.
-        let set = cluster.iter().fold(0_u64, |sum, &patch| sum.wrapping_add(mark_of(patch)));
-        let axes = measured.entry(set).or_default();
-        if axes.iter().any(|&known| (known - axis).len_sq() < SAME_AXIS * SAME_AXIS) {
-            continue;
-        }
-        axes.push(axis);
-
         // Gather unique vertices in cluster and project to (x, y, t).
         let mut vert_ids: Vec<usize> = Vec::new();
         let mut face_count = 0usize;
         for &pid in &cluster {
             face_count += patches[pid].faces.len();
-            GATHERED.set(GATHERED.get() + patches[pid].faces.len() as u64);
+            LOOKED_AT.set(LOOKED_AT.get() + patches[pid].faces.len() as u64);
             for &fi in &patches[pid].faces {
                 for &vi in &mesh.faces[fi].verts {
                     if gathered_for[vi] != p0 {

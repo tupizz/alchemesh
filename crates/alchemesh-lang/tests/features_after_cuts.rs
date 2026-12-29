@@ -1,7 +1,7 @@
 //! `features()` on a plate that was drilled and then smoothed. Around each hole are many small faces that
 //! all touch the large flat one, and the search for round faces starts from each of them.
 
-use alchemesh_core::features::{extract_features, gathered_faces};
+use alchemesh_core::features::{extract_features, faces_looked_at};
 use alchemesh_core::Scene;
 use alchemesh_lang::{eval_script, Dialect};
 
@@ -22,10 +22,10 @@ fn the_search_for_round_faces_does_not_start_over_at_each_face() {
         let mut scene = Scene::new();
         eval_script(&mut scene, Dialect::Pipe, &plate(holes, levels)).expect("a plate");
         let mesh = scene.get_part("p").expect("a plate");
-        let before = gathered_faces();
+        let start = faces_looked_at();
         let found = extract_features(mesh);
-        let times = (gathered_faces() - before) / mesh.faces.len() as u64;
-        assert!(times <= 40, "{holes} holes, subsurf({levels}): each of {} faces was gathered {times} times", mesh.faces.len());
+        let times = (faces_looked_at() - start) / mesh.faces.len() as u64;
+        assert!(times <= 40, "{holes} holes, subsurf({levels}): it looked {times} times at each of {} faces", mesh.faces.len());
         assert!(!found.cylinders.is_empty() && found.cylinders.iter().all(|c| c.kind == "bore"), "{holes} holes");
     }
 }
