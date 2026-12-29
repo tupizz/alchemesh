@@ -157,8 +157,9 @@ export class TurntableCamera {
     let distance = Math.max(high, left, right);
     if (this.#free.right > this.#free.left && right > Math.max(high, left)) {
       // Only the right end needs more, so the camera goes to that side, and back no further than both ends need then.
+      // It does not come nearer than for a scene in the middle, because there are buttons below too.
       const [atLeft, atRight] = [margin(this.#free.left), margin(this.#free.right)];
-      distance = Math.max(high, (right * atLeft + left * atRight) / (atLeft + atRight));
+      distance = Math.max(...Object.values(this.#room(solids, { ...goal, target }, EVEN)), (right * atLeft + left * atRight) / (atLeft + atRight));
       target.addScaledVector(axes(goal.yaw, goal.pitch).right, ((right - distance) / atRight) * TAN * this.#aspect);
     }
     this.#go({ ...goal, target, distance: Math.max(distance, this.#radius * 0.1), fov: FOV }, animate);
@@ -172,7 +173,7 @@ export class TurntableCamera {
   }
 
   /** How far from the target the camera has to be, so that the shapes fill the view and no more: for its height, and for each side. */
-  #room(solids: Solid[], { yaw, pitch, target }: Pick<Place, "yaw" | "pitch" | "target">): { high: number; left: number; right: number } {
+  #room(solids: Solid[], { yaw, pitch, target }: Pick<Place, "yaw" | "pitch" | "target">, free = this.#free): { high: number; left: number; right: number } {
     const { right, up, back } = axes(yaw, pitch);
     // One direction for each edge of the view: whatever is further out needs a camera further back.
     // So does what is nearer, but only in perspective.
@@ -184,8 +185,8 @@ export class TurntableCamera {
     const wide = TAN * this.#aspect;
     return {
       high: Math.max(need(up, MARGIN / TAN), need(up, -MARGIN / TAN)),
-      left: need(right, -margin(this.#free.left) / wide),
-      right: need(right, margin(this.#free.right) / wide),
+      left: need(right, -margin(free.left) / wide),
+      right: need(right, margin(free.right) / wide),
     };
   }
 

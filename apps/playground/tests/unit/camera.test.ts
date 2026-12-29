@@ -104,3 +104,12 @@ test("a scene that ends before the buttons stays in the middle and as large", ()
   const tall = corners(0.2, 0.2, 1);
   assert.deepEqual(columns(tall, view, { left: 10 / 384, right: 44 / 384 }), columns(tall, view));
 });
+
+test("a scene that goes aside does not get larger, because its feet would come under the switch below it", () => {
+  // The back of a bench at the top, the seat, and the feet.
+  const bench = [...corners(0.65, 0.015, 0.175).map(([x, y, z]) => [x, y + 0.3, z + 0.62]), ...corners(0.65, 0.2, 0.015).map(([x, y, z]) => [x, y - 0.05, z + 0.4]), ...corners(0.55, 0.3, 0.41).map(([x, y, z]) => [x, y + 0.04, z + 0.41])];
+  const view = { width: 384, height: 382 };
+  const [before, after] = [undefined, { left: 10 / 384, right: 44 / 384 }].map((free) => columns(bench, view, free));
+  assert.ok(before.right > 384 - 39 && after.right <= 384 - 44 + 0.01, `${before.right} to ${after.right}`);
+  assert.ok(after.distance >= before.distance, `${after.distance / before.distance}`);
+});
