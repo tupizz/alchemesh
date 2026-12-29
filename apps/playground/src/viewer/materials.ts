@@ -1,5 +1,5 @@
 import { CanvasTexture, Color, DoubleSide, FrontSide, type Material as ThreeMaterial, MeshMatcapMaterial, MeshPhysicalMaterial, SRGBColorSpace } from "three";
-import type { Image, Material } from "../engine/types.ts";
+import type { Image, Material, Vec3 } from "../engine/types.ts";
 import { isGlass } from "./glass.ts";
 import { Images } from "./images.ts";
 import { occlude } from "./lighting/occlusion.ts";
@@ -10,12 +10,16 @@ export type Surface = Exclude<Shading, "wire"> | "clay";
 
 const CLAY: Omit<Material, "doubleSided"> = { name: "clay", color: [0.45, 0.44, 0.42], opacity: 1, metallic: 0, roughness: 0.9, emissive: [0, 0, 0], transmission: 0, image: null, glow: null };
 
+const CLAYS = new Set([false, true].map((doubleSided) => JSON.stringify({ ...CLAY, doubleSided })));
+
 /** What shows where an image belongs: while it is on its way, and in the shading without images. Linear, as every colour here. */
 const GREY = 0.6;
 
 /** One three.js material for each distinct engine material and shading. */
 export class Materials {
-  #made = new Map<string, ThreeMaterial>();
+  #made = new Map<string, { material: ThreeMaterial; of: string }>();
+  /** What the parts of the last scene are made of. */
+  #used: ReadonlySet<string> = new Set();
   #studio: CanvasTexture | null = null;
   /** Those that still wait for an image, with what they are made from. */
   #waiting = new Map<MeshPhysicalMaterial, Material>();
@@ -29,26 +33,50 @@ export class Materials {
     });
   }
 
-  /** The images that are new in a scene, and all that it uses. */
-  take(images: readonly Image[], used: ReadonlySet<string>): void {
-    this.#images.keep(used);
+  /** The images that are new in a scene, and the materials of all its parts. Those of the scene before stay, because an undo brings them back. */
+  take(images: readonly Image[], sources: readonly Material[]): void {
+    const seen = new Set(sources.flatMap(({ image, glow }) => [image, glow]).flatMap((one) => one?.id ?? []));
+    this.#images.keep(seen);
     this.#images.take(images);
-    const isGone = ({ image, glow }: Material) => [image, glow].some((one) => one && !used.has(one.id));
-    for (const [key, material] of this.#made) {
-      const [, , source] = JSON.parse(key) as [string, boolean, Material];
-      if (!isGone(source)) continue;
+    const used = new Set(sources.map((source) => JSON.stringify(source)));
+    for (const [key, { material, of }] of this.#made) {
+      const { image, glow } = JSON.parse(of) as Material;
+      const isGone = [image, glow].some((one) => one && !seen.has(one.id));
+      if (!isGone && (used.has(of) || this.#used.has(of) || CLAYS.has(of))) continue;
       material.dispose();
       this.#waiting.delete(material as MeshPhysicalMaterial);
       this.#made.delete(key);
     }
+    this.#used = used;
   }
 
   get(source: Material, shading: Surface, vertexColors: boolean): ThreeMaterial {
     if (shading === "clay") return this.get({ ...CLAY, doubleSided: source.doubleSided }, "material", false);
-    const key = JSON.stringify([shading, vertexColors, source]);
-    let material = this.#made.get(key);
-    if (!material) this.#made.set(key, (material = shading === "solid" ? this.#solid(source, vertexColors) : this.#physical(source, vertexColors)));
-    return material;
+    const of = JSON.stringify(source);
+    const key = JSON.stringify([shading, vertexColors, of]);
+    let made = this.#made.get(key);
+    if (!made) this.#made.set(key, (made = { material: this.#make(source, shading, vertexColors), of }));
+    return made.material;
+  }
+
+  /** One of its own, for a colour that is still in the hand. Who asks gives it back with `drop`. */
+  loose(source: Material, shading: Exclude<Surface, "clay">): ThreeMaterial {
+    return this.#make(source, shading, false);
+  }
+
+  /** Gives a loose one another colour. The source keeps the rest. */
+  recolor(material: ThreeMaterial, source: Material, color: Vec3): void {
+    if (material instanceof MeshPhysicalMaterial) this.#dress(material, { ...source, color });
+    else (material as MeshMatcapMaterial).color.setRGB(...color).multiplyScalar(source.image ? GREY : 1);
+  }
+
+  drop(material: ThreeMaterial): void {
+    material.dispose();
+    this.#waiting.delete(material as MeshPhysicalMaterial);
+  }
+
+  #make(source: Material, shading: Exclude<Surface, "clay">, vertexColors: boolean): ThreeMaterial {
+    return shading === "solid" ? this.#solid(source, vertexColors) : this.#physical(source, vertexColors);
   }
 
   #physical(source: Material, vertexColors: boolean): ThreeMaterial {
@@ -84,7 +112,7 @@ export class Materials {
 
   /** What is asked for after this is made again. The images stay, because nobody brings them twice. */
   forget(): void {
-    for (const material of this.#made.values()) material.dispose();
+    for (const { material } of this.#made.values()) material.dispose();
     this.#made.clear();
     this.#waiting.clear();
     this.#studio?.dispose();

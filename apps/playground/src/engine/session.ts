@@ -18,7 +18,7 @@ import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Standing, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -113,7 +113,7 @@ export class Session {
 
   /** `asked` has the images that already got their grey one in this run. */
   #runWith(script: string, start: number, asked: Set<string>): RunResult {
-    const scene = this.#live;
+    const scene = this.#main;
     try {
       const { unit, nodes, parts: measured, warnings, text, rig, motion, lights = [] } = scene.run(script, { strict: false });
       const parts = new Map<string, Part>();
@@ -137,6 +137,7 @@ export class Session {
       for (const part of parts.values()) part.triangles = this.#known.get(part.geometry)! * part.matrices.length;
       this.#source = { script, unit, nodes, moving: motion?.nodes ?? [], knowsCuts: motion?.cuts !== undefined };
       this.#places = places;
+      this.#hasTrial = false;
       this.#images = images;
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
@@ -169,6 +170,34 @@ export class Session {
       }
       if (!kindOf(missing)) return { ...at, message: `This page cannot use ${missing}.` };
       return { ...at, message: `This page does not have ${missing}. Drop it, or choose it here.`, file: missing };
+    }
+  }
+
+  /**
+   * What a colour changes in the last scene that worked, when the script with a trial of it makes the same
+   * parts in the same places. The next question that needs the scene brings it back.
+   */
+  tint(tried: string): Tint | "scene" {
+    const scene = this.#main;
+    try {
+      this.#hasTrial = true;
+      const { nodes } = scene.run(tried, { strict: false });
+      const before = new Map(this.#source.nodes.map((node) => [node.name, node]));
+      const isSame = ({ name, copy_of, matrix }: (typeof nodes)[number]) => {
+        const old = before.get(name);
+        return old?.copy_of === copy_of && old.matrix.every((value, i) => value === matrix[i]);
+      };
+      if (nodes.length !== before.size || !nodes.every(isSame)) return "scene";
+      const other = nodes.filter(({ name, mesh }) => before.get(name)!.mesh !== mesh);
+      const geometries = [...new Set(other.map(({ mesh }) => mesh))].map((id) => ({ id, ...scene.mesh(id) }));
+      const known = new Set([...this.#images.values()].flat());
+      const isKnown = ({ image, glow }: Material) => [image, glow].every((one) => !one || known.has(one.id));
+      // The colour of a corner can be mixed from the one of the material.
+      if (geometries.some(({ colors, materials }) => colors || !materials.every(isKnown))) return "scene";
+      return { parts: [...new Map(other.map(({ name, copy_of, mesh }) => [copy_of === null ? name : `${copy_of} copies`, mesh]))].map(([name, geometry]) => ({ name, geometry })), geometries };
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return "scene";
     }
   }
 
@@ -563,8 +592,18 @@ export class Session {
   }
 
   /** One scene for all runs: the engine calculates only what changed since the last one. */
-  get #live(): AlchemeshSession {
+  get #main(): AlchemeshSession {
     return (this.#scene ??= this.#open());
+  }
+
+  /** The trial of a colour is in the place of the last scene that worked. */
+  #hasTrial = false;
+
+  /** With the last scene that worked. */
+  get #live(): AlchemeshSession {
+    if (this.#hasTrial) this.#main.run(this.#source.script, { strict: false });
+    this.#hasTrial = false;
+    return this.#main;
   }
 
   get #workbench(): AlchemeshSession {
@@ -590,7 +629,7 @@ export class Session {
 
   #current(): AlchemeshSession {
     if (!this.#scene) throw new Error("There is no scene yet.");
-    return this.#scene;
+    return this.#live;
   }
 }
 

@@ -272,3 +272,74 @@ fn a_drawing_with_too_many_crossings_is_refused_and_not_waited_for() {
     let error = try_load(&wild(600), ", colors=true").err().expect("too many crossings");
     assert!(error.contains("cross in too many places") && error.contains("Simplify"), "{error}");
 }
+
+#[test]
+fn a_filter_that_stays_out_is_told() {
+    let blur = r#"<filter id="f"><feGaussianBlur stdDeviation="2"/></filter>"#;
+    for drawing in [
+        format!(r#"<svg>{blur}<rect width="9" height="9" filter="url(#f)"/></svg>"#),
+        format!(r#"<svg>{blur}<g style="filter:url(#f)"><rect width="9" height="9"/></g></svg>"#),
+        r#"<svg><rect width="9" height="9" style="filter: drop-shadow(1px 1px 2px black)"/></svg>"#.into(),
+    ] {
+        for options in ["", ", colors=true"] {
+            let seen = load(&drawing, options);
+            assert!(seen.said.contains("filters") && (seen.shape.signed_volume - 81.0).abs() < 1e-6, "{}\n{drawing}", seen.said);
+        }
+    }
+    // One that nothing uses, and one that is turned off.
+    let quiet = format!(r#"<svg>{blur}<rect width="9" height="9" filter="none"/></svg>"#);
+    assert_eq!(load(&quiet, ", colors=true").said, "");
+}
+
+#[test]
+fn a_drawing_inside_another_has_its_own_place_and_size() {
+    let inside = |own: &str| {
+        format!(r#"<svg viewBox="0 0 40 20"><rect width="20" height="20" fill="{DARK}"/><svg {own}><rect width="10" height="10" fill="{RED}"/></svg></svg>"#)
+    };
+    for (own, area, left, right) in [
+        (r#"x="20" width="20" height="20" viewBox="0 0 10 10""#, 400.0, 20.0, 40.0),
+        // It keeps its proportions, in the middle of its place.
+        (r#"x="20" width="20" height="10" viewBox="0 0 10 10""#, 100.0, 25.0, 35.0),
+        (r#"x="20" width="20" height="10" viewBox="0 0 10 10" preserveAspectRatio="xMinYMid""#, 100.0, 20.0, 30.0),
+        (r#"x="20" width="20" height="10" viewBox="0 0 10 10" preserveAspectRatio="none""#, 200.0, 20.0, 40.0),
+        (r#"x="50%" width="25%" height="10px" viewBox="0 0 10 10""#, 100.0, 20.0, 30.0),
+        // Without a view box, only its place counts.
+        (r#"x="22" width="18" height="18""#, 100.0, 22.0, 32.0),
+        // Without a size, it has all the room.
+        (r#"x="20" viewBox="0 0 10 10" preserveAspectRatio="xMinYMin""#, 400.0, 20.0, 40.0),
+    ] {
+        let seen = assert_colors(&inside(own), &[(DARK, 400.0), (RED, area)]);
+        assert_eq!(seen.said, "", "{own}");
+        // The dark one is left out, to see where the other one is.
+        let alone = inside(own).replace(&format!(r#"<rect width="20" height="20" fill="{DARK}"/>"#), "");
+        let mut scene = Scene::new();
+        scene.insert_asset("a.svg", alone.into_bytes());
+        eval_script(&mut scene, Dialect::Pipe, "a = load(\"a.svg\", colors=true)\n").expect(own);
+        let xs = scene.get_part("a").expect("the part").verts.iter().map(|p| p.x);
+        let (low, high) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| (low.min(x), high.max(x)));
+        assert!((low - left).abs() < 1e-9 && (high - right).abs() < 1e-9, "{low} to {high}\n{own}");
+    }
+    // What is outside of its place does not show in a browser, and the part has it.
+    assert!(load(&inside(r#"x="20" width="5" height="5""#), ", colors=true").said.contains("clips"));
+}
+
+#[test]
+fn a_length_can_have_a_unit() {
+    for (size, area) in [("width=\"100%\" height=\"50%\"", 400.0), ("width=\"10px\" height=\"4\"", 40.0), ("width=\"1in\" height=\"72pt\"", 9216.0)] {
+        assert_colors(&format!(r#"<svg viewBox="0 0 40 20"><rect {size} fill="{RED}"/></svg>"#), &[(RED, area)]);
+    }
+    let unknown = format!(r#"<svg viewBox="0 0 40 20"><rect width="9" height="9" fill="{RED}"/><rect width="calc(1px + 2px)" height="9"/></svg>"#);
+    assert!(load(&unknown, ", colors=true").said.contains("lengths"));
+}
+
+#[test]
+fn many_long_lines_that_never_cross_are_refused_at_once() {
+    let hatch: String = (0..49_000).map(|i| format!(r#"<path fill="{RED}" d="M0 {i}H100000V{i}.5H0Z"/>"#)).collect();
+    // The page reads a drawing without the option first.
+    for options in ["", ", colors=true", ", colors=false"] {
+        let start = std::time::Instant::now();
+        let error = try_load(&format!("<svg>{hatch}</svg>"), options).err().expect("too many lines side by side");
+        assert!(error.contains("side by side") && error.contains("fewer"), "{error}");
+        assert!(start.elapsed().as_secs() < 20, "{options}: {:?}", start.elapsed());
+    }
+}
