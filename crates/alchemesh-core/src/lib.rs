@@ -67,6 +67,8 @@ pub use mesh::{
     Texture,
 };
 pub use ops::{grid_on_faces, FaceGridOptions};
+#[doc(hidden)]
+pub use proofs::WORTH_A_PROOF;
 pub use render::{BlueprintOptions, FitCalloutSpec, PreviewOptions, RenderMode};
 pub use repair::{repair_mesh, RepairOptions, RepairReport};
 pub use scene::{

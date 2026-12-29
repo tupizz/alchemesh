@@ -11,12 +11,19 @@ use std::sync::Arc;
 const MOST_SHAPES: usize = 2048;
 /// Close faces in each half, at 12 bytes for a pair
 const MOST_CLOSE: usize = 1 << 18;
+/// A solid with fewer faces is checked again in less time than it takes to keep anything.
+pub const WORTH_A_PROOF: usize = 1000;
 
 /// No face of the shape crosses another, and no shell overlaps or is inside another.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Proof {
     pub(crate) is_clear: bool,
     pub(crate) elsewhere: Elsewhere,
+    /// The shape that was only moved, turned or resized to get this one
+    pub(crate) placed_from: Option<u128>,
+    /// The same as `elsewhere`, found at the first place where a scene without strict showed this shape. The
+    /// two are apart because strict looks at the shape itself, before it goes anywhere.
+    pub(crate) where_shown: Elsewhere,
 }
 
 /// What has to be looked at again when the shape is at another place
@@ -53,8 +60,10 @@ impl Proofs {
             self.old = std::mem::take(&mut self.new);
             self.close = 0;
         }
-        if let Elsewhere::Only(close) = &proof.elsewhere {
-            self.close += close.count();
+        for elsewhere in [&proof.elsewhere, &proof.where_shown] {
+            if let Elsewhere::Only(close) = elsewhere {
+                self.close += close.count();
+            }
         }
         self.new.insert(shape, proof);
     }
