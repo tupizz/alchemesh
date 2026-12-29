@@ -69,6 +69,8 @@ export interface Asked {
   startsAnew: boolean;
   model: ModelId;
   through: ProviderId | "free" | "demo";
+  /** What the person sent along, as the page made it ready. */
+  pictures?: readonly Picture[];
 }
 
 export interface Ended {
@@ -85,6 +87,7 @@ interface Turn {
   startsAnew: boolean;
   model: ModelId;
   through: Asked["through"];
+  pictures?: readonly Picture[];
   ms: number | null;
   script: Change;
   requests: Request[];

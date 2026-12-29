@@ -1830,23 +1830,174 @@ summary.line > svg:last-child {
 }
 
 .picture {
-  display: block;
+  width: 148px;
   margin: 8px 0 0 21px;
+}
+
+.opens {
+  display: block;
+  width: 100%;
+  padding: 0;
   border-radius: 5px;
   transition: scale 0.12s var(--ease-out);
 }
 
-.picture:active {
+.opens:active {
   scale: 0.96;
 }
 
-.picture img {
+.opens img,
+.composer .shot img {
   display: block;
-  width: 148px;
+  width: 100%;
   height: auto;
   border-radius: 5px;
   outline: 1px solid rgb(255 255 255 / 0.1);
   outline-offset: -1px;
+}
+
+.result {
+  position: relative;
+  width: 100%;
+  max-width: 300px;
+}
+
+/* The one that the model saw is a square. */
+.result img {
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
+}
+
+.saves {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  border-radius: 6px;
+  background: var(--over);
+}
+
+.saves > * {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--text);
+}
+
+.shots {
+  display: flex;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.person .shots {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 3px 0 5px;
+}
+
+.shot {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 52px;
+}
+
+.person .shot {
+  width: 84px;
+  height: 84px;
+}
+
+.shot .opens,
+.shot .opens img,
+.composer .shot img {
+  height: 100%;
+  object-fit: cover;
+}
+
+/* One row, whatever is in it, so that the field and its buttons stay where they are. */
+.composer .shots {
+  margin: 0 0 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.composer .shot[aria-busy] {
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--area);
+}
+
+.composer .shot button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.composer .shot button svg {
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--over-text);
+}
+
+@media (pointer: coarse) {
+  .composer .shot {
+    width: 64px;
+    height: 64px;
+  }
+
+  .composer .shot button {
+    place-items: start end;
+    width: 40px;
+    height: 40px;
+    padding: 3px;
+  }
+
+  .composer .shot button svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .saves > * {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.attach-problem {
+  margin: 0 4px 6px;
+  color: var(--bad-text);
+  text-wrap: pretty;
+}
+
+.composer[data-aimed] {
+  border-color: var(--select-hover);
+  box-shadow: 0 0 0 1px var(--select-hover);
+}
+
+/* What the person wrote stays in sight behind it. */
+.aim {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgb(29 29 29 / 0.72);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .large {
@@ -1861,8 +2012,10 @@ summary.line > svg:last-child {
 
 .large img {
   display: block;
-  width: min(720px, 92vw, 88dvh);
+  width: min(720px, 92vw);
   height: auto;
+  max-height: 88dvh;
+  object-fit: contain;
 }
 
 .log i,
@@ -1912,6 +2065,7 @@ summary.line > svg:last-child {
 }
 
 .composer {
+  position: relative;
   flex: none;
   margin: 8px;
   padding: 8px;

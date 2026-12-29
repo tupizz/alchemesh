@@ -8,6 +8,7 @@ import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type Asked, Recorder, toFile } from "../agent/record.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { recent } from "../agent/prompt.ts";
+import { ALL_REFERENCES, TRIAL_REFERENCES } from "../agent/reference.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
 import { replay } from "../agent/replay.ts";
 import type { Demo } from "../demo/demo.ts";
@@ -21,10 +22,11 @@ import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
 import { sidesOf } from "../files/image.ts";
+import { PICTURES, toReference } from "../files/reference.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Spot, Vec3 } from "../engine/types.ts";
+import type { Picture, Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { coatOf, materialOf } from "../language/coat.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
@@ -54,7 +56,7 @@ import { explain, explainLostFile } from "./problems.ts";
 import { aspectOf, framesIn, sizeOf, type VideoSetup } from "../video/setup.ts";
 import { canWrite } from "../video/support.ts";
 import { isLink, type Seen, toLink } from "./share.ts";
-import { canAsk, type CoatOn, type Entry, INITIAL, type Outcome, type Scene, type State, type VideoState } from "./state.ts";
+import { type Attached, canAsk, type CoatOn, type Entry, INITIAL, type Outcome, type Scene, type State, type VideoState } from "./state.ts";
 import type { RoomHost, Together } from "./together.ts";
 
 /** Where the stylesheet gives each panel a tab. */
@@ -95,6 +97,14 @@ function save(file: Blob, ending: string): void {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
+
+/** What a person sends. */
+interface Message {
+  text: string;
+  pictures: readonly Attached[];
+}
+
+const toUrl = ({ type, bytes }: Picture) => URL.createObjectURL(new Blob([bytes], { type }));
 
 /** The target of a joint, while it is in the hand. */
 interface Lead {
@@ -187,7 +197,7 @@ export class Studio {
   #ran: Ran | null = null;
   #abort: AbortController | null = null;
   /** The message that waits for a connection. */
-  #pendingMessage: string | null = null;
+  #pendingMessage: Message | null = null;
   #connection: Connection | null;
   /** Who has the conversation of the agent. */
   #spokenTo: string | null = null;
@@ -578,7 +588,7 @@ export class Studio {
     const { said, about, recipient } = project.conversation;
     [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
     this.#earlier = said;
-    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: who === "model" ? "answer" : "notice", text });
+    for (const { who, text, about = [], pictures: lost } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about), lost } : { kind: who === "model" ? "answer" : "notice", text });
     this.#noteSpoken();
   }
 
@@ -2150,10 +2160,54 @@ export class Studio {
     this.#noteSpoken();
   }
 
+  /** Puts pictures beside the next message, in the order of the files. */
+  async attach(files: readonly File[]): Promise<void> {
+    const most = this.mostPictures;
+    const free = Math.max(0, most - this.#state.attached.length);
+    const added = files.slice(0, free).map((file): [File, Attached] => [file, { id: crypto.randomUUID(), url: "", reference: null }]);
+    const problems = files.length > free ? [`A message takes ${most} pictures. ${files.length - free} ${files.length - free === 1 ? "is" : "are"} not here.`] : [];
+    this.#set({ attached: [...this.#state.attached, ...added.map(([, one]) => one)], attachProblem: null });
+    // One after the other: a phone has no memory for ten open photos.
+    for (const [file, { id }] of added) {
+      try {
+        const reference = await toReference(file);
+        const url = toUrl(reference.full);
+        this.#set({ attached: this.#state.attached.map((one) => (one.id === id ? { id, url, reference } : one)) });
+      } catch (error) {
+        problems.push((error as Error).message);
+        this.detach(id);
+      }
+    }
+    if (problems.length) this.#set({ attachProblem: problems.join(" ") });
+  }
+
+  detach(id: string): void {
+    URL.revokeObjectURL(this.#state.attached.find((one) => one.id === id)?.url ?? "");
+    this.#set({ attached: this.#state.attached.filter((one) => one.id !== id), attachProblem: null });
+  }
+
+  /** Asks the person for pictures. A phone offers its camera too. */
+  pickPictures(): void {
+    const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, accept: PICTURES });
+    input.onchange = () => void this.attach([...input.files!]);
+    input.click();
+  }
+
+  /** Somebody holds files over the field of the message, or no more. */
+  aim(isAimed: boolean): void {
+    if (isAimed !== this.#state.isAimed) this.#set({ isAimed });
+  }
+
+  get mostPictures(): number {
+    return (this.#connection || !this.#hasTrial ? ALL_REFERENCES : TRIAL_REFERENCES).most;
+  }
+
   /** Sends a message: with the key of the person, with the free trial, or after they connect. */
-  async ask(text: string): Promise<void> {
+  async ask(text: string, pictures = this.#state.attached): Promise<void> {
     if (!canAsk(this.#state)) return;
-    if (!this.#connection && !this.#hasTrial) return this.askToConnect("ways", text);
+    this.#set({ attached: this.#state.attached.filter((one) => !pictures.includes(one)), attachProblem: null });
+    const message: Message = { text, pictures };
+    if (!this.#connection && !this.#hasTrial) return this.askToConnect("ways", message);
     count("asked");
     // Nobody but the demo knows what the demo said.
     if (this.#state.scripted) {
@@ -2164,14 +2218,14 @@ export class Studio {
     const [agent, spokenTo] = [this.#agent, this.#spokenTo];
     const startsAnew = this.#state.moves && this.#state.along !== "here";
     // Nobody else can read the thinking in a conversation, so another one gets the words at most.
-    if (this.#state.moves) this.#agent = this.#newAgent({ about: agent.about, said: startsAnew ? [] : agent.said });
+    if (this.#state.moves) this.#agent = this.#newAgent({ about: agent.about, ...(!startsAnew && { said: agent.said, references: agent.references }) });
     this.#spokenTo = this.#recipient;
     const { said } = this.#agent;
     this.#noteSpoken();
     if (connection) {
       const { name, connect } = PROVIDERS[connection.provider];
-      await this.#converse(text, () => connect(connection.key), this.#agent, this.#state.model, name, startsAnew);
-    } else await this.#converse(text, trialLine, this.#agent, TRIAL_MODEL, null, startsAnew);
+      await this.#converse(message, () => connect(connection.key), this.#agent, this.#state.model, name, startsAnew);
+    } else await this.#converse(message, trialLine, this.#agent, TRIAL_MODEL, null, startsAnew);
     // Nobody answered, so the messages of before are still with who had them.
     if (this.#agent.said === said) [this.#agent, this.#spokenTo] = [agent, spokenTo];
     else this.#set({ along: null });
@@ -2222,21 +2276,21 @@ export class Studio {
 
   #noteSpoken(): void {
     const spoken = this.#agent.said.length > 0;
-    this.#set({ spoken, moves: spoken && this.#spokenTo !== this.#recipient });
+    this.#set({ spoken, moves: spoken && this.#spokenTo !== this.#recipient, shown: this.#agent.references.length });
   }
 
-  askToConnect(step: "ways" | "key", text: string | null = this.#pendingMessage): void {
-    this.#pendingMessage = text;
+  askToConnect(step: "ways" | "key", message: Message | null = this.#pendingMessage): void {
+    this.#pendingMessage = message;
     this.#set({ connecting: step, along: null });
   }
 
   /** Returns the message that was waiting, so that it is not lost. */
   cancelConnect(): string | null {
     if (!this.#state.linked) this.disconnectMcp();
-    const text = this.#pendingMessage;
+    const message = this.#pendingMessage;
     this.#pendingMessage = null;
-    this.#set({ connecting: null, connectProblem: null, along: null });
-    return text;
+    this.#set({ connecting: null, connectProblem: null, along: null, attached: [...(message?.pictures ?? []), ...this.#state.attached] });
+    return message?.text ?? null;
   }
 
   useKey(key: string, kept: boolean): void {
@@ -2277,9 +2331,9 @@ export class Studio {
     this.#set({ along: along === connection.provider ? "here" : null, connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
     this.#noteSpoken();
     const last = this.#state.log.at(-1);
-    const text = this.#pendingMessage ?? (last?.kind === "problem" && last.fix === "connect" ? this.#takeBackLast() : null);
+    const message = this.#pendingMessage ?? (last?.kind === "problem" && last.fix === "connect" ? this.#takeBackLast() : null);
     this.#pendingMessage = null;
-    if (text) void this.ask(text);
+    if (message) void this.ask(message.text, message.pictures);
   }
 
   stop(): void {
@@ -2289,18 +2343,18 @@ export class Studio {
   /** Sends the last message again, to who had it the first time. */
   retry(): void {
     if (this.#state.scripted && this.#demo) return void this.#play(this.#demo);
-    const text = this.#takeBackLast();
-    if (text) void this.ask(text);
+    const message = this.#takeBackLast();
+    if (message) void this.ask(message.text, message.pictures);
   }
 
   /** Removes the last message of the person, and what came after it, from the conversation. */
-  #takeBackLast(): string | null {
+  #takeBackLast(): Message | null {
     const { log } = this.#state;
     const at = log.findLastIndex((entry) => entry.kind === "person");
     const last = log[at];
     if (last?.kind !== "person") return null;
     this.#set({ log: log.slice(0, at) });
-    return last.text;
+    return { text: last.text, pictures: last.pictures ?? [] };
   }
 
   /** Plays a demo in a project of its own. Only the scene that the page starts with makes place for it. */
@@ -2324,9 +2378,9 @@ export class Studio {
       for (const [name, text] of Object.entries(demo.files ?? {})) await this.#give(name, new TextEncoder().encode(text));
       return demoLine(replay(demo.first.answers, DEMO_PACE));
     };
-    if (!(await this.#converse(listed.ask, first, agent, "claude-opus-5-6", null))) return;
+    if (!(await this.#converse({ text: listed.ask, pictures: [] }, first, agent, "claude-opus-5-6", null))) return;
     for (const { ask, answers, camera } of demo!.then) {
-      if (!(await this.#converse(ask, () => demoLine(replay(answers, DEMO_PACE)), agent, "claude-opus-5-6", null))) return;
+      if (!(await this.#converse({ text: ask, pictures: [] }, () => demoLine(replay(answers, DEMO_PACE)), agent, "claude-opus-5-6", null))) return;
       if (camera && !matchMedia("(prefers-reduced-motion: reduce)").matches) this.lookThroughCamera(true);
     }
   }
@@ -2345,7 +2399,7 @@ export class Studio {
     return agent;
   }
 
-  async #converse(text: string, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<boolean> {
+  async #converse({ text, pictures }: Message, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<boolean> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
@@ -2358,13 +2412,15 @@ export class Studio {
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
-    this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew });
+    this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew, pictures });
+    const references = pictures.flatMap(({ reference }) => reference ?? []);
     const through: Asked["through"] = this.#state.scripted ? "demo" : (this.#connection?.provider ?? "free");
-    this.#recorder.begin({ text, about: this.#state.selection, startsAnew, model, through });
+    this.#recorder.begin({ text, about: this.#state.selection, startsAnew, model, through, pictures: references.map(({ full }) => full) });
+    const before = this.document.settled;
     const recorder = this.#recorder;
     let error: unknown = null;
     try {
-      await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
+      await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal, references);
     } catch (thrown) {
       error = thrown;
     }
@@ -2377,6 +2433,7 @@ export class Studio {
       this.#log(isStopped ? { kind: "notice", text: problem.text } : { kind: "problem", ...problem });
       agent.told(problem.text);
     }
+    if (!this.#state.scripted && this.document.settled !== before) await this.#showResult();
     recorder.end({ how: !error ? "done" : isStopped ? "stopped" : "failed", error, words: problem?.text ?? null });
     if (this.#disposed) return false;
     this.#set({
@@ -2395,6 +2452,21 @@ export class Studio {
       this.askToConnect("ways", this.#takeBackLast());
     }
     return !error;
+  }
+
+  /** Ends an answer that changed the scene with a picture of it, which costs nothing. The one that the model looked at last takes its place when the card is too slow for another. */
+  async #showResult(): Promise<void> {
+    if (this.#disposed || !this.#isCurrent || !this.#state.parts.length) return;
+    const { log } = this.#state;
+    const looked = log.findLast((entry) => entry.kind === "step" && (entry.tool !== "look" || entry.state === "done"));
+    const { view, part } = (looked?.kind === "step" && looked.tool === "look" ? looked.input : {}) as { view?: string; part?: string };
+    const same = looked?.kind === "step" && view === "iso" && !part ? looked : null;
+    const canvas = this.#viewer?.photographWide();
+    const image = canvas ? toUrl(await toPicture(canvas)) : same?.image;
+    if (!image || this.#disposed) return;
+    // Twice the same picture says nothing more.
+    if (same) this.#set({ log: this.#state.log.map((entry) => (entry.id === same.id ? { ...same, image: null } : entry)) });
+    this.#log({ kind: "result", image });
   }
 
   /** What the answer that goes on now did to the script. */
@@ -2439,8 +2511,8 @@ export class Studio {
         break;
       }
       case "result": {
-        const image = event.image ? URL.createObjectURL(new Blob([event.image.bytes], { type: event.image.type })) : null;
-        this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene } : entry)) });
+        const image = event.image ? toUrl(event.image) : null;
+        this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene } : entry)) });
         break;
       }
       case "answered":

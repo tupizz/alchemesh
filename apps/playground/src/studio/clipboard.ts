@@ -1,3 +1,19 @@
+/** Copies a picture, in the only type that every browser takes. */
+export async function copyPicture(url: string): Promise<boolean> {
+  const png = async () => {
+    const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+    return canvas.convertToBlob({ type: "image/png" });
+  };
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png() })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Copies a text that may take a moment to exist. Safari only lets a page copy right after a click,
  * so it gets the promise. Returns false when the browser does not let the page copy.
