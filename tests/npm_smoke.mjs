@@ -413,6 +413,11 @@ section(flange, 0.0)
   const recoveredEngine = await loadEdgeAlchemesh(trapMod);
   assert.notEqual(recoveredEngine, cachedBeforeTrap, "trapped WASM engine is evicted from cache");
   assert.ok(recoveredEngine.spec().includes("Alchemesh-Pipe"));
+  // A real panic of the engine: no buffer can have this size.
+  assert.throws(() => recoveredEngine._run(() => recoveredEngine.exports.alchemesh_alloc(-1)), { name: "RuntimeError", message: "unreachable" });
+  const engineAfterPanic = await loadEdgeAlchemesh(trapMod);
+  assert.notEqual(engineAfterPanic, recoveredEngine, "an engine that panicked is evicted from cache");
+  assert.equal(engineAfterPanic.createSession().eval("a = box(1,1,1)").ok, true);
   console.log("PASS 2/5: Edge / Cloudflare Workers / Browser API (WebAssembly.Module, Response, trap recovery, zero node:*)");
 
   // 2. CLI bin/alchemesh.mjs
