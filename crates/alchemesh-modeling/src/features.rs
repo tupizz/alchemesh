@@ -663,7 +663,6 @@ fn detect_cylinders(
     face_adj: &[Vec<usize>],
     face_valid: &[bool],
     face_c: &[Vec3],
-    size: Vec3,
     diag: f64,
 ) -> (Vec<CylindricalFeature>, Vec<bool>) {
     let np = patches.len();
@@ -694,6 +693,12 @@ fn detect_cylinders(
 
     // Around a hole are many small faces, and all of them touch the large flat one. Each can start the
     // search, so it stops where no cylinder can go on.
+    let mut bounds = Aabb::empty();
+    for patch in patches {
+        bounds.include(patch.bbox.min);
+        bounds.include(patch.bbox.max);
+    }
+    let size = if np > 0 { bounds.size() } else { Vec3::ZERO };
     let never_round: Vec<bool> = patches.iter().map(|p| is_never_round(mesh, p, size, diag)).collect();
 
     for p0 in 0..np {
@@ -1422,7 +1427,7 @@ pub fn extract_features(mesh: &PolyMesh) -> MeshFeatures {
     let face_adj = build_face_adjacency(mesh, &face_valid);
     let (patches, patch_of_face) = segment_coplanar_patches(mesh, &face_n, &face_a, &face_c, &face_adj, diag);
     let (cylinders, claimed_by_cyl) =
-        detect_cylinders(mesh, &patches, &patch_of_face, &face_adj, &face_valid, &face_c, size, diag);
+        detect_cylinders(mesh, &patches, &patch_of_face, &face_adj, &face_valid, &face_c, diag);
 
     let area_floor = total_area * 1e-5;
     let mut planes: Vec<PlanarRegion> = patches
