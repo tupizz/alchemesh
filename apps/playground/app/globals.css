@@ -1926,6 +1926,23 @@ summary.line > svg:last-child {
   max-width: 300px;
 }
 
+/* Two squares of one size, so that the eye can go from one to the other. */
+.beside {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+}
+
+.beside .result {
+  flex: 1;
+  min-width: 0;
+}
+
+.beside .result img {
+  aspect-ratio: 1;
+  background: var(--field);
+}
+
 /* Each has its height before it is there: a conversation that grows later looks as if the person had scrolled up. */
 .picture img {
   aspect-ratio: 1;

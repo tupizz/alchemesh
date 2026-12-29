@@ -87,7 +87,13 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
     case "step":
       return <Step entry={entry} />;
     case "result":
-      return <Picture src={entry.image} name="The scene after this answer" className="result" hasTools />;
+      if (!entry.beside) return <Picture src={entry.image} name="The scene after this answer" className="result" hasTools />;
+      return (
+        <div className="beside">
+          <Picture src={entry.beside} name="Your picture" className="result" />
+          <Picture src={entry.image} name="The scene after this answer" className="result" hasTools />
+        </div>
+      );
     case "notice":
       return <p className="notice">{entry.text}</p>;
     case "problem":
