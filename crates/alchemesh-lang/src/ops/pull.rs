@@ -23,6 +23,7 @@ pub(super) const ROW: Operation = step(&["pull"], args(2, &["side: right/left/ba
     .topic("deform")
     .usage("pull(side, by, from=)")
     .refines()
+    .yields()
     .change(|_, part, given| {
         let side: String = given.get("side");
         let way = SIDES.iter().find(|(name, _)| *name == side).expect("the row has the same words").1;

@@ -6,11 +6,11 @@ This page is written from the table in `crates/alchemesh-lang/src/operations.rs`
 A **function** starts a value: `p = box(1, 1, 1)`.
 A **step** changes the value on its left: `p | move(0, 0, 1)`. Every step also works as a function that takes the value first: `move(p, 0, 0, 1)`.
 The first name of a row is the one we teach. The others do the same.
-None of these names can be used for a `def`, except the ones that are younger than the scripts that have it: `aim`, `animate`, `joint`, `reach`.
+None of these names can be used for a `def`, except the ones that are younger than the scripts that have it: `aim`, `animate`, `joint`, `pull`, `reach`.
 
 In the last column, a slash joins the names that set one value, such as `r`/`radius`, so a call takes only one of them.
 A value also goes in only once, by position or by name.
-`colors=` of `load` and `ease="hold"` of `animate` come after 0.4.8, so the package on npm does not have them yet.
+`pull`, `colors=` of `load` and `ease="hold"` of `animate` come after 0.4.8, so the package on npm does not have them yet.
 Two names of `thread` set the value in another way: `major` and `minor` are diameters, and `length` gives the number of turns.
 
 [Language, units, and formats](language-and-formats.md) explains the core operations with examples.

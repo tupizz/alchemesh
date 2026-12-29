@@ -178,3 +178,11 @@ fn a_label_beyond_the_cut_goes_along() {
     let mesh = part(r#"p = box(60, 40, 24) | decal_anchor("logo", at=(30, 0, 0), normal=(1, 0, 0), size=(5, 5, 1)) | decal_anchor("mark", at=(-30, 0, 0), normal=(-1, 0, 0), size=(5, 5, 1)) | pull(right, 10, from=0)"#);
     assert_eq!(mesh.decal_anchors().iter().map(|a| a.origin.x).collect::<Vec<_>>(), [40.0, -30.0]);
 }
+
+#[test]
+fn a_script_with_a_pull_of_its_own_still_works() {
+    let own = "def pull(shape, by) = shape | move(by, 0, 0)\n";
+    for call in ["box(2, 2, 2) | pull(5)", "pull(box(2, 2, 2), 5)"] {
+        assert_same(&format!("{own}p = {call}"), "p = box(2, 2, 2, at=(5, 0, 0))");
+    }
+}
