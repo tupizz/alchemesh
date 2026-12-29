@@ -6,14 +6,15 @@
 //! - 2D `.svg` (`<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<path>`) → 3D watertight extrude
 
 use super::stroke2d::{outline, Cap, Join, Pen};
+use super::svg_cut::{self, has_cuts, Cut, Cutter};
 use super::svg_paint::{amount, declared, Defs, Rgba, BLACK};
-use super::svg_use::Copies;
+use super::svg_use::{Copies, Index};
 use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag, MAX_IMPORT_BYTES, MAX_IMPORT_FACES};
 use crate::curves::make_extrude_2d_with_holes;
 use crate::import::{short_name, Counted, GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use crate::painted::{extrude_painted, has_too_many_pairs, Painted};
+use crate::painted::{do_meet, extrude_painted, has_too_many_pairs, nest, Flat, Painted};
 use crate::primitives::make_extrude_2d;
 use crate::sketch2d::cover_2d;
 use crate::units::Unit;
@@ -402,15 +403,15 @@ fn dedup_loop(pts: &[(f64, f64)]) -> Vec<(f64, f64)> {
     out
 }
 
-fn extrude_2d_loops(loops: Vec<Vec<(f64, f64)>>, depth: f64) -> Result<PolyMesh, String> {
+fn extrude_2d_loops(loops: &[Vec<(f64, f64)>], depth: f64) -> Result<PolyMesh, String> {
     if !depth.is_finite() || depth.abs() <= 1e-9 {
         return Err(format!(
             "extrude depth must be non-zero finite (got {depth})"
         ));
     }
     let clean: Vec<Vec<(f64, f64)>> = loops
-        .into_iter()
-        .map(|l| dedup_loop(&l))
+        .iter()
+        .map(|l| dedup_loop(l))
         .filter(|l| l.len() >= 3 && signed_area_2d(l).abs() > 1e-10)
         .collect();
     if clean.is_empty() {
@@ -622,8 +623,6 @@ const SVG_LEFT_OUT: &LeftOut = &[
     ("text", "texts"),
     ("image", "images"),
     ("use", "shapes repeated with use"),
-    ("clipPath", "clips and masks"),
-    ("mask", "clips and masks"),
     ("pattern", "patterns"),
     ("marker", "markers"),
     ("foreignObject", "pieces of a web page"),
@@ -954,7 +953,7 @@ pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
         left_out.note(&format!("hides these shapes, and they came in too: {}", came_too.join(", ")));
     }
     loops.extend(closed);
-    let mut mesh = extrude_2d_loops(loops, depth)?;
+    let mut mesh = extrude_2d_loops(&loops, depth)?;
     let code = pairs.windows(2).find(|pair| pair[0] == (9, "$INSUNITS")).and_then(|pair| pair[1].1.parse::<usize>().ok());
     let meters = code.and_then(|code| DXF_UNITS_IN_METERS.get(code)).filter(|meters| **meters > 0.0);
     let Some((unit, scale)) = meters.map(|meters| unit_from_meters(*meters)) else {
@@ -1016,11 +1015,11 @@ fn parse_svg_f64_list(s: &str) -> Vec<f64> {
 
 /// 2D SVG affine transform `[a, b, c, d, e, f]`:
 /// `x' = a*x + c*y + e`, `y' = b*x + d*y + f`.
-type SvgXf = [f64; 6];
+pub(super) type SvgXf = [f64; 6];
 
 const SVG_XF_ID: SvgXf = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
-fn svg_xf_mul(m1: SvgXf, m2: SvgXf) -> SvgXf {
+pub(super) fn svg_xf_mul(m1: SvgXf, m2: SvgXf) -> SvgXf {
     [
         m1[0] * m2[0] + m1[2] * m2[1],
         m1[1] * m2[0] + m1[3] * m2[1],
@@ -1031,14 +1030,14 @@ fn svg_xf_mul(m1: SvgXf, m2: SvgXf) -> SvgXf {
     ]
 }
 
-fn svg_xf_apply(m: SvgXf, x: f64, y: f64) -> (f64, f64) {
+pub(super) fn svg_xf_apply(m: SvgXf, x: f64, y: f64) -> (f64, f64) {
     let sx = m[0] * x + m[2] * y + m[4];
     let sy = m[1] * x + m[3] * y + m[5];
     // Flip SVG Y-down to CAD Y-up at final output.
     (sx, -sy)
 }
 
-fn parse_svg_transform(attr: &str) -> SvgXf {
+pub(super) fn parse_svg_transform(attr: &str) -> SvgXf {
     let mut xf = SVG_XF_ID;
     let mut rest = attr;
     while let Some(lp) = rest.find('(') {
@@ -1613,33 +1612,37 @@ fn leaves(lines: &[SvgLine], [left, top, right, bottom]: [f64; 4]) -> bool {
 
 /// An SVG fills shapes in black and draws no stroke unless the drawing says otherwise.
 #[derive(Clone, Copy)]
-struct SvgPaint {
+pub(super) struct SvgPaint {
     fill: bool,
     stroke: bool,
     fill_shows: bool,
     stroke_shows: bool,
     visible: bool,
-    pen: Pen,
-    dashed: bool,
+    pub pen: Pen,
+    pub dashed: bool,
     /// Of the element alone, as a group is told once.
     filtered: bool,
     blended: bool,
     /// The color, and whether it stands for a gradient.
-    fill_color: (Rgba, bool),
-    stroke_color: (Rgba, bool),
+    pub fill_color: (Rgba, bool),
+    pub stroke_color: (Rgba, bool),
     fill_opacity: f32,
     stroke_opacity: f32,
     /// Of the element and of every group around it.
     opacity: f32,
     /// What `currentColor` stands for.
     current: Rgba,
-    even_odd: bool,
+    pub even_odd: bool,
+    /// The same, for a shape in a clip.
+    pub clip_even_odd: bool,
+    /// It has no place in the drawing, and neither has anything inside.
+    off: bool,
     /// Nothing inside can show itself again.
     hidden: bool,
 }
 
 impl SvgPaint {
-    const INITIAL: Self = Self {
+    pub const INITIAL: Self = Self {
         fill: true,
         stroke: false,
         fill_shows: true,
@@ -1656,10 +1659,17 @@ impl SvgPaint {
         opacity: 1.0,
         current: BLACK,
         even_odd: false,
+        clip_even_odd: false,
+        off: false,
         hidden: false,
     };
 
-    fn on(self, tag: &XmlTag, has_style_sheet: bool, defs: Option<&Defs>) -> Self {
+    /// What it gives to a clip or a mask in it, which works also in a layer that is off.
+    pub fn shown(self) -> Self {
+        Self { off: false, hidden: false, opacity: 1.0, ..self }
+    }
+
+    pub fn on(self, tag: &XmlTag, has_style_sheet: bool, defs: Option<&Defs>) -> Self {
         // A style sheet can paint this element. Without `defs` its rules are not read, so the shape stays.
         let css = defs.is_none() && has_style_sheet && (tag.attr("class").is_some() || tag.attr("id").is_some());
         // Declarations take precedence over presentation attributes.
@@ -1701,6 +1711,8 @@ impl SvgPaint {
         let color = |name: &str, inherited: (Rgba, bool), current: Rgba| says(name).zip(defs).and_then(|(value, defs)| defs.paint(value, current)).unwrap_or(inherited);
         let (current, _) = color("color", (self.current, false), self.current);
         let (fill_color, stroke_color) = (color("fill", self.fill_color, current), color("stroke", self.stroke_color, current));
+        let rule = |name: &str, inherited: bool| says(name).map_or(inherited, |rule| rule.eq_ignore_ascii_case("evenodd"));
+        let off = self.off || says("display").is_some_and(|v| v.eq_ignore_ascii_case("none"));
         Self {
             fill_color,
             stroke_color,
@@ -1708,7 +1720,8 @@ impl SvgPaint {
             stroke_opacity: part("stroke-opacity").unwrap_or(self.stroke_opacity),
             opacity: self.opacity * part("opacity").unwrap_or(1.0),
             current,
-            even_odd: says("fill-rule").map_or(self.even_odd, |rule| rule.eq_ignore_ascii_case("evenodd")),
+            even_odd: rule("fill-rule", self.even_odd),
+            clip_even_odd: rule("clip-rule", self.clip_even_odd),
             fill: paints("fill", self.fill, Self::INITIAL.fill),
             stroke: paints("stroke", self.stroke, Self::INITIAL.stroke),
             fill_shows: shows("fill-opacity").unwrap_or(self.fill_shows),
@@ -1718,7 +1731,8 @@ impl SvgPaint {
             filtered: says("filter").is_some_and(|v| !v.eq_ignore_ascii_case("none")),
             blended: says("mix-blend-mode").is_some_and(|v| !v.eq_ignore_ascii_case("normal")),
             dashed: says("stroke-dasharray").map_or(self.dashed, |v| !v.eq_ignore_ascii_case("none")),
-            hidden: self.hidden || says("display").is_some_and(|v| v.eq_ignore_ascii_case("none")) || shows("opacity") == Some(false),
+            off,
+            hidden: self.hidden || off || shows("opacity") == Some(false),
         }
     }
 
@@ -1726,12 +1740,12 @@ impl SvgPaint {
         self.fill && self.fill_shows
     }
 
-    fn strokes(&self) -> bool {
+    pub fn strokes(&self) -> bool {
         self.stroke && self.stroke_shows
     }
 
     /// The color of its fill and of its stroke, and how much each one covers.
-    fn colors(&self) -> [Rgba; 2] {
+    pub fn colors(&self) -> [Rgba; 2] {
         [(self.fill_color, self.fill_opacity), (self.stroke_color, self.stroke_opacity)].map(|(([r, g, b, a], _), part)| [r, g, b, a * part * self.opacity])
     }
 }
@@ -1741,15 +1755,32 @@ impl SvgPaint {
 pub(super) const SVG_NOT_DRAWN: [&str; 4] = ["clipPath", "mask", "pattern", "marker"];
 
 /// A shape of an SVG, and how it is painted.
-struct SvgShape {
-    lines: Vec<SvgLine>,
-    paint: SvgPaint,
+pub(super) struct SvgShape {
+    pub lines: Vec<SvgLine>,
+    pub paint: SvgPaint,
+    pub cut: Cut,
 }
 
 impl SvgShape {
     /// A fill has nothing to cover between two points.
-    fn is_filled(&self) -> bool {
+    pub fn is_filled(&self) -> bool {
         self.paint.fills() && self.lines.iter().any(|(points, _)| points.len() >= 3)
+    }
+
+    /// What its stroke covers.
+    pub fn ink(&self) -> Vec<Vec<(f64, f64)>> {
+        let mut ink = Vec::new();
+        if self.paint.strokes() && self.paint.pen.width > 0.0 {
+            for (points, closed) in &self.lines {
+                ink.extend(outline(points, *closed, self.paint.pen));
+            }
+        }
+        ink
+    }
+
+    /// The box around all of its points.
+    fn edge(&self) -> [f64; 4] {
+        box_of(points_of(&self.lines).iter())
     }
 }
 
@@ -1769,9 +1800,14 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out:
     }
     let xml = std::str::from_utf8(bytes).map_err(|e| format!("SVG invalid UTF-8: {e}"))?;
     let events = scan_xml_events(xml)?;
-    let drawing = SvgDrawing { has_style_sheet: xml.contains("<style"), defs: Defs::read(&events), depth, colors };
-    let copies = Copies::of(&events);
+    let (index, defs, has_style_sheet) = (Index::of(&events), Defs::read(&events), xml.contains("<style"));
+    let cutter = Cutter::new(&index, &defs, has_style_sheet);
+    let drawing = SvgDrawing { has_style_sheet, defs: &defs, cutter: &cutter, has_cuts: has_cuts(xml), depth, colors };
+    let copies = Copies::of(&index, &defs);
     let whole = drawing.read(&copies, left_out);
+    if cutter.gave_up.get() {
+        return Err("the clips and masks of the drawing have too many parts to work out. Simplify them".into());
+    }
     let why = match &whole {
         _ if !copies.has_any => return whole,
         Ok((_, mesh)) if mesh.faces.len() <= MAX_IMPORT_FACES => return whole,
@@ -1790,43 +1826,51 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out:
 }
 
 /// An SVG, and how to read it.
-struct SvgDrawing {
+struct SvgDrawing<'a> {
     has_style_sheet: bool,
-    defs: Defs,
+    defs: &'a Defs,
+    cutter: &'a Cutter<'a>,
+    has_cuts: bool,
     depth: f64,
     colors: Option<bool>,
 }
 
-impl SvgDrawing {
+impl SvgDrawing<'_> {
     fn read(&self, copies: &Copies, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
-        let &Self { has_style_sheet, ref defs, depth, colors } = self;
-        let events = &copies.events;
+        let &Self { has_style_sheet, defs, cutter, has_cuts, depth, colors } = self;
+        let read = |defs, left_out: &mut GlbImportWarnings| {
+            let how = SvgReading { has_style_sheet, defs, cutter: has_cuts.then_some(cutter), seek: Seek::Page };
+            svg_shapes(&copies.events, SvgFrame::PAGE, &how, left_out)
+        };
         let mut of_colors = GlbImportWarnings::of("SVG");
         if copies.all_wait {
             for warnings in [&mut of_colors, &mut *left_out] {
                 warnings.note("has only shapes in defs or symbol, which no browser draws until something repeats them. All of them came in");
             }
         }
-        let (painted, page) = svg_shapes(events, has_style_sheet, Some(defs), &mut of_colors);
+        let SvgShapes { shapes: painted, page, .. } = read(Some(defs), &mut of_colors);
+        let is_cut = painted.iter().any(|shape| !shape.cut.is_whole());
+        // Why the shapes cannot be a part in one color.
+        let mut why = None;
         if colors != Some(true) {
-            let (shapes, _) = svg_shapes(events, has_style_sheet, None, left_out);
-            let mut loops = with_strokes(shapes, left_out);
-            fit_page(loops.iter_mut().flatten(), page);
-            // When it fails, the other reading says what is wrong, or that nothing is.
-            let mesh = if has_too_many_pairs(&loops) { None } else { extrude_2d_loops(loops, depth).ok() };
-            if let Some(mesh) = mesh {
-                if colors.is_none() && (shows_more_in_colors(&painted) || left_out.has(LENGTHS)) {
-                    left_out.note("was read in one color, and a shape inside another one is its hole. In load(), colors=true keeps each color in its place, and colors=false keeps the part as it is without this warning");
+            let inked = with_strokes(read(None, left_out).shapes, cutter, left_out);
+            match inked.solid(depth, page, colors == Some(false)) {
+                Ok(mesh) => {
+                    if colors.is_none() && (shows_more_in_colors(&painted, cutter) || left_out.has(LENGTHS)) {
+                        left_out.note("was read in one color, and a shape inside another one is its hole. In load(), colors=true keeps each color in its place, and colors=false keeps the part as it is without this warning");
+                    }
+                    return Ok((page.map(|(unit, _)| unit), mesh));
                 }
-                return Ok((page.map(|(unit, _)| unit), mesh));
+                Err(error) => why = Some(error),
             }
         }
         let has_shapes = !painted.is_empty();
-        let mut layers = in_colors(painted, &mut of_colors);
+        let mut layers = in_colors(painted, cutter, &mut of_colors);
         fit_page(layers.iter_mut().flat_map(|layer| &mut layer.outlines).flatten(), page);
-        let mesh = extrude_painted(&layers, 0.0, depth).map_err(|why| if layers.is_empty() { nothing_in(has_shapes, &of_colors) } else { why })?;
-        if colors == Some(false) {
-            return Err("the shapes of this drawing cross or touch, and colors=false takes a shape inside another one for its hole. Use colors=true to keep each color in its place, or join the shapes in the program that made the drawing".into());
+        // When both fail, this one says what is wrong, or that nothing is.
+        let mesh = extrude_painted(&layers, 0.0, depth).map_err(|why| if layers.is_empty() { nothing_in(has_shapes, is_cut, &of_colors) } else { why })?;
+        if let Some(why) = why.filter(|_| colors == Some(false)) {
+            return Err(format!("in one color, {why}. Use colors=true to keep each color in its place"));
         }
         *left_out = of_colors;
         if colors.is_none() {
@@ -1836,9 +1880,68 @@ impl SvgDrawing {
     }
 }
 
+/// A clip can leave more corners than this in one outline, and `extrude_2d_loops` takes minutes for ten times as many.
+const LONG_OUTLINE: usize = 4_000;
+
+/// A drawing in one color.
+struct Inked {
+    /// What its fills cover. An outline inside another one is its hole.
+    filled: Vec<Vec<(f64, f64)>>,
+    /// What its strokes cover, holes or not.
+    lines: Vec<Vec<(f64, f64)>>,
+    /// Whether a clip or a mask took a part of it.
+    is_cut: bool,
+}
+
+impl Inked {
+    /// The outlines of all of it on paper, when those of its fills are these.
+    fn outlines(&self, filled: &[Vec<(f64, f64)>], page: Option<(Unit, f64)>) -> Vec<Vec<(f64, f64)>> {
+        let mut outlines = if self.lines.is_empty() { filled.to_vec() } else { cover_2d(filled, &self.lines) };
+        fit_page(outlines.iter_mut().flatten(), page);
+        outlines
+    }
+
+    /// The solid, where what two shapes cover together counts once.
+    /// Without `every_way`, an error says that the drawing is better read in its colors.
+    fn solid(&self, depth: f64, page: Option<(Unit, f64)>, every_way: bool) -> Result<PolyMesh, String> {
+        let outlines = self.outlines(&self.filled, page);
+        if outlines.is_empty() {
+            return Err("no closed shape is left".into());
+        }
+        if has_too_many_pairs(&outlines) {
+            return Err("the drawing has too many long lines side by side".into());
+        }
+        let is_long = self.is_cut && outlines.iter().any(|line| line.len() > LONG_OUTLINE);
+        let plain = if is_long { Err(String::new()) } else { extrude_2d_loops(&outlines, depth) };
+        let is_enough = if plain.is_ok() { !do_meet(&self.filled) } else { !every_way && !is_long };
+        if is_enough {
+            return plain;
+        }
+        let solid = |flat: Flat| flat.extrude(0.0, depth).ok_or_else(|| "no closed shape is left".to_string());
+        let has_lines = !self.lines.is_empty();
+        let (flat, do_cross) = match nest(if has_lines { &self.filled } else { &outlines }) {
+            Ok(nested) => nested,
+            Err(why) => return plain.map_err(|_| why),
+        };
+        // Outlines that only touch are as they were, unless a clip made them so.
+        if plain.is_ok() && !do_cross && (has_lines || !self.is_cut) {
+            return plain;
+        }
+        if !has_lines {
+            return solid(flat);
+        }
+        let outlines = self.outlines(&flat.outlines(), page);
+        let drawn = if is_long { Err(String::new()) } else { extrude_2d_loops(&outlines, depth) };
+        drawn.or_else(|_| solid(nest(&outlines)?.0))
+    }
+}
+
 /// Why nothing of the drawing can be a part, and what its author can do.
-fn nothing_in(has_shapes: bool, left_out: &GlbImportWarnings) -> String {
+fn nothing_in(has_shapes: bool, is_cut: bool, left_out: &GlbImportWarnings) -> String {
     let needs = "A part needs closed shapes with a fill, or lines with a width";
+    if is_cut {
+        return "the clips and masks of the drawing leave nothing of its shapes. Release them in the program that made it".into();
+    }
     if has_shapes {
         return format!("the drawing has no closed shape with a fill, and no line with a width. {needs}");
     }
@@ -1863,10 +1966,14 @@ fn fit_page<'a>(points: impl Iterator<Item = &'a mut (f64, f64)>, page: Option<(
 }
 
 /// Whether the drawing, seen in its colors, is another thing than its outline.
-fn shows_more_in_colors(shapes: &[SvgShape]) -> bool {
-    let thinnest = thinnest_ink(shapes);
+fn shows_more_in_colors(shapes: &[SvgShape], cutter: &Cutter) -> bool {
+    let thinnest = thinnest_ink(shapes, cutter);
     let (mut seen, mut boxes) = (Vec::new(), Vec::new());
     for shape in shapes {
+        let around = cutter.edge(shape.cut, shape.edge());
+        if !shape.cut.is_whole() && (around[0] > around[2] || around[1] > around[3]) {
+            continue;
+        }
         let [fill, stroke] = shape.paint.colors();
         let is_ink = shape.paint.strokes() && shape.paint.pen.width > thinnest;
         for (color, shows) in [(fill, shape.is_filled()), (stroke, is_ink)] {
@@ -1875,7 +1982,7 @@ fn shows_more_in_colors(shapes: &[SvgShape]) -> bool {
             }
         }
         if shape.is_filled() || is_ink {
-            boxes.push(box_of(shape.lines.iter().flat_map(|(points, _)| points)));
+            boxes.push(around);
         }
     }
     let [color] = seen[..] else { return seen.len() > 1 };
@@ -1885,13 +1992,19 @@ fn shows_more_in_colors(shapes: &[SvgShape]) -> bool {
 }
 
 /// The least and the most of x and y, as `[x, y, x, y]`.
-fn box_of<'a>(points: impl Iterator<Item = &'a (f64, f64)>) -> [f64; 4] {
+pub(super) fn box_of<'a>(points: impl Iterator<Item = &'a (f64, f64)>) -> [f64; 4] {
     points.fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |[a, b, c, d], &(x, y)| [a.min(x), b.min(y), c.max(x), d.max(y)])
 }
 
 /// What each shape paints, from the lowest to the highest. A stroke lies over the fill of its shape.
-fn in_colors(shapes: Vec<SvgShape>, left_out: &mut GlbImportWarnings) -> Vec<Painted> {
+fn in_colors(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImportWarnings) -> Vec<Painted> {
     let mut layers = Vec::new();
+    let mut add = |outlines, even_odd, color, cut, left_out: &mut GlbImportWarnings| {
+        let (outlines, is_cut) = cut_or_tell(cutter, outlines, even_odd, cut, left_out);
+        if !outlines.is_empty() {
+            layers.push(Painted { outlines, even_odd: even_odd && !is_cut, color });
+        }
+    };
     for shape in shapes {
         let paint = shape.paint;
         let [fill, stroke] = paint.colors();
@@ -1901,19 +2014,26 @@ fn in_colors(shapes: Vec<SvgShape>, left_out: &mut GlbImportWarnings) -> Vec<Pai
         if paint.strokes() && stroke[3] > 0.0 && paint.pen.width > 0.0 && paint.dashed {
             left_out.record("dashes (the line is whole)");
         }
-        let outlines: Vec<_> = if paint.strokes() && paint.pen.width > 0.0 {
-            shape.lines.iter().flat_map(|(points, closed)| outline(points, *closed, paint.pen)).collect()
-        } else {
-            Vec::new()
-        };
+        let outlines = shape.ink();
         if shape.is_filled() && fill[3] > 0.0 {
-            layers.push(Painted { outlines: contours(shape.lines).collect(), even_odd: paint.even_odd, color: fill });
+            add(contours(shape.lines).collect(), paint.even_odd, fill, shape.cut, left_out);
         }
         if !outlines.is_empty() && stroke[3] > 0.0 {
-            layers.push(Painted { outlines, even_odd: false, color: stroke });
+            add(outlines, false, stroke, shape.cut, left_out);
         }
     }
     layers
+}
+
+/// What its clips and masks leave of a shape, and whether that is less. When they take too long, the drawing is refused later.
+fn cut_or_tell(cutter: &Cutter, outlines: Vec<Vec<(f64, f64)>>, even_odd: bool, cut: Cut, left_out: &mut GlbImportWarnings) -> (Vec<Vec<(f64, f64)>>, bool) {
+    if cut.is_whole() {
+        return (outlines, false);
+    }
+    cutter.cut(outlines.clone(), even_odd, cut).unwrap_or_else(|missing| {
+        Cut::missing(missing).tell(left_out);
+        (outlines, false)
+    })
 }
 
 /// Lengths that a reading does not know, so their shape is not there, or not in its place.
@@ -1921,25 +2041,95 @@ const LENGTHS: &str = "lengths with a unit";
 
 /// What an open element gives to those in it.
 #[derive(Clone, Copy)]
-struct SvgFrame {
-    xf: SvgXf,
-    paint: SvgPaint,
+pub(super) struct SvgFrame {
+    pub xf: SvgXf,
+    pub paint: SvgPaint,
     /// How wide and how high the `svg` is, in the units in it.
-    room: Option<[f64; 2]>,
+    pub room: Option<[f64; 2]>,
     /// Where a drawing inside another one ends, on the page.
-    edge: Option<[f64; 4]>,
+    pub edge: Option<[f64; 4]>,
+    pub cut: Cut,
 }
 
-/// The shapes that show, from the lowest to the highest, and the size of the page on paper.
-/// With `defs`, the rules of its style sheets count, and each shape has its color.
-fn svg_shapes(events: &[Cow<XmlEvent>], has_style_sheet: bool, defs: Option<&Defs>, left_out: &mut GlbImportWarnings) -> (Vec<SvgShape>, Option<(Unit, f64)>) {
-    let root = SvgFrame { xf: SVG_XF_ID, paint: SvgPaint::INITIAL, room: None, edge: None };
+impl SvgFrame {
+    const PAGE: Self = Self { xf: SVG_XF_ID, paint: SvgPaint::INITIAL, room: None, edge: None, cut: Cut::NONE };
+}
+
+/// Which shapes count, and for what.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Seek {
+    /// Those that a person sees.
+    Page,
+    Mask,
+    /// Those that are there, however they are painted.
+    Clip,
+    /// The boxes of all that have a place, seen or not.
+    Size,
+}
+
+/// How to read a drawing or a part of it. With `defs`, the rules of its style sheets count, and each shape has its
+/// color. Without `cutter`, nothing is cut.
+#[derive(Clone, Copy)]
+pub(super) struct SvgReading<'a> {
+    pub has_style_sheet: bool,
+    pub defs: Option<&'a Defs>,
+    pub cutter: Option<&'a Cutter<'a>>,
+    pub seek: Seek,
+}
+
+/// The shapes, from the lowest to the highest.
+pub(super) struct SvgShapes {
+    pub shapes: Vec<SvgShape>,
+    /// The size of the page on paper.
+    page: Option<(Unit, f64)>,
+    /// What a clip or a mask has and this reading does not know, as in [`Cut::missing`].
+    pub missing: u16,
+}
+
+fn points_of(lines: &[SvgLine]) -> Vec<(f64, f64)> {
+    let mut all = Vec::new();
+    for (points, _) in lines {
+        all.extend_from_slice(points);
+    }
+    all
+}
+
+/// The box of these points of the page, in the units of the place that `xf` puts there.
+fn box_in(xf: SvgXf, mut points: Vec<(f64, f64)>) -> [f64; 4] {
+    let by = xf[0] * xf[3] - xf[1] * xf[2];
+    for point in &mut points {
+        let (x, y) = (point.0 - xf[4], -point.1 - xf[5]);
+        *point = ((xf[3] * x - xf[2] * y) / by, (xf[0] * y - xf[1] * x) / by);
+    }
+    // What has no area has no box either, and then nothing of it shows.
+    if by == 0.0 || points.is_empty() { [0.0; 4] } else { box_of(points.iter()) }
+}
+
+/// Where the element ends whose content starts at `from`.
+fn end_from(events: &[Cow<XmlEvent>], from: usize) -> usize {
+    let mut depth = 1;
+    let mut at = from;
+    while let Some(event) = events.get(at) {
+        if let XmlEvent::Tag(tag) = event.as_ref() {
+            depth += if tag.is_end { -1 } else { i32::from(!tag.is_self_closing) };
+        }
+        if depth == 0 {
+            break;
+        }
+        at += 1;
+    }
+    at
+}
+
+pub(super) fn svg_shapes(events: &[Cow<XmlEvent>], root: SvgFrame, how: &SvgReading, left_out: &mut GlbImportWarnings) -> SvgShapes {
+    let &SvgReading { has_style_sheet, defs, cutter, seek } = how;
+    let mut missing = 0;
     let mut stack = vec![root];
     let mut shapes = Vec::new();
     // How many elements of `SVG_NOT_DRAWN` are open.
     let mut not_drawn = 0usize;
     let mut page = None;
-    for ev in events {
+    for (number, ev) in events.iter().enumerate() {
         let XmlEvent::Tag(tag) = ev.as_ref() else { continue };
         let local = tag.local_name();
         if SVG_NOT_DRAWN.contains(&local) {
@@ -1976,6 +2166,14 @@ fn svg_shapes(events: &[Cow<XmlEvent>], has_style_sheet: bool, defs: Option<&Def
         if !paint.hidden && paint.blended {
             left_out.record("blend modes");
         }
+        if seek == Seek::Mask && !paint.hidden {
+            if paint.filtered || paint.blended {
+                missing |= svg_cut::EFFECT;
+            }
+            if defs.is_some_and(|defs| defs.has_other_paint(tag)) {
+                missing |= svg_cut::PATTERN;
+            }
+        }
 
         if matches!(local, "g" | "a" | "svg") {
             let mut frame = SvgFrame { xf: cur_xf, paint, ..around };
@@ -1988,13 +2186,36 @@ fn svg_shapes(events: &[Cow<XmlEvent>], has_style_sheet: bool, defs: Option<&Def
                 cur_xf = svg_xf_mul(cur_xf, own_xf);
                 (frame.xf, frame.room) = (cur_xf, Some(room.own));
             }
+            if let Some(cutter) = cutter.filter(|_| !paint.off && !tag.is_self_closing) {
+                let size = || {
+                    let inside = &events[number + 1..end_from(events, number + 1)];
+                    cutter.spend(3 * inside.len())?;
+                    let read = svg_shapes(inside, frame, &SvgReading { cutter: None, seek: Seek::Size, ..*how }, &mut GlbImportWarnings::default());
+                    let lines: Vec<SvgLine> = read.shapes.into_iter().flat_map(|shape| shape.lines).collect();
+                    if read.missing == 0 { Ok(box_in(cur_xf, points_of(&lines))) } else { Err(read.missing) }
+                };
+                frame.cut = cutter.on(tag, around.cut, cur_xf, frame.room.unwrap_or_default(), seek == Seek::Clip, &size);
+            }
             if !tag.is_self_closing {
                 stack.push(frame);
             }
             continue;
         }
-        if paint.hidden || !paint.visible {
+        if match seek {
+            Seek::Page | Seek::Mask => paint.hidden || !paint.visible,
+            Seek::Clip => paint.off || !paint.visible,
+            Seek::Size => paint.off,
+        } {
             continue;
+        }
+        missing |= match (local, seek) {
+            ("text" | "image" | "foreignObject", Seek::Size) => svg_cut::SIZE,
+            ("image" | "foreignObject", _) => svg_cut::IMAGE,
+            ("text", _) => svg_cut::TEXT,
+            _ => 0,
+        };
+        if local == "image" && cutter.is_some_and(|cutter| cutter.has_name_for(tag)) {
+            left_out.record("clips and masks");
         }
         if local != "style" || defs.is_none_or(|defs| defs.has_other_rules) {
             left_out.seen(local, SVG_LEFT_OUT);
@@ -2005,7 +2226,7 @@ fn svg_shapes(events: &[Cow<XmlEvent>], has_style_sheet: bool, defs: Option<&Def
         if !is_known && (tag.name == local || tag.name.starts_with("svg:")) {
             left_out.unknown(&format!("{} elements", short_name(local)));
         }
-        if !paint.fills() && !paint.strokes() {
+        if matches!(seek, Seek::Page | Seek::Mask) && !paint.fills() && !paint.strokes() {
             continue;
         }
         let mut lines: Vec<SvgLine> = Vec::new();
@@ -2125,22 +2346,38 @@ fn svg_shapes(events: &[Cow<XmlEvent>], has_style_sheet: bool, defs: Option<&Def
         }
         if is_lost.get() {
             left_out.record(LENGTHS);
+            missing |= svg_cut::SIZE;
         }
         if around.edge.is_some_and(|edge| leaves(&lines, edge)) {
             left_out.record("clips and masks");
+            missing |= svg_cut::EDGE;
+        }
+        if seek == Seek::Size {
+            // As in a browser, the box of a group goes around the boxes of what is in it, also where they are turned.
+            let [left, top, right, bottom] = box_in(cur_xf, points_of(&lines));
+            let corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| svg_xf_apply(cur_xf, x, y));
+            lines = if lines.is_empty() { lines } else { vec![(corners.to_vec(), true)] };
+        }
+        let mut cut = around.cut;
+        if let Some(cutter) = cutter {
+            let size = || Ok(box_in(cur_xf, points_of(&lines)));
+            cut = cutter.on(tag, cut, cur_xf, around.room.unwrap_or_default(), seek == Seek::Clip, &size);
+        }
+        if seek == Seek::Page {
+            cut.tell(left_out);
         }
         paint.pen.width *= (cur_xf[0] * cur_xf[3] - cur_xf[1] * cur_xf[2]).abs().sqrt();
-        let shape = SvgShape { lines, paint };
+        let shape = SvgShape { lines, paint, cut };
         if defs.is_none() && shape.is_filled() && paint.strokes() {
             left_out.record("the stroke of filled shapes");
         }
         shapes.push(shape);
     }
-    (shapes, page.flatten())
+    SvgShapes { shapes, page: page.flatten(), missing }
 }
 
 /// What a fill covers.
-fn contours(lines: Vec<SvgLine>) -> impl Iterator<Item = Vec<(f64, f64)>> {
+pub(super) fn contours(lines: Vec<SvgLine>) -> impl Iterator<Item = Vec<(f64, f64)>> {
     lines.into_iter().map(|(points, _)| points).filter(|points| points.len() >= 3)
 }
 
@@ -2148,40 +2385,57 @@ fn contours(lines: Vec<SvgLine>) -> impl Iterator<Item = Vec<(f64, f64)>> {
 /// writes, and its contour is the shape. A wider one is ink, as in an icon, and its outline is the shape.
 const THINNEST_INK: f64 = 0.015;
 
-fn thinnest_ink(shapes: &[SvgShape]) -> f64 {
-    let drawn = |shape: &SvgShape, points: &[(f64, f64)]| if shape.is_filled() { points.len() >= 3 } else { shape.paint.strokes() };
-    let lines = shapes.iter().flat_map(|shape| shape.lines.iter().filter(move |(points, _)| drawn(shape, points)));
-    let [left, bottom, right, top] = box_of(lines.flat_map(|(points, _)| points));
+fn thinnest_ink(shapes: &[SvgShape], cutter: &Cutter) -> f64 {
+    let mut corners = Vec::new();
+    for shape in shapes {
+        let mut drawn = Vec::new();
+        for (points, _) in &shape.lines {
+            let is_drawn = if shape.is_filled() { points.len() >= 3 } else { shape.paint.strokes() };
+            if is_drawn {
+                drawn.extend_from_slice(points);
+            }
+        }
+        let [left, bottom, right, top] = cutter.edge(shape.cut, box_of(drawn.iter()));
+        // What a clip hides whole has no box.
+        if left <= right && bottom <= top {
+            corners.extend([(left, bottom), (right, top)]);
+        }
+    }
+    let [left, bottom, right, top] = box_of(corners.iter());
     (right - left).max(top - bottom) * THINNEST_INK
 }
 
 /// What the fills cover, and what the shapes without a fill draw.
-fn with_strokes(shapes: Vec<SvgShape>, left_out: &mut GlbImportWarnings) -> Vec<Vec<(f64, f64)>> {
-    let thinnest = thinnest_ink(&shapes);
+fn with_strokes(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImportWarnings) -> Inked {
+    let mut any_cut = false;
+    let mut cut = |outlines, even_odd, by, left_out: &mut GlbImportWarnings| {
+        let (outlines, is_cut) = cut_or_tell(cutter, outlines, even_odd, by, left_out);
+        any_cut |= is_cut;
+        outlines
+    };
+    let thinnest = thinnest_ink(&shapes, cutter);
     let mut loops = Vec::new();
     let mut strokes = Vec::new();
     for shape in shapes {
         if shape.is_filled() {
-            loops.extend(contours(shape.lines));
+            loops.extend(cut(contours(shape.lines).collect(), shape.paint.even_odd, shape.cut, left_out));
         } else if shape.paint.strokes() {
-            strokes.push((shape.lines, shape.paint));
+            strokes.push(shape);
         }
     }
     let is_ink = |paint: &SvgPaint| paint.pen.width > thinnest;
     let mut ink = Vec::new();
-    for (lines, paint) in &strokes {
-        if is_ink(paint) {
-            for (points, closed) in lines {
-                ink.extend(outline(points, *closed, paint.pen));
-            }
-            if paint.dashed {
+    for shape in &strokes {
+        if is_ink(&shape.paint) {
+            ink.extend(cut(shape.ink(), false, shape.cut, left_out));
+            if shape.paint.dashed {
                 left_out.record("dashes (the line is whole)");
             }
         }
     }
     // More corners than this take longer than a person waits.
     let is_drawn = ink.iter().map(Vec::len).sum::<usize>() < 12_000;
-    for (lines, paint) in strokes {
+    for SvgShape { lines, paint, cut: by } in strokes {
         if is_ink(&paint) && is_drawn {
             left_out.note("strokes wider than 1.5% of the drawing were read as drawn lines: what their width covers is solid");
             continue;
@@ -2191,10 +2445,7 @@ fn with_strokes(shapes: Vec<SvgShape>, left_out: &mut GlbImportWarnings) -> Vec<
         } else {
             "strokes up to 1.5% of the drawing were read as cut lines: what they enclose is solid, and their width and open lines are left out"
         });
-        loops.extend(contours(lines));
+        loops.extend(cut(contours(lines).collect(), paint.even_odd, by, left_out));
     }
-    if is_drawn && !ink.is_empty() {
-        return cover_2d(&loops, &ink);
-    }
-    loops
+    Inked { filled: loops, lines: if is_drawn { ink } else { Vec::new() }, is_cut: any_cut }
 }

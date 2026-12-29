@@ -144,6 +144,12 @@ impl Defs {
         }
     }
 
+    /// Whether the fill or the stroke of an element is a pattern, or something else that has no color here.
+    pub fn has_other_paint(&self, tag: &XmlTag) -> bool {
+        let style = self.style(tag);
+        ["fill", "stroke"].iter().filter_map(|name| declared(&style, name).or_else(|| tag.attr(name).map(str::trim))).any(|value| value.starts_with("url(") && !matches!(self.paint(value, BLACK), Some((_, true))))
+    }
+
     /// The color of `fill` or `stroke`, when it is one. The second is whether it is a gradient.
     pub fn paint(&self, value: &str, current: Rgba) -> Option<(Rgba, bool)> {
         let Some(link) = value.strip_prefix("url(") else { return Some((color(value, current)?, false)) };
