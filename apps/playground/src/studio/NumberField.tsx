@@ -66,6 +66,7 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
       field.removeEventListener("pointermove", move);
       field.removeEventListener("pointerup", end);
       field.removeEventListener("pointercancel", end);
+      removeEventListener("keydown", leave, true);
       setDraft(null);
       setDragged(false);
     };
@@ -79,6 +80,15 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
       } else if (type === "pointerup") change(last, "keep");
       else onCancel();
     };
+    /** The first Escape is for what the hand has, before anything else on the page hears it. */
+    const leave = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      stop();
+      if (last !== null) onCancel();
+    };
+    addEventListener("keydown", leave, true);
     field.addEventListener("pointermove", move);
     field.addEventListener("pointerup", end);
     field.addEventListener("pointercancel", end);
