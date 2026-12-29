@@ -148,8 +148,8 @@ fn a_mesh_that_is_made_once_is_counted_once() {
 
 #[test]
 fn more_still_values_than_the_memory_takes_are_all_right() {
-    let long = |from: usize| format!("sum([({from} + i) / 100000 for i in range(150000)]) / 100000");
-    let lists: Vec<_> = (0..5).map(|n| format!("[{} for k in range(1)][0]", long(n))).collect();
+    // Each list takes 7 MB, and the memory of a run is 16 MB.
+    let lists: Vec<_> = (0..6).map(|n| format!("[({n} + i) / 100000 for i in range(150000)][{n}]")).collect();
     let script = format!("a = box(1, 1, 1) | move({} + TIME, 0, 0)", lists.join(" + "));
     let moving = scene(&script.replace("TIME", "animate(0, 2, seconds=0.1, ease=\"linear\")"));
     for (second, value) in [(0.0, "0"), (0.05, "1"), (0.1, "2")] {
