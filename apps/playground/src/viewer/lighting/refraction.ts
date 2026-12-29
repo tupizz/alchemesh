@@ -66,9 +66,9 @@ const BENT = /* glsl */ `
     float taken;
     /** It turned around inside the glass and left at a side that no drawing has. */
     bool isLost;
-    /** Where it left the glass, how the glass leans there, and how long it went on. */
+    /** Where it left the glass, how the glass leans there, how steep it got out, and how long it went on. Zero is so flat that it stays inside. */
     vec3 leaves, lean;
-    float way;
+    float steep, way;
   };
 
   vec3 placeOf( vec2 at, float depth ) {
@@ -219,7 +219,7 @@ const BENT = /* glsl */ `
     float grain = isOrthographic ? uReach * 0.1 : length( place );
     vec3 inside = refract( isOrthographic ? vec3( 0.0, 0.0, - 1.0 ) : normalize( place ), normal, 1.0 / ior );
     vec4 back = backAt( straight );
-    Seen seen = Seen( straight, 0.0, straight, 0.0, false, place, normal, 0.0 );
+    Seen seen = Seen( straight, 0.0, straight, 0.0, false, place, normal, 1.0, 0.0 );
     // A sheet without a back has no inside.
     if ( back.w >= 1.0 ) return seen;
     vec2 at = straight;
@@ -243,6 +243,7 @@ const BENT = /* glsl */ `
     vec3 outside = refract( inside, seen.lean, ior );
     // Too flat to get out there. It gets the tones of what is near.
     seen.isLost = dot( outside, outside ) == 0.0;
+    seen.steep = - dot( outside, seen.lean );
     if ( seen.isLost ) {
       seen.at = clamp( at, 0.0, 1.0 );
       seen.far = 0.5;
@@ -260,10 +261,10 @@ const BENT = /* glsl */ `
       vec3 hidden;
       float plane;
       met = meets( from, to, grain, seen, hidden, plane );
-      // Rough glass mixes a thing with what is beside it, so where it is matters and not its edge.
+      // Rough glass mixes a thing with what is beside it, so where it is matters and not its edge. Next to everything it is at the end of the box.
       if ( isRough ) {
         seen.taken = 0.0;
-        if ( met < 0.0 ) met = plane;
+        if ( met < 0.0 ) met = plane < 0.0 ? 1.0 : plane;
       }
       if ( met >= 0.0 ) {
         vec3 spot = mix( from, to, met );
@@ -360,7 +361,15 @@ const BENT = /* glsl */ `
       float gap = distance( near.at, seen.at ) * transmissionSamplerSize.x;
       sum += lightOf( near, isLost ? lost : max( blur * 1.3, log2( max( gap, 1.0 ) ) ) );
     }
-    return sum / 16.0;
+    sum /= 16.0;
+    // More and more of it is lost toward the place where all of it is.
+    float kept = smoothstep( 0.0, min( rough * 1.5, 0.9 ), seen.steep );
+    if ( kept < 1.0 ) {
+      seen.at = clamp( spotOf( seen.leaves ).xy, 0.0, 1.0 );
+      seen.far = 0.5;
+      sum = mix( lightOf( seen, lost ), sum, kept );
+    }
+    return sum;
   }`;
 
 /** The function of three.js that looks through glass, with another place to look at. */
