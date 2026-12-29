@@ -155,7 +155,7 @@ test("the other editor with a key in the hand leaves it where it was", async ({ 
   await graph.sheet.expectKeys(KEYS);
   await expect(graph.sheet.words).not.toHaveText(/lower/);
   // The choice is the same in both.
-  await expect(graph.sheet.region.getByRole("option", { selected: true })).toHaveCount(1);
+  await expect(graph.sheet.region.getByRole("listbox").getByRole("option", { selected: true })).toHaveCount(1);
 });
 
 test("a chosen key goes to the next one in another way, and only its word is new", async ({ playground, page }) => {
