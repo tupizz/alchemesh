@@ -74,7 +74,7 @@ function show({ page, saved, earlier, turns }) {
   if (earlier.length) out.push(`${earlier.length} messages of an earlier visit, without their steps`);
 
   for (const [i, turn] of turns.entries()) {
-    out.push("", `${i + 1}. ${turn.at.slice(11, 19)}  “${line(turn.asked, 80)}”${turn.about.length ? `  about ${turn.about.join(", ")}` : ""}`);
+    out.push("", `${i + 1}. ${turn.at.slice(11, 19)}  “${line(turn.asked, 80)}”${turn.pictures?.length ? `  with ${turn.pictures.length} ${turn.pictures.length === 1 ? "picture" : "pictures"}` : ""}${turn.about.length ? `  about ${turn.about.join(", ")}` : ""}`);
     out.push(`   ${turn.model} through ${turn.through}, ${seconds(turn.ms)}, ${turn.end?.how ?? "not over"}${turn.startsAnew ? ", without the messages before it" : ""}`);
     let before = Infinity;
     for (const request of turn.requests) {

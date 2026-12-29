@@ -56,6 +56,8 @@ export interface Said {
   text: string;
   /** The parts that were selected when the person wrote it. */
   about?: readonly string[];
+  /** How many pictures the person sent with it. */
+  pictures?: number;
 }
 
 interface UserMessage {
@@ -88,7 +90,8 @@ export function userMessage({ text, ending, script, selected, before = [], said 
   if (script !== null) blocks.push(write(`<script>\n${script}\n</script>`));
   if (selected.length) blocks.push(write(`<selected_part>${selected.join(", ")}</selected_part>`));
   else if (before.length) blocks.push(write(`<selected_before>${before.join(", ")}</selected_before>`));
-  blocks.push(write(text));
+  // The API refuses a text without words.
+  blocks.push(write(text || "The message is only the picture. Build what it shows."));
   if (hasBegun) {
     const words = report ? `, and the script has your changes. Go on from there. The last report:\n${report.slice(0, MOST_REPORT)}` : " and looked at the scene. Go on from there.";
     blocks.push(write(`<progress>\nYou already started on this message${words}\n</progress>`));
@@ -100,7 +103,10 @@ const SPEAKERS: Record<Said["who"], string> = { person: "Person", model: "You", 
 
 /** As many of the last things as fit, in order. */
 function latest(said: readonly Said[]): string {
-  const lines = said.map(({ who, text, about = [] }) => `${SPEAKERS[who]}${about.length ? ` (${about.join(", ")} selected)` : ""}: ${text}`);
+  const lines = said.map(({ who, text, about = [], pictures }) => {
+    const beside = [about.length && `${about.join(", ")} selected`, pictures && `with ${pictures} ${pictures === 1 ? "picture" : "pictures"}`].filter(Boolean).join(", ");
+    return `${SPEAKERS[who]}${beside && ` (${beside})`}: ${text}`;
+  });
   while (lines.length > 1 && lines.join("\n").length > MOST_SAID) lines.shift();
   return lines.join("\n").slice(-MOST_SAID);
 }

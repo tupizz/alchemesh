@@ -17,6 +17,13 @@ export const Code = () => (
     <path d="M5.25 4.5 1.75 8l3.5 3.5M10.75 4.5l3.5 3.5-3.5 3.5M9.25 3l-2.5 10" />
   </Icon>
 );
+export const Image = () => (
+  <Icon>
+    <rect x="2" y="2.75" width="12" height="10.5" rx="1.25" />
+    <circle cx="5.6" cy="6.1" r="1.1" />
+    <path d="m2.5 11.5 3.4-3 2.3 2 2.6-2.9 3 3.2" />
+  </Icon>
+);
 export const Plus = () => (
   <Icon>
     <path d="M8 3v10M3 8h10" />
