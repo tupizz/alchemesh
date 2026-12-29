@@ -12,7 +12,7 @@ import { NumberField } from "./NumberField.tsx";
 import { Radios } from "./Radios.tsx";
 import { TextField } from "./TextField.tsx";
 import { useRunning } from "./running.ts";
-import type { CoatState, Refusal, State } from "./state.ts";
+import { type CoatState, type Refusal, SIDES, type State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
@@ -137,8 +137,6 @@ function NameField({ name, studio, color }: { name: string; studio: Studio; colo
   );
 }
 
-const SIDES = ["Width", "Depth", "Height"];
-
 /** What a person wears, a colour in each line. */
 function WornColors({ studio, worn, materials, busy }: { studio: Studio; worn: Worn[]; materials: Material[]; busy: boolean }) {
   return worn.map((what) => (
@@ -208,13 +206,14 @@ function Look({ studio, state, part, materials, isPlain }: { studio: Studio; sta
         SIDES.map((name, side) => {
           const also = extent.also[side];
           const value = Number(extent.size[side].toPrecision(4));
+          const isRefused = state.refusal?.label === name;
           return (
             extent.can[side] !== null && (
               <div key={name}>
                 <dt>{name}</dt>
                 <dd>
                   {extent.can[side] ? (
-                    <NumberField label={name} about={also.length ? `also-${name}` : undefined} value={value} unit={unit} isLength disabled={busy || !extent.isReady} onStart={() => {}} onChange={(length, moment) => void studio.resize(side as Side, length, moment)} onCancel={() => studio.cancelChange()} />
+                    <NumberField label={name} about={isRefused ? "refusal" : also.length ? `also-${name}` : undefined} value={value} unit={unit} isLength isLive disabled={busy || !extent.isReady} onStart={() => {}} onChange={(length, moment) => void studio.resize(side as Side, length, moment)} onCancel={() => studio.cancelChange()} />
                   ) : (
                     <span className="only">
                       {value} <abbr>{unit}</abbr>
@@ -226,6 +225,7 @@ function Look({ studio, state, part, materials, isPlain }: { studio: Studio; sta
                     with {also.join(", ")}
                   </dd>
                 )}
+                {isRefused && <Refused refusal={state.refusal!} />}
               </div>
             )
           );
@@ -285,7 +285,7 @@ function ImageLine({ studio, state: { image, unit, busy } }: { studio: Studio | 
           {image.width === null ? (
             image.file
           ) : (
-            <NumberField label="Image width" value={image.width} unit={unit} isLength disabled={busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => studio?.change({ kind: "image", width }, moment)} />
+            <NumberField label="Image width" value={image.width} unit={unit} isLength disabled={busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => width > 0 && studio?.change({ kind: "image", width }, moment)} />
           )}
         </dd>
       </div>

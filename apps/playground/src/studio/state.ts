@@ -83,12 +83,15 @@ export interface CoatState {
   isOwn: boolean;
 }
 
-/** A width that an edge cannot have. */
+/** What the panel calls the sides of a part, and the words of a refusal too. */
+export const SIDES = ["Width", "Depth", "Height"] as const;
+
+/** A number that the shape cannot have. */
 export interface Refusal {
   /** The field that the person changed. */
   label: string;
   words: string;
-  /** Gives the edge a width that the engine takes. `null` when it takes none of those near it. */
+  /** Gives it a number that the engine takes. `null` when it takes none of those near it. */
   instead: { width: number; take: () => void } | null;
 }
 
