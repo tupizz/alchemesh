@@ -7,7 +7,7 @@ import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
-/** Whether this browser keeps the conversation, and a way to clear it. */
+/** Whether this browser keeps the conversation, and the ways to have it as a file and to clear it. */
 export function Conversation({ studio, state, isOpen, leave }: { studio: Studio; state: State; isOpen: boolean; leave: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { project, log, busy } = state;
@@ -37,6 +37,10 @@ export function Conversation({ studio, state, isOpen, leave }: { studio: Studio;
               </p>
             </>
           )}
+          <button type="button" className="way" aria-describedby="conversation-file" disabled={!log.length} onClick={() => studio.perform("download-conversation")}>
+            Download the conversation
+          </button>
+          <p id="conversation-file">The file has the messages, scripts and pictures, how each step went and your browser version, and never a key.</p>
           <button
             type="button"
             className="way"

@@ -3,11 +3,12 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { unlessStopped } from "../arrival.ts";
 import type { Picture, Sight, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
-import { cost, type ModelId } from "./models.ts";
+import { cost, type ModelId, type Usage } from "./models.ts";
 import { type Before, Conversation, type Scene } from "./conversation.ts";
 import { type Said, systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
 import { MAX_REQUESTS, messageRequest } from "./request.ts";
+import { type Size, sizeOf } from "./size.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 
 /** What the agent can do to the page. */
@@ -33,9 +34,16 @@ export interface Workspace {
 export type AgentEvent =
   | { kind: "text"; delta: string }
   | { kind: "thinking"; text: string; done: boolean }
+  /** Comes when the model begins it, and again when it runs. */
   | { kind: "tool"; id: string; name: ToolName; input: unknown }
-  | { kind: "result"; id: string; ok: boolean; image?: Picture }
-  | { kind: "cost"; dollars: number };
+  /** What the model wrote for it, also when that stopped before its end. */
+  | { kind: "written"; id: string; json: string }
+  /** `words` is what the model reads about it. */
+  | { kind: "result"; id: string; ok: boolean; words: string; image?: Picture }
+  /** A request leaves. Each of them ends with one of the next two. */
+  | { kind: "asks"; sent: Size & { messages: number } }
+  | { kind: "answered"; stop: string | null; usage: Usage; dollars: number }
+  | { kind: "lost"; error: unknown };
 
 /** `script` means that the answer ended, and its last script does not run. */
 export class AgentError extends Error {
@@ -96,7 +104,6 @@ export class Agent {
       try {
         message = await this.#request(line, model, signal, isAnswered);
         isAnswered = true;
-        this.#emit({ kind: "cost", dollars: cost(model, message.usage) });
         if (message.stop_reason === "refusal") throw new AgentError("refusal");
         if (message.stop_reason === "max_tokens") throw new AgentError("length");
       } catch (error) {
@@ -138,9 +145,15 @@ export class Agent {
       let json = "";
       let writes = false;
       let thought: string | null = null;
+      const written = () => {
+        if (tool) this.#emit({ kind: "written", id: tool.id, json });
+        tool = null;
+      };
+      const { messages } = this.#conversation;
+      this.#emit({ kind: "asks", sent: { messages: messages.length, ...sizeOf(messages) } });
       try {
         const stream = client.messages.stream(
-          messageRequest(name(model), this.#system!, this.#conversation.messages, 64_000),
+          messageRequest(name(model), this.#system!, messages, 64_000),
           // An answer that could not be read was one too.
           { signal, headers: isAnswered || attempt ? goesOn : undefined },
         );
@@ -151,6 +164,7 @@ export class Agent {
             this.#emit({ kind: "thinking", text: thought, done: true });
             thought = null;
           }
+          if (event.type === "content_block_stop") written();
           if (event.type !== "content_block_start") return;
           this.#isHeard = true;
           if (event.content_block.type === "thinking") this.#emit({ kind: "thinking", text: (thought = ""), done: false });
@@ -172,9 +186,13 @@ export class Agent {
           }
         });
         const message = await stream.finalMessage();
-        if (writes && message.stop_reason !== "tool_use") this.#workspace.interrupted();
+        const { stop_reason: stop, usage } = message;
+        this.#emit({ kind: "answered", stop, usage, dollars: cost(model, usage) });
+        if (writes && stop !== "tool_use") this.#workspace.interrupted();
         return message;
       } catch (error) {
+        written();
+        this.#emit({ kind: "lost", error });
         if (writes) this.#workspace.interrupted();
         // The client reads the input of a tool, and fails when it is not JSON. The turn never entered the history, so ask again.
         const isBrokenInput = error instanceof Error && error.cause instanceof SyntaxError;
@@ -186,7 +204,8 @@ export class Agent {
 
   async #use(block: Anthropic.ToolUseBlock, signal: AbortSignal): Promise<Anthropic.ToolResultBlockParam> {
     const answer = (content: Anthropic.ToolResultBlockParam["content"], ok: boolean, image?: Picture) => {
-      this.#emit({ kind: "result", id: block.id, ok, image });
+      const words = typeof content === "string" ? content : (content ?? []).flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+      this.#emit({ kind: "result", id: block.id, ok, words, image });
       return { type: "tool_result" as const, tool_use_id: block.id, content, is_error: !ok };
     };
     if (!isTool(block.name)) return answer(`There is no tool named ${block.name}.`, false);

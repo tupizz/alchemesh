@@ -252,6 +252,12 @@ const table = {
     blocked: ({ parts, hidden, time }) => (!parts.length ? "The scene is empty" : !time ? "Nothing moves in this scene" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null),
     run: (studio) => studio.film(),
   },
+  "download-conversation": {
+    name: "Download the conversation",
+    words: "chat messages save export file json debug log history problem report",
+    offered: ({ log }) => log.length > 0,
+    run: (studio) => studio.saveConversation(),
+  },
   "clear-conversation": {
     name: "Clear the conversation",
     words: "chat messages forget new empty delete history",
