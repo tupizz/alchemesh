@@ -29,6 +29,7 @@ import { whole } from "../files/gltf.ts";
 import type { Picture, Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { coatOf, materialOf, nameOfColor } from "../language/coat.ts";
+import { differences } from "../language/diff.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { hasKeys } from "../language/keys.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
@@ -201,6 +202,9 @@ const widthIn = (change: Change): number | null =>
 const withWidth = (change: Change, width: number): Change => (change.kind === "round" ? { ...change, width } : ({ ...change, value: width } as Change));
 const saidOf = (result: RunResult | null): readonly string[] => (!result ? [] : result.ok ? result.warnings : [result.message]);
 
+/** What became of a change by hand. After `refused` the hand can try again, and after `over` the rest of its gesture is about nothing. */
+export type Answer = "written" | "refused" | "over";
+
 export class Studio {
   readonly document: ScriptDocument;
   /** The hand of the sheet with the keys. */
@@ -347,6 +351,7 @@ export class Studio {
         clearTimeout(this.#settling);
         this.#settling = window.setTimeout(() => void this.#keepInAddress(), SETTLE_MS);
       },
+      held: (isHeld) => this.#together?.hold(isHeld),
       focused: (range) => {
         this.#together?.focused(range);
         if (range) this.#noteOperation();
@@ -434,14 +439,12 @@ export class Studio {
         const held = this.#heldByJoint(this.#state.selection);
         const why = untouchable(this.#state) ?? (held ? `A joint holds ${held}` : null);
         clearTimeout(this.#unstuck);
-        this.#set({ stuck: why });
+        this.#set({ stuck: why === null ? null : { why } });
         return why !== null;
       },
       // On a slow computer, or with a slow hand, a drag alone can take longer than the words are there.
       released: () => {
-        if (!this.#state.stuck) return;
-        clearTimeout(this.#unstuck);
-        this.#unstuck = window.setTimeout(() => this.#set({ stuck: null }), STUCK_MS);
+        if (this.#state.stuck) this.#sayStuck(this.#state.stuck);
       },
       aiming: (joint, at, words) => {
         const lead = (this.#lead ??= { joint, at, words, isFar: false, others: [], isAsking: false, slow: 0 });
@@ -887,16 +890,17 @@ export class Studio {
     this.#viewer?.follow("nothing");
     // Past the end there is nothing to ask.
     const end = drag?.end && (length - drag.end.length) * (drag.end.asked - drag.end.length) > 0 ? drag.end : null;
-    const ask = (isOnWay: boolean) => this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length, isOnWay, moment === "preview");
-    const answer = end ?? (await ask(drag !== null).catch(() => "broken" as const));
+    const ask = (length: number, isOnWay: boolean) => this.#engine.resize(before, part, fields(before, part, this.#operations, undefined, this.#tables), side, length, isOnWay, moment === "preview");
+    const answer = end ?? (await ask(length, drag !== null).catch(() => "broken" as const));
     const isNewest = this.#sizing === asked;
     if (this.#disposed || !(isNewest || (moment === "preview" && this.#sizing?.side === side))) return;
     // Somebody else wrote, or chose another part, and this length was about what was there before.
     if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy) return isNewest ? this.cancelChange() : undefined;
+    if (answer && answer !== "broken" && this.#isTaken(answer.script)) return;
     if (moment === "preview") {
       if (!answer || answer === "broken") return;
       if (answer.length !== length) drag!.end = { ...answer, asked: length };
-      const isThere = drag!.last?.script === answer.script;
+      const isThere = this.document.text === answer.script;
       drag!.last = answer;
       if (isThere) return;
       this.document.preview(answer.script);
@@ -911,19 +915,26 @@ export class Studio {
       this.#sizing = null;
       return void this.#write(answer.script, this.#state.selection, false);
     }
-    this.cancelChange();
-    // A hand that went nowhere has seen it.
     if (answer) {
+      this.cancelChange();
+      // A hand that went nowhere has seen it.
       if (answer === "broken") this.#set({ refusal: { label: SIDES[side], words: `The ${SIDES[side].toLowerCase()} could not change.`, instead: null } });
       return;
     }
+    const last = await ask(length, true).catch(() => "broken" as const);
+    // At its limit, or where it has none, only a change the other way tells whose the number is.
+    const isStuck = !last || (last !== "broken" && last.script === before);
+    const other = isStuck && this.#together?.isHeld && extent ? await ask(extent.size[side] * (last && last.length < length ? 0.9 : 1.1), true).catch(() => null) : null;
+    if (this.#disposed || this.#sizing !== asked) return;
+    if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy) return this.cancelChange();
+    // Whoever has it in the hand decides, so nobody else reads what it can be.
+    for (const one of [last, other]) if (one && one !== "broken" && this.#isTaken(one.script)) return;
+    this.cancelChange();
     // A line does not end between a number and its unit.
     const said = (long: number) => `${long}\u00a0${this.#state.unit}`;
     const refusal = { label: SIDES[side], words: `The ${SIDES[side].toLowerCase()} cannot be ${said(length)}.`, instead: null };
-    this.#set({ refusal });
-    const last = await ask(true).catch(() => "broken" as const);
-    if (last === "broken" || this.#disposed || this.#state.refusal !== refusal) return;
-    if (!last) return length > 0 ? undefined : this.#set({ refusal: { ...refusal, words: `${refusal.words} It has to be more than 0.` } });
+    if (last === "broken" || (!last && length > 0)) return this.#set({ refusal });
+    if (!last) return this.#set({ refusal: { ...refusal, words: `${refusal.words} It has to be more than 0.` } });
     const isShort = last.length > length;
     if (last.script === before) return this.#set({ refusal: { ...refusal, words: `${refusal.words} The ${isShort ? "least" : "most"} is ${said(last.length)}.` } });
     // The button has the limit, so the words leave it out.
@@ -958,6 +969,7 @@ export class Studio {
     if (this.#disposed || this.#pulling !== pulling) return;
     if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy || !this.#chosen?.made || !this.#state.piece) return this.cancelChange();
     const script = answer?.script ?? null;
+    if (script !== null && this.#isTaken(script)) return;
     if (script !== null) pulling.last = script;
     if (moment === "preview") {
       if (!answer) return;
@@ -1132,21 +1144,21 @@ export class Studio {
   }
 
   /** Gives what is chosen a colour. `null` gives a side that of the part again. */
-  color(color: Vec3 | null, moment: "preview" | "keep"): void {
+  color(color: Vec3 | null, moment: "preview" | "keep"): Answer {
     const { coat, selected } = this.#state;
-    if (!coat) return;
+    if (!coat) return "refused";
     let on: Coated | undefined;
     if (coat.on === "side") {
       if (this.#side?.script !== this.document.settled) {
         this.#waiting = { color, moment };
         this.#noteHistory();
-        return;
+        return "written";
       }
-      if (!this.#side.coated) return;
+      if (!this.#side.coated) return "refused";
       on = this.#side.coated;
     } else if (coat.on === "facing") on = { faces: this.#chosen ? this.#face.way! : "top" };
-    if (!selected || (!color && !on)) return;
-    this.change((on ? { kind: "color", color, on } : { kind: "color", color }) as Change, moment);
+    if (!selected || (!color && !on)) return "refused";
+    return this.change((on ? { kind: "color", color, on } : { kind: "color", color }) as Change, moment);
   }
 
   /** Where the script makes the face. `null` while nobody knows, or when that step is gone. */
@@ -1330,7 +1342,8 @@ export class Studio {
   }
 
   /** Writes what a hand did, as one step to undo. */
-  #write(script: string, selection: readonly string[], reveal = true): Promise<RunResult | null> {
+  async #write(script: string, selection: readonly string[], reveal = true): Promise<RunResult | null> {
+    if (this.#isTaken(script)) return null;
     this.#copying = this.#early = this.#brush = null;
     this.#isUnwritten = false;
     this.document.write(script, ++this.#turn);
@@ -1344,9 +1357,9 @@ export class Studio {
    * Writes a change of the selected parts into the script. A preview can come many times, and the
    * whole gesture is one step to undo. A number belongs to one part, the last one.
    */
-  change(change: Change, moment: "preview" | "keep"): void {
+  change(change: Change, moment: "preview" | "keep"): Answer {
     const { selection, selected, hidden, busy } = this.#state;
-    if (!selected || busy || !this.#canEdit) return;
+    if (!selected || busy || !this.#canEdit) return "refused";
     this.#viewer?.follow("nothing");
     this.#set({ refusal: null });
     const isValue = change.kind === "number" || change.kind === "text";
@@ -1354,16 +1367,22 @@ export class Studio {
     const { settled } = this.document;
     // Someone else can write while the copies are in the hand: take a name of theirs, or the part that one is a copy of.
     const copies = this.#copying && copyParts(settled, this.#copying.from);
-    if (copies && copies.names.length < this.#copying!.names.length) return this.cancelChange();
+    if (copies && copies.names.length < this.#copying!.names.length) return this.#giveUp();
     // The panel is about the part that has the name now, and that is not the copy.
-    if (copies && isShape && copies.names.at(-1) !== selected) return this.cancelChange();
+    if (copies && isShape && copies.names.at(-1) !== selected) return this.#giveUp();
     const before = copies?.script ?? settled;
     const field = isValue && find(before, selected, change.field, this.#operations, this.#tables);
-    if (field === null) return this.cancelChange();
+    if (field === null) return this.#giveUp();
     const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
     const parts = change.kind === "color" ? this.#painted(moving) : isShape ? [selected] : moving;
     const script = carry(before, parts, field ? { ...change, field } as Change : change);
-    if (script === null || ((change.kind === "round" || (change.kind === "color" && !change.color)) && script === before)) return this.cancelChange();
+    if (script === null) return this.#giveUp();
+    // Letting go of copies leaves the part that they came from chosen, and this was not about that one.
+    if (script === before && (change.kind === "round" || (change.kind === "color" && !change.color))) {
+      this.cancelChange();
+      return copies ? "over" : "written";
+    }
+    if (this.#isTaken(script)) return copies ? "over" : "refused";
     if (change.kind === "round") this.#rounded = { script, made: { step: change.step + 1, pattern: patternOf(script, selected, change.step + 1)! } };
     if (moment === "keep") {
       if (copies) this.#reveal(copies.names);
@@ -1371,12 +1390,18 @@ export class Studio {
       const ran = this.#write(script, copies?.names ?? selection, false);
       const step = change.kind === "round" ? change.step + 1 : field ? (steps(script, selected)?.findIndex(({ from, to }) => from <= field.from && field.from < to) ?? -1) : -1;
       if (width !== null && step >= 0 && !copies) void this.#checkWidth(change, { part: selected, step, width }, before, script, ran);
-      return;
+      return "written";
     }
     this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
     if ((change.kind === "color" && change.color) || change.kind === "wear") this.#brushWith(change as Paint, parts, copies ? before : null);
     else if (isShape) void this.#run(script);
+    return "written";
+  }
+
+  #giveUp(): "over" {
+    this.cancelChange();
+    return "over";
   }
 
   /** The colour that a hand drags. The view paints it, and the engine runs when the hand lets go. */
@@ -1707,6 +1732,22 @@ export class Studio {
   }
 
   // Other people
+
+  /** Whether somebody else has a value in the hand that this would change. Then this hand lets go, and the page says who has it. */
+  #isTaken(script: string): boolean {
+    const holder = this.#together?.holder(() => differences(this.document.text, script));
+    if (!holder) return false;
+    if (this.keys.state.by !== null) this.keys.letGo(false);
+    else if (!this.#viewer?.key("Escape", false)) this.cancelChange();
+    this.#sayStuck({ who: holder, why: "is changing this" });
+    return true;
+  }
+
+  #sayStuck(stuck: NonNullable<State["stuck"]>): void {
+    clearTimeout(this.#unstuck);
+    this.#set({ stuck });
+    this.#unstuck = window.setTimeout(() => this.#set({ stuck: null }), STUCK_MS);
+  }
 
   get #canEdit(): boolean {
     return this.#state.room?.canEdit ?? true;
@@ -2875,6 +2916,7 @@ export class Studio {
       show: (script) => {
         const { time } = this.#viewer ?? {};
         const mine = hand;
+        if (this.#isTaken(script)) return;
         this.document.preview(script);
         this.#noteHistory();
         if (!time || mine.needsWhole || this.#drawn === null) return void this.#run(script);
@@ -2904,11 +2946,7 @@ export class Studio {
       play: (isPlaying) => this.playMotion(isPlaying),
       goTo: (second) => this.goToSecond(second),
       say: (gesture) => this.#set({ gesture }),
-      refuse: (stuck) => {
-        clearTimeout(this.#unstuck);
-        this.#set({ stuck });
-        this.#unstuck = window.setTimeout(() => this.#set({ stuck: null }), STUCK_MS);
-      },
+      refuse: (why) => this.#sayStuck({ why }),
     };
   }
 

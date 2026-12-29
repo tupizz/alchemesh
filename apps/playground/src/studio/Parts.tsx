@@ -285,7 +285,7 @@ function ImageLine({ studio, state: { image, unit, busy } }: { studio: Studio | 
           {image.width === null ? (
             image.file
           ) : (
-            <NumberField label="Image width" value={image.width} unit={unit} isLength disabled={busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => width > 0 && studio?.change({ kind: "image", width }, moment)} />
+            <NumberField label="Image width" value={image.width} unit={unit} isLength disabled={busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => (width > 0 ? studio?.change({ kind: "image", width }, moment) : "refused")} />
           )}
         </dd>
       </div>

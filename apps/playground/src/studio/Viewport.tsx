@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
@@ -46,7 +46,12 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
       <div className="canvas" ref={container} data-ready={state.ready} />
       {(state.gesture ?? state.stuck) ? (
         <p className="stats" role="status">
-          {state.gesture ?? state.stuck}
+          {state.gesture === null && state.stuck?.who && (
+            <>
+              <b style={{ "--person": state.stuck.who.color } as CSSProperties}>{state.stuck.who.name}</b>{" "}
+            </>
+          )}
+          {state.gesture ?? state.stuck?.why}
           {state.reached && <span>{state.reached}</span>}
         </p>
       ) : (
