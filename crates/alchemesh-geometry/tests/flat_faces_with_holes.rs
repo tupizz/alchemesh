@@ -1,8 +1,9 @@
-//! The bridge from a hole to its outline must be the one that looking at every vertex gives: another
-//! choice would give another mesh for the same script.
+//! The bridge from a hole to its outline must be the one that looking at every vertex gives, and the
+//! next corner to cut the one that looking at every corner gives: another choice would give another
+//! mesh for the same script.
 
 use alchemesh_geometry::polygon2d::{
-    choose_hole_bridge, cross2d, poly_area_2d, pt_in_poly_2d, segs_properly_intersect,
+    choose_hole_bridge, cross2d, ear_clip_2d, poly_area_2d, pt_in_poly_2d, segs_properly_intersect,
     triangulate_polygon_with_holes_2d, HoleLoop2d,
 };
 
@@ -124,6 +125,52 @@ fn join(name: &str, outer: &[Point], holes: &[Vec<Point>]) -> (Vec<Point>, Vec<u
     (points, ids)
 }
 
+/// Cut the first corner without another vertex in it, until three are left. When there is none, cut
+/// the corner with the largest area.
+fn triangles_by_looking_at_all(outline: &[Point], ids: &[usize]) -> Vec<[usize; 3]> {
+    let mut left: Vec<usize> = (0..outline.len()).collect();
+    let mut triangles = Vec::new();
+    while left.len() >= 3 {
+        let corner = |i: usize| [left[(i + left.len() - 1) % left.len()], left[i], left[(i + 1) % left.len()]];
+        let area = |i: usize| {
+            let [a, b, c] = corner(i).map(|v| outline[v]);
+            cross2d(a, b, c)
+        };
+        let is_free = |&i: &usize| {
+            let [a, b, c] = corner(i).map(|v| outline[v]);
+            let same = |p: Point, q: Point| (p.0 - q.0).abs() < 1e-10 && (p.1 - q.1).abs() < 1e-10;
+            let holds = |&v: &usize| {
+                let p = outline[v];
+                !corner(i).contains(&v)
+                    && ![a, b, c].iter().any(|&q| same(p, q))
+                    && [(a, b), (b, c), (c, a)].iter().all(|&(from, to)| cross2d(from, to, p) >= -1e-11)
+            };
+            let turns_right = area(i) <= 1e-11;
+            !turns_right && !left.iter().any(holds)
+        };
+        let next = if left.len() == 3 {
+            // The last three keep their order in the outline.
+            1
+        } else {
+            (0..left.len()).find(is_free).unwrap_or_else(|| {
+                let mut largest = (0, -1e30);
+                for i in 0..left.len() {
+                    if area(i) > largest.1 {
+                        largest = (i, area(i));
+                    }
+                }
+                largest.0
+            })
+        };
+        let [a, b, c] = corner(next).map(|v| ids[v]);
+        if a != b && b != c && c != a {
+            triangles.push([a, b, c]);
+        }
+        left.remove(next);
+    }
+    triangles
+}
+
 struct Random(u64);
 
 impl Random {
@@ -210,10 +257,47 @@ fn faces() -> Vec<(String, Vec<Point>, Vec<Vec<Point>>)> {
     faces
 }
 
+/// Outlines without holes: nothing, stars, points that repeat, and shapes almost without a width.
+fn outlines() -> Vec<(String, Vec<Point>)> {
+    let mut outlines: Vec<(String, Vec<Point>)> =
+        (0..5).map(|n| (format!("{n} points in a line"), (0..n).map(|i| (i as f64, 0.0)).collect())).collect();
+    outlines.push(("an endless corner".to_string(), vec![(0.0, 0.0), (f64::INFINITY, 0.0), (1.0, 1.0), (0.5, 2.0), (0.0, 1.0)]));
+    outlines.push(("a huge square".to_string(), rectangle(1e200, 1e200)));
+    let mut random = Random(0x2545_F491_4F6C_DD1D);
+    for i in 0..600 {
+        let scale = [1e-5, 1e-3, 1.0, 40.0, 1e4, 1e6][i % 6];
+        let n = 3 + random.below(60);
+        let points = (0..n).map(|k| {
+            let a = std::f64::consts::TAU * k as f64 / n as f64;
+            let (x, y) = match i % 4 {
+                0 => (a.cos() * (0.2 + random.next()), a.sin() * (0.2 + random.next())),
+                1 => (random.next(), random.next()),
+                2 => (random.below(6) as f64 / 5.0, random.below(6) as f64 / 5.0),
+                _ => (a.cos(), 1e-7 * a.sin() * (1.0 + random.next())),
+            };
+            (x * scale, y * scale)
+        });
+        outlines.push((format!("random outline {i}"), points.collect()));
+    }
+    outlines
+}
+
 #[test]
 fn each_hole_is_joined_where_looking_at_every_vertex_says() {
     for (name, outer, holes) in faces() {
         join(&name, &outer, &holes);
+    }
+}
+
+#[test]
+fn each_corner_is_cut_when_looking_at_every_corner_says() {
+    for (name, outer, holes) in faces() {
+        let (points, ids) = join(&name, &outer, &holes);
+        assert_eq!(ear_clip_2d(&points, &ids), triangles_by_looking_at_all(&points, &ids), "{name}");
+    }
+    for (name, points) in outlines() {
+        let ids: Vec<usize> = (0..points.len()).collect();
+        assert_eq!(ear_clip_2d(&points, &ids), triangles_by_looking_at_all(&points, &ids), "{name}");
     }
 }
 
