@@ -138,7 +138,8 @@ function physical(source: Material, vertexColors: boolean): MeshPhysicalMaterial
     opacity: source.transmission > 0 ? 1 : source.opacity,
     transparent: source.opacity < 1 && source.transmission === 0,
     depthWrite: !clear,
-    ior: source.ior,
+    // It also says how much a surface shines, and nothing but glass changes there.
+    ior: source.transmission > 0 ? source.ior : 1.45,
     side: source.doubleSided ? DoubleSide : FrontSide,
     vertexColors,
   });
