@@ -2477,7 +2477,7 @@ export class Studio {
 
   async #takeWide(): Promise<Picture | null> {
     const canvas = this.#viewer?.photographWide();
-    return canvas ? toPicture(canvas, Infinity) : null;
+    return canvas ? toPicture(canvas) : null;
   }
 
   /** What the answer that goes on now did to the script. */

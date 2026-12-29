@@ -59,8 +59,6 @@ test("a picture goes with the message, waits for the key, stays for the next req
   const result = playground.conversation.getByRole("img", { name: "The scene after this answer" });
   await expect(result).toBeVisible();
   expect(await result.evaluate((image: HTMLImageElement) => image.naturalWidth / image.naturalHeight)).toBeCloseTo(1.5, 1);
-  // Large enough to show to somebody.
-  expect(await result.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1280);
 
   await playground.ask("Closer to the picture");
   await answered(playground, "Closer.");

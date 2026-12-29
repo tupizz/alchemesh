@@ -21,14 +21,13 @@ export async function lighten(png: Uint8Array<ArrayBuffer>): Promise<Picture> {
   return toPicture(canvas);
 }
 
-/** A picture that no model gets may weigh what it needs. */
-export async function toPicture(canvas: OffscreenCanvas, most = HEAVY): Promise<Picture> {
+export async function toPicture(canvas: OffscreenCanvas): Promise<Picture> {
   const made = async (type: Picture["type"], blob: Blob) => ({ type, bytes: new Uint8Array(await blob.arrayBuffer()) });
   for (const type of TYPES) {
     for (const { quality, scale } of TRIES) {
       const blob = await resized(canvas, scale).convertToBlob({ type, quality });
       if (blob.type !== type) break;
-      if (blob.size <= most || scale === TRIES.at(-1)!.scale) return made(type, blob);
+      if (blob.size <= HEAVY || scale === TRIES.at(-1)!.scale) return made(type, blob);
     }
   }
   return made("image/png", await canvas.convertToBlob());

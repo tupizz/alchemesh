@@ -791,9 +791,9 @@ export class Viewer {
     return this.#photographed((photographer) => photographer.take(view, name), isAsked);
   }
 
-  /** The whole scene for a person, lying down, on the same terms. A slow card draws a smaller one. */
+  /** The whole scene for a person, lying down, on the same terms. */
   photographWide(): OffscreenCanvas | null {
-    return this.#photographed((photographer) => photographer.takeWide(this.#isSlowAtPhotos ? 640 : 1280), true);
+    return this.#photographed((photographer) => photographer.takeWide(), true);
   }
 
   #photographed<T>(take: (photographer: Photographer) => T, isAsked: boolean): T | null {
@@ -813,6 +813,8 @@ export class Viewer {
         photo = take(this.#photographer);
       }
     } finally {
+      // Also after a card that failed in the middle: the next drawing is for the screen.
+      this.#renderer.setRenderTarget(null);
       this.#bend();
     }
     const took = performance.now() - start;
