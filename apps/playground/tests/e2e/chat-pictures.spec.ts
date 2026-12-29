@@ -8,6 +8,7 @@
  * answer that failed halfway, or its own failure keeps the page busy; it goes to a company that the person did not
  * choose; the model loses it when the conversation starts again; the thumbnails push the button away.
  */
+import { truncate, writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { hold, holdAt, squares } from "./dropping.ts";
@@ -25,10 +26,10 @@ const problem = (page: Page) => page.locator(".composer").getByRole("alert");
 const png = (name = "chair.png", body = squares(120, 80)) => ({ name, mimeType: "image/png", buffer: body });
 
 /** Chooses files with the button. */
-async function add(page: Page, ...files: { name: string; mimeType: string; buffer: Buffer }[]): Promise<void> {
+async function add(page: Page, ...files: { name: string; mimeType: string; buffer: Buffer }[] | string[]): Promise<void> {
   const asked = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Add a picture" }).click();
-  await (await asked).setFiles(files);
+  await (await asked).setFiles(files as string[]);
 }
 
 interface Source {
@@ -104,13 +105,16 @@ test("a message can be only a picture, and Enter sends it", async ({ playground,
   expect(sent(claude, 0)).toHaveLength(1);
 });
 
-test("files that cannot be used say why, and the good ones beside them stay", async ({ playground: _, page }) => {
+test("files that cannot be used say why, and the good ones beside them stay", async ({ playground: _, page }, info) => {
   await add(page, png("good.png"), png("broken.png", squares(400, 300).subarray(0, 200)), { name: "phone.heic", mimeType: "image/heic", buffer: Buffer.from("no") }, { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("no") });
   await expect(problem(page)).toContainText("broken.png cannot be opened");
   await expect(problem(page)).toContainText("This browser cannot open HEIC");
   await expect(problem(page)).toContainText("notes.pdf is no picture");
   await expect(ready(page)).toHaveCount(1);
-  await add(page, { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(60_000_001) });
+  const huge = info.outputPath("huge.png");
+  await writeFile(huge, "");
+  await truncate(huge, 60_000_001);
+  await add(page, huge);
   await expect(problem(page)).toContainText("huge.png is too large");
   await expect(ready(page)).toHaveCount(1);
 });
