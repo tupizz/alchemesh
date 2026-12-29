@@ -514,9 +514,9 @@ pub struct Scene {
     proofs: Arc<Mutex<Proofs>>,
 }
 
-/// No shell overlaps another, and no face crosses another.
 /// A part that is a smaller share of a scene than this is cheaper to make than to count with the others: 200,000 faces.
 const LARGE_SHARE: usize = 40;
+/// No shell overlaps another, and no face crosses another.
 const ALL_CLEAR: (Option<OverlapCheck>, Option<OverlapCheck>) = (Some(OverlapCheck::Clear), Some(OverlapCheck::Clear));
 
 impl Default for Scene {
