@@ -1587,7 +1587,8 @@ export class Viewer {
 
   #followScene(): void {
     const box = this.#bounds();
-    if (box.isEmpty() || box.equals(this.#framed)) return;
+    // A part that fits in the box around the others can still be out of the view: a corner of it is nearer than they are.
+    if (box.isEmpty() || (box.equals(this.#framed) && this.#camera.holds(this.#solids))) return;
     const first = this.#framed.isEmpty();
     this.#framed.copy(box);
     this.#camera.frame(this.#solids, this.#moves && !first);
