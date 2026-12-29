@@ -167,8 +167,10 @@ export interface State {
   spoken: boolean;
   /** The next message goes to another account or company than the ones before it. */
   moves: boolean;
-  /** Where the person lets those go too: to who is connected here, or to who gets connected this way. */
-  along: "here" | ProviderId | null;
+  /** Those go too, to who is connected here. */
+  along: boolean;
+  /** The same for the account that the person connects next. Once they take that back, it stays so until they connect one. */
+  alongNext: boolean;
   /** The pictures that go with the next message. */
   attached: readonly Attached[];
   /** Why one is not there. */
@@ -280,7 +282,8 @@ export const INITIAL: State = {
   scripted: false,
   spoken: false,
   moves: false,
-  along: null,
+  along: false,
+  alongNext: true,
   attached: [],
   attachProblem: null,
   shown: 0,
