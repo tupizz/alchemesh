@@ -71,7 +71,11 @@ impl<'a> Index<'a> {
 
     /// The elements around this one, from the outermost to itself.
     pub fn path_to(&self, start: usize) -> Vec<&'a XmlTag> {
-        let mut path: Vec<_> = std::iter::successors(Some(start), |&at| self.parents[at]).filter_map(|at| self.tag(at)).collect();
+        let (mut path, mut at) = (Vec::new(), Some(start));
+        while let Some(start) = at {
+            path.extend(self.tag(start));
+            at = self.parents[start];
+        }
         path.reverse();
         path
     }

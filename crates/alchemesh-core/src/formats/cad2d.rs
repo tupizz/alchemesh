@@ -1870,7 +1870,7 @@ impl SvgDrawing<'_> {
         // When both fail, this one says what is wrong, or that nothing is.
         let mesh = extrude_painted(&layers, 0.0, depth).map_err(|why| if layers.is_empty() { nothing_in(has_shapes, is_cut, &of_colors) } else { why })?;
         if let Some(why) = why.filter(|_| colors == Some(false)) {
-            return Err(format!("the drawing cannot be read in one color: {why}. Use colors=true to keep each color in its place"));
+            return Err(format!("in one color, {why}. Use colors=true to keep each color in its place"));
         }
         *left_out = of_colors;
         if colors.is_none() {
@@ -1909,7 +1909,7 @@ impl Inked {
             return Err("no closed shape is left".into());
         }
         if has_too_many_pairs(&outlines) {
-            return Err("it has too many lines side by side".into());
+            return Err("the drawing has too many long lines side by side".into());
         }
         let is_long = self.is_cut && outlines.iter().any(|line| line.len() > LONG_OUTLINE);
         let plain = if is_long { Err(String::new()) } else { extrude_2d_loops(&outlines, depth) };
@@ -2108,13 +2108,17 @@ fn box_in(xf: SvgXf, mut points: Vec<(f64, f64)>) -> [f64; 4] {
 /// Where the element ends whose content starts at `from`.
 fn end_from(events: &[Cow<XmlEvent>], from: usize) -> usize {
     let mut depth = 1;
-    let is_end = |event: &Cow<XmlEvent>| {
+    let mut at = from;
+    while let Some(event) = events.get(at) {
         if let XmlEvent::Tag(tag) = event.as_ref() {
             depth += if tag.is_end { -1 } else { i32::from(!tag.is_self_closing) };
         }
-        depth == 0
-    };
-    events[from..].iter().position(is_end).map_or(events.len(), |count| from + count)
+        if depth == 0 {
+            break;
+        }
+        at += 1;
+    }
+    at
 }
 
 pub(super) fn svg_shapes(events: &[Cow<XmlEvent>], root: SvgFrame, how: &SvgReading, left_out: &mut GlbImportWarnings) -> SvgShapes {
@@ -2342,7 +2346,7 @@ pub(super) fn svg_shapes(events: &[Cow<XmlEvent>], root: SvgFrame, how: &SvgRead
         }
         if is_lost.get() {
             left_out.record(LENGTHS);
-            missing |= svg_cut::LENGTH;
+            missing |= svg_cut::SIZE;
         }
         if around.edge.is_some_and(|edge| leaves(&lines, edge)) {
             left_out.record("clips and masks");

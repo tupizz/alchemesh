@@ -26,7 +26,7 @@ const MOST_WORK: usize = 4_000_000;
 const CLIP_WORK: usize = 100;
 
 /// Why a clip or a mask is not used, each with a bit of [`Cut::missing`].
-const REASONS: [(u16, &str); 13] = [
+const REASONS: [(u16, &str); 12] = [
     (GRAY, "a mask with gray or a color"),
     (FAINT, "a mask with something half transparent"),
     (GRADIENT, "a mask with a gradient"),
@@ -35,10 +35,9 @@ const REASONS: [(u16, &str); 13] = [
     (TEXT, "a clip or a mask with a text"),
     (EFFECT, "a mask with a filter or a blend mode"),
     (DASHES, "a mask with dashes"),
-    (LENGTH, "a clip or a mask with an unknown length"),
     (ELSEWHERE, "a clip or a mask in another file"),
     (CSS, "a clip or a mask in CSS"),
-    (SIZE, "a clip or a mask as large as a text or an image"),
+    (SIZE, "a clip or a mask with an unknown size"),
     (EDGE, "a mask with a drawing over its edge"),
 ];
 const GRAY: u16 = 1;
@@ -49,10 +48,10 @@ pub(super) const IMAGE: u16 = 1 << 4;
 pub(super) const TEXT: u16 = 1 << 5;
 pub(super) const EFFECT: u16 = 1 << 6;
 const DASHES: u16 = 1 << 7;
-pub(super) const LENGTH: u16 = 1 << 8;
 const ELSEWHERE: u16 = 1 << 9;
 const CSS: u16 = 1 << 10;
-pub(super) const SIZE: u16 = 1 << 11;
+/// A length that is not read, or the box of a text or an image.
+pub(super) const SIZE: u16 = 1 << 8;
 /// The drawing is refused then, so it has no text of its own.
 const TOO_MUCH: u16 = 1 << 12;
 pub(super) const EDGE: u16 = 1 << 13;
@@ -329,7 +328,7 @@ impl<'a> Cutter<'a> {
             let mut sides = [-0.1, -0.1, 1.2, 1.2];
             for (at, side) in sides.iter_mut().enumerate() {
                 let whole = if in_parts { 1.0 } else { room[at % 2] };
-                *side = tag.attr(["x", "y", "width", "height"][at]).map_or(Some(*side * whole), |text| svg_length(text, Some(whole))).ok_or(LENGTH)?;
+                *side = tag.attr(["x", "y", "width", "height"][at]).map_or(Some(*side * whole), |text| svg_length(text, Some(whole))).ok_or(SIZE)?;
             }
             let [x, y, wide, high] = sides;
             parts[0].0.push([(x, y), (x + wide, y), (x + wide, y + high), (x, y + high)].map(|(x, y)| svg_xf_apply(edge, x, y)).to_vec());
