@@ -21,17 +21,21 @@ ${more}`;
 
 interface Drawn {
   drawn: number;
+  /** The ones in a square, which is a map of shadows. */
+  shadows: number;
 }
 
 /** From the next page on, what the view asks of the graphics card counts. */
 const withDrawings = (page: Page) =>
   page.addInitScript(() => {
-    const log = Object.assign(window, { drawn: 0 });
+    const log = Object.assign(window, { drawn: 0, shadows: 0 });
     const card = WebGL2RenderingContext.prototype;
     for (const name of ["drawElements", "drawArrays", "drawElementsInstanced", "drawArraysInstanced"] as const) {
       const draw = card[name] as (...input: unknown[]) => void;
       Object.assign(card, { [name](this: WebGL2RenderingContext, ...input: unknown[]) {
         log.drawn++;
+        const [, , width, height] = this.getParameter(this.VIEWPORT);
+        if (width === height) log.shadows++;
         draw.apply(this, input);
       } });
     }
@@ -48,6 +52,7 @@ async function rest(page: Page): Promise<number> {
   }
   return drawn;
 }
+const shadows = (page: Page) => page.evaluate(() => (window as unknown as Drawn).shadows);
 async function look(page: Page): Promise<Picture> {
   await rest(page);
   return Picture.take(page);
@@ -163,16 +168,58 @@ test("someone who moves is where they should be, whatever key is in the hand", a
   isAlike(moved, await lookAnew(page));
 });
 
-test("the view of the camera goes along with its key", async ({ playground, page }) => {
+const through = (page: Page) => page.getByRole("button", { name: "Look through the camera" }).click();
+
+test("the view of the camera goes along with its key, in the shadows that are there", async ({ playground, page }) => {
   await playground.replaceScript(scene());
   const sheet = await Sheet.open(playground, page);
-  await page.getByRole("button", { name: "Look through the camera" }).click();
+  await through(page);
   const row = await rowOf(sheet, "Camera", "Location");
   const start = await look(page);
-  await sheet.drag(row, 60, 100);
+  await sheet.drag(row, 60, 70);
+  // The page and the engine round the last digit of a place in their own ways, so the first answer can bring new ones.
+  await rest(page);
+  const before = await shadows(page);
+  expect(before).toBeGreaterThan(0);
+  await sheet.point(row, 100);
   const held = await look(page);
+  expect(await shadows(page)).toBe(before);
   isOther(held, start);
   isAlike(held, await lookAnew(page));
   await sheet.point(row, 60);
   isAlike(await look(page), start);
+});
+
+for (const [what, owner, channel] of [
+  ["a part", "crate", "X Location"],
+  ["the copies of a part", "Moves no part", "turn"],
+] as const)
+  test(`the view of the camera has a key of ${what} in the hand, with its shadow`, async ({ playground, page }) => {
+    await playground.replaceScript(scene());
+    const sheet = await Sheet.open(playground, page);
+    await through(page);
+    const row = await rowOf(sheet, owner, channel);
+    const start = await look(page);
+    await sheet.drag(row, 60, 100);
+    const held = await look(page);
+    isOther(held, start);
+    isAlike(held, await lookAnew(page));
+    await page.keyboard.press("Escape");
+    isAlike(await look(page), start);
+  });
+
+test("the view of the camera has someone who moves at each second, with their shadow", async ({ playground, page }) => {
+  await playground.replaceScript(`units("m")
+ana = person(moves=[("wave", 2)])
+floor = box(4, 4, 0.1, at=(0, 0, -0.05))
+camera(eye=animate(keys=[(0, (0, -4, 2)), (2, (0, -4, 2))]), target=(0, 0, 1))`);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  const time = page.getByRole("slider", { name: "Time" });
+  await through(page);
+  await time.fill("0");
+  const start = await look(page);
+  await time.fill("1");
+  const later = await look(page);
+  isOther(later, start);
+  isAlike(later, await lookAnew(page));
 });
