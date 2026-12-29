@@ -1,9 +1,11 @@
 /** Copies a picture, in the only type that every browser takes. */
 export async function copyPicture(url: string): Promise<boolean> {
   const png = async () => {
-    const bitmap = await createImageBitmap(await (await fetch(url)).blob());
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+    // The security policy of the page lets an image read this address, and no request.
+    const image = Object.assign(new Image(), { src: url });
+    await image.decode();
+    const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+    canvas.getContext("2d")!.drawImage(image, 0, 0);
     return canvas.convertToBlob({ type: "image/png" });
   };
   try {
