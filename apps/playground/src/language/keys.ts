@@ -19,6 +19,9 @@ const LONGEST = 120;
 
 export type KeyValue = number | readonly number[];
 
+/** How a value goes from a key to the next one. */
+export type Ease = "linear" | "in" | "out" | "in_out" | "hold";
+
 export interface Key {
   second: number;
   /** Whole, but for a key that the script has between two frames. */
@@ -29,6 +32,8 @@ export interface Key {
   held: string | null;
   /** The words of each number of the value that is no number: one for a number, and three for a point. */
   fixed: readonly (string | null)[];
+  /** How it goes to the next key: its own word, or the one of the call. */
+  ease: string;
 }
 
 export interface Channel {
@@ -42,7 +47,6 @@ export interface Channel {
   parts: string[];
   /** `null` when the script calculates the list, so no key has a place of its own. */
   keys: Key[] | null;
-  ease: string;
   /** The statement that has it. */
   from: number;
   to: number;
@@ -81,6 +85,8 @@ interface Item extends Range {
   value: Range;
   /** The numbers of the value, and what is there in the place of one. */
   numbers: readonly (Range & { held: string | null })[];
+  /** Its own word for the way to the next key. */
+  ease: Range | null;
 }
 interface Read {
   channel: Channel;
@@ -89,8 +95,10 @@ interface Read {
   items: Item[];
   /** The inside of the brackets of `keys=[...]`. `null` for `animate(from, to, seconds=2)`. */
   list: Range | null;
-  /** The words that say how it goes from a key to the next. */
+  /** The words that say how it goes from a key to the next, for the keys without their own. */
   ease: Range | null;
+  /** Where the last argument of the call ends. */
+  end: Range;
 }
 
 const AXES = ["X", "Y", "Z"];
@@ -118,6 +126,7 @@ interface Call {
   items: Item[] | null;
   list: Range | null;
   ease: Argument | null;
+  end: Range;
   keys: Key[] | null;
 }
 let calls = new Map<string, Call>();
@@ -221,15 +230,16 @@ class Reader {
     const group = use?.group ?? (parts.length === 1 ? parts[0] : null);
     const label = use?.name ?? name ?? statement.name ?? "animate";
     const call = this.#callAt(at);
-    const { list, ease, keys } = call;
+    const { list, ease, end, keys } = call;
     return {
-      channel: { id: name ?? `${group ?? ""}.${label}`, name: label, group, axis: use?.axis ?? null, parts, keys, ease: ease?.text.replace(/["']/g, "") ?? "linear", from: statement.from, to: statement.to },
+      channel: { id: name ?? `${group ?? ""}.${label}`, name: label, group, axis: use?.axis ?? null, parts, keys, from: statement.from, to: statement.to },
       at,
       get items() {
         return call.items ?? [];
       },
       list,
       ease,
+      end,
     };
   }
 
@@ -241,24 +251,27 @@ class Reader {
       fresh.set(text, known);
       const by = at.from - known.from;
       const shift = <T extends Range>(range: T): T => ({ ...range, from: range.from + by, to: range.to + by });
-      const { items, list, ease, keys } = known;
+      const { items, list, ease, end, keys } = known;
       let moved: Item[] | null = null;
       return {
         from: at.from,
         keys,
         list: list && shift(list),
         ease: ease && shift(ease),
+        end: shift(end),
         // Nobody asks for the places of a call that stays as it is.
         get items() {
-          return (moved ??= by ? items!.map((item) => ({ ...shift(item), time: item.time && shift(item.time), value: shift(item.value), numbers: item.numbers.map(shift) })) : items);
+          return (moved ??= by ? items!.map((item) => ({ ...shift(item), time: item.time && shift(item.time), value: shift(item.value), numbers: item.numbers.map(shift), ease: item.ease && shift(item.ease) })) : items);
         },
       };
     }
     const args = this.#argumentsOf(at);
     const { items, list } = this.#items(args);
     const ease = args.find((argument) => argument.name === "ease") ?? (list ? undefined : args.filter((argument) => argument.name === null)[3]) ?? null;
-    const keys = items?.map(({ second, held, value, numbers }): Key => ({ second, frame: frameOf(second), held, value: this.#sums.of(value), fixed: numbers.map(({ held }) => held) })) ?? null;
-    const read = { from: at.from, items, list, ease, keys };
+    const ofAll = ease ? wordOf(ease.text) : "linear";
+    const keys = items?.map(({ second, held, value, numbers, ease: own }): Key => ({ second, frame: frameOf(second), held, value: this.#sums.of(value), fixed: numbers.map(({ held }) => held), ease: own ? wordOf(this.#script.slice(own.from, own.to)) : ofAll })) ?? null;
+    const last = args.at(-1)?.to ?? at.to - 1;
+    const read = { from: at.from, items, list, ease, end: { from: last, to: last }, keys };
     // With a name in it, the same words can be another motion after a change of another line.
     const words = this.#bare.slice(at.from, at.to).replace(/\banimate\b|[A-Za-z_]\w*\s*=(?!=)/g, "");
     if (keys && !/[A-Za-z_]/.test(words)) fresh.set(text, read);
@@ -317,8 +330,8 @@ class Reader {
     const isNumber = NUMBER.test(seconds.text);
     return {
       items: [
-        { from: from.from, to: from.to, second: 0, held: null, time: null, value: from, numbers: this.#numbersOf(from) },
-        { from: to.from, to: to.to, second, held: isNumber ? null : seconds.text, time: isNumber ? seconds : null, value: to, numbers: this.#numbersOf(to) },
+        { from: from.from, to: from.to, second: 0, held: null, time: null, value: from, numbers: this.#numbersOf(from), ease: null },
+        { from: to.from, to: to.to, second, held: isNumber ? null : seconds.text, time: isNumber ? seconds : null, value: to, numbers: this.#numbersOf(to), ease: null },
       ],
       list: null,
     };
@@ -332,11 +345,11 @@ class Reader {
     const items: Item[] = [];
     for (const range of pieces(this.#bare, list.from, list.to)) {
       const pair = this.#bare[range.from] === "(" && close(this.#bare, range.from) === range.to - 1 ? pieces(this.#bare, range.from + 1, range.to - 1) : null;
-      const second = pair?.length === 2 ? this.#sums.of(pair[0]) : null;
+      const second = pair?.length === 2 || pair?.length === 3 ? this.#sums.of(pair[0]) : null;
       if (typeof second !== "number" || (items.length && second <= items.at(-1)!.second)) return none;
       const text = this.#script.slice(pair![0].from, pair![0].to);
       const isNumber = NUMBER.test(text);
-      items.push({ ...range, second, held: isNumber ? null : text, time: isNumber ? pair![0] : null, value: pair![1], numbers: this.#numbersOf(pair![1]) });
+      items.push({ ...range, second, held: isNumber ? null : text, time: isNumber ? pair![0] : null, value: pair![1], numbers: this.#numbersOf(pair![1]), ease: pair![2] ?? null });
     }
     return items.length > 1 ? { items, list } : none;
   }
@@ -386,6 +399,8 @@ function pieces(text: string, from: number, to: number): Range[] {
   if (start >= 0) found.push({ from: start, to: end });
   return found;
 }
+
+const wordOf = (text: string): string => text.replace(/["']/g, "");
 
 /** What a simple calculation gives. Anything more is for the engine. */
 class Sums {
@@ -451,7 +466,7 @@ export function frameOf(second: number): number {
 export const tick = (second: number): number => Math.round(second * 10_000);
 
 /** The value at a second, as the engine has it. `null` when only the engine knows. */
-export function valueAt({ keys, ease }: Pick<Channel, "keys" | "ease">, second: number): KeyValue | null {
+export function valueAt({ keys }: Pick<Channel, "keys">, second: number): KeyValue | null {
   if (!keys) return null;
   let [low, high] = [0, keys.length];
   while (low < high) {
@@ -461,7 +476,7 @@ export function valueAt({ keys, ease }: Pick<Channel, "keys" | "ease">, second: 
   }
   const [before, after] = [keys[Math.max(low - 1, 0)], keys[Math.max(low - 1, 0) + 1]];
   if (!after || low === 0) return before.value;
-  const part = eased(ease, (second - before.second) / (after.second - before.second));
+  const part = eased(before.ease, (second - before.second) / (after.second - before.second));
   const [a, b] = [before.value, after.value];
   if (part <= 0 || a === null || b === null) return part <= 0 ? a : null;
   if (typeof a === "number" && typeof b === "number") return a + (b - a) * part;
@@ -488,10 +503,14 @@ interface Next {
   time?: string;
   /** The words of a new value. */
   value?: string;
+  /** The words of a new way to the next key. `null` for the one of the call. */
+  ease?: string | null;
 }
 interface Edit {
   read: Read;
   next: Next[];
+  /** The words of a new way for every key without its own. */
+  ease?: string;
 }
 
 /** Short, and close enough for the engine to see the key on its frame. */
@@ -569,7 +588,9 @@ export function insertKeys(script: string, ids: readonly string[], second: numbe
     if (next.some(({ isPicked }) => isPicked)) return [{ read: one, next }];
     const value = valueAt(one.channel, at);
     if (value === null) return [];
-    return [{ read: one, next: [...next, { item: null, second: at, isPicked: true, time: writeSecond(at), value: writeValue(value) }].sort((a, b) => a.second - b.second) }];
+    // Between two keys it goes on in the way that was there.
+    const way = one.items.findLast((item) => item.second < at)?.ease;
+    return [{ read: one, next: [...next, { item: null, second: at, isPicked: true, time: writeSecond(at), value: writeValue(value), ease: way && script.slice(way.from, way.to) }].sort((a, b) => a.second - b.second) }];
   });
   return edits.length ? { ...apply(script, edits), by: 0, up: 0, held: [] } : null;
 }
@@ -580,6 +601,23 @@ export function removeKeys(script: string, picked: readonly Picked[], second: nu
   if (!chosen) return null;
   const edits = chosen.map(({ read, at }) => ({ read, next: read.items.flatMap(({ second }, item): Next[] => (at.has(item) ? [] : [{ item, second, isPicked: false }])) }));
   return { ...apply(script, edits, second), by: 0, up: 0, held: [] };
+}
+
+/** These keys go to the next one in another way. */
+export function easeKeys(script: string, picked: readonly Picked[], ease: Ease): Changed | null {
+  const chosen = choose(script, picked);
+  if (!chosen) return null;
+  const words = `"${ease}"`;
+  const edits = chosen.map(({ read, at }): Edit => {
+    const { items } = read;
+    const next = items.map(({ second }, item): Next => ({ item, second, isPicked: at.has(item) }));
+    // Nothing comes after the last key.
+    const goes = next.slice(0, -1);
+    if (goes.every(({ isPicked }) => isPicked)) return { read, next: next.map((one, i) => (items[i].ease ? { ...one, ease: null } : one)), ease: words };
+    const ofAll = read.ease ? wordOf(script.slice(read.ease.from, read.ease.to)) : "linear";
+    return { read, next: next.map((one, i) => (one.isPicked && i < goes.length ? { ...one, ease: ease === ofAll ? null : words } : one)) };
+  });
+  return { ...apply(script, edits), by: 0, up: 0, held: [] };
 }
 
 interface Chosen {
@@ -622,7 +660,11 @@ function apply(script: string, edits: readonly Edit[], second = 0): Pick<Changed
 type Piece = Range & { insert: string };
 
 /** The new words of a key that keeps its place in the list. */
-const changesOf = ({ time, value }: Next, item: Item): Piece[] => [...(time && item.time ? [{ ...item.time, insert: time }] : []), ...(value ? [{ ...item.value, insert: value }] : [])];
+const changesOf = ({ time, value, ease }: Next, item: Item): Piece[] => [
+  ...(time && item.time ? [{ ...item.time, insert: time }] : []),
+  ...(value ? [{ ...item.value, insert: value }] : []),
+  ...(ease === undefined || (ease === null && !item.ease) ? [] : [{ from: item.value.to, to: item.ease?.to ?? item.value.to, insert: ease === null ? "" : `, ${ease}` }]),
+];
 
 /** A piece of the text with these changes, which are in order. */
 function spliced(script: string, { from, to }: Range, changes: readonly Piece[]): string {
@@ -635,16 +677,17 @@ function spliced(script: string, { from, to }: Range, changes: readonly Piece[])
 }
 
 /** The smallest changes that give a call these keys. */
-function rewrite(script: string, { read, next }: Edit, second: number): Piece[] {
-  const { at, items, list, ease } = read;
+function rewrite(script: string, { read, next, ease: ofAll }: Edit, second: number): Piece[] {
+  const { at, items, list, ease, end } = read;
   const words = ({ from, to }: Range) => script.slice(from, to);
   if (next.length < 2) {
     const now = valueAt(read.channel, second);
     const value = next.length ? words(items[next[0].item!].value) : now === null ? words(items[0].value) : writeValue(now);
     return [{ ...at, insert: isWhole(value) ? value : `(${value})` }];
   }
+  if (ofAll) return [...next.flatMap((one, i) => changesOf(one, items[i])), ease ? { ...ease, insert: ofAll } : { ...end, insert: `, ease=${ofAll}` }].sort((a, b) => a.from - b.from);
   const timeOf = (one: Next) => one.time ?? (items[one.item!].time ? words(items[one.item!].time!) : (items[one.item!].held ?? "0"));
-  const pairOf = (one: Next) => `(${timeOf(one)}, ${one.value ?? words(items[one.item!].value)})`;
+  const pairOf = (one: Next) => `(${timeOf(one)}, ${one.value ?? words(items[one.item!].value)}${one.ease ? `, ${one.ease}` : ""})`;
   if (!list) {
     const [start, end] = next;
     const isShort = next.length === 2 && start.item === 0 && !start.time && end.item === 1;

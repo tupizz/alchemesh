@@ -33,12 +33,13 @@ So a machine needs one `animate`, and the formulas that already place its parts 
 | The same speed from start to end | `animate(0, 360, seconds=6)` |
 | A slow start, a slow end, or both | `ease="in"`, `ease="out"` or `ease="in_out"` |
 | A value that stays, and then changes at once (after 0.4.8) | `animate(keys=[(0, 5), (1, 8), (3, 5)], ease="hold")` |
+| One key that goes to the next in another way (after 0.4.8) | `animate(keys=[(0, 5), (1, 8, "hold"), (3, 5)], ease="in")` |
 | Several values, each at its second | `animate(keys=[(0, 5), (1, 8), (3, 5)])` |
 | A point that moves | `animate(keys=[(0, (0, 0, 1)), (2, (3, 0, 1))])` |
 | Time itself, for your own formula | `t = animate(0, 1, seconds=6)` |
 
 Before its first key a value waits at the first one, and after its last key it waits at the last one.
-`ease` applies between each key and the next.
+`ease` applies between each key and the next, unless the first of the two has its own.
 
 A point can be the target of a joint, so a hand follows it: `reach("elbow", goal, ...)`.
 The foot or the hand at the end has [a direction of its own](#keep-a-foot-flat).

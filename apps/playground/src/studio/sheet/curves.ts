@@ -188,7 +188,7 @@ export class Curves implements Drawing, Values {
   }
 
   /** The way of the engine from key to key. Each `ease` is one curve of the canvas exactly, so no point of it is missing. */
-  #paintCurve(brush: CanvasRenderingContext2D, { channel: { ease }, keys, only }: Curve): void {
+  #paintCurve(brush: CanvasRenderingContext2D, { keys, only }: Curve): void {
     const { width } = this.#sight.size;
     const place = ({ frame, value }: Key): Point | null => {
       const number = numbers(value)[only ?? 0];
@@ -205,6 +205,7 @@ export class Curves implements Drawing, Values {
       const at = place(keys[i]);
       if (at && before) {
         const [[x, y], [toX, toY]] = [before, at];
+        const { ease } = keys[i - 1];
         if (ease === "in") brush.quadraticCurveTo((x + toX) / 2, y, toX, toY);
         else if (ease === "out") brush.quadraticCurveTo((x + toX) / 2, toY, toX, toY);
         else if (ease === "in_out") brush.bezierCurveTo(x + (toX - x) / 3, y, toX - (toX - x) / 3, toY, toX, toY);

@@ -155,7 +155,59 @@ test("the other editor with a key in the hand leaves it where it was", async ({ 
   await graph.sheet.expectKeys(KEYS);
   await expect(graph.sheet.words).not.toHaveText(/lower/);
   // The choice is the same in both.
-  await expect(graph.sheet.region.getByRole("option", { selected: true })).toHaveCount(1);
+  await expect(graph.sheet.region.getByRole("listbox").getByRole("option", { selected: true })).toHaveCount(1);
+});
+
+test("a chosen key goes to the next one in another way, and only its word is new", async ({ playground, page }) => {
+  await playground.replaceScript(scene("[(0, 1), (2, 9), (4, 1)]"));
+  const graph = await Graph.open(playground, page);
+  const way = graph.sheet.region.getByRole("combobox", { name: "Interpolation" });
+  await expect(way).toBeDisabled();
+  await graph.take(60, 9);
+  await page.mouse.up();
+  await expect(way).toHaveValue("linear");
+  const front = await Front.see(playground, page, ["crate", "floor"]);
+  await way.selectOption("Constant");
+  await graph.sheet.expectKeys('[(0, 1), (2, 9, "hold"), (4, 1)]');
+  // It stays at 9 until the next key, and what comes before goes on as it was.
+  await expect.poll(() => graph.passes(90, 9, isX)).toBe(true);
+  expect(await graph.passes(90, 5, isX)).toBe(false);
+  expect(await graph.passes(30, 5, isX)).toBe(true);
+  await graph.sheet.frame.fill("105");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => front.is(at(9), isCrate)).toBe(true);
+  await way.selectOption("Linear");
+  await graph.sheet.expectKeys("[(0, 1), (2, 9), (4, 1)]");
+  await page.keyboard.press("ControlOrMeta+z");
+  await graph.sheet.expectKeys('[(0, 1), (2, 9, "hold"), (4, 1)]');
+});
+
+test("the keyboard alone gives a key another way, and stays on the key", async ({ playground, page }) => {
+  await playground.replaceScript(scene());
+  const { sheet } = await Graph.open(playground, page);
+  await sheet.row("X Location").focus();
+  await page.keyboard.press("ArrowRight");
+  const key = sheet.region.getByRole("option", { name: "Frame 0, 1.00" });
+  await expect(key).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("t");
+  const way = sheet.region.getByRole("combobox", { name: "Interpolation" });
+  await expect(way).toBeFocused();
+  await way.selectOption("Constant");
+  await sheet.expectKeys('[(0, 1, "hold"), (2, 9), (4, 9)]');
+  await expect(key).toBeFocused();
+});
+
+test("keys with other ways say so, and one choice for all of them is one word", async ({ playground, page }) => {
+  await playground.replaceScript(scene('[(0, 1, "in"), (2, 9), (4, 1)]'));
+  const graph = await Graph.open(playground, page);
+  await graph.point(100, 9);
+  await page.keyboard.press("a");
+  const way = graph.sheet.region.getByRole("combobox", { name: "Interpolation" });
+  await expect(way.locator("option:checked")).toHaveText("Mixed");
+  await way.selectOption("Bezier");
+  await expect(playground.script).toContainText('go = animate(keys=[(0, 1), (2, 9), (4, 1)], ease="in_out")  # to the right');
+  await expect(way).toHaveValue("in_out");
 });
 
 test.describe("on a phone", () => {

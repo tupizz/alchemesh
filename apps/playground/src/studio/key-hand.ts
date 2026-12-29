@@ -1,5 +1,5 @@
 /** The hand that moves the keys of the script, and what it has chosen. The sheet draws it and brings the gestures. */
-import { type Changed, type Channel, channels, frameOf, FRAMES, insertKeys, type Lift, moveKeys, type Picked, removeKeys, tick } from "../language/keys.ts";
+import { type Changed, type Channel, channels, type Ease, easeKeys, frameOf, FRAMES, insertKeys, type Lift, moveKeys, type Picked, removeKeys, tick } from "../language/keys.ts";
 
 /** What the hand needs from the page. */
 export interface Desk {
@@ -223,6 +223,20 @@ export class KeyHand {
     if (!changed) return this.#desk.refuse("The script calculates these values");
     if (changed.script === settled) this.choose(chosenOf(changed));
     else void this.#write(changed);
+  }
+
+  /** Every way that the chosen keys go to the next one. The last key of a channel has none. */
+  get eases(): ReadonlySet<string> {
+    const { channels, chosen } = this.#state;
+    return new Set(channels.flatMap(({ id, keys }) => (chosen.has(id) && keys ? keys.slice(0, -1).flatMap(({ second, ease }) => (chosen.get(id)!.has(tick(second)) ? [ease] : [])) : [])));
+  }
+
+  /** The chosen keys go to the next one in another way. */
+  ease(ease: Ease): void {
+    if (this.#state.by !== null || !this.eases.size || !this.#canChange()) return;
+    const { settled } = this.#desk;
+    const changed = easeKeys(settled, this.#picked, ease);
+    if (changed && changed.script !== settled) void this.#write(changed);
   }
 
   remove(): void {
