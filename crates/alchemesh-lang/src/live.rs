@@ -715,6 +715,7 @@ impl Evaluator<'_> {
         for (set, copies) in &kept.sets {
             self.scene.put_copies(set, Arc::clone(copies));
             self.placed_sets.insert(set.clone());
+            self.new_sets.push(set.clone());
         }
         if let Some(memory) = self.memory.as_deref_mut().filter(|memory| memory.reading.is_none()) {
             memory.makers.sets.extend(kept.sets.iter().map(|(set, _)| (set.clone(), start)));
@@ -764,7 +765,7 @@ impl Evaluator<'_> {
             traces.revisions -= kept_sets.len() as u64;
         }
         let Some(memory) = self.memory.as_deref_mut() else { return Ok((outcome, None)) };
-        let sets = self.new_sets.drain(..).map(|set| (set, statement.span.start));
+        let sets = self.new_sets.iter().map(|set| (set.clone(), statement.span.start));
         // A set of an included script comes from no statement of this one.
         memory.makers.sets.extend(sets.filter(|_| outer.is_none()));
         let Some(reading) = std::mem::replace(&mut memory.reading, outer) else { return Ok((outcome, None)) };
