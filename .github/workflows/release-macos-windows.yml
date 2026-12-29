@@ -84,18 +84,31 @@ jobs:
         shell: bash
         run: |
           # The programs read the body of `person(...)` from the folder beside them.
-          cp -R assets/person "$OUT/"
-          tar -czf "${{ matrix.asset }}.tar.gz" -C "$OUT" alchemesh alchemesh-mcp person
-          tar -czf "${{ matrix.server_asset }}.tar.gz" -C "$OUT" alchemesh-server person
+          cp -R assets/person LICENSE NOTICE "$OUT/"
+          tar -czf "${{ matrix.asset }}.tar.gz" -C "$OUT" alchemesh alchemesh-mcp person LICENSE NOTICE
+          tar -czf "${{ matrix.server_asset }}.tar.gz" -C "$OUT" alchemesh-server person LICENSE NOTICE
           shasum -a 256 *.tar.gz | tee "${{ matrix.asset }}.sha256"
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Compress-Archive -Path "$env:OUT/alchemesh.exe","$env:OUT/alchemesh-mcp.exe","assets/person" -DestinationPath "${{ matrix.asset }}.zip"
-          Compress-Archive -Path "$env:OUT/alchemesh-server.exe","assets/person" -DestinationPath "${{ matrix.server_asset }}.zip"
+          Compress-Archive -Path "$env:OUT/alchemesh.exe","$env:OUT/alchemesh-mcp.exe","assets/person","LICENSE","NOTICE" -DestinationPath "${{ matrix.asset }}.zip"
+          Compress-Archive -Path "$env:OUT/alchemesh-server.exe","assets/person","LICENSE","NOTICE" -DestinationPath "${{ matrix.server_asset }}.zip"
           Get-FileHash *.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Tee-Object "${{ matrix.asset }}.sha256"
+
+      - name: Open the package as someone who downloads it
+        shell: bash
+        run: |
+          mkdir package
+          case "$RUNNER_OS" in
+            Windows) unzip -q "${{ matrix.asset }}.zip" -d package; ext=".exe" ;;
+            *) tar -xzf "${{ matrix.asset }}.tar.gz" -C package; ext="" ;;
+          esac
+          test -s package/LICENSE
+          printf 'ana = person("wave")\n' > person.alchemesh
+          "package/alchemesh$ext" eval --out person.glb person.alchemesh
+          test -s person.glb
 
       - uses: actions/upload-artifact@v4
         with:
