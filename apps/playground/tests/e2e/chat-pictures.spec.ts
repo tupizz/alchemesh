@@ -315,7 +315,7 @@ test("a stop in the middle keeps the picture for the next message, and after a r
   expect(words(claude, 0)).toContain("no longer have one of the pictures");
 });
 
-test("another company gets the picture only when the person sends the earlier messages along", async ({ playground, page, claude }) => {
+test("another account gets the picture with the earlier messages, as the box says, and nothing of them without the tick", async ({ playground, page, claude }) => {
   claude.willAnswer(say("A stool."), say("Yes."), say("Sure."));
   await add(page, png());
   await playground.ask("Like this one");
@@ -324,7 +324,9 @@ test("another company gets the picture only when the person sends the earlier me
   const change = async (takesAlong: boolean) => {
     await page.getByRole("button", { name: "Connection", exact: true }).click();
     await playground.connect.getByRole("button", { name: "Anthropic API key" }).click();
-    if (takesAlong) await playground.connect.getByRole("checkbox", { name: /^Also send the earlier messages/ }).check();
+    const box = playground.connect.getByRole("checkbox", { name: "Also send the earlier messages and your picture to Anthropic" });
+    await expect(box).toBeChecked();
+    if (!takesAlong) await box.uncheck();
     await playground.connect.getByLabel("Anthropic API key", { exact: true }).fill(`sk-ant-${takesAlong}`);
     await page.getByRole("button", { name: "Use key" }).click();
   };
