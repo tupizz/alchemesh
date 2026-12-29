@@ -223,7 +223,7 @@ Written before the code. Each line names the test that covers it.
 | Another company gets the pictures of the messages before it | They go with the earlier messages, only when the person ticks that | `e2e/chat-pictures` |
 | The page forgets the pictures on a reload, and the model answers as if it saw them | The page and the model both read that they are gone | `unit/conversation`, `e2e/chat-pictures` |
 | An answer changes the scene and then fails, and the picture of the scene takes the place of “Try again” or of the ways to connect | The picture stands above the words about what went wrong | `e2e/chat-pictures` |
-| The picture of the scene cannot be made, and the page stays busy | The answer ends as it would without it | `e2e/chat-pictures` |
+| The picture of the scene cannot be made, or is black because the graphics card went away in the middle of it, and the page stays busy or shows it | The answer ends as it would without it | `e2e/chat-pictures` |
 | The picture of the scene arrives below the end of the conversation, and nobody sees it | The conversation follows it, unless the person scrolled up | `e2e/chat-pictures` |
 | The file shows a problem, and nobody can repeat it without paying | The command writes the answers, and playing them ends in the same script with the same failures | `unit/record` |
 | Another tab changes the kept key while this one reads or writes it, or a page of an earlier version does, and the key passes for the account before it | The key and its account are one value. A key alone is a new account | `unit/connection`, `e2e/conversation` |
