@@ -326,6 +326,9 @@ Written before the code. Each line names the test that covers it.
 | A conversation starts again, and a picture of one part passes for the whole scene | The picture keeps the question and the words that came with it | `unit/conversation` |
 | Without a graphics card each look stops the page for seconds | The room is baked once and the scene is kept between looks. After a slow one the engine draws the next ones. The picture for the list of projects does not count, and waits for no slow card | `e2e/look` |
 | Each look at glass leaves memory taken on the graphics card | The second round of looks makes nothing that stays | `e2e/look` |
+| Feet, screws or a wire that a person sees in the picture are called too thin, and the model gets one without them | They are in it, alone when others hide them | `e2e/look` |
+| A sheet of paper that nothing hides, or an open sheet from behind, gives an empty picture and words that blame other parts | It is shown from the side where it is largest, or in the whole scene, and the answer says so. Of four views it names only the ones without it | `e2e/look` |
+| The engine draws one of many copies, and the model thinks that the others are missing | It reads how many there are | `e2e/look` |
 | The page is in the background or cannot draw, and the model waits for a picture or gets a black one | It gets one without a frame of the browser, or the preview of the engine with words that say so | `e2e/look` |
 | One picture takes most of what the free trial allows for a conversation | It gives up detail, then size, until it is light | `e2e/look` |
 | The page keeps the machine busy while nobody does anything | It draws nothing while nothing changes | `e2e/light` |
