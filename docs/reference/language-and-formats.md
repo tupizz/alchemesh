@@ -333,8 +333,11 @@ All parts of a scene together have at most 8,000,000, where a part that `inst()`
 A script that asks for more stops with an error that names the limit, and the scene of before stays.
 `subsurf` divides at most 4 times in a call. Repeat it for more: `| subsurf(4) | subsurf(4) | subsurf(1)` divides 9 times.
 In an MCP session, the scene, its checkpoints and the steps that `undo` can take back have at most 13,000,000 together.
-The oldest steps make room for a new part, and the answer of `undo` says so. A checkpoint is never forgotten: the scene that has no room beside it is refused.
+The oldest steps make room for a new part, and the answer of `undo` says so. The last change of a scene with more than 6,500,000 faces can then not be undone, because both scenes do not fit.
+A checkpoint is never forgotten: the scene that has no room beside it is refused.
 With these limits full, the web module takes up to 3.3 GB of the 4 GB that it can have.
+That module is also in the npm programs and in the online editor. It writes a scene of more than 4,000,000 faces only as a GLB, because the other formats need more memory for each face.
+Strict mode looks for faces that cross in a part of any size. Above 200,000 faces it compares up to 64 pairs for each triangle, and refuses a part that needs more.
 `ALCHEMESH_MAX_FACES` and `--max-faces` change the limit on your computer.
 `alchemesh-server` and `https://mcp.alchemesh.dev` stop at 200,000.
 In the online editor a click chooses a side of a part of up to 400,000 triangles, and all of a larger one.
