@@ -38,11 +38,16 @@ async function save(page: Page, name: string): Promise<Picture> {
   return Picture.read(await readFile(await download.path()));
 }
 
-test("a ball turns what is behind it around, on the screen and in every saved picture", async ({ playground, page }) => {
+test("a ball turns what is behind it around", async ({ playground, page }) => {
   await show(playground, page, `${BALL} | ${glass()}`);
   expect(sides(await Picture.take(page))).toBe("blue red");
-  for (const name of ["Download a picture", "Download a picture without background"]) expect(sides(await save(page, name)), name).toBe("blue red");
 });
+
+for (const name of ["Download a picture", "Download a picture without background"])
+  test(`a ball turns what is behind it around: ${name}`, async ({ playground, page }) => {
+    await show(playground, page, `${BALL} | ${glass()}`);
+    expect(sides(await save(page, name))).toBe("blue red");
+  });
 
 for (const [what, thing] of [
   ["a pane", `box(90, 4, 90) | ${glass()}`],
