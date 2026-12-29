@@ -2437,6 +2437,24 @@ struct Rect {
     h: f64,
 }
 
+impl Rect {
+    fn is_inside(&self, other: &Rect) -> bool {
+        self.x >= other.x - 1e-9
+            && self.y >= other.y - 1e-9
+            && self.x + self.w <= other.x + other.w + 1e-9
+            && self.y + self.h <= other.y + other.h + 1e-9
+    }
+}
+
+/// What an island leaves of a free space that it cuts.
+struct Piece {
+    /// Its place in the list of the spaces
+    at: usize,
+    rect: Rect,
+    /// Whether rounding made it reach further than the space that it came from
+    has_grown: bool,
+}
+
 #[derive(Clone, Copy)]
 enum PackHeuristic {
     Bssf, // Best Short Side Fit
@@ -2461,6 +2479,12 @@ fn try_pack_single(
     } else {
         Vec::new()
     };
+
+    let mut next_free: Vec<Rect> = Vec::new();
+    let mut pieces: Vec<Piece> = Vec::new();
+    // The whole spaces that touch the island, with room for what rounding does to a large sheet.
+    let mut beside: Vec<Rect> = Vec::new();
+    let near = (bin * 1e-12).max(1e-6);
 
     for &idx in order {
         let rw = sizes[idx].0 + pad;
@@ -2509,45 +2533,58 @@ fn try_pack_single(
             used.push(Rect { x: px, y: py, w: pw, h: ph });
         }
 
-        let mut next_free: Vec<Rect> = Vec::with_capacity(free.len() + 4);
+        next_free.clear();
+        pieces.clear();
+        beside.clear();
+        let (right, top) = (px + pw, py + ph);
         for fr in &free {
-            if px >= fr.x + fr.w - 1e-9 || px + pw <= fr.x + 1e-9 || py >= fr.y + fr.h - 1e-9 || py + ph <= fr.y + 1e-9 {
+            let (fr_right, fr_top) = (fr.x + fr.w, fr.y + fr.h);
+            if px >= fr_right - 1e-9 || right <= fr.x + 1e-9 || py >= fr_top - 1e-9 || top <= fr.y + 1e-9 {
+                if px < fr_right + near && right > fr.x - near && py < fr_top + near && top > fr.y - near {
+                    beside.push(*fr);
+                }
                 next_free.push(*fr);
                 continue;
             }
+            let first = next_free.len();
             if px > fr.x + 1e-9 {
                 next_free.push(Rect { x: fr.x, y: fr.y, w: px - fr.x, h: fr.h });
             }
-            if px + pw < fr.x + fr.w - 1e-9 {
-                next_free.push(Rect { x: px + pw, y: fr.y, w: (fr.x + fr.w) - (px + pw), h: fr.h });
+            if right < fr_right - 1e-9 {
+                next_free.push(Rect { x: right, y: fr.y, w: fr_right - right, h: fr.h });
             }
             if py > fr.y + 1e-9 {
                 next_free.push(Rect { x: fr.x, y: fr.y, w: fr.w, h: py - fr.y });
             }
-            if py + ph < fr.y + fr.h - 1e-9 {
-                next_free.push(Rect { x: fr.x, y: py + ph, w: fr.w, h: (fr.y + fr.h) - (py + ph) });
+            if top < fr_top - 1e-9 {
+                next_free.push(Rect { x: fr.x, y: top, w: fr.w, h: fr_top - top });
+            }
+            for (at, piece) in next_free.iter().enumerate().skip(first) {
+                let has_grown = piece.x + piece.w > fr_right || piece.y + piece.h > fr_top;
+                pieces.push(Piece { at, rect: *piece, has_grown });
             }
         }
-        let mut pruned: Vec<Rect> = Vec::with_capacity(next_free.len());
-        for i in 0..next_free.len() {
-            let a = next_free[i];
-            if a.w < 1e-6 || a.h < 1e-6 { continue; }
-            let mut contained = false;
-            for (j, &b) in next_free.iter().enumerate() {
-                if i == j { continue; }
-                if a.x >= b.x - 1e-9 && a.y >= b.y - 1e-9
-                    && a.x + a.w <= b.x + b.w + 1e-9
-                    && a.y + a.h <= b.y + b.h + 1e-9
-                {
-                    contained = true;
-                    break;
-                }
-            }
-            if !contained {
-                pruned.push(a);
+
+        // A space that is inside another one goes, and comparing them all is what takes long. Few can be:
+        // - A piece ends at the island, so what it is inside of is another piece, or a whole space beside the island.
+        // - A whole space was not inside the space that a piece came from, so it is not inside the piece. Only
+        //   rounding can make a piece reach further than that space.
+        let is_lost = |piece: &Piece| {
+            let Piece { at, rect, .. } = piece;
+            rect.w < 1e-6 || rect.h < 1e-6 || beside.iter().any(|other| rect.is_inside(other)) || pieces.iter().any(|other| other.at != *at && rect.is_inside(&other.rect))
+        };
+        let grown: Vec<Rect> = pieces.iter().filter(|piece| piece.has_grown).map(|piece| piece.rect).collect();
+        let mut rest = pieces.iter().peekable();
+        free.clear();
+        for (at, space) in next_free.iter().enumerate() {
+            let is_gone = match rest.next_if(|piece| piece.at == at) {
+                Some(piece) => is_lost(piece),
+                None => grown.iter().any(|other| space.is_inside(other)),
+            };
+            if !is_gone {
+                free.push(*space);
             }
         }
-        free = pruned;
     }
     Some(placed)
 }
@@ -3674,4 +3711,162 @@ pub fn box_uv_project_ex(
         f.uvs = uvs;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod packing {
+    use super::{PackHeuristic, Rect, try_pack_single};
+
+    /// The packer as it was when it compared every free space with every other one.
+    fn compared_all(
+        sizes: &[(f64, f64)],
+        order: &[usize],
+        heur: PackHeuristic,
+        bin: f64,
+        pad: f64,
+    ) -> Option<Vec<(f64, f64, bool)>> {
+        let mut free = vec![Rect { x: 0.0, y: 0.0, w: bin, h: bin }];
+        let mut placed = vec![(0.0, 0.0, false); sizes.len()];
+        let mut used: Vec<Rect> = if matches!(heur, PackHeuristic::Cp) {
+            Vec::with_capacity(sizes.len())
+        } else {
+            Vec::new()
+        };
+
+        for &idx in order {
+            let rw = sizes[idx].0 + pad;
+            let rh = sizes[idx].1 + pad;
+            let mut best_p1 = f64::INFINITY;
+            let mut best_p2 = f64::INFINITY;
+            let mut best_pos: Option<(f64, f64, f64, f64, bool)> = None;
+
+            for fr in &free {
+                for &(cand_w, cand_h, rot) in &[(rw, rh, false), (rh, rw, true)] {
+                    if cand_w <= fr.w + 1e-9 && cand_h <= fr.h + 1e-9 {
+                        let (p1, p2) = match heur {
+                            PackHeuristic::Bssf => ((fr.w - cand_w).min(fr.h - cand_h), (fr.w - cand_w).max(fr.h - cand_h)),
+                            PackHeuristic::Blsf => ((fr.w - cand_w).max(fr.h - cand_h), (fr.w - cand_w).min(fr.h - cand_h)),
+                            PackHeuristic::Baf  => (fr.w * fr.h - cand_w * cand_h, (fr.w - cand_w).min(fr.h - cand_h)),
+                            PackHeuristic::Bl   => (fr.y + cand_h, fr.x),
+                            PackHeuristic::Cp   => {
+                                let mut contact = 0.0f64;
+                                if fr.x < 1e-6 || (fr.x + cand_w - bin).abs() < 1e-6 { contact += cand_h; }
+                                if fr.y < 1e-6 || (fr.y + cand_h - bin).abs() < 1e-6 { contact += cand_w; }
+                                for u in &used {
+                                    if (u.x - (fr.x + cand_w)).abs() < 1e-5 || (u.x + u.w - fr.x).abs() < 1e-5 {
+                                        let ov = (u.y + u.h).min(fr.y + cand_h) - u.y.max(fr.y);
+                                        if ov > 0.0 { contact += ov; }
+                                    }
+                                    if (u.y - (fr.y + cand_h)).abs() < 1e-5 || (u.y + u.h - fr.y).abs() < 1e-5 {
+                                        let ov = (u.x + u.w).min(fr.x + cand_w) - u.x.max(fr.x);
+                                        if ov > 0.0 { contact += ov; }
+                                    }
+                                }
+                                (-contact, (fr.w - cand_w).min(fr.h - cand_h))
+                            }
+                        };
+                        if p1 < best_p1 - 1e-9 || ((p1 - best_p1).abs() <= 1e-9 && p2 < best_p2) {
+                            best_p1 = p1;
+                            best_p2 = p2;
+                            best_pos = Some((fr.x, fr.y, cand_w, cand_h, rot));
+                        }
+                    }
+                }
+            }
+
+            let (px, py, pw, ph, rot) = best_pos?;
+            placed[idx] = (px + pad * 0.5, py + pad * 0.5, rot);
+            if matches!(heur, PackHeuristic::Cp) {
+                used.push(Rect { x: px, y: py, w: pw, h: ph });
+            }
+
+            let mut next_free: Vec<Rect> = Vec::with_capacity(free.len() + 4);
+            for fr in &free {
+                if px >= fr.x + fr.w - 1e-9 || px + pw <= fr.x + 1e-9 || py >= fr.y + fr.h - 1e-9 || py + ph <= fr.y + 1e-9 {
+                    next_free.push(*fr);
+                    continue;
+                }
+                if px > fr.x + 1e-9 {
+                    next_free.push(Rect { x: fr.x, y: fr.y, w: px - fr.x, h: fr.h });
+                }
+                if px + pw < fr.x + fr.w - 1e-9 {
+                    next_free.push(Rect { x: px + pw, y: fr.y, w: (fr.x + fr.w) - (px + pw), h: fr.h });
+                }
+                if py > fr.y + 1e-9 {
+                    next_free.push(Rect { x: fr.x, y: fr.y, w: fr.w, h: py - fr.y });
+                }
+                if py + ph < fr.y + fr.h - 1e-9 {
+                    next_free.push(Rect { x: fr.x, y: py + ph, w: fr.w, h: (fr.y + fr.h) - (py + ph) });
+                }
+            }
+            let mut pruned: Vec<Rect> = Vec::with_capacity(next_free.len());
+            for i in 0..next_free.len() {
+                let a = next_free[i];
+                if a.w < 1e-6 || a.h < 1e-6 { continue; }
+                let mut contained = false;
+                for (j, &b) in next_free.iter().enumerate() {
+                    if i == j { continue; }
+                    if a.x >= b.x - 1e-9 && a.y >= b.y - 1e-9
+                        && a.x + a.w <= b.x + b.w + 1e-9
+                        && a.y + a.h <= b.y + b.h + 1e-9
+                    {
+                        contained = true;
+                        break;
+                    }
+                }
+                if !contained {
+                    pruned.push(a);
+                }
+            }
+            free = pruned;
+        }
+        Some(placed)
+    }
+
+    /// The next number of a fixed row of them.
+    fn next(state: &mut u64) -> f64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        (*state >> 12) as f64 / (1u64 << 52) as f64
+    }
+
+    #[test]
+    fn puts_every_island_where_comparing_all_spaces_puts_it() {
+        let heuristics = [PackHeuristic::Bssf, PackHeuristic::Blsf, PackHeuristic::Baf, PackHeuristic::Bl, PackHeuristic::Cp];
+        let (mut fits, mut misses) = (0, 0);
+        for seed in 1..=240u64 {
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let count = 1 + (next(&mut state) * if seed % 8 == 0 { 220.0 } else { 60.0 }) as usize;
+            // Alike islands, round numbers, slivers, and lengths around the smallest that counts. Rounding is
+            // coarser than the tolerances on the largest sheets.
+            let scale = [1.0, 1.0, 1e3, 1e7, 1e10][(seed / 5 % 5) as usize];
+            let sizes: Vec<(f64, f64)> = (0..count)
+                .map(|_| {
+                    let mut side = || match seed % 5 {
+                        0 => next(&mut state),
+                        1 => (1.0 + (next(&mut state) * 4.0).floor()) * 0.25,
+                        2 => next(&mut state).powi(6) + 1e-7,
+                        3 => 1e-6 * (0.5 + next(&mut state)),
+                        _ => if next(&mut state) < 0.7 { 0.5 } else { next(&mut state) },
+                    };
+                    (side() * scale, side() * scale)
+                })
+                .collect();
+            let order: Vec<usize> = (0..count).collect();
+            let area: f64 = sizes.iter().map(|(w, h)| w * h).sum();
+            for share in [0.98, 1.1, 1.4] {
+                let bin = area.sqrt() * share;
+                for pad in [0.0, bin * 0.004] {
+                    for heuristic in heuristics {
+                        let bits = |places: Option<Vec<(f64, f64, bool)>>| places.map(|all| all.into_iter().map(|(x, y, turned)| (x.to_bits(), y.to_bits(), turned)).collect::<Vec<_>>());
+                        let expected = bits(compared_all(&sizes, &order, heuristic, bin, pad));
+                        if expected.is_some() { fits += 1 } else { misses += 1 }
+                        assert_eq!(bits(try_pack_single(&sizes, &order, heuristic, bin, pad)), expected, "seed {seed}, share {share}, pad {pad}");
+                    }
+                }
+            }
+        }
+        assert!(fits > 500 && misses > 500, "{fits} fit and {misses} do not");
+    }
 }
