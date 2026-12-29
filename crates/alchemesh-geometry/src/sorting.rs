@@ -37,6 +37,15 @@ impl<T> SharedSort<T> for [T] {
     }
 }
 
+/// Same map as `collect()`, with the entries put in one by one. `collect()` sorts them first, and the
+/// compiler writes that sort again, about 4 KB, for each type of entry. Only for short maps: with 20,000
+/// entries this takes 3 ms more.
+pub fn map_of<T, M: Default + Extend<T>>(entries: impl IntoIterator<Item = T>) -> M {
+    let mut map = M::default();
+    map.extend(entries);
+    map
+}
+
 fn sort_dyn<T>(v: &mut [T], cmp: &mut dyn FnMut(&T, &T) -> Ordering) {
     if v.len() <= INSERTION_MAX {
         for i in 1..v.len() {

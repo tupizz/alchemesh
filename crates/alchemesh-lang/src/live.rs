@@ -422,7 +422,7 @@ impl Memory {
         if self.bytes <= self.budget {
             return;
         }
-        others.sort_unstable();
+        others.sort_shared();
         let mut gone = HashSet::new();
         for (_, id, bytes) in others {
             if self.bytes <= self.budget {
