@@ -148,3 +148,102 @@ test("what is chosen stays chosen when another line changes, and the arrows go f
   hand.jump(-1);
   assert.equal(at.second, 1);
 });
+
+test("a key goes up in its value, says how far, and both ways are one step", () => {
+  const { hand, at, heard } = page();
+  hand.choose(chosen(1));
+  hand.take();
+  hand.carry(0, { by: 5 });
+  assert.equal(at.text, SCRIPT.replace("(1, 70)", "(1, 75)"));
+  assert.equal(heard.at(-1), "say 5 higher");
+  hand.carry(3, { by: -2.5 });
+  assert.equal(heard.at(-1), "say 3 frames later, 2.5 lower");
+  hand.letGo(true);
+  assert.equal(at.settled, SCRIPT.replace("(1, 70)", "(1.1, 67.5)"));
+  assert.equal(heard.filter((what) => what === "write").length, 1);
+});
+
+test("a value that comes back, or is taken back, writes nothing", () => {
+  for (const isKept of [true, false]) {
+    const { hand, at, heard } = page();
+    hand.choose(chosen(1));
+    hand.take();
+    hand.carry(0, { by: 5 });
+    if (isKept) hand.carry(0, { by: 0 });
+    hand.letGo(isKept);
+    assert.equal(at.text, SCRIPT);
+    assert.ok(!heard.includes("write"));
+  }
+});
+
+test("a key with a time from a name can be taken where its value can change", () => {
+  const { hand, at, heard } = page();
+  hand.choose(chosen(2));
+  assert.equal(hand.take(), false);
+  assert.ok(hand.take(true));
+  hand.carry(4, { by: 8 });
+  assert.equal(at.text, SCRIPT.replace("(hold, 0)", "(hold, 8)"));
+  assert.equal(heard.at(-1), "say 8 higher, “hold” stays");
+});
+
+test("what others write while a value goes up stays, and the value goes on from there", () => {
+  const { hand, at } = page();
+  hand.choose(chosen(1));
+  hand.take();
+  hand.carry(0, { by: 5 });
+  at.settled = SCRIPT.replace("(1, 70)", "(1, 30)");
+  hand.hear(at.settled);
+  assert.match(at.text, /\(1, 35\)/);
+  assert.equal(hand.carried.find(({ name }) => name === "Z Rotation")!.keys![1].value, 35);
+  hand.letGo(false);
+  assert.equal(at.text, at.settled);
+  assert.equal(hand.carried.find(({ name }) => name === "Z Rotation")!.keys![1].value, 30);
+});
+
+test("a value that stays is not said to go anywhere", () => {
+  const script = SCRIPT.replace("(1, 70)", "(1, far)").replace("hold = 2", "hold = 2\nfar = 70");
+  const { hand, at, heard } = page(script);
+  hand.choose(chosen(1));
+  hand.take(true);
+  hand.carry(0, { by: 5 });
+  assert.equal(heard.at(-1), "say 0 frames, “far” stays");
+  hand.carry(3, { by: 5 });
+  assert.equal(heard.at(-1), "say 3 frames later, “far” stays");
+  hand.carry(0, { by: 5 });
+  hand.letGo(true);
+  assert.equal(at.settled, script);
+  assert.ok(!heard.includes("write"));
+});
+
+test("the chosen keys go to the next one in another way, as one step, and stay chosen", () => {
+  const { hand, at, heard } = page();
+  hand.choose(chosen(1, 2));
+  assert.deepEqual([...hand.eases], ["linear"]);
+  hand.ease("hold");
+  assert.equal(at.settled, SCRIPT.replace("(1, 70), (hold, 0)", '(1, 70, "hold"), (hold, 0, "hold")'));
+  assert.deepEqual(heard, ["write"]);
+  assert.deepEqual(chosenIn(hand), [tick(1), tick(2)]);
+  hand.choose(chosen(0, 1));
+  assert.deepEqual([...hand.eases], ["linear", "hold"]);
+});
+
+test("the last key has no way to go, and the same way again writes nothing", () => {
+  const { hand, heard } = page();
+  hand.choose(chosen(4));
+  assert.equal(hand.eases.size, 0);
+  hand.choose(chosen(1));
+  hand.ease("linear");
+  assert.deepEqual(heard, []);
+});
+
+test("nobody changes the way of a key while the script is closed, or while the hand has it", () => {
+  const { hand, at, heard } = page();
+  hand.choose(chosen(1));
+  hand.take();
+  hand.ease("hold");
+  hand.letGo(false);
+  at.why = "Wait for the answer";
+  hand.ease("hold");
+  assert.equal(at.settled, SCRIPT);
+  assert.ok(heard.includes("refuse Wait for the answer") && !heard.includes("write"));
+});

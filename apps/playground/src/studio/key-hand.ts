@@ -1,5 +1,5 @@
 /** The hand that moves the keys of the script, and what it has chosen. The sheet draws it and brings the gestures. */
-import { type Changed, type Channel, channels, frameOf, FRAMES, insertKeys, moveKeys, type Picked, removeKeys, tick } from "../language/keys.ts";
+import { type Changed, type Channel, channels, type Ease, easeKeys, frameOf, FRAMES, insertKeys, type Lift, moveKeys, type Picked, removeKeys, tick } from "../language/keys.ts";
 
 /** What the hand needs from the page. */
 export interface Desk {
@@ -31,17 +31,24 @@ export interface KeysState {
   active: string | null;
   /** How many frames the hand has the chosen keys away from their place. `null` when it is empty. */
   by: number | null;
+  /** How far their values are up. */
+  lift: Lift;
 }
 
+const LEVEL: Lift = { by: 0 };
 const NOTHING: Chosen = new Map();
 const count = (frames: number) => `${Math.abs(frames)} ${Math.abs(frames) === 1 ? "frame" : "frames"}`;
+/** Without the noise of floating point. */
+const far = (value: number) => String(Number(Math.abs(value).toPrecision(6)));
 const quoted = (held: readonly string[]) => held.map((words) => `“${words}”`).join(" and ");
 
 export class KeyHand {
   #desk: Desk;
-  #state: KeysState = { channels: [], chosen: NOTHING, active: null, by: null };
+  #state: KeysState = { channels: [], chosen: NOTHING, active: null, by: null, lift: LEVEL };
   #listeners = new Set<() => void>();
   #isOpen = false;
+  /** The script with the keys where the hand has them. */
+  #carried: Changed | null = null;
   /** The motion goes on when the hand lets go. */
   #wasPlaying = false;
   /** Hears every new second. A sheet draws it, and React does not draw that often. */
@@ -66,6 +73,16 @@ export class KeyHand {
   #set(change: Partial<KeysState>): void {
     this.#state = { ...this.#state, ...change };
     for (const listener of this.#listeners) listener();
+  }
+
+  /** The channels as the page shows them, also while the hand has some of the keys. */
+  get carried(): readonly Channel[] {
+    return this.#carried ? channels(this.#carried.script) : this.#state.channels;
+  }
+
+  /** The chosen keys, by the times that they have there. */
+  get carriedChosen(): Chosen {
+    return this.#carried ? chosenOf(this.#carried) : this.#state.chosen;
   }
 
   get second(): number {
@@ -101,7 +118,7 @@ export class KeyHand {
     }));
     this.#set({ channels: all, chosen, active: known.has(this.#state.active ?? "") ? this.#state.active : null });
     if (this.#state.by === null) return;
-    if (chosen.size) this.#carry(this.#state.by);
+    if (chosen.size) this.#carry(this.#state.by, this.#state.lift);
     else this.letGo(false);
   }
 
@@ -136,41 +153,45 @@ export class KeyHand {
     return why === null;
   }
 
-  /** Takes the chosen keys in the hand. Returns false when nothing can go with it. */
-  take(): boolean {
+  /** Takes the chosen keys in the hand. Returns false when nothing can go with it. With `canLift`, their values can go too. */
+  take(canLift = false): boolean {
     if (this.#state.by !== null || !this.#state.chosen.size || !this.#canChange()) return false;
     const { chosen, channels } = this.#state;
-    const held = channels.flatMap(({ id, keys }) => keys?.filter(({ second }) => chosen.get(id)?.has(tick(second))).map((key) => key.held) ?? []);
-    if (held.every((words) => words !== null)) {
-      this.#desk.refuse(`${quoted([...new Set(held)])} in the script sets this time`);
+    const keys = channels.flatMap(({ id, keys }) => keys?.filter(({ second }) => chosen.get(id)?.has(tick(second))) ?? []);
+    if (!keys.some(({ held, fixed }) => held === null || (canLift && fixed.includes(null)))) {
+      this.#desk.refuse(`${quoted([...new Set(keys.flatMap(({ held }) => held ?? []))])} in the script sets this time`);
       return false;
     }
     this.#wasPlaying = this.isPlaying;
     if (this.#wasPlaying) this.#desk.play(false);
-    this.#set({ by: 0 });
+    this.#set({ by: 0, lift: LEVEL });
     this.#desk.say(count(0));
     return true;
   }
 
-  /** The hand is this many frames from where it took the keys. */
-  carry(frames: number): void {
-    if (this.#state.by !== null && frames !== this.#state.by) this.#carry(frames);
+  /** The hand is this many frames from where it took the keys, and so much higher. */
+  carry(frames: number, lift = LEVEL): void {
+    const { by, lift: before } = this.#state;
+    if (by !== null && (frames !== by || lift.by !== before.by || lift.only !== before.only)) this.#carry(frames, lift);
   }
 
-  #carry(frames: number): void {
-    const changed = moveKeys(this.#desk.settled, this.#picked, frames);
+  #carry(frames: number, lift: Lift): void {
+    const changed = moveKeys(this.#desk.settled, this.#picked, frames, lift);
     if (!changed) return this.letGo(false);
-    const { by, held } = changed;
-    if (by !== this.#state.by) this.#set({ by });
-    this.#desk.say([`${count(by)}${by ? (by > 0 ? " later" : " earlier") : ""}`, ...(held.length ? [`${quoted(held)} stays`] : [])].join(", "));
-    this.#desk.show(changed.script);
+    const { by, up, held, script } = changed;
+    this.#carried = changed;
+    this.#set({ by, lift });
+    const ways = [...(by || !up ? [`${count(by)}${by ? (by > 0 ? " later" : " earlier") : ""}`] : []), ...(up ? [`${far(up)} ${up > 0 ? "higher" : "lower"}`] : [])];
+    this.#desk.say([...ways, ...(held.length ? [`${quoted(held)} stays`] : [])].join(", "));
+    this.#desk.show(script);
   }
 
   /** The hand opens. What it moved is written, or goes back. */
   letGo(isKept: boolean): void {
-    const { by } = this.#state;
+    const { by, lift } = this.#state;
     if (by === null) return;
-    const changed = isKept && by ? moveKeys(this.#desk.settled, this.#picked, by) : null;
+    const moved = isKept && (by || lift.by) ? moveKeys(this.#desk.settled, this.#picked, by, lift) : null;
+    const changed = moved && (moved.by || moved.up) ? moved : null;
     const goesOn = this.#wasPlaying;
     this.#wasPlaying = false;
     this.forget();
@@ -185,7 +206,8 @@ export class KeyHand {
   /** The hand is empty, and someone else takes care of the text. */
   forget(): void {
     if (this.#state.by === null) return;
-    this.#set({ by: null });
+    this.#carried = null;
+    this.#set({ by: null, lift: LEVEL });
     this.#desk.say(null);
     if (this.#wasPlaying) this.#desk.play(true);
     this.#wasPlaying = false;
@@ -201,6 +223,20 @@ export class KeyHand {
     if (!changed) return this.#desk.refuse("The script calculates these values");
     if (changed.script === settled) this.choose(chosenOf(changed));
     else void this.#write(changed);
+  }
+
+  /** Every way that the chosen keys go to the next one. The last key of a channel has none. */
+  get eases(): ReadonlySet<string> {
+    const { channels, chosen } = this.#state;
+    return new Set(channels.flatMap(({ id, keys }) => (chosen.has(id) && keys ? keys.slice(0, -1).flatMap(({ second, ease }) => (chosen.get(id)!.has(tick(second)) ? [ease] : [])) : [])));
+  }
+
+  /** The chosen keys go to the next one in another way. */
+  ease(ease: Ease): void {
+    if (this.#state.by !== null || !this.eases.size || !this.#canChange()) return;
+    const { settled } = this.#desk;
+    const changed = easeKeys(settled, this.#picked, ease);
+    if (changed && changed.script !== settled) void this.#write(changed);
   }
 
   remove(): void {

@@ -874,6 +874,7 @@ h2 {
 /* The keys of the script over time. The rows have the colours that Blender gives them. */
 .dope {
   --names: 172px;
+  position: relative;
   grid-area: view;
   container: sheet / inline-size;
   align-self: end;
@@ -891,12 +892,18 @@ h2 {
   padding: 0 4px 0 9px;
 }
 
-.dope h2 {
-  flex: 1;
-  padding: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.dope .editors {
+  flex: none;
+  background: var(--field);
+}
+
+.dope .editors::before,
+.dope .editors button {
+  width: 88px;
+}
+
+.dope .editors svg {
+  display: none;
 }
 
 .dope .transport {
@@ -949,8 +956,44 @@ h2 {
 
 .dope .edits {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
+  align-items: center;
   justify-content: flex-end;
+}
+
+/* The sign of the way has the place of the word where the bar is narrow, and the list opens from it. */
+.dope .glide {
+  position: relative;
+  display: grid;
+  color: var(--text-quiet);
+}
+
+.dope .glide:has(:disabled) {
+  color: #6a6a6a;
+}
+
+.dope .glide select {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: transparent;
+  opacity: 1;
+}
+
+.dope .glide option {
+  background: var(--field);
+  color: var(--text);
+}
+
+.dope .glide svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
 }
 
 .dope .edits [aria-disabled="true"] {
@@ -1036,18 +1079,6 @@ h2 {
   margin: 0 6px 0 26px;
 }
 
-.tracks i[data-axis="0"] {
-  background: var(--x);
-}
-
-.tracks i[data-axis="1"] {
-  background: var(--y);
-}
-
-.tracks i[data-axis="2"] {
-  background: var(--z);
-}
-
 .tracks .name {
   flex: 1;
   min-width: 0;
@@ -1097,17 +1128,20 @@ h2 {
   cursor: ew-resize !important;
 }
 
+.dope[data-holds="true"][data-editor="curves"] canvas {
+  cursor: move !important;
+}
+
 /* A screen reader and the keyboard go through these. The canvas under them has the picture. */
 .keys-in-row {
   position: absolute;
-  inset-inline: 0;
-  height: calc(var(--row) - 1px);
+  inset: 0;
   pointer-events: none;
 }
 
 .keys-in-row [role="option"] {
   position: absolute;
-  top: 2px;
+  top: -7.5px;
   left: -7.5px;
   width: 15px;
   height: 15px;
@@ -3433,6 +3467,24 @@ kbd {
   }
 }
 
+@container sheet (min-width: 700px) {
+  .dope .glide {
+    margin-right: 4px;
+    color: var(--text);
+  }
+
+  .dope .glide select {
+    width: 112px;
+    padding: 0 8px 0 30px;
+    background: var(--widget);
+    color: inherit;
+  }
+
+  .dope .glide svg {
+    inset: 0 auto 0 8px;
+  }
+}
+
 @container sheet (max-width: 480px) {
   .dope .bar {
     gap: 6px;
@@ -3440,12 +3492,40 @@ kbd {
     padding: 0 4px;
   }
 
-  .dope :is(h2, .frame > span) {
+  .dope :is(.editors, .frame) > span,
+  .dope .editors button span {
     display: none;
   }
 
+  /* Beside the ruler, over the names, is the only room that is left. */
+  .dope .editors {
+    position: absolute;
+    top: 40px;
+    left: 0;
+    z-index: 1;
+    width: calc(var(--names) - 1px);
+    height: 24px;
+    border-radius: 0;
+    background: #262626;
+  }
+
+  .dope .editors::before,
+  .dope .editors button {
+    width: calc(50% - 2.5px);
+    height: 20px;
+  }
+
+  .dope .editors svg {
+    display: block;
+  }
+
+  .dope .transport {
+    flex: 0 1 174px;
+  }
+
   .dope .transport button {
-    width: 34px;
+    flex: 1;
+    min-width: 0;
     height: 32px;
   }
 
@@ -3453,12 +3533,13 @@ kbd {
     height: 32px;
   }
 
-  .dope .edits .icon {
+  .dope .edits .icon,
+  .dope .glide select {
     width: 34px;
     height: 34px;
   }
 
-  .tracks {
+  .dope > * {
     --names: 116px;
   }
 

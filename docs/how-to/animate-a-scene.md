@@ -247,6 +247,7 @@ Ana stands at `(2.4, -0.48, 0)` and has turned to the door, so for them it is 0.
 When Ana moves with `at` or `turn`, the pose stays the same and the hand goes along.
 
 A point out of reach gets the nearest pose, and the answer says how far the part stops from it.
+A hand goes to the point that you write, also when that is in the body. One that you drag on the page stops at the skin.
 `moves` starts from someone who stands, so it does not go with a point for a part.
 
 ## Keep the shape of each part

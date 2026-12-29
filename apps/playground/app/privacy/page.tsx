@@ -37,6 +37,7 @@ export default function Privacy() {
             <Out to="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training">does not train its models on them</Out>.
           </li>
         </ul>
+        <p>“Download the conversation” writes a file on your device, and sends it to nobody. It has your messages and the answers, the scripts, the pictures that the model saw, how each step went and the version of your browser. Your key and the links to shared scenes are left out.</p>
         <p>A message that you did not send yet stays in your tab, so that it is still there after you load the page again.</p>
 
         <h2>Your projects</h2>
