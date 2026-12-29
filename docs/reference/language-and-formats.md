@@ -269,7 +269,9 @@ The kinds are cameras, lights, images, animations, skeletons, vertex colors, UV 
 In a `.dxf` they are also splines, ellipses, blocks, texts and contours that do not close.
 An entity of a `.dxf`, an element of an `.svg` or a line of an `.obj` that the reader does not know is told by its own name, with how often it comes, such as `REGION (3)`.
 A layer of a `.dxf` that is off or frozen comes in all the same, and so does an entity that is marked as hidden. The warning names the layer.
-In an `.svg` they are also the stroke of filled shapes, dashes, texts, shapes repeated with `use`, clips, masks, patterns, markers, animations and blend modes. A path or a polygon with a mistake in it is read up to the mistake. A clip does not cut the shape that uses it.
+In an `.svg` they are also the stroke of filled shapes, dashes, texts, clips, masks, patterns, markers, animations and blend modes. A path or a polygon with a mistake in it is read up to the mistake. A clip does not cut the shape that uses it.
+A shape that `use` repeats is in each place where the drawing puts it (after 0.4.8). It is left out, with a warning, when it is in another file, repeats itself, or makes the drawing larger than 32 MB.
+Shapes in `defs` or `symbol` that nothing repeats are not drawn. A file that has nothing else, such as a set of icons, keeps them all, and a warning says so.
 What the drawing hides, with `display`, `visibility` or an opacity of 0, is left out. A style sheet is not read, so what only a class hides still comes in.
 [With its colors](#a-drawing-with-colors) (after 0.4.8), an `.svg` keeps the stroke of filled shapes and the simple rules of its style sheet, such as `.cls-1 { fill: red }`, and a gradient becomes its mean color.
 A binary `.stl` loses the colors that some programs write in it. An `.off` keeps its colors, except those that are only the number of a palette.

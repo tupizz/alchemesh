@@ -343,3 +343,84 @@ fn many_long_lines_that_never_cross_are_refused_at_once() {
         assert!(start.elapsed().as_secs() < 20, "{options}: {:?}", start.elapsed());
     }
 }
+
+/// Left, top, right and bottom of the part, on the paper, where y goes down.
+fn bounds(drawing: &str, options: &str) -> [f64; 4] {
+    let mut scene = Scene::new();
+    scene.insert_asset("a.svg", drawing.as_bytes().to_vec());
+    eval_script(&mut scene, Dialect::Pipe, &format!("a = load(\"a.svg\"{options})\n")).unwrap_or_else(|error| panic!("{error}\n{drawing}"));
+    let around = scene.get_part("a").expect("the part").aabb();
+    [around.min.x, -around.max.y, around.max.x, -around.min.y].map(|side| (side * 1e6).round() / 1e6)
+}
+
+#[test]
+fn a_shape_that_is_repeated_is_where_the_drawing_puts_it() {
+    let drawing = |defs: &str, uses: &str| format!(r#"<svg viewBox="0 0 80 40"><defs>{defs}</defs>{uses}</svg>"#);
+    let square = r#"<rect id="a" width="10" height="10"/>"#;
+    for (defs, uses, area, place) in [
+        (square, r##"<use href="#a" x="20" y="5"/>"##, 100.0, [20.0, 5.0, 30.0, 15.0]),
+        (square, r##"<use xlink:href="#a"/>"##, 100.0, [0.0, 0.0, 10.0, 10.0]),
+        // It moves first, and then the transform counts.
+        (square, r##"<use href="#a" x="5" transform="translate(20 0) scale(2)"/>"##, 400.0, [30.0, 0.0, 50.0, 20.0]),
+        (square, r##"<g transform="translate(0 20)"><use href="#a" x="10px"/></g>"##, 100.0, [10.0, 20.0, 20.0, 30.0]),
+        // One that repeats another one.
+        (r##"<rect id="a" width="10" height="10"/><g id="b"><use href="#a"/><use href="#a" x="20"/></g>"##, r##"<use href="#b" y="10"/>"##, 200.0, [0.0, 10.0, 30.0, 20.0]),
+        // A symbol fills the room that it gets, and keeps its proportions in the middle of it.
+        (r#"<symbol id="a" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol>"#, r##"<use href="#a" x="40" width="20" height="20"/>"##, 400.0, [40.0, 0.0, 60.0, 20.0]),
+        (r#"<symbol id="a" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol>"#, r##"<use href="#a" width="40" height="20"/>"##, 400.0, [10.0, 0.0, 30.0, 20.0]),
+        // Any other shape has its own size.
+        (square, r##"<use href="#a" width="40" height="40"/>"##, 100.0, [0.0, 0.0, 10.0, 10.0]),
+        // What nothing repeats is not drawn.
+        (r#"<rect id="a" width="10" height="10"/><circle cx="60" cy="20" r="9"/>"#, r##"<use href="#a"/>"##, 100.0, [0.0, 0.0, 10.0, 10.0]),
+    ] {
+        let drawing = drawing(defs, &format!(r#"<g fill="{RED}">{uses}</g>"#));
+        assert_eq!(assert_colors(&drawing, &[(RED, area)]).said, "", "{drawing}");
+        for options in ["", ", colors=false", ", colors=true"] {
+            assert_eq!(bounds(&drawing, options), place, "{options}\n{drawing}");
+        }
+    }
+}
+
+#[test]
+fn a_repeated_shape_takes_the_color_of_its_place_unless_it_has_its_own() {
+    let drawing = format!(
+        r##"<svg viewBox="0 0 40 20"><g fill="#00ff00"><g id="a"><rect width="5" height="5"/><rect y="5" width="5" height="5" fill="{RED}"/></g></g><use href="#a" x="20" fill="{DARK}"/></svg>"##
+    );
+    assert_colors(&drawing, &[("#00ff00", 25.0), (DARK, 25.0), (RED, 50.0)]);
+}
+
+/// Each of these ends at once, keeps the plain square, and says that something is missing.
+#[test]
+fn a_shape_that_repeats_itself_or_has_no_end_is_told_and_not_waited_for() {
+    let doubled: String = (0..60).map(|i| format!(r##"<g id="n{}"><use href="#n{i}"/><use href="#n{i}" x="1"/></g>"##, i + 1)).collect();
+    let chain: String = (0..20_000).map(|i| format!(r##"<g id="n{}"><use href="#n{i}"/></g>"##, i + 1)).collect();
+    let nested = "<defs>".repeat(20_000) + &"</defs>".repeat(20_000);
+    let long = format!(r##"<path id="p" d="M0 0h1v1z{}"/>"##, "M0 0h1v1z".repeat(100_000)) + &r##"<use href="#p"/>"##.repeat(20_000);
+    for (what, more, is_told) in [
+        ("itself", r##"<use id="a" href="#a"/>"##.to_string(), true),
+        ("its own group", r##"<g id="a"><use href="#a"/></g>"##.into(), true),
+        ("in a circle", r##"<g id="a"><use href="#b"/></g><g id="b"><use href="#a"/></g>"##.into(), true),
+        ("nothing", r##"<use href="#gone"/><use href="other.svg#a"/><use/>"##.into(), true),
+        ("twice as many each time", format!(r##"<defs><rect id="n0" width="1" height="1"/>{doubled}</defs><use href="#n60"/>"##), true),
+        ("a long chain", format!(r##"<defs><rect id="n0" width="1" height="1"/>{chain}</defs><use href="#n20000"/>"##), true),
+        ("a long path many times", format!("<defs>{long}</defs>") + &r##"<use href="#p"/>"##.repeat(20_000), true),
+        ("deep in each other", nested, false),
+    ] {
+        let start = std::time::Instant::now();
+        let drawing = format!(r#"<svg viewBox="0 0 40 20"><rect x="20" width="20" height="20"/>{more}</svg>"#);
+        match try_load(&drawing, ", colors=true") {
+            Ok(seen) => assert_eq!(seen.said.contains("shapes repeated with use"), is_told, "{what}: {}", seen.said),
+            Err(why) => assert!(why.contains("sides") || why.contains("too many"), "{what}: {why}"),
+        }
+        assert!(start.elapsed().as_secs() < 20, "{what}: {:?}", start.elapsed());
+    }
+}
+
+#[test]
+fn a_file_with_nothing_but_symbols_keeps_them_and_says_so() {
+    let sprite = r#"<svg><symbol id="a" viewBox="0 0 10 10"><rect width="10" height="10"/></symbol></svg>"#;
+    for options in ["", ", colors=true"] {
+        let seen = load(sprite, options);
+        assert!((seen.shape.signed_volume - 100.0).abs() < 1e-6 && seen.said.contains("no browser draws"), "{}", seen.said);
+    }
+}

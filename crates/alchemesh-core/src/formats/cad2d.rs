@@ -7,6 +7,7 @@
 
 use super::stroke2d::{outline, Cap, Join, Pen};
 use super::svg_paint::{amount, declared, Defs, Rgba, BLACK};
+use super::svg_use::with_copies;
 use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag, MAX_IMPORT_BYTES};
 use crate::curves::make_extrude_2d_with_holes;
 use crate::import::{short_name, Counted, GlbImportWarnings, LeftOut};
@@ -16,6 +17,7 @@ use crate::painted::{extrude_painted, has_too_many_pairs, Painted};
 use crate::primitives::make_extrude_2d;
 use crate::sketch2d::cover_2d;
 use crate::units::Unit;
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::f64::consts::{PI, SQRT_2};
 use std::fmt::Write;
@@ -1554,7 +1556,7 @@ fn svg_page_unit(page: &XmlTag) -> Option<(Unit, f64)> {
 }
 
 /// A length in the units of the drawing, where `whole` is 100%.
-fn svg_length(text: &str, whole: Option<f64>) -> Option<f64> {
+pub(super) fn svg_length(text: &str, whole: Option<f64>) -> Option<f64> {
     let text = text.trim().to_ascii_lowercase();
     let unit_start = text.rfind(|c: char| c.is_ascii_digit() || c == '.')? + 1;
     let in_unit = match &text[unit_start..] {
@@ -1740,8 +1742,8 @@ impl SvgPaint {
 }
 
 /// Elements with shapes that SVG uses for something else and never draws where they are.
-/// `defs` and `symbol` are not here: without them, a drawing made of `use` would come in empty.
-const SVG_NOT_DRAWN: [&str; 4] = ["clipPath", "mask", "pattern", "marker"];
+/// [`with_copies`] takes out what only waits in `defs` and `symbol`.
+pub(super) const SVG_NOT_DRAWN: [&str; 4] = ["clipPath", "mask", "pattern", "marker"];
 
 /// A shape of an SVG, and how it is painted.
 struct SvgShape {
@@ -1772,8 +1774,14 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out:
     let events = scan_xml_events(xml)?;
     let has_style_sheet = xml.contains("<style");
     let defs = Defs::read(&events);
+    let (events, are_waiting) = with_copies(&events);
 
     let mut of_colors = GlbImportWarnings::of("SVG");
+    if are_waiting {
+        for warnings in [&mut of_colors, &mut *left_out] {
+            warnings.note("has only shapes in defs or symbol, which no browser draws until something repeats them. All of them came in");
+        }
+    }
     let (painted, page) = svg_shapes(&events, has_style_sheet, Some(&defs), &mut of_colors);
     if colors != Some(true) {
         let (shapes, _) = svg_shapes(&events, has_style_sheet, None, left_out);
@@ -1898,7 +1906,7 @@ struct SvgFrame {
 
 /// The shapes that show, from the lowest to the highest, and the size of the page on paper.
 /// With `defs`, the rules of its style sheets count, and each shape has its color.
-fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, left_out: &mut GlbImportWarnings) -> (Vec<SvgShape>, Option<(Unit, f64)>) {
+fn svg_shapes(events: &[Cow<XmlEvent>], has_style_sheet: bool, defs: Option<&Defs>, left_out: &mut GlbImportWarnings) -> (Vec<SvgShape>, Option<(Unit, f64)>) {
     let root = SvgFrame { xf: SVG_XF_ID, paint: SvgPaint::INITIAL, room: None, edge: None };
     let mut stack = vec![root];
     let mut shapes = Vec::new();
@@ -1906,7 +1914,7 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
     let mut not_drawn = 0usize;
     let mut page = None;
     for ev in events {
-        let XmlEvent::Tag(tag) = ev else { continue };
+        let XmlEvent::Tag(tag) = ev.as_ref() else { continue };
         let local = tag.local_name();
         if SVG_NOT_DRAWN.contains(&local) {
             left_out.seen(local, SVG_LEFT_OUT);
