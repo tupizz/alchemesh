@@ -9,7 +9,7 @@ export type Shading = "wire" | "solid" | "material";
 /** How the outside of a part looks. */
 export type Surface = Exclude<Shading, "wire"> | "clay";
 
-const CLAY: Omit<Material, "doubleSided"> = { name: "clay", color: [0.45, 0.44, 0.42], opacity: 1, metallic: 0, roughness: 0.9, emissive: [0, 0, 0], transmission: 0, image: null, glow: null };
+const CLAY: Omit<Material, "doubleSided"> = { name: "clay", color: [0.45, 0.44, 0.42], opacity: 1, metallic: 0, roughness: 0.9, emissive: [0, 0, 0], transmission: 0, ior: 1.5, image: null, glow: null };
 
 const CLAYS = new Set([false, true].map((doubleSided) => JSON.stringify({ ...CLAY, doubleSided })));
 
@@ -138,7 +138,7 @@ function physical(source: Material, vertexColors: boolean): MeshPhysicalMaterial
     opacity: source.transmission > 0 ? 1 : source.opacity,
     transparent: source.opacity < 1 && source.transmission === 0,
     depthWrite: !clear,
-    ior: source.ior ?? 1.45,
+    ior: source.ior,
     side: source.doubleSided ? DoubleSide : FrontSide,
     vertexColors,
   });
