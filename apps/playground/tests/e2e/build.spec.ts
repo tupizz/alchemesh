@@ -79,7 +79,7 @@ test("Claude looks at the scene and measures it", async ({ playground, claude })
   await playground.giveKey();
   await expect(playground.conversation).toContainText("It stands.");
 
-  await expect(playground.conversation.getByRole("button", { name: "Open the picture" })).toBeVisible();
+  await expect(playground.conversation.getByRole("button", { name: "The scene after this answer, open it large" })).toBeVisible();
   const results = claude.received.at(-1)!.body.messages.at(-1)!.content;
   expect(results.map(({ is_error }) => is_error)).toEqual([false, false]);
   expect(JSON.stringify(results[0].content)).toContain('"media_type":"image/webp"');
