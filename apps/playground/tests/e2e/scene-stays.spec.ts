@@ -49,8 +49,9 @@ test("the scene stays until the new one has a part, says that it is the one of b
   await begin(playground);
   await claude.held;
   await expect(playground.script).toContainText("def leg(x)");
-  await expect(corner(page)).toContainText(BEFORE);
-  await expect(corner(page)).toContainText("3 parts");
+  await expect(corner(page)).toHaveText(BEFORE);
+  const [words, buttons] = await Promise.all([corner(page).boundingBox(), page.getByRole("radiogroup", { name: "Shading" }).or(page.getByRole("group", { name: "Shading" })).boundingBox()]);
+  expect(words!.x + words!.width).toBeLessThanOrEqual(buttons!.x);
   await expect(playground.partNames).toHaveText(["base", "post", "seat"]);
 
   await page.getByRole("button", { name: "Download", exact: true }).click();
@@ -75,6 +76,17 @@ test("a new script that ends with an error leaves the scene of before, and the c
   await expect(playground.partNames).toHaveText(["top"]);
   await expect(corner(page)).not.toContainText(BEFORE);
   expect(await timesEmpty(page)).toBe(0);
+});
+
+test("the finished parts of a script with an error are not called the scene of before", async ({ playground, page, claude }) => {
+  claude.willAnswer(write(TABLE.replace("right = leg(400)", "right = slab_of_doom(400)")), { ...edit("slab_of_doom(400)", "leg(400)"), thinksMs: 1500 }, say("A table."));
+  await begin(playground);
+  await expect(playground.conversation).toContainText("Wrote a script with an error");
+  await expect(playground.partNames).toHaveText(["left", "top"]);
+  await expect(corner(page)).toContainText("2 parts");
+  await expect(corner(page)).not.toContainText(BEFORE);
+  await expect(playground.conversation).toContainText("A table.");
+  await expect(playground.partNames).toHaveText(["left", "right", "top"]);
 });
 
 test("an answer that is stopped before its first part gives the scene of before back, never an empty one", async ({ playground, page, claude }) => {
