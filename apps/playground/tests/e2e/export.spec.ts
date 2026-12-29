@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { allow, expect, test } from "./playground.ts";
+import { allow, expect, Playground, test } from "./playground.ts";
 import { OPENROUTER_KEY } from "./fake-claude.ts";
 
 const COMMAND = fileURLToPath(new URL("../../../../scripts/conversation.mjs", import.meta.url));
@@ -109,9 +109,10 @@ test("a cleared conversation is gone from the file, and a remembered one is ther
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  test("the window fits, and a tap saves the file", async ({ playground, page, claude }) => {
+  test("the window fits, and a tap saves the file", async ({ page, claude }) => {
+    const playground = new Playground(page);
+    await playground.openChat();
     claude.willAnswer(say("Hello."));
-    await page.getByRole("tab", { name: "Chat" }).click();
     await playground.ask("Hi");
     await playground.giveKey();
     await expect(playground.conversation).toContainText("Hello.");
@@ -127,7 +128,7 @@ test.describe("on a phone", () => {
 test("the search has it, only when there is a conversation", async ({ playground, page, claude }) => {
   const look = async () => {
     await page.keyboard.press("ControlOrMeta+K");
-    await page.getByRole("combobox").fill("download the conversation");
+    await page.getByRole("combobox", { name: "Search actions" }).fill("download the conversation");
   };
   const option = page.getByRole("option", { name: /Download the conversation/ });
   await look();
