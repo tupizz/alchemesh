@@ -103,6 +103,14 @@ const BENT = /* glsl */ `
     return there / ( there + open );
   }
 
+  /** How much deeper it is one point away. A floor that is seen from low above it is much deeper there. The lesser of both sides, because an edge is not steep. */
+  float steepAt( vec2 at, float z ) {
+    vec2 point = 1.0 / vec2( textureSize( uSceneDepth, 0 ) );
+    vec4 beside = vec4( depthAt( at - vec2( point.x, 0.0 ) ), depthAt( at + vec2( point.x, 0.0 ) ), depthAt( at - vec2( 0.0, point.y ) ), depthAt( at + vec2( 0.0, point.y ) ) );
+    vec4 deeper = abs( vec4( zOf( beside.x ), zOf( beside.y ), zOf( beside.z ), zOf( beside.w ) ) - z );
+    return min( deeper.x, deeper.y ) + min( deeper.z, deeper.w );
+  }
+
   /** The back of the glass here: how it leans, and its depth. */
   vec4 backAt( vec2 at ) {
     ivec2 there = ivec2( clamp( at, 0.0, 0.99999 ) * vec2( textureSize( uBackDepth, 0 ) ) );
@@ -180,7 +188,13 @@ const BENT = /* glsl */ `
             passed = there;
           }
         }
-        if ( i > 0 && now <= end && spot.z >= depth ) {
+        bool isBehind = spot.z >= depth;
+        // Light that goes along a floor can leave the box before it is under the floor.
+        if ( ! isBehind && i == steps && met < 0.0 ) {
+          float z = zOf( depth );
+          if ( z - zOf( spot.z ) > - max( grain * NEAR, steepAt( spot.xy, z ) ) ) return now;
+        }
+        if ( i > 0 && now <= end && isBehind ) {
           vec2 ends = vec2( before, now );
           for ( int k = 0; k < 5; k ++ ) {
             float middle = ( ends.x + ends.y ) * 0.5;
@@ -188,8 +202,9 @@ const BENT = /* glsl */ `
             ends = on.z >= depthAt( on.xy ) ? vec2( ends.x, middle ) : vec2( middle, ends.y );
           }
           vec3 on = from + way * ends.y;
-          // Or it went by behind something, and goes on.
-          if ( zOf( depthAt( on.xy ) ) - zOf( on.z ) < grain * GAP ) return ends.y;
+          float at = depthAt( on.xy ), z = zOf( at );
+          // Between the last two places. Or it went by behind something, and goes on.
+          if ( z - max( zOf( on.z ), zOf( from.z + way.z * ends.x ) ) < max( grain * GAP, steepAt( on.xy, z ) ) ) return clamp( ( at - from.z ) / way.z, ends.x, ends.y );
         }
       }
       before = now;
