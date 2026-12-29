@@ -53,7 +53,7 @@ test("a hand that cannot reach so far stops on the way, and the script has the p
   await posed.point(from);
   await page.mouse.down();
   await posed.point(to);
-  await expect(gesture(page)).toContainText("out of reach");
+  await expect(gesture(page)).toContainText("as far as it goes");
   await expect.poll(() => posed.hasHandleAt(from)).toBe(false);
   await page.mouse.up();
   await expect.poll(() => pointOf(playground, "left_hand")).toHaveLength(3);
@@ -64,6 +64,23 @@ test("a hand that cannot reach so far stops on the way, and the script has the p
   const stopped = posed.beside(to, x - askedX, z - askedZ);
   await expect.poll(() => posed.hasHandleAt(stopped)).toBe(true);
   expect(await posed.skinAt(stopped)).toBeGreaterThan(80);
+});
+
+test("a hand that is dragged over the belly stays before it, and does not jump when it is let go", async ({ playground, page }) => {
+  const posed = await Posed.open(playground, page, scene("m", ""));
+  const from = await posed.handle("Left hand");
+  const to = posed.beside(from, -0.22, 0.3);
+  await posed.point(from);
+  await page.mouse.down();
+  await posed.point(to);
+  await expect(gesture(page)).toContainText("as far as it goes");
+  await page.mouse.up();
+  await expect.poll(() => pointOf(playground, "left_hand")).toHaveLength(3);
+  const [x, y, z] = (await pointOf(playground, "left_hand"))!;
+  // The belly of someone of 1.7 m is 12 cm before the middle.
+  expect(y).toBeLessThan(-0.12);
+  const [askedX, askedZ] = posed.place(to);
+  await expect.poll(() => posed.hasHandleAt(posed.beside(to, x - askedX, z - askedZ))).toBe(true);
 });
 
 test("Escape puts the hand back, and a click without a drag changes nothing", async ({ playground, page }) => {
