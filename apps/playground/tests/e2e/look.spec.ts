@@ -1,5 +1,6 @@
 /** What the model gets when it looks: the scene as the page draws it, wherever the person is. */
 import type { Page } from "@playwright/test";
+import { crash, loseAndWait, LOSSES } from "./card.ts";
 import { holdAt, squares } from "./dropping.ts";
 import type { FakeClaude } from "./fake-claude.ts";
 import { Picture } from "./picture.ts";
@@ -406,30 +407,6 @@ test("a look at a scene that plays shows its first moment, and says so", async (
   const rows = front.picture!.find((...colour) => isRed(colour)).map(([, row]) => row);
   expect(Math.min(...rows)).toBeGreaterThan(front.picture!.height / 2);
 });
-
-const LOSSES: Record<string, (page: Page) => Promise<void>> = {
-  "loses its memory": (page) =>
-    page.evaluate(async () => {
-      const card = document.querySelector("canvas")!.getContext("webgl2")!.getExtension("WEBGL_lose_context")!;
-      card.loseContext();
-      await new Promise((lost) => setTimeout(lost, 300));
-      card.restoreContext();
-    }),
-  crashes: crash,
-};
-
-async function crash(page: Page): Promise<void> {
-  const session = await page.context().browser()!.newBrowserCDPSession();
-  // The process that has to answer is the one that ends.
-  void session.send("Browser.crashGpuProcess" as "Browser.close").catch(() => {});
-}
-
-/** Loses the card, and waits until the browser gives it back. */
-async function loseAndWait(page: Page, lose: (page: Page) => Promise<void>): Promise<void> {
-  const isBack = page.evaluate(() => new Promise((back) => document.querySelector("canvas")!.addEventListener("webglcontextrestored", back, { once: true })).then(() => true));
-  await lose(page);
-  expect(await isBack).toBe(true);
-}
 
 const CHROME = `units("mm")
 base = box(200, 120, 10) | mat("wood", color=(0.5, 0.3, 0.15), roughness=0.8)
