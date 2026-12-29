@@ -4434,13 +4434,25 @@ impl PointBvh {
     }
 }
 
+/// Two parts of 200,000 squares have this many triangles together.
+const LARGE_SEAM: usize = 800_000;
+
+/// How many faces a mesh can have after its T-junctions are gone. Only the faces at a seam are split, so a large mesh
+/// needs little more than it has.
+fn most_after_splits(faces: usize) -> usize {
+    if faces > LARGE_SEAM {
+        return faces + faces / 4;
+    }
+    (faces * 4 + 2048).min(250_000)
+}
+
 /// 3D point-BVH incremental T-junction resolver: splits boundary/unmatched triangle edges passing
 /// through seam vertices, with an automatic full-edge fallback if a pinch sits on an interior edge.
 fn eliminate_t_junctions(mesh: &mut PolyMesh, seg_tol: f64, fz: &Frozen) {
     let seg_tol_sq = seg_tol * seg_tol;
     let end_tol_sq = (seg_tol * 0.25).max(1e-6).powi(2);
     let pad = seg_tol.max(1e-4);
-    let max_faces = (mesh.faces.len() * 4 + 2048).min(250_000);
+    let max_faces = most_after_splits(mesh.faces.len());
     let mut prev_bverts: Vec<usize> = Vec::new();
     let mut face_is_new: Vec<bool> = vec![true; mesh.faces.len()];
     let mut cand_verts: Vec<usize> = Vec::with_capacity(32);
@@ -8168,10 +8180,10 @@ pub fn has_self_intersections(mesh: &PolyMesh) -> bool {
 pub const SELF_INTERSECTION_BUDGET: u64 = 40_000_000;
 /// With so few faces that budget is enough, and nobody has to count the triangles.
 const FEW_FACES: usize = 200_000;
-/// A surface where each corner has six triangles needs up to 16.
-const VISITS_PER_TRIANGLE: u64 = 32;
+/// A surface where each corner has six triangles needs up to 16, and one with a tilted hole up to 48.
+const VISITS_PER_TRIANGLE: u64 = 64;
 
-/// The visits that this mesh may take: [`SELF_INTERSECTION_BUDGET`], and more above 1.25 million triangles.
+/// The visits that this mesh may take: [`SELF_INTERSECTION_BUDGET`], and more for a large one.
 pub fn self_intersection_budget(mesh: &PolyMesh) -> u64 {
     if mesh.faces.len() < FEW_FACES {
         return SELF_INTERSECTION_BUDGET;
