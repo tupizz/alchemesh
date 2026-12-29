@@ -82,7 +82,7 @@ impl FileReads {
 }
 
 /// See [`Scene::mark`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SceneMark {
     op_counter: u32,
     revision: u64,
