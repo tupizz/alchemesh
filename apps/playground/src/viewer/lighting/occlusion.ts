@@ -167,12 +167,12 @@ export class Occlusion {
   /** Before the picture itself. `size` is of the scene, and `hide` has what is not part of it. */
   prepare(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera | OrthographicCamera, size: number, hide: Object3D[]): void {
     const target = renderer.getRenderTarget();
-    const { z: width, w: height } = target?.viewport ?? renderer.getCurrentViewport(new Vector4());
+    const [width, height] = frameOf(renderer);
     shared.uFrame.value.set(width, height);
-    const [across, up] = [Math.ceil(width * SCALE), Math.ceil(height * SCALE)];
-    for (const each of [this.#shapes, this.#grainy, this.#smooth]) each.setSize(across, up);
+    this.measure(renderer, scene, camera, hide);
+    const { width: across, height: up } = this.#shapes;
+    for (const each of [this.#grainy, this.#smooth]) each.setSize(across, up);
 
-    this.#drawShapes(renderer, scene, camera, hide);
     const look = this.#look.material.uniforms;
     look.uDepth.value = this.#shapes.depthTexture;
     look.uNormal.value = this.#shapes.texture;
@@ -195,6 +195,19 @@ export class Occlusion {
     renderer.setRenderTarget(target);
     shared.uOcclusion.value = this.#smooth.texture;
     shared.uIsOccluded.value = true;
+  }
+
+  /** The depths of everything but glass. `prepare` knows them too. */
+  measure(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera | OrthographicCamera, hide: Object3D[]): void {
+    const [width, height] = frameOf(renderer);
+    this.#shapes.setSize(Math.ceil(width * SCALE), Math.ceil(height * SCALE));
+    const target = renderer.getRenderTarget();
+    this.#drawShapes(renderer, scene, camera, hide);
+    renderer.setRenderTarget(target);
+  }
+
+  get depth(): DepthTexture {
+    return this.#shapes.depthTexture!;
   }
 
   /** After the picture. */
@@ -237,6 +250,12 @@ export class Occlusion {
       each.dispose();
     }
   }
+}
+
+/** How many points the next picture has. */
+export function frameOf(renderer: WebGLRenderer): [number, number] {
+  const { z, w } = renderer.getRenderTarget()?.viewport ?? renderer.getCurrentViewport(new Vector4());
+  return [z, w];
 }
 
 function pass(values: Record<string, unknown>, fragmentShader: string): FullScreenQuad & { material: ShaderMaterial } {

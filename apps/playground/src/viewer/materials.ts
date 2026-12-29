@@ -3,6 +3,7 @@ import type { Image, Material, Vec3 } from "../engine/types.ts";
 import { isGlass } from "./glass.ts";
 import { Images } from "./images.ts";
 import { occlude } from "./lighting/occlusion.ts";
+import { bend } from "./lighting/refraction.ts";
 
 export type Shading = "wire" | "solid" | "material";
 /** How the outside of a part looks. */
@@ -142,6 +143,7 @@ function physical(source: Material, vertexColors: boolean): MeshPhysicalMaterial
     vertexColors,
   });
   if (!isGlass(material)) occlude(material);
+  else if (material.transmission) bend(material);
   return material;
 }
 
