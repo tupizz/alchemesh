@@ -357,6 +357,61 @@ for (const [name, fail] of [
     expect(saved).toBe(0);
   });
 
+test.describe("a browser that takes its time to say what it can write", () => {
+  /** It answers each question only when the test gives the answer. */
+  async function hold(page: Page): Promise<(height: number, supported: boolean) => Promise<void>> {
+    await page.evaluate(() => {
+      const asked: { config: VideoEncoderConfig; answer: (support: VideoEncoderSupport) => void }[] = [];
+      Object.assign(window, { asked });
+      VideoEncoder.isConfigSupported = (config) => new Promise((answer) => asked.push({ config, answer }));
+    });
+    const asked = (height: number) => page.evaluate((height) => (window as never as { asked: { config: { height: number } }[] }).asked.filter(({ config }) => config.height === height).length, height);
+    return async (height, supported) => {
+      await expect.poll(() => asked(height)).toBeGreaterThan(0);
+      await page.evaluate(
+        async ([height, supported]) => {
+          for (const { config, answer } of (window as never as { asked: { config: VideoEncoderConfig; answer: (support: VideoEncoderSupport) => void }[] }).asked) if (config.height === height) answer({ supported, config });
+          await new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)));
+        },
+        [height, supported] as const,
+      );
+    };
+  }
+
+  async function openEarly(playground: Playground, page: Page): Promise<(height: number, supported: boolean) => Promise<void>> {
+    await playground.replaceScript(scene(1));
+    await expect(playground.partNames).toHaveText(PARTS);
+    const answer = await hold(page);
+    await page.getByRole("button", { name: "Download", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Video" }).click();
+    await expect(panel(page).getByRole("combobox", { name: "Camera" })).toBeVisible();
+    await expect(make(page)).toBeDisabled();
+    return answer;
+  }
+
+  for (const [name, change] of [
+    ["look", (page: Page) => choose(page, "Clay")],
+    ["camera", (page: Page) => panel(page).getByRole("combobox", { name: "Camera" }).selectOption("This view")],
+  ] as const)
+    test(`can make the video when the person chose another ${name} before the answer`, async ({ playground, page }) => {
+      const answer = await openEarly(playground, page);
+      await change(page);
+      await answer(720, true);
+      await expect(make(page)).toBeEnabled({ timeout: 5000 });
+    });
+
+  test("is asked again for another size, and a late answer about the size of before does not count", async ({ playground, page }) => {
+    const answer = await openEarly(playground, page);
+    await choose(page, "1080p");
+    await answer(1080, false);
+    const words = panel(page).getByRole("alert");
+    await expect(words).toHaveText(/cannot make H\.264 video/);
+    await answer(720, true);
+    await expect(words).toBeVisible();
+    await expect(make(page)).toBeDisabled();
+  });
+});
+
 test("a scene that stands still says why it has no video", async ({ playground, page }) => {
   await playground.replaceScript("a = box(1, 1, 1)\n");
   await expect(playground.partNames).toHaveText(["a"]);
