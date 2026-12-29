@@ -5,7 +5,7 @@
 import { edit, type Field } from "../language/change.ts";
 import { carry } from "../language/parts.ts";
 import { heightOf, isDelicate, straight, withHeight } from "../language/shape.ts";
-import { corner, dot, minus, type Solid } from "./origin.ts";
+import { corner, dot, minus, type Solid, spanOf, spotThrough, unmoved } from "./origin.ts";
 import type { Box, Extent, Side, Sized, Vec3 } from "./types.ts";
 import { lastOnWay } from "./way.ts";
 
@@ -51,11 +51,26 @@ export function extentOf(asked: Asked): (Omit<Extent, "also"> & { uses: (Field |
   const height = heightOf(script, part, metre);
   if (height !== null) {
     const [wide, deep, tall] = sizeOf(own);
-    return { size: [wide, deep, height || tall], can: [null, null, height > 0], uses: [null, null, null], ...world };
+    return { size: [wide, deep, height || tall], can: [null, null, height > 0], uses: [null, null, null], ways: null, ...world };
   }
   const recipes = recipesOf(asked, fields, own);
   const canScale = recipes.includes(null) && scales(asked);
-  return { size: sizeOf(own), can: SIDES.map((side) => recipes[side] !== null || canScale) as Extent["can"], uses: SIDES.map((side) => recipes[side]?.field ?? null), ...world };
+  return { size: sizeOf(own), can: SIDES.map((side) => recipes[side] !== null || canScale) as Extent["can"], uses: SIDES.map((side) => recipes[side]?.field ?? null), ways: waysOf(asked, own), ...world };
+}
+
+/** Where the sides of the part go once it is turned. */
+function waysOf({ script, part, build, once }: Asked, own: Box): Extent["ways"] {
+  const { script: before, turns } = straight(script, part);
+  // A number with a name can turn the part and shape it at once.
+  if (!turns || /[a-z_]/i.test(turns.replace(/\b(?:rot|rotate|axis|angle|deg|[xyz])\b/g, ""))) return null;
+  return once("ways", () => {
+    const [made, now] = [before, script].map((text) => attempt(() => build(text)));
+    if (!made || !now) return null;
+    const turn = unmoved(made, now);
+    const ways = SIDES.map((side) => spotThrough(turn, { at: [0, 0, 0], normal: SIDES.map((k) => Number(k === side)) as Vec3 }).normal) as [Vec3, Vec3, Vec3];
+    const size = sizeOf(own);
+    return SIDES.every((side) => Math.abs(spanOf(now.positions, ways[side]) - size[side]) <= 1e-4 * Math.max(...size)) ? ways : null;
+  });
 }
 
 /** The script where this side of the part is that long, and the part stands where it stood. `null` when no change does only that. */

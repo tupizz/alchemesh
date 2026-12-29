@@ -168,3 +168,35 @@ for (const [name, script, side] of [
     await page.keyboard.press("ControlOrMeta+z");
     await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
   });
+
+for (const [name, turn] of [["", ""], [" that lies on its side", " | rot(0, 90, 0)"], [" that leans", " | rot(20, 0, 30)"]] as const)
+  test(`the measures go along while a hand has the radius of a tube${name}, and come back with it`, async ({ playground, page }) => {
+    await playground.work(`units("mm")\na = cyl(20, 30)${turn}\n`, "a");
+    await expect(field(playground, "Width")).toBeEnabled();
+    await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
+    const radius = async () => Number(await field(playground, "cyl radius").inputValue());
+    const go = await take(page, playground, "cyl radius");
+    await go(-24);
+    await expect.poll(async () => (await sizes(playground)).join()).toBe([24, 24, 30].join());
+    expect(await radius()).toBe(12);
+    await go(0);
+    await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
+    await go(-24);
+    await expect.poll(() => sizes(playground)).toEqual([24, 24, 30]);
+    await page.mouse.up();
+    await page.waitForTimeout(1000);
+    expect(await sizes(playground)).toEqual([24, 24, 30]);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
+  });
+
+test("the angle of a part that somebody turns by its number leaves its measures as they are", async ({ playground, page }) => {
+  await playground.work('units("mm")\na = box(60, 40, 10) | rot(0, 0, 30)\n', "a");
+  await expect(field(playground, "Width")).toBeEnabled();
+  const before = await text(playground);
+  await (await take(page, playground, "rot rz"))(30);
+  await expect.poll(() => text(playground)).not.toBe(before);
+  await page.waitForTimeout(700);
+  expect(await sizes(playground)).toEqual([60, 40, 10]);
+  await page.mouse.up();
+});

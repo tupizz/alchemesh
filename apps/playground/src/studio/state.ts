@@ -127,7 +127,7 @@ export interface State {
   /** The colours that the selected person wears. `null` for a part with one colour. */
   worn: Worn[] | null;
   /** How wide, deep and high the selected part is. `null` when nobody can change it by hand. */
-  extent: (Pick<Extent, "size" | "can" | "also"> & { isReady: boolean }) | null;
+  extent: (Pick<Extent, "size" | "can" | "also" | "ways"> & { isReady: boolean }) | null;
   /** What else changes with a value of a list or of a function, in words. */
   also: ReadonlyMap<string, string>;
   /** The face of the selected part that the numbers are about. `null` for the whole part. */
