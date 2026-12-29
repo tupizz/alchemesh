@@ -56,6 +56,8 @@ export interface Channel {
 export interface Picked {
   channel: string;
   second: number;
+  /** Its place in the list. Without it, the first key at that second. */
+  place?: number;
 }
 
 export interface Changed {
@@ -90,6 +92,8 @@ interface Item extends Range {
 }
 interface Read {
   channel: Channel;
+  /** The keys of the channel, also of a list that is out of order. */
+  keys: Key[] | null;
   /** The whole call. */
   at: Range;
   items: Item[];
@@ -108,8 +112,13 @@ const CAMERA_PLACES = ["eye", "target"];
 
 // Reading
 
-/** What a script moves with keys, in the order of the parts. */
-export const channels = (script: string): Channel[] => read(script).map(({ channel }) => channel);
+/**
+ * What a script moves with keys, in the order of the parts. The engine takes no list that is out of order, so its
+ * keys are `null`. With `isUnderHand` they are there: somebody else can move a key past the one that a hand has.
+ */
+export const channels = (script: string, isUnderHand = false): Channel[] => read(script).map(({ channel, keys }) => (isUnderHand && keys && !channel.keys ? { ...channel, keys } : channel));
+
+const isInOrder = (keys: readonly { second: number }[]) => keys.every(({ second }, i) => i === 0 || second > keys[i - 1].second);
 
 let last: { script: string; reads: Read[] } | null = null;
 function read(script: string): Read[] {
@@ -128,6 +137,7 @@ interface Call {
   ease: Argument | null;
   end: Range;
   keys: Key[] | null;
+  isInOrder: boolean;
 }
 let calls = new Map<string, Call>();
 let fresh = new Map<string, Call>();
@@ -232,7 +242,8 @@ class Reader {
     const call = this.#callAt(at);
     const { list, ease, end, keys } = call;
     return {
-      channel: { id: name ?? `${group ?? ""}.${label}`, name: label, group, axis: use?.axis ?? null, parts, keys, from: statement.from, to: statement.to },
+      channel: { id: name ?? `${group ?? ""}.${label}`, name: label, group, axis: use?.axis ?? null, parts, keys: call.isInOrder ? keys : null, from: statement.from, to: statement.to },
+      keys,
       at,
       get items() {
         return call.items ?? [];
@@ -256,6 +267,7 @@ class Reader {
       return {
         from: at.from,
         keys,
+        isInOrder: known.isInOrder,
         list: list && shift(list),
         ease: ease && shift(ease),
         end: shift(end),
@@ -271,7 +283,7 @@ class Reader {
     const ofAll = ease ? wordOf(ease.text) : "linear";
     const keys = items?.map(({ second, held, value, numbers, ease: own }): Key => ({ second, frame: frameOf(second), held, value: this.#sums.of(value), fixed: numbers.map(({ held }) => held), ease: own ? wordOf(this.#script.slice(own.from, own.to)) : ofAll })) ?? null;
     const last = args.at(-1)?.to ?? at.to - 1;
-    const read = { from: at.from, items, list, ease, end: { from: last, to: last }, keys };
+    const read = { from: at.from, items, list, ease, end: { from: last, to: last }, keys, isInOrder: keys !== null && isInOrder(keys) };
     // With a name in it, the same words can be another motion after a change of another line.
     const words = this.#bare.slice(at.from, at.to).replace(/\banimate\b|[A-Za-z_]\w*\s*=(?!=)/g, "");
     if (keys && !/[A-Za-z_]/.test(words)) fresh.set(text, read);
@@ -346,7 +358,7 @@ class Reader {
     for (const range of pieces(this.#bare, list.from, list.to)) {
       const pair = this.#bare[range.from] === "(" && close(this.#bare, range.from) === range.to - 1 ? pieces(this.#bare, range.from + 1, range.to - 1) : null;
       const second = pair?.length === 2 || pair?.length === 3 ? this.#sums.of(pair[0]) : null;
-      if (typeof second !== "number" || (items.length && second <= items.at(-1)!.second)) return none;
+      if (typeof second !== "number") return none;
       const text = this.#script.slice(pair![0].from, pair![0].to);
       const isNumber = NUMBER.test(text);
       items.push({ ...range, second, held: isNumber ? null : text, time: isNumber ? pair![0] : null, value: pair![1], numbers: this.#numbersOf(pair![1]), ease: pair![2] ?? null });
@@ -583,7 +595,7 @@ export function insertKeys(script: string, ids: readonly string[], second: numbe
   const frame = frameOf(second);
   const at = Number.isInteger(frame) ? frame / FRAMES : second;
   const edits = read(script).flatMap((one): Edit[] => {
-    if (!ids.includes(one.channel.id) || !one.items.length) return [];
+    if (!ids.includes(one.channel.id) || !one.channel.keys) return [];
     const next = one.items.map(({ second }, item): Next => ({ item, second, isPicked: Math.abs(second * FRAMES - at * FRAMES) < NEAR }));
     if (next.some(({ isPicked }) => isPicked)) return [{ read: one, next }];
     const value = valueAt(one.channel, at);
@@ -629,14 +641,54 @@ interface Chosen {
 function choose(script: string, picked: readonly Picked[]): Chosen[] | null {
   const known = new Map(read(script).map((one) => [one.channel.id, one]));
   const chosen = new Map<string, Chosen>();
-  for (const { channel, second } of picked) {
+  for (const { channel, second, place } of picked) {
     const one = chosen.get(channel) ?? { read: known.get(channel)!, at: new Set<number>() };
-    const item = one.read ? itemAt(one.read.items, second) : -1;
+    const item = one.read ? (place ?? (one.read.channel.keys ? itemAt(one.read.items, second) : -1)) : -1;
     if (item < 0) return null;
     one.at.add(item);
     chosen.set(channel, one);
   }
   return [...chosen.values()];
+}
+
+/** More comparisons than this take too long while a hand moves. */
+const MOST = 100_000;
+
+/**
+ * Where each key of `before` is in `now`, after somebody else wrote. -1 for one that is gone. Two keys are the
+ * same one when their time or their value is: a key can get the time that another one had.
+ */
+export function followKeys(before: readonly Key[], now: readonly Key[]): number[] {
+  const hasTime = (i: number, j: number) => tick(before[i].second) === tick(now[j].second);
+  const hasValue = (i: number, j: number) => `${before[i].value}` === `${now[j].value}` && `${before[i].fixed}` === `${now[j].fixed}`;
+  const isSame = (i: number, j: number) => hasTime(i, j) && hasValue(i, j);
+  const found = before.map(() => -1);
+  let start = 0;
+  while (start < before.length && start < now.length && isSame(start, start)) found[start] = start++;
+  let [end, last] = [before.length, now.length];
+  while (end > start && last > start && isSame(end - 1, last - 1)) found[--end] = --last;
+  const [rows, columns] = [end - start, last - start];
+  if (rows * columns > MOST) {
+    // Most often a hand took many of them along, and each has its place in the list.
+    for (let i = start; i < end; i++) found[i] = rows === columns ? i : itemAt(now, before[i].second);
+    return found;
+  }
+  /** What it costs that these two are one key. Less than one that goes and one that comes, unless nothing is the same. */
+  const cost = (i: number, j: number) => (hasValue(i, j) ? 0 : 2) + (hasTime(i, j) ? 0 : 1);
+  const GONE = 1.4;
+  // least[i][j]: from the key i of before and the key j of now on.
+  const least = Array.from({ length: rows + 1 }, () => new Float64Array(columns + 1));
+  for (let i = rows; i >= 0; i--)
+    for (let j = columns; j >= 0; j--) {
+      if (i === rows || j === columns) least[i][j] = (rows - i + columns - j) * GONE;
+      else least[i][j] = Math.min(cost(start + i, start + j) + least[i + 1][j + 1], GONE + least[i + 1][j], GONE + least[i][j + 1]);
+    }
+  for (let [i, j] = [0, 0]; i < rows && j < columns; ) {
+    if (least[i][j] === cost(start + i, start + j) + least[i + 1][j + 1]) found[start + i++] = start + j++;
+    else if (least[i][j] === GONE + least[i + 1][j]) i++;
+    else j++;
+  }
+  return found;
 }
 
 /** The key at a second, or -1. */

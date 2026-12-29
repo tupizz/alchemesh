@@ -2884,10 +2884,11 @@ export class Studio {
         // The scene in the view can be one that the hand made, or someone else changed it.
         if (!this.#isCurrent) void this.#run(this.document.text, false);
       },
-      write: async (script) => {
+      write: (script) => {
         hand = { needsWhole: false };
+        if (this.#isTaken(script)) return null;
         this.#viewer?.follow("nothing");
-        await this.#write(script, this.#state.selection, false);
+        return this.#write(script, this.#state.selection, false).then(() => {});
       },
       play: (isPlaying) => this.playMotion(isPlaying),
       goTo: (second) => this.goToSecond(second),
