@@ -12,11 +12,12 @@ use crate::curves::make_extrude_2d_with_holes;
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use crate::painted::{extrude_painted, Painted};
+use crate::painted::{extrude_painted, has_too_many_pairs, Painted};
 use crate::primitives::make_extrude_2d;
 use crate::sketch2d::cover_2d;
 use crate::units::Unit;
-use std::f64::consts::PI;
+use std::cell::Cell;
+use std::f64::consts::{PI, SQRT_2};
 use std::fmt::Write;
 
 // ===========================================================================
@@ -617,6 +618,7 @@ const SVG_LEFT_OUT: &LeftOut = &[
     ("mask", "clips and masks"),
     ("pattern", "patterns"),
     ("marker", "markers"),
+    ("foreignObject", "pieces of a web page"),
 ];
 
 /// Metres in each unit of `$INSUNITS`, by its code in the DXF reference. The code 0 has no unit.
@@ -1470,6 +1472,67 @@ fn svg_page_unit(page: &XmlTag) -> Option<(Unit, f64)> {
     [side("width", 2), side("height", 3)].into_iter().flatten().min_by(|a, b| meters(*a).total_cmp(&meters(*b)))
 }
 
+/// A length in the units of the drawing, where `whole` is 100%.
+fn svg_length(text: &str, whole: Option<f64>) -> Option<f64> {
+    let text = text.trim().to_ascii_lowercase();
+    let unit_start = text.rfind(|c: char| c.is_ascii_digit() || c == '.')? + 1;
+    let in_unit = match &text[unit_start..] {
+        "" | "px" => 1.0,
+        "%" => whole? / 100.0,
+        "mm" => 96.0 / 25.4,
+        "q" => 96.0 / 101.6,
+        "cm" => 96.0 / 2.54,
+        "in" => 96.0,
+        "pc" => 16.0,
+        "pt" => 96.0 / 72.0,
+        _ => return None,
+    };
+    Some(text[..unit_start].parse::<f64>().ok()? * in_unit).filter(|length| length.is_finite())
+}
+
+struct SvgRoom {
+    /// How wide and how high it is, in the units in it.
+    own: [f64; 2],
+    /// Left, top, right and bottom, in the units around it. The page cuts nothing.
+    cut: Option<[f64; 4]>,
+}
+
+/// The room of an `svg`, and what puts it in the units around it, where the room is `around`.
+/// The first one has nothing around it, and its size on paper is not for here.
+fn svg_room(tag: &XmlTag, around: Option<[f64; 2]>) -> (SvgRoom, SvgXf) {
+    let view_box = tag.attr("viewBox").map(parse_svg_f64_list).filter(|v| v.len() == 4 && v[2] > 0.0 && v[3] > 0.0);
+    let length = |name: &str, axis: usize| svg_length(tag.attr(name)?, around.map(|around| around[axis]));
+    let sides = [length("width", 0), length("height", 1)];
+    let Some(around) = around else {
+        // What a browser gives to a drawing that says nothing.
+        let own = view_box.map_or([sides[0].unwrap_or(300.0), sides[1].unwrap_or(150.0)], |v| [v[2], v[3]]);
+        return (SvgRoom { own, cut: None }, SVG_XF_ID);
+    };
+    let start = [length("x", 0).unwrap_or(0.0), length("y", 1).unwrap_or(0.0)];
+    let room = [sides[0].unwrap_or(around[0]), sides[1].unwrap_or(around[1])];
+    let shows_all = tag.attr("overflow").is_some_and(|v| matches!(v.trim(), "visible" | "auto"));
+    let cut = (!shows_all).then_some([start[0], start[1], start[0] + room[0], start[1] + room[1]]);
+    let Some(view_box) = view_box else { return (SvgRoom { own: room, cut }, [1.0, 0.0, 0.0, 1.0, start[0], start[1]]) };
+    let own = [view_box[2], view_box[3]];
+    let keeps = tag.attr("preserveAspectRatio").unwrap_or_default();
+    let mut scale = [room[0] / own[0], room[1] / own[1]];
+    if !keeps.contains("none") {
+        scale = [if keeps.contains("slice") { scale[0].max(scale[1]) } else { scale[0].min(scale[1]) }; 2];
+    }
+    let [x, y] = [("xMin", "xMax", 0), ("YMin", "YMax", 1)].map(|(first, last, axis)| {
+        let left = room[axis] - own[axis] * scale[axis];
+        let before = if keeps.contains(first) { 0.0 } else if keeps.contains(last) { left } else { left / 2.0 };
+        start[axis] + before - view_box[axis] * scale[axis]
+    });
+    (SvgRoom { own, cut }, [scale[0], 0.0, 0.0, scale[1], x, y])
+}
+
+/// Whether a line leaves the room of the `svg` that it is in, which cuts it off there.
+fn leaves(lines: &[SvgLine], [left, top, right, bottom]: [f64; 4]) -> bool {
+    let slack = 1e-6 * (right - left).max(bottom - top);
+    lines.iter().flat_map(|(points, _)| points).any(|p| p.0 < left - slack || p.0 > right + slack || p.1 < top - slack || p.1 > bottom + slack)
+}
+
 /// An SVG fills shapes in black and draws no stroke unless the drawing says otherwise.
 #[derive(Clone, Copy)]
 struct SvgPaint {
@@ -1480,6 +1543,8 @@ struct SvgPaint {
     visible: bool,
     pen: Pen,
     dashed: bool,
+    /// Of the element alone, as a group is told once.
+    filtered: bool,
     /// The color, and whether it stands for a gradient.
     fill_color: (Rgba, bool),
     stroke_color: (Rgba, bool),
@@ -1503,6 +1568,7 @@ impl SvgPaint {
         visible: true,
         pen: Pen { width: 1.0, cap: Cap::Butt, join: Join::Miter },
         dashed: false,
+        filtered: false,
         fill_color: (BLACK, false),
         stroke_color: (BLACK, false),
         fill_opacity: 1.0,
@@ -1569,6 +1635,7 @@ impl SvgPaint {
             stroke_shows: shows("stroke-opacity").unwrap_or(self.stroke_shows),
             visible: visible.unwrap_or(self.visible),
             pen,
+            filtered: says("filter").is_some_and(|v| !v.eq_ignore_ascii_case("none")),
             dashed: says("stroke-dasharray").map_or(self.dashed, |v| !v.eq_ignore_ascii_case("none")),
             hidden: self.hidden || says("display").is_some_and(|v| v.eq_ignore_ascii_case("none")) || shows("opacity") == Some(false),
         }
@@ -1629,8 +1696,9 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out:
         let mut loops = with_strokes(shapes, left_out);
         fit_page(loops.iter_mut().flatten(), page);
         // When it fails, the other reading says what is wrong, or that nothing is.
-        if let Ok(mesh) = extrude_2d_loops(loops, depth) {
-            if colors.is_none() && shows_more_in_colors(&painted) {
+        let mesh = if has_too_many_pairs(&loops) { None } else { extrude_2d_loops(loops, depth).ok() };
+        if let Some(mesh) = mesh {
+            if colors.is_none() && (shows_more_in_colors(&painted) || left_out.has(LENGTHS)) {
                 left_out.note("was read in one color, and a shape inside another one is its hole. In load(), colors=true keeps each color in its place, and colors=false keeps the part as it is without this warning");
             }
             return Ok((page.map(|(unit, _)| unit), mesh));
@@ -1730,10 +1798,24 @@ fn in_colors(shapes: Vec<SvgShape>, left_out: &mut GlbImportWarnings) -> Vec<Pai
     layers
 }
 
+/// Lengths that a reading does not know, so their shape is not there, or not in its place.
+const LENGTHS: &str = "lengths with a unit";
+
+/// What an open element gives to those in it.
+#[derive(Clone, Copy)]
+struct SvgFrame {
+    xf: SvgXf,
+    paint: SvgPaint,
+    /// How wide and how high the `svg` is, in the units in it.
+    room: Option<[f64; 2]>,
+    /// Where a drawing inside another one ends, on the page.
+    edge: Option<[f64; 4]>,
+}
+
 /// The shapes that show, from the lowest to the highest, and the size of the page on paper.
 /// With `defs`, the rules of its style sheets count, and each shape has its color.
 fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, left_out: &mut GlbImportWarnings) -> (Vec<SvgShape>, Option<(Unit, f64)>) {
-    let root = (SVG_XF_ID, SvgPaint::INITIAL);
+    let root = SvgFrame { xf: SVG_XF_ID, paint: SvgPaint::INITIAL, room: None, edge: None };
     let mut stack = vec![root];
     let mut shapes = Vec::new();
     // How many elements of `SVG_NOT_DRAWN` are open.
@@ -1758,22 +1840,35 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
             page = Some(svg_page_unit(tag));
         }
         if tag.is_end {
-            if matches!(local, "g" | "svg") && stack.len() > 1 {
+            if matches!(local, "g" | "a" | "svg") && stack.len() > 1 {
                 stack.pop();
             }
             continue;
         }
-        let (parent_xf, parent_paint) = *stack.last().unwrap_or(&root);
-        let mut paint = parent_paint.on(tag, has_style_sheet, defs);
+        let around = *stack.last().unwrap_or(&root);
+        let mut paint = around.paint.on(tag, has_style_sheet, defs);
         let local_xf = tag
             .attr("transform")
             .map(parse_svg_transform)
             .unwrap_or(SVG_XF_ID);
-        let cur_xf = svg_xf_mul(parent_xf, local_xf);
+        let mut cur_xf = svg_xf_mul(around.xf, local_xf);
+        if !paint.hidden && paint.filtered {
+            left_out.record("filters, such as shadows and blur");
+        }
 
-        if matches!(local, "g" | "svg") {
+        if matches!(local, "g" | "a" | "svg") {
+            let mut frame = SvgFrame { xf: cur_xf, paint, ..around };
+            if local == "svg" {
+                let (room, own_xf) = svg_room(tag, around.room);
+                if let Some(cut) = room.cut {
+                    let corners = [(cut[0], cut[1]), (cut[2], cut[1]), (cut[2], cut[3]), (cut[0], cut[3])].map(|(x, y)| svg_xf_apply(cur_xf, x, y));
+                    frame.edge = Some(box_of(corners.iter()));
+                }
+                cur_xf = svg_xf_mul(cur_xf, own_xf);
+                (frame.xf, frame.room) = (cur_xf, Some(room.own));
+            }
             if !tag.is_self_closing {
-                stack.push((cur_xf, paint));
+                stack.push(frame);
             }
             continue;
         }
@@ -1787,32 +1882,33 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
             continue;
         }
         let mut lines: Vec<SvgLine> = Vec::new();
+        // 100% is the width of the room, its height, or for a radius what is between them.
+        let [width, height] = around.room.unwrap_or_default();
+        let (across, up, both) = (width, height, (width.hypot(height)) / SQRT_2);
+        let is_lost = Cell::new(false);
+        let at = |name: &str, whole: f64| {
+            let Some(text) = tag.attr(name).filter(|text| text.trim() != "auto") else { return 0.0 };
+            let length = text.trim().parse::<f64>().ok().or_else(|| defs.and_then(|_| svg_length(text, Some(whole))));
+            is_lost.set(is_lost.get() || length.is_none());
+            length.unwrap_or(0.0)
+        };
         match local {
             "rect" => {
-                let radius = |name| tag.attr(name).filter(|v| v.trim() != "auto").map(|v| v.trim().parse::<f64>().ok().filter(|r| *r >= 0.0));
-                let (rx, ry) = (radius("rx"), radius("ry"));
+                let radius = |name, whole| {
+                    let text = tag.attr(name).filter(|v| v.trim() != "auto")?;
+                    Some(text.trim().parse::<f64>().ok().or_else(|| defs.and_then(|_| svg_length(text, Some(whole)))).filter(|r| *r >= 0.0))
+                };
+                let (rx, ry) = (radius("rx", across), radius("ry", up));
                 if [rx, ry].contains(&Some(None)) {
                     left_out.record("rounded corners of rectangles in percent or units");
                 }
                 // One of them stands for both.
                 let (rx, ry) = (rx.flatten(), ry.flatten());
                 let (rx, ry) = (rx.or(ry).unwrap_or(0.0), ry.or(rx).unwrap_or(0.0));
-                let x = tag
-                    .attr("x")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let y = tag
-                    .attr("y")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let w = tag
-                    .attr("width")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let h = tag
-                    .attr("height")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
+                let x = at("x", across);
+                let y = at("y", up);
+                let w = at("width", across);
+                let h = at("height", up);
                 if w > 1e-9 && h > 1e-9 && x.is_finite() && y.is_finite() {
                     let corners = [(x, y + h), (x + w, y + h), (x + w, y), (x, y)];
                     let (rx, ry) = (rx.min(w / 2.0), ry.min(h / 2.0));
@@ -1838,18 +1934,9 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
                 }
             }
             "circle" => {
-                let cx = tag
-                    .attr("cx")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let cy = tag
-                    .attr("cy")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let r = tag
-                    .attr("r")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
+                let cx = at("cx", across);
+                let cy = at("cy", up);
+                let r = at("r", both);
                 if r > 1e-9 && cx.is_finite() && cy.is_finite() {
                     let segs = 32usize;
                     lines.push((
@@ -1864,22 +1951,10 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
                 }
             }
             "ellipse" => {
-                let cx = tag
-                    .attr("cx")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let cy = tag
-                    .attr("cy")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let rx = tag
-                    .attr("rx")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                let ry = tag
-                    .attr("ry")
-                    .and_then(|v| v.parse::<f64>().ok())
-                    .unwrap_or(0.0);
+                let cx = at("cx", across);
+                let cy = at("cy", up);
+                let rx = at("rx", across);
+                let ry = at("ry", up);
                 if rx > 1e-9 && ry > 1e-9 && cx.is_finite() && cy.is_finite() {
                     let segs = 32usize;
                     lines.push((
@@ -1909,11 +1984,16 @@ fn svg_shapes(events: &[XmlEvent], has_style_sheet: bool, defs: Option<&Defs>, l
                 }
             }
             "line" => {
-                let at = |name| tag.attr(name).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
-                let ends = [(at("x1"), at("y1")), (at("x2"), at("y2"))];
+                let ends = [(at("x1", across), at("y1", up)), (at("x2", across), at("y2", up))];
                 lines.push((ends.map(|(x, y)| svg_xf_apply(cur_xf, x, y)).to_vec(), false));
             }
             _ => continue,
+        }
+        if is_lost.get() {
+            left_out.record(LENGTHS);
+        }
+        if around.edge.is_some_and(|edge| leaves(&lines, edge)) {
+            left_out.record("clips and masks");
         }
         paint.pen.width *= (cur_xf[0] * cur_xf[3] - cur_xf[1] * cur_xf[2]).abs().sqrt();
         let shape = SvgShape { lines, paint };
