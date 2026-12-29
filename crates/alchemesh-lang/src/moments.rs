@@ -535,7 +535,7 @@ impl Evaluator<'_> {
 
     /// Whether everything since `mark` was only a calculation.
     pub(crate) fn is_quiet(&self, mark: &SceneMark) -> bool {
-        self.moments.is_some() && self.scene.traces_since(mark).is_some()
+        self.moments.is_some() && self.scene.traces_since(mark, 0).is_some()
     }
 
     /// Writes down what a statement gave to a name. `is_quiet` when it did nothing else.

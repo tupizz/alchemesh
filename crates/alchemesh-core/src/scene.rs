@@ -2613,6 +2613,12 @@ impl Scene {
 
     /// The instance set that already exports a node called `name`: a one-member set is
     /// named `set`, a larger one `set_0`, `set_1`, ...
+    /// Whether no part and no other set can have the name of a copy of `set`.
+    pub fn has_room_for_copies(&self, set: &str) -> bool {
+        let is_copy = |node: &str, of: &str| node.strip_prefix(of).and_then(|rest| rest.strip_prefix('_')).is_some_and(|index| index.parse::<usize>().is_ok());
+        !self.parts.keys().any(|part| part == set || is_copy(part, set)) && !self.instances.keys().any(|other| is_copy(other, set) || is_copy(set, other))
+    }
+
     fn instance_set_with_node<'a>(&'a self, name: &'a str) -> Option<&'a str> {
         if self
             .instances

@@ -2084,6 +2084,7 @@ impl Evaluator<'_> {
                     .map_err(|e| self.map_scene_err(&ctx, e))?;
                 self.copies = Some(inst_name.clone());
                 self.new_sets.push(inst_name);
+                self.placings += 1;
                 return Ok(Val::Num(added as f64));
             }
             "between" | "seam" => {
