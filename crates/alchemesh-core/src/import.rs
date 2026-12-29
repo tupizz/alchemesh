@@ -282,6 +282,20 @@ fn obj_line(line: &str) -> &str {
     line.split('#').next().unwrap_or("").trim_end()
 }
 
+/// What the STL reader leaves out.
+pub(crate) fn stl_left_out(bytes: &[u8], left_out: &mut GlbImportWarnings) {
+    let Some((header, triangles)) = bytes.split_at_checked(84) else { return };
+    let count = u32::from_le_bytes([header[80], header[81], header[82], header[83]]);
+    if count == 0 || u64::from(count) * 50 != triangles.len() as u64 {
+        return;
+    }
+    // Two programs write a color in the last two bytes of a triangle: one marks it with the highest bit, the other
+    // says so in the header. Without either, the bytes can be anything.
+    if header[..80].windows(6).any(|word| word == b"COLOR=") || triangles.chunks_exact(50).any(|triangle| triangle[49] & 0x80 != 0) {
+        left_out.record("colors");
+    }
+}
+
 /// Import a binary or ASCII `.stl` mesh from bytes with automatic vertex welding.
 pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     let max_bytes = max_import_bytes();
@@ -1361,19 +1375,53 @@ fn rigid_frame(m: [[f64; 4]; 4], yup: bool) -> Option<crate::instancing::Trs> {
 /// Names that a format gives to what its reader leaves out, each with the kind that the message says.
 pub(crate) type LeftOut = [(&'static str, &'static str)];
 
+/// Names that a file gives, each once and with how often it comes. A file can have any number of them, of any length.
+#[derive(Default)]
+pub(crate) struct Counted {
+    names: Vec<(String, usize)>,
+    has_others: bool,
+}
+
+impl Counted {
+    const MOST: usize = 8;
+
+    pub(crate) fn add(&mut self, name: &str) {
+        if let Some((_, times)) = self.names.iter_mut().find(|(said, _)| said == name) {
+            *times += 1;
+        } else if self.names.len() < Self::MOST {
+            self.names.push((name.into(), 1));
+        } else {
+            self.has_others = true;
+        }
+    }
+
+    /// Such as `REGION (3)`.
+    pub(crate) fn said(&self) -> impl Iterator<Item = String> + '_ {
+        let names = self.names.iter().map(|(name, times)| if *times > 1 { format!("{name} ({times})") } else { name.clone() });
+        names.chain(self.has_others.then(|| "and others".into()))
+    }
+}
+
+/// A name of a file, short enough for a message and on one line.
+pub(crate) fn short_name(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control() && *c != '"').take(40).collect()
+}
+
 /// What a file has and its import does not, each kind once and in encounter order.
 #[derive(Default)]
 pub struct GlbImportWarnings {
     /// Such as `DAE`. Empty stands for `GLB`.
     format: &'static str,
     kinds: Vec<&'static str>,
+    /// What the reader does not know, by the name that the file gives it.
+    unknown: Counted,
     /// How the reader took something that the file leaves open.
     notes: Vec<String>,
 }
 
 impl GlbImportWarnings {
     pub(crate) const fn of(format: &'static str) -> Self {
-        Self { format, kinds: Vec::new(), notes: Vec::new() }
+        Self { format, kinds: Vec::new(), unknown: Counted { names: Vec::new(), has_others: false }, notes: Vec::new() }
     }
 
     /// Say once how something that the file leaves open was read, and why.
@@ -1392,6 +1440,11 @@ impl GlbImportWarnings {
         if !self.kinds.contains(&kind) {
             self.kinds.push(kind);
         }
+    }
+
+    /// Record something that the reader does not know.
+    pub(crate) fn unknown(&mut self, name: &str) {
+        self.unknown.add(name);
     }
 
     /// Record the kind of `name` when the reader leaves it out.
@@ -1427,8 +1480,8 @@ impl GlbImportWarnings {
     /// Format one diagnostic after a successful import.
     pub fn message(&self) -> Option<String> {
         let format = if self.format.is_empty() { "GLB" } else { self.format };
-        let left_out = (!self.kinds.is_empty())
-            .then(|| format!("{format} features not kept on import: {}", self.kinds.join(", ")));
+        let kinds: Vec<String> = self.kinds.iter().map(|kind| (*kind).into()).chain(self.unknown.said()).collect();
+        let left_out = (!kinds.is_empty()).then(|| format!("{format} features not kept on import: {}", kinds.join(", ")));
         let said: Vec<String> = self.notes.iter().map(|note| format!("{format} {note}")).chain(left_out).collect();
         (!said.is_empty()).then(|| said.join(". "))
     }
