@@ -1,9 +1,12 @@
 /** The file of a conversation, from the button to the disk. The cases that matter most are those that went wrong. */
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
 import { allow, expect, test } from "./playground.ts";
 import { OPENROUTER_KEY } from "./fake-claude.ts";
 
+const COMMAND = fileURLToPath(new URL("../../../../scripts/conversation.mjs", import.meta.url));
 const STOOL = 'units("mm")\nseat = cyl(150, 20)\n';
 const write = (script: string) => ({ blocks: [{ thinking: "A plan." }, { tool: "write_script", input: { script } }] });
 const LOOK = { blocks: [{ tool: "look", input: { view: "iso" } }] };
@@ -22,7 +25,7 @@ async function download(page: Page) {
   return { name: file.suggestedFilename(), path, text, ...JSON.parse(text) };
 }
 
-test("after an error and a second try, the file has both, the picture and no key", async ({ playground, page, claude }) => {
+test("after an error and a second try, the file has both, the picture and no key, and the command reads it", async ({ playground, page, claude }, info) => {
   claude.willAnswer({ status: 529, type: "overloaded_error", message: "Overloaded sk-ant-secret-0123" }, write(STOOL), LOOK, say("A stool."));
   await playground.ask("A stool");
   await playground.giveKey("sk-ant-secret-0123", { keep: true });
@@ -30,7 +33,7 @@ test("after an error and a second try, the file has both, the picture and no key
   await expect(playground.conversation).toContainText("A stool.");
   await expect(playground.send).toBeVisible();
 
-  const { name, text, page: made, turns } = await download(page);
+  const { name, path, text, page: made, turns } = await download(page);
   expect(name).toBe("alchemesh.conversation.json");
   expect(text).not.toContain("sk-ant-secret-0123");
   expect(turns.map(({ end }: { end: { how: string } }) => end.how)).toEqual(["failed", "done"]);
@@ -42,6 +45,11 @@ test("after an error and a second try, the file has both, the picture and no key
   expect(made.version).toMatch(/^[a-f0-9]{40}$/);
   expect(made.engine).toMatch(/^\d+\.\d+\.\d+/);
   expect(made.browser).toContain("Chrome");
+
+  const shown = execFileSync(process.execPath, [COMMAND, path], { encoding: "utf8" });
+  await info.attach("command.txt", { body: shown });
+  expect(shown).toContain("529");
+  expect(shown).toContain("✓ write_script");
 });
 
 test("an answer that somebody stops has its file while it goes on and after, with the script that had arrived", async ({ playground, page, claude }) => {

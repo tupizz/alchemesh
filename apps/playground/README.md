@@ -117,6 +117,14 @@ npm run demo-pictures -w apps/playground -- camper-van    # without a name, all 
 The page keeps every request in its memory for that file, also the ones that failed and those from before the conversation started again.
 `src/agent/record.ts` has its shape, and leaves out keys, tickets and the codes of shared scenes.
 
+```bash
+node scripts/conversation.mjs alchemesh.conversation.json                          # what happened, what failed and why, where the time went
+node scripts/conversation.mjs alchemesh.conversation.json --replay answers.json    # the answers, for a test that repeats it without a model
+```
+
+The second file has each message with its answers.
+`replay` in `src/agent/replay.ts` plays them, and `willAnswer` in `tests/e2e/fake-claude.ts` also plays the requests that a service refused.
+
 ## Projects
 
 A scene is kept in IndexedDB with the first change, and again with every one after it.

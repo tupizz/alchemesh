@@ -3,8 +3,13 @@
  * way to connect, and the real engine. Only the network is a script.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { before, test } from "node:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { Agent } from "../../src/agent/agent.ts";
 import { type Line, PROVIDERS, trialLine } from "../../src/agent/providers.ts";
@@ -12,6 +17,10 @@ import { Recorder, toFile } from "../../src/agent/record.ts";
 import { type Answer, replay } from "../../src/agent/replay.ts";
 import { Session } from "../../src/engine/session.ts";
 import { replaceOnce } from "../../src/language/replace.ts";
+
+const COMMAND = fileURLToPath(new URL("../../../../scripts/conversation.mjs", import.meta.url));
+const folder = mkdtempSync(join(tmpdir(), "conversation-"));
+after(() => rmSync(folder, { recursive: true }));
 
 let session: Session;
 before(async () => {
@@ -161,4 +170,46 @@ test("a try that failed stays beside the one that worked, and a conversation tha
   assert.equal(turns[0].requests[0].error.status, 529);
   assert.deepEqual(turns[2].requests.map(({ sent }: { sent: { messages: number } }) => sent.messages), [5, 1]);
   assert.equal(turns[1].requests[0].blocks[1].input.script, STOOL);
+});
+
+const command = (...values: string[]) => execFileSync(process.execPath, [COMMAND, ...values], { encoding: "utf8", stdio: "pipe" });
+
+test("the command shows what failed and why, an error that comes again, and an answer that started again", async () => {
+  const tooLong = { status: 413, type: "request_too_large", message: "Too large." };
+  const { ask, file } = visit(mine, [write(STOOL), edit("seat = cyl(150, 20)", "seat = cylinder_of_doom(1)"), edit("cylinder_of_doom(1)", "cylinder_of_doom(2)"), say("Sorry."), tooLong, say("Yes.")]);
+  await ask("A stool");
+  await ask("Better?");
+  const path = join(folder, "failed.json");
+  writeFileSync(path, file());
+  const shown = command(path);
+  assert.match(shown, /A stool/);
+  assert.match(shown, /2 × .*edit_script.*cylinder_of_doom/);
+  assert.match(shown, /413/);
+  assert.match(shown, /started again/i);
+  assert.match(shown, /first word/i);
+});
+
+test("the file played again, without a model, ends in the same script with the same failures", async () => {
+  const first = visit(mine, [write(STOOL), edit("nowhere", "x"), LOOK, say("A stool."), edit("150", "180"), say("Wider.")]);
+  await first.ask("A stool");
+  await first.ask("Wider");
+  const [path, out] = [join(folder, "whole.json"), join(folder, "answers.json")];
+  writeFileSync(path, first.file());
+  command(path, "--replay", out);
+  const turns = JSON.parse(readFileSync(out, "utf8")) as { ask: string; answers: Answer[] }[];
+  assert.deepEqual(turns.map(({ ask }) => ask), ["A stool", "Wider"]);
+  const again = visit(mine, turns.flatMap(({ answers }) => answers));
+  for (const { ask } of turns) await again.ask(ask);
+  assert.equal(again.page.script, first.page.script);
+  assert.match(again.page.script, /cyl\(180, 20\)/);
+  const outcomes = ({ read }: typeof first) => read().turns.flatMap(({ requests }: any) => requests.flatMap(({ blocks }: any) => blocks.map(({ ok, result }: any) => [ok, result?.replace(/^OK \[.*?\]/, "OK")])));
+  assert.deepEqual(outcomes(again), outcomes(first));
+});
+
+test("the command says in words that a file is no conversation, or from a later version", () => {
+  const path = join(folder, "other.json");
+  for (const [content, words] of [["not json", /not a conversation/], ['{"a": 1}', /not a conversation/], ['{"format": "alchemesh-conversation", "version": 99}', /version 99/]] as const) {
+    writeFileSync(path, content);
+    assert.throws(() => command(path), ({ status, stderr }: { status: number; stderr: string }) => status === 1 && words.test(stderr) && !stderr.includes("    at "));
+  }
 });
