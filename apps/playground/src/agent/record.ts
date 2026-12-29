@@ -112,10 +112,13 @@ export class Recorder {
   }
 
   hear(event: AgentEvent): void {
-    const requests = this.turns.at(-1)?.requests;
-    if (!requests) return;
+    const turn = this.turns.at(-1);
+    // An answer that was stopped can still say something, and that is about no other turn.
+    if (!turn || turn.end) return;
+    const { requests } = turn;
     if (event.kind === "asks") return void requests.push({ at: now(), sent: event.sent, firstMs: null, ms: null, stop: null, usage: null, dollars: null, error: null, blocks: [] });
-    const request = requests.at(-1)!;
+    const request = requests.at(-1);
+    if (!request) return;
     if (event.kind === "answered") return void Object.assign(request, { ms: since(request.at), stop: event.stop, usage: event.usage, dollars: event.dollars });
     if (event.kind === "lost") return void Object.assign(request, { ms: since(request.at), error: failure(event.error) });
     request.firstMs ??= since(request.at);
@@ -137,8 +140,9 @@ export class Recorder {
     }
     const step = blocks.find((block) => "tool" in block && block.id === event.id) as Extract<Block, { tool: ToolName }> | undefined;
     const script = this.#script();
-    if (event.kind === "written") Object.assign(step!, { input: read(event.json), writingMs: since(step!.at) });
-    else if (event.kind === "result") {
+    if (event.kind === "written") {
+      if (step) Object.assign(step, { input: read(event.json), writingMs: since(step.at) });
+    } else if (event.kind === "result") {
       if (step) Object.assign(step, { ok: event.ok, result: event.words, image: event.image ?? null, runMs: step.ranAt && since(step.ranAt), script: { ...step.script, after: script } });
     } else if (step) Object.assign(step, { input: event.input, ranAt: now(), script: { before: script, after: script } });
     else blocks.push({ at: now(), id: event.id, tool: event.name, input: event.input, ok: null, result: null, image: null, script: { before: script, after: script }, writingMs: null, ranAt: null, runMs: null });
