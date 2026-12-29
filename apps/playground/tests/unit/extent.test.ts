@@ -229,3 +229,101 @@ test("a thin part high up gets the length that a person asks for, and not one be
     near([extent(now!).min[2]], [75], 1e-3);
   }
 });
+
+/** Drawings, whose parts have no number that shapes them. */
+const DRAWINGS = [
+  ["star.svg", '<path d="M0 0L40 0L10 10L0 40Z"/>'],
+  ["disc.svg", '<circle cx="20" cy="20" r="18"/>'],
+].map(([name, shape]) => [name, new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${shape}</svg>`)] as const);
+for (const [name, bytes] of DRAWINGS) session.give(name, bytes);
+
+/** A page of its own, which counts how many scenes it calculates and how many meshes it reads. */
+async function counting() {
+  const work = { scenes: 0, meshes: 0 };
+  const createSession = () => {
+    const made = engine.createSession();
+    const { run, mesh } = made;
+    made.run = (...given) => (work.scenes++, run.apply(made, given));
+    made.mesh = (...given) => (work.meshes++, mesh.apply(made, given));
+    return made;
+  };
+  const own = new Session({ ...engine, createSession } as AlchemeshEngine);
+  own.people = await loadPeople();
+  for (const [name, bytes] of DRAWINGS) own.give(name, bytes);
+  /** Shows the script and measures the part, as the panel does: it asks again while the answer is "later". */
+  const panel = (script: string, part = "a") => {
+    own.run(script);
+    const before = { ...work };
+    let asked = 0;
+    let found: ReturnType<Session["extent"]>;
+    do {
+      found = own.extent(script, part, fields(script, part, OPERATIONS), 0);
+      asked++;
+    } while (found === "later");
+    assert.ok(found, script);
+    return { found, asked, scenes: work.scenes - before.scenes, meshes: work.meshes - before.meshes };
+  };
+  return { own, panel };
+}
+
+const STAR = 'a = load("star.svg")';
+const DISC = 'a = load("disc.svg")';
+
+test("the panel measures the part on the screen without another scene, and reads its mesh once", async () => {
+  for (const shape of [STAR, DISC]) {
+    const { panel } = await counting();
+    for (const x of [1, 2.5, 300, 7]) {
+      const { found, asked, scenes, meshes } = panel(`${shape} | move(${x}, 2, 5) | mat("ink", color=(0.1, 0.2, 0.6))\n`);
+      assert.deepEqual({ scenes, meshes }, { scenes: 0, meshes: 1 }, `${shape} at ${x}`);
+      assert.deepEqual((found as Extent).can, Array(3).fill(shape === STAR));
+      // The first time it also looks for a surface that bends. A part that only went elsewhere bends as before.
+      assert.equal(asked, x === 1 ? 2 : 1, `${shape} at ${x}`);
+    }
+  }
+});
+
+test("the panel says the same about the scene on the screen as about a script that nobody shows", async () => {
+  const { panel } = await counting();
+  const shapes = [
+    STAR,
+    DISC,
+    "a = box(1, 2, 3)",
+    "a = cyl(1, 2, segs=4)",
+    "a = cyl(1, 2, segs=48)",
+    "a = box(1, 2, 3) | bevel(all, 0.1)",
+    'a = load("star.svg") | scale(1, 2, 1)',
+    // The same triangles, with one corner elsewhere.
+    "a = extrude2d([(0, 0), (4, 0), (1, 1), (0, 4)], 0, 1)",
+    "a = extrude2d([(0, 0), (4, 0), (1, 1.5), (0, 4)], 0, 1)",
+    "b = box(1, 1, 1)\na = b | cut(cyl(0.2, 3))",
+  ];
+  const places = ["", " | move(3, 2, 1)", " | move(40000, 2, 1)", " | rot(0, 0, 30)", " | rot(10, 20, 30) | move(1, 2, 3)", " | scale(2)", ' | mat("ink", color=(1, 0, 0))'];
+  for (const place of places)
+    for (const shape of shapes) {
+      const script = `${shape}${place}\n`;
+      const shown = panel(script).found;
+      // With another shape in between, nothing that was kept about the first one can answer.
+      extent(`${STAR} | scale(3)\n`);
+      assert.deepEqual(shown, extent(script), script);
+    }
+});
+
+test("a part that something else in the scene moves has the measures of its own lines", async () => {
+  const { own, panel } = await counting();
+  for (const rest of [
+    'group("shelf", ["a"], pivot=(1, 1, 1))',
+    "camera(eye=(5, 5, 5))",
+    'light("sun", at=(3, 3, 3))',
+    "b = a | move(5, 0, 0)",
+    "c = inst(a, at=[(1, 0, 0), (3, 0, 0)])",
+  ]) {
+    const script = `a = box(1, 2, 3) | move(1, 0, 0)\n${rest}\n`;
+    assert.deepEqual(panel(script).found, extent(script), rest);
+  }
+  const moving = "a = box(1, 2, 3) | move(animate(2, 5, seconds=2), 0, 0)\n";
+  assert.deepEqual(panel(moving).found, extent(moving));
+  // The page shows the last scene that worked, and the question is about another one.
+  own.run("a = box(1, 2, 3)\n");
+  for (const other of ["a = box(4, 2, 3)\n", "a = box(1, 2, 3) \n"]) assert.deepEqual(own.extent(other, "a", fields(other, "a", OPERATIONS)), extent(other));
+  assert.equal(own.extent("b = box(1, 2, 3)\n", "a", []), null);
+});

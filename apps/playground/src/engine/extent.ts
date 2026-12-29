@@ -13,6 +13,8 @@ import { lastOnWay } from "./way.ts";
 const MOST = 24;
 /** Shares of the whole that count as nothing: corners are stored with seven digits. */
 const NOISE = 2e-6;
+/** What a move can take from a corner: four numbers were rounded to the nearest that a corner can have. */
+const DIGITS = 2 ** -22;
 
 /** Between two strips of a round surface, in radians: more than noise, and less than between two sides. */
 const BENDS = [0.02, 0.6];
@@ -188,15 +190,26 @@ function recipesOf(asked: Asked, fields: readonly Field[], own: Box): [Recipe | 
 /** Whether the scale tool makes one side longer and leaves the rest of the shape as people know it: no oval, no other hole or corner. */
 function scales({ script, part, build, once }: Asked): boolean {
   if (straight(script, part).isTurned || isDelicate(script, part)) return false;
-  return once("sharp", () => {
-    const solid = attempt(() => build(script));
-    return solid !== null && !isRound(solid);
-  });
+  const solid = attempt(() => build(script));
+  if (!solid) return false;
+  if (!looked || !isMoved(looked.solid, solid)) looked = { solid, isRound: once("round", () => isRound(solid)) };
+  return !looked.isRound;
+}
+
+/** The last part that `scales` looked at. One that only goes elsewhere bends as before. */
+let looked: { solid: Solid; isRound: boolean } | null = null;
+
+/** Whether it is the same shape in another place, as far as the digits of the corners tell. */
+function isMoved(before: Solid, now: Solid): boolean {
+  const [from, to] = [before.positions, now.positions];
+  if (from.length !== to.length || before.indices.length !== now.indices.length) return false;
+  const by = SIDES.map((k) => to[k] - from[k]);
+  return from.every((value, i) => Math.abs(to[i] - value - by[i % 3]) <= DIGITS * Math.max(Math.abs(value), Math.abs(to[i]), Math.abs(from[i % 3]), Math.abs(to[i % 3]))) && before.indices.every((corner, i) => corner === now.indices[i]);
 }
 
 /** Whether some of its surface bends. Two flat sides meet in a sharp edge, and the strips of a round one do not. */
 function isRound(solid: Solid): boolean {
-  const normals = new Map<string, Vec3[]>();
+  const normals = new Map<string, Vec3 | null>();
   for (let at = 0; at < solid.indices.length; at += 3) {
     const corners = [0, 1, 2].map((k) => corner(solid, at + k));
     const normal = cross(minus(corners[1], corners[0]), minus(corners[2], corners[0]));
@@ -205,10 +218,13 @@ function isRound(solid: Solid): boolean {
     const names = corners.map((one) => one.map((value) => value.toPrecision(5)).join());
     for (const k of [0, 1, 2]) {
       const edge = [names[k], names[(k + 1) % 3]].sort().join(" ");
-      normals.set(edge, [...(normals.get(edge) ?? []), normal.map((value) => value / length) as Vec3]);
+      const [mine, other] = [normal.map((value) => value / length) as Vec3, normals.get(edge)];
+      if (other && dot(other, mine) < Math.cos(BENDS[0]) && dot(other, mine) > Math.cos(BENDS[1])) return true;
+      // Only the first two faces of an edge count.
+      normals.set(edge, other === undefined ? mine : null);
     }
   }
-  return [...normals.values()].some(([a, b]) => b !== undefined && dot(a, b) < Math.cos(BENDS[0]) && dot(a, b) > Math.cos(BENDS[1]));
+  return false;
 }
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
