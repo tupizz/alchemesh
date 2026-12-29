@@ -7,8 +7,8 @@
 
 use super::stroke2d::{outline, Cap, Join, Pen};
 use super::svg_paint::{amount, declared, Defs, Rgba, BLACK};
-use super::svg_use::with_copies;
-use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag, MAX_IMPORT_BYTES};
+use super::svg_use::Copies;
+use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag, MAX_IMPORT_BYTES, MAX_IMPORT_FACES};
 use crate::curves::make_extrude_2d_with_holes;
 use crate::import::{short_name, Counted, GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
@@ -1737,7 +1737,7 @@ impl SvgPaint {
 }
 
 /// Elements with shapes that SVG uses for something else and never draws where they are.
-/// [`with_copies`] takes out what only waits in `defs` and `symbol`.
+/// [`Copies`] takes out what only waits in `defs` and `symbol`.
 pub(super) const SVG_NOT_DRAWN: [&str; 4] = ["clipPath", "mask", "pattern", "marker"];
 
 /// A shape of an SVG, and how it is painted.
@@ -1758,6 +1758,8 @@ impl SvgShape {
 /// With `colors`, the part is what a person sees. Without, a shape inside another one is its hole,
 /// whatever their colors. `None` is as without, so that a script keeps its part, and reads in colors
 /// what cannot be read so.
+///
+/// When the copies that `use` makes are too much for a part, the drawing comes in without them.
 pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("SVG exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
@@ -1767,42 +1769,71 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out:
     }
     let xml = std::str::from_utf8(bytes).map_err(|e| format!("SVG invalid UTF-8: {e}"))?;
     let events = scan_xml_events(xml)?;
-    let has_style_sheet = xml.contains("<style");
-    let defs = Defs::read(&events);
-    let (events, are_waiting) = with_copies(&events);
+    let drawing = SvgDrawing { has_style_sheet: xml.contains("<style"), defs: Defs::read(&events), depth, colors };
+    let copies = Copies::of(&events);
+    let whole = drawing.read(&copies, left_out);
+    let why = match &whole {
+        _ if !copies.has_any => return whole,
+        Ok((_, mesh)) if mesh.faces.len() <= MAX_IMPORT_FACES => return whole,
+        Ok((_, mesh)) => format!("the part has {} faces, and {MAX_IMPORT_FACES} is the most", mesh.faces.len()),
+        Err(why) => why.clone(),
+    };
+    let mut of_plain = GlbImportWarnings::of("SVG");
+    match drawing.read(&Copies::none(&events), &mut of_plain) {
+        Ok(plain) if plain.1.faces.len() <= MAX_IMPORT_FACES => {
+            of_plain.note(&format!("came in without the copies that it makes with use, because with them {why}"));
+            *left_out = of_plain;
+            Ok(plain)
+        }
+        _ => whole,
+    }
+}
 
-    let mut of_colors = GlbImportWarnings::of("SVG");
-    if are_waiting {
-        for warnings in [&mut of_colors, &mut *left_out] {
-            warnings.note("has only shapes in defs or symbol, which no browser draws until something repeats them. All of them came in");
-        }
-    }
-    let (painted, page) = svg_shapes(&events, has_style_sheet, Some(&defs), &mut of_colors);
-    if colors != Some(true) {
-        let (shapes, _) = svg_shapes(&events, has_style_sheet, None, left_out);
-        let mut loops = with_strokes(shapes, left_out);
-        fit_page(loops.iter_mut().flatten(), page);
-        // When it fails, the other reading says what is wrong, or that nothing is.
-        let mesh = if has_too_many_pairs(&loops) { None } else { extrude_2d_loops(loops, depth).ok() };
-        if let Some(mesh) = mesh {
-            if colors.is_none() && (shows_more_in_colors(&painted) || left_out.has(LENGTHS)) {
-                left_out.note("was read in one color, and a shape inside another one is its hole. In load(), colors=true keeps each color in its place, and colors=false keeps the part as it is without this warning");
+/// An SVG, and how to read it.
+struct SvgDrawing {
+    has_style_sheet: bool,
+    defs: Defs,
+    depth: f64,
+    colors: Option<bool>,
+}
+
+impl SvgDrawing {
+    fn read(&self, copies: &Copies, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
+        let &Self { has_style_sheet, ref defs, depth, colors } = self;
+        let events = &copies.events;
+        let mut of_colors = GlbImportWarnings::of("SVG");
+        if copies.all_wait {
+            for warnings in [&mut of_colors, &mut *left_out] {
+                warnings.note("has only shapes in defs or symbol, which no browser draws until something repeats them. All of them came in");
             }
-            return Ok((page.map(|(unit, _)| unit), mesh));
         }
+        let (painted, page) = svg_shapes(events, has_style_sheet, Some(defs), &mut of_colors);
+        if colors != Some(true) {
+            let (shapes, _) = svg_shapes(events, has_style_sheet, None, left_out);
+            let mut loops = with_strokes(shapes, left_out);
+            fit_page(loops.iter_mut().flatten(), page);
+            // When it fails, the other reading says what is wrong, or that nothing is.
+            let mesh = if has_too_many_pairs(&loops) { None } else { extrude_2d_loops(loops, depth).ok() };
+            if let Some(mesh) = mesh {
+                if colors.is_none() && (shows_more_in_colors(&painted) || left_out.has(LENGTHS)) {
+                    left_out.note("was read in one color, and a shape inside another one is its hole. In load(), colors=true keeps each color in its place, and colors=false keeps the part as it is without this warning");
+                }
+                return Ok((page.map(|(unit, _)| unit), mesh));
+            }
+        }
+        let has_shapes = !painted.is_empty();
+        let mut layers = in_colors(painted, &mut of_colors);
+        fit_page(layers.iter_mut().flat_map(|layer| &mut layer.outlines).flatten(), page);
+        let mesh = extrude_painted(&layers, 0.0, depth).map_err(|why| if layers.is_empty() { nothing_in(has_shapes, &of_colors) } else { why })?;
+        if colors == Some(false) {
+            return Err("the shapes of this drawing cross or touch, and colors=false takes a shape inside another one for its hole. Use colors=true to keep each color in its place, or join the shapes in the program that made the drawing".into());
+        }
+        *left_out = of_colors;
+        if colors.is_none() {
+            left_out.note("has shapes that cross or touch, so each color was kept in its place. Write colors=true in load() to say so");
+        }
+        Ok((page.map(|(unit, _)| unit), mesh))
     }
-    let has_shapes = !painted.is_empty();
-    let mut layers = in_colors(painted, &mut of_colors);
-    fit_page(layers.iter_mut().flat_map(|layer| &mut layer.outlines).flatten(), page);
-    let mesh = extrude_painted(&layers, 0.0, depth).map_err(|why| if layers.is_empty() { nothing_in(has_shapes, &of_colors) } else { why })?;
-    if colors == Some(false) {
-        return Err("the shapes of this drawing cross or touch, and colors=false takes a shape inside another one for its hole. Use colors=true to keep each color in its place, or join the shapes in the program that made the drawing".into());
-    }
-    *left_out = of_colors;
-    if colors.is_none() {
-        left_out.note("has shapes that cross or touch, so each color was kept in its place. Write colors=true in load() to say so");
-    }
-    Ok((page.map(|(unit, _)| unit), mesh))
 }
 
 /// Why nothing of the drawing can be a part, and what its author can do.

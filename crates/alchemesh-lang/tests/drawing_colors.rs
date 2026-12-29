@@ -406,6 +406,25 @@ fn a_shape_that_only_a_mask_repeats_stands_in_for_what_it_shows() {
     assert_colors(&drawing(&format!(r##"<use href="#a" x="20" fill="{RED}"/>"##)), &[(RED, 100.0)]);
 }
 
+/// A script that has such a drawing keeps the part that it had before the engine made copies.
+#[test]
+fn copies_that_are_too_much_for_a_part_stay_out_and_the_rest_comes_in() {
+    let more: String = (1..1_800).map(|i| format!(r##"<use href="#c" x="{}" y="{}"/>"##, i % 60, i / 60)).collect();
+    let many = format!(r##"<svg viewBox="0 0 60 30"><circle id="c" cx=".5" cy=".5" r=".4"/>{more}</svg>"##);
+    // The copy crosses the shape, and colors=false takes no such drawing.
+    let crossing = r##"<svg viewBox="0 0 15 10"><rect id="a" width="10" height="10"/><use href="#a" x="5"/></svg>"##;
+    for (drawing, options, area, why) in [
+        (many.as_str(), "", disc(0.4), "200000 is the most"),
+        (&many, ", colors=true", disc(0.4), "200000 is the most"),
+        (crossing, ", colors=false", 100.0, "cross or touch"),
+    ] {
+        let seen = load(drawing, options);
+        assert!((seen.shape.signed_volume - area).abs() < 1e-6, "{options}: {}", seen.shape.signed_volume);
+        assert!(seen.said.contains("without the copies") && seen.said.contains(why) && seen.said.contains("shapes repeated with use"), "{}", seen.said);
+    }
+    assert!((load(crossing, "").shape.signed_volume - 150.0).abs() < 1e-6);
+}
+
 /// Each of these ends at once, keeps the plain square, and says that something is missing.
 #[test]
 fn a_shape_that_repeats_itself_or_has_no_end_is_told_and_not_waited_for() {

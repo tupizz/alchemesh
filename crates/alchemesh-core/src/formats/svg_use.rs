@@ -16,17 +16,29 @@ const SHAPES: [&str; 7] = ["rect", "circle", "ellipse", "polygon", "polyline", "
 /// What else says something about shapes, and nothing without them.
 const AROUND_SHAPES: [&str; 9] = ["g", "a", "svg", "switch", "text", "tspan", "image", "use", "foreignObject"];
 
-/// The drawing with a group in the place of each `use`, and without the shapes that only wait to be repeated.
-/// A `use` that has nothing to repeat, repeats itself, or asks for more copies than there is room for, stays.
-///
-/// A file can have nothing but such shapes, as a set of icons does. Then it is as it was, and the answer says so.
-pub(super) fn with_copies(events: &[XmlEvent]) -> (Vec<Cow<'_, XmlEvent>>, bool) {
-    let mut copier = Copier::new(events);
-    copier.copy(0, events.len(), &mut Vec::new());
-    if copier.waits && !copier.draws {
-        return (events.iter().map(Cow::Borrowed).collect(), true);
+/// A drawing with a group in the place of each `use`, and without the shapes that only wait to be repeated.
+pub(super) struct Copies<'a> {
+    pub events: Vec<Cow<'a, XmlEvent>>,
+    pub has_any: bool,
+    /// Whether the file has nothing but shapes that wait, as a set of icons does. Then it is as it was.
+    pub all_wait: bool,
+}
+
+impl<'a> Copies<'a> {
+    /// A `use` that has nothing to repeat, repeats itself, or asks for more copies than there is room for, stays.
+    pub fn of(events: &'a [XmlEvent]) -> Self {
+        let mut copier = Copier::new(events);
+        copier.copy(0, events.len(), &mut Vec::new());
+        if copier.waits && !copier.draws {
+            return Self { all_wait: true, ..Self::none(events) };
+        }
+        Self { has_any: copier.bytes_left < MOST_BYTES, events: copier.out, all_wait: false }
     }
-    (copier.out, false)
+
+    /// The drawing as the file has it.
+    pub fn none(events: &'a [XmlEvent]) -> Self {
+        Self { events: events.iter().map(Cow::Borrowed).collect(), has_any: false, all_wait: false }
+    }
 }
 
 struct Copier<'a> {
