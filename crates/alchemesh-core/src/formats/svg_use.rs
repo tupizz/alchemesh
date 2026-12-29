@@ -1,6 +1,8 @@
 //! What an SVG draws more than once: `use` puts a copy of a shape in another place.
 
 use super::cad2d::{svg_length, SVG_NOT_DRAWN};
+use super::svg_cut::reference;
+use super::svg_paint::Defs;
 use super::{XmlEvent, XmlTag};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -16,56 +18,28 @@ const SHAPES: [&str; 7] = ["rect", "circle", "ellipse", "polygon", "polyline", "
 /// What else says something about shapes, and nothing without them.
 const AROUND_SHAPES: [&str; 9] = ["g", "a", "svg", "switch", "text", "tspan", "image", "use", "foreignObject"];
 
-/// A drawing with a group in the place of each `use`, and without the shapes that only wait to be repeated.
-pub(super) struct Copies<'a> {
-    pub events: Vec<Cow<'a, XmlEvent>>,
-    pub has_any: bool,
-    /// Whether the file has nothing but shapes that wait, as a set of icons does. Then it is as it was.
-    pub all_wait: bool,
-}
-
-impl<'a> Copies<'a> {
-    /// A `use` that has nothing to repeat, repeats itself, or asks for more copies than there is room for, stays.
-    pub fn of(events: &'a [XmlEvent]) -> Self {
-        let mut copier = Copier::new(events);
-        copier.copy(0, events.len(), &mut Vec::new());
-        if copier.waits && !copier.draws {
-            return Self { all_wait: true, ..Self::none(events) };
-        }
-        Self { has_any: copier.bytes_left < MOST_BYTES, events: copier.out, all_wait: false }
-    }
-
-    /// The drawing as the file has it.
-    pub fn none(events: &'a [XmlEvent]) -> Self {
-        Self { events: events.iter().map(Cow::Borrowed).collect(), has_any: false, all_wait: false }
-    }
-}
-
-struct Copier<'a> {
-    events: &'a [XmlEvent],
+/// The elements of a drawing by their names and their places.
+pub(super) struct Index<'a> {
+    pub events: &'a [XmlEvent],
     /// Where the element with each id starts.
-    ids: HashMap<&'a str, usize>,
+    pub ids: HashMap<&'a str, usize>,
     /// Where the element that starts here ends. One without content ends where it starts.
     ends: Vec<usize>,
+    /// Where the element starts that this one is in.
+    parents: Vec<Option<usize>>,
     /// The bytes of all events before each one.
     before: Vec<usize>,
-    /// Where the shapes start that only a clip or a mask repeats, in a drawing with images. None of these is read, and
-    /// the shape is the nearest thing to an image that is cut so. It stays where it waits.
-    stands_in: HashSet<usize>,
-    bytes_left: usize,
-    out: Vec<Cow<'a, XmlEvent>>,
-    /// Whether a shape is drawn, and whether one only waits.
-    draws: bool,
-    waits: bool,
 }
 
-impl<'a> Copier<'a> {
-    fn new(events: &'a [XmlEvent]) -> Self {
+impl<'a> Index<'a> {
+    pub fn of(events: &'a [XmlEvent]) -> Self {
         let mut ids = HashMap::new();
         let mut ends: Vec<usize> = (0..events.len()).collect();
+        let mut parents = Vec::with_capacity(events.len());
         let mut before = vec![0];
         let mut open = Vec::new();
         for (i, event) in events.iter().enumerate() {
+            parents.push(open.last().copied());
             let mut bytes = EVENT_BYTES;
             if let XmlEvent::Tag(tag) = event {
                 bytes += tag.attrs.iter().map(|(name, value)| name.len() + value.len()).sum::<usize>();
@@ -84,27 +58,148 @@ impl<'a> Copier<'a> {
             }
             before.push(before[i] + bytes);
         }
-        let (mut hides, mut draws) = (HashSet::new(), HashSet::new());
-        let (mut hidden_to, mut has_image) = (0, false);
-        for (i, event) in events.iter().enumerate() {
-            let XmlEvent::Tag(tag) = event else { continue };
-            if !tag.is_end && SVG_NOT_DRAWN.contains(&tag.local_name()) {
-                hidden_to = hidden_to.max(ends[i]);
+        Self { events, ids, ends, parents, before }
+    }
+
+    /// The element that starts here.
+    pub fn tag(&self, start: usize) -> Option<&'a XmlTag> {
+        match &self.events[start] {
+            XmlEvent::Tag(tag) => Some(tag),
+            XmlEvent::Text(_) => None,
+        }
+    }
+
+    /// The elements around this one, from the outermost to itself.
+    pub fn path_to(&self, start: usize) -> Vec<&'a XmlTag> {
+        let (mut path, mut at) = (Vec::new(), Some(start));
+        while let Some(start) = at {
+            path.extend(self.tag(start));
+            at = self.parents[start];
+        }
+        path.reverse();
+        path
+    }
+
+    /// What is in the element that starts here, with a group in the place of each `use`, and how many bytes it has.
+    /// A clip takes only the shapes that are directly in it, or that a `use` there repeats.
+    pub fn inside(&self, start: usize, is_clip: bool) -> (Vec<Cow<'a, XmlEvent>>, usize) {
+        let mut copier = Copier::new(self, HashSet::new());
+        let end = self.ends[start];
+        if !is_clip {
+            copier.copy(start + 1, end, &mut Vec::new());
+        }
+        let is_shape = |at: usize| self.tag(at).is_some_and(|tag| SHAPES.contains(&tag.local_name()) || tag.local_name() == "text");
+        let mut at = start + 1;
+        while is_clip && at < end {
+            let last = self.ends[at];
+            match self.tag(at) {
+                Some(tag) if tag.local_name() == "use" && target_of(tag, &self.ids).is_some_and(is_shape) => {
+                    copier.repeat(at, tag, &mut Vec::new());
+                }
+                Some(_) if is_shape(at) => copier.copy(at, last + 1, &mut Vec::new()),
+                _ => {}
             }
-            has_image |= tag.local_name() == "image";
-            if tag.local_name() == "use" {
-                if let Some(start) = target_of(tag, &ids) {
-                    if i < hidden_to { &mut hides } else { &mut draws }.insert(start);
+            at = last + 1;
+        }
+        let bytes = self.before[end] - self.before[start] + MOST_BYTES - copier.bytes_left;
+        (copier.out, bytes)
+    }
+
+    /// The shapes that only a clip or a mask repeats, and only to cut images. No image is read, and such a shape is
+    /// the nearest thing to it.
+    fn stand_ins(&self, defs: &Defs) -> HashSet<usize> {
+        // How many shapes are drawn before each event, and which shape each clip repeats.
+        let (mut drawn, mut repeats, mut stand_ins) = (vec![0], Vec::new(), HashSet::new());
+        let (mut hidden_to, mut waits_to, mut clip, mut has_image) = (0, 0, 0, false);
+        let is_image = |at: usize| self.tag(at).is_some_and(|tag| tag.local_name() == "image");
+        for at in 0..self.events.len() {
+            let mut count = 0;
+            if let Some(tag) = self.tag(at).filter(|tag| !tag.is_end) {
+                let name = tag.local_name();
+                if SVG_NOT_DRAWN.contains(&name) && at >= hidden_to {
+                    (hidden_to, clip) = (self.ends[at], at);
+                }
+                if matches!(name, "defs" | "symbol") {
+                    waits_to = waits_to.max(self.ends[at]);
+                }
+                has_image |= name == "image";
+                let target = target_of(tag, &self.ids).filter(|_| name == "use");
+                if let Some(start) = target {
+                    // What the drawing repeats itself has no clip.
+                    repeats.push((if at < hidden_to { clip } else { usize::MAX }, start));
+                }
+                count = usize::from(at >= hidden_to.max(waits_to) && (SHAPES.contains(&name) || target.is_some_and(|start| !is_image(start))));
+            }
+            drawn.push(drawn[at] + count);
+        }
+        if !has_image {
+            return stand_ins;
+        }
+        // The clips that cut a shape, and the drawing itself.
+        let mut others = HashSet::from([usize::MAX]);
+        for at in 0..self.events.len() {
+            if let Some(tag) = self.tag(at).filter(|tag| !tag.is_end && drawn[self.ends[at] + 1] > drawn[at]) {
+                let style = defs.style(tag);
+                for name in ["clip-path", "mask"] {
+                    others.extend(reference(tag, &style, name).and_then(|id| self.ids.get(id)));
                 }
             }
         }
-        let stands_in = if has_image { &hides - &draws } else { HashSet::new() };
-        Self { events, ids, ends, before, stands_in, bytes_left: MOST_BYTES, out: Vec::with_capacity(events.len()), draws: false, waits: false }
+        stand_ins.extend(repeats.iter().map(|(_, start)| *start));
+        for (clip, start) in repeats {
+            if others.contains(&clip) {
+                stand_ins.remove(&start);
+            }
+        }
+        stand_ins
+    }
+}
+
+/// A drawing with a group in the place of each `use`, and without the shapes that only wait to be repeated.
+pub(super) struct Copies<'a> {
+    pub events: Vec<Cow<'a, XmlEvent>>,
+    pub has_any: bool,
+    /// Whether the file has nothing but shapes that wait, as a set of icons does. Then it is as it was.
+    pub all_wait: bool,
+}
+
+impl<'a> Copies<'a> {
+    /// A `use` that has nothing to repeat, repeats itself, or asks for more copies than there is room for, stays.
+    pub fn of(index: &Index<'a>, defs: &Defs) -> Self {
+        let events = index.events;
+        let mut copier = Copier::new(index, index.stand_ins(defs));
+        copier.copy(0, events.len(), &mut Vec::new());
+        if copier.waits && !copier.draws {
+            return Self { all_wait: true, ..Self::none(events) };
+        }
+        Self { has_any: copier.bytes_left < MOST_BYTES, events: copier.out, all_wait: false }
+    }
+
+    /// The drawing as the file has it.
+    pub fn none(events: &'a [XmlEvent]) -> Self {
+        Self { events: events.iter().map(Cow::Borrowed).collect(), has_any: false, all_wait: false }
+    }
+}
+
+struct Copier<'i, 'a> {
+    index: &'i Index<'a>,
+    /// Where the shapes start that are drawn where they wait, in the place of an image.
+    stands_in: HashSet<usize>,
+    bytes_left: usize,
+    out: Vec<Cow<'a, XmlEvent>>,
+    /// Whether a shape is drawn, and whether one only waits.
+    draws: bool,
+    waits: bool,
+}
+
+impl<'i, 'a> Copier<'i, 'a> {
+    fn new(index: &'i Index<'a>, stands_in: HashSet<usize>) -> Self {
+        Self { index, stands_in, bytes_left: MOST_BYTES, out: Vec::new(), draws: false, waits: false }
     }
 
     /// Copy the events of `from..to`. `within` has the shapes that are being repeated, from the outside in.
     fn copy(&mut self, from: usize, to: usize, within: &mut Vec<usize>) {
-        let events = self.events;
+        let events = self.index.events;
         // Up to here, shapes only wait to be repeated.
         let mut waits_to = from;
         let mut i = from;
@@ -117,19 +212,19 @@ impl<'a> Copier<'a> {
             };
             let name = tag.local_name();
             if !tag.is_end && SVG_NOT_DRAWN.contains(&name) {
-                i = self.ends[at] + 1;
+                i = self.index.ends[at] + 1;
                 self.out.extend(events[at..i].iter().map(Cow::Borrowed));
                 continue;
             }
             if matches!(name, "defs" | "symbol") {
                 if !tag.is_end {
-                    waits_to = waits_to.max(self.ends[at]);
+                    waits_to = waits_to.max(self.index.ends[at]);
                 }
                 continue;
             }
             let is_shape = SHAPES.contains(&name);
             if at < waits_to && self.stands_in.contains(&at) && !tag.is_end {
-                i = self.ends[at] + 1;
+                i = self.index.ends[at] + 1;
                 self.copy(at, i, within);
                 continue;
             }
@@ -142,7 +237,7 @@ impl<'a> Copier<'a> {
             }
             self.draws |= is_shape;
             if name == "use" && !tag.is_end {
-                i = self.ends[at] + 1;
+                i = self.index.ends[at] + 1;
                 if !self.repeat(at, tag, within) {
                     self.out.push(Cow::Owned(XmlEvent::Tag(XmlTag { is_self_closing: true, ..tag.clone() })));
                 }
@@ -154,10 +249,10 @@ impl<'a> Copier<'a> {
 
     /// Put a copy in the place of the `use` at `at`, unless it cannot have one.
     fn repeat(&mut self, at: usize, tag: &XmlTag, within: &mut Vec<usize>) -> bool {
-        let events = self.events;
-        let Some(start) = target_of(tag, &self.ids) else { return false };
-        let end = self.ends[start];
-        let bytes = self.before[end + 1] - self.before[start] + EVENT_BYTES;
+        let events = self.index.events;
+        let Some(start) = target_of(tag, &self.index.ids) else { return false };
+        let end = self.index.ends[start];
+        let bytes = self.index.before[end + 1] - self.index.before[start] + EVENT_BYTES;
         if within.contains(&start) || (start..=end).contains(&at) || within.len() >= DEEPEST || bytes > self.bytes_left {
             return false;
         }

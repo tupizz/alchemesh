@@ -211,9 +211,6 @@ fn what_cannot_come_in_says_what_the_drawing_has_and_what_to_do() {
             assert!(error.contains(has) && error.contains(how) && !error.contains("extrude"), "{error}\n{drawing}");
         }
     }
-    // The old reading, asked for by name.
-    let error = try_load(r##"<svg><rect width="20" height="10"/><rect x="15" width="10" height="5" fill="red"/></svg>"##, ", colors=false").err().expect("no colors");
-    assert!(error.contains("colors=true") && !error.contains("extrude") && !error.contains("hole 0"), "{error}");
 }
 
 #[test]
@@ -274,6 +271,26 @@ fn a_drawing_with_too_many_crossings_is_refused_and_not_waited_for() {
     assert!(load(&wild(40), ", colors=true").shape.watertight);
     let error = try_load(&wild(600), ", colors=true").err().expect("too many crossings");
     assert!(error.contains("cross in too many places") && error.contains("Simplify"), "{error}");
+}
+
+/// Five shapes, and one side that the triangles had no place for in the order that the shapes gave.
+#[test]
+fn a_few_shapes_that_cross_always_come_in() {
+    let drawing = r##"<svg viewBox="0 0 100 100"><circle cx="35.33" cy="40.68" r="30.68" fill="#221a68"/><rect x="11.58" y="0.02" width="49.80" height="31.86" fill="#776ab8"/><polygon points="50.00,63.85 81.42,14.28 31.13,71.05 72.40,35.81" fill="#c85365"/><polygon points="28.11,67.17 7.42,72.92 81.69,64.59 51.24,42.38 12.05,81.58 88.56,9.20" fill="#f41549"/><circle cx="43.47" cy="67.78" r="28.82" fill="#f5efb8"/></svg>"##;
+    let shape = load(drawing, ", colors=true").shape;
+    assert!(shape.watertight && shape.non_manifold_verts == 0, "{shape:?}");
+    // Counted on a grid of the test: every point that is in one of the shapes.
+    let polygons = [vec![(50.0, 63.85), (81.42, 14.28), (31.13, 71.05), (72.4, 35.81)], vec![(28.11, 67.17), (7.42, 72.92), (81.69, 64.59), (51.24, 42.38), (12.05, 81.58), (88.56, 9.2)]];
+    let turns = |polygon: &[(f64, f64)], x: f64, y: f64| -> i32 {
+        let sides = polygon.iter().zip(polygon.iter().cycle().skip(1));
+        sides.filter(|(a, b)| (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0)).map(|(a, b)| if b.1 > a.1 { 1 } else { -1 }).sum()
+    };
+    let is_there = |x: f64, y: f64| {
+        (x - 35.33).hypot(y - 40.68) < 30.68 || (x - 43.47).hypot(y - 67.78) < 28.82 || (x > 11.58 && x < 61.38 && y > 0.02 && y < 31.88) || polygons.iter().any(|polygon| turns(polygon, x, y) != 0)
+    };
+    let counted = (0..250_000).filter(|i| is_there(f64::from(i % 500) * 0.2 + 0.1, f64::from(i / 500) * 0.2 + 0.1)).count() as f64 * 0.04;
+    // The circles of the reader have 32 sides.
+    assert!((shape.signed_volume / counted - 1.0).abs() < 0.01, "{} and not {counted}", shape.signed_volume);
 }
 
 #[test]
@@ -392,7 +409,7 @@ fn a_repeated_shape_takes_the_color_of_its_place_unless_it_has_its_own() {
     assert_colors(&drawing, &[("#00ff00", 25.0), (DARK, 25.0), (RED, 50.0)]);
 }
 
-/// Masks are not read. The shape of one is the nearest thing to the image that it cuts, which is not read either.
+/// Images are not read. The shape of a mask is the nearest thing to the image that it cuts.
 #[test]
 fn a_shape_that_only_a_mask_repeats_stands_in_for_what_it_shows() {
     let drawing = |more: &str| {
@@ -400,10 +417,58 @@ fn a_shape_that_only_a_mask_repeats_stands_in_for_what_it_shows() {
     };
     assert!(assert_colors(&drawing(""), &[("#000000", 100.0)]).said.contains("clips and masks, images"));
     // A shape that a mask cuts is read, so nothing has to stand in for it.
-    let of_shape = drawing("").replace("<image", &format!(r#"<rect fill="{DARK}""#));
-    assert_colors(&of_shape, &[(DARK, 600.0)]);
+    let of_shape = drawing("").replace("<image", &format!(r#"<rect fill="{DARK}""#)).replace(r#"id="a""#, r#"id="a" fill="white""#);
+    assert_colors(&of_shape, &[(DARK, 100.0)]);
+    // Also when the drawing has an image somewhere else.
+    assert_colors(&of_shape.replace("</svg>", r#"<image width="9" height="9"/></svg>"#), &[(DARK, 100.0)]);
     // Once the drawing shows the shape itself, there is nothing to stand in for.
     assert_colors(&drawing(&format!(r##"<use href="#a" x="20" fill="{RED}"/>"##)), &[(RED, 100.0)]);
+}
+
+/// One closed solid of this area and of thickness 1.
+#[track_caller]
+fn assert_area(shapes: &str, options: &str, area: f64) {
+    let seen = load(&format!(r#"<svg viewBox="0 0 40 40">{shapes}</svg>"#), options);
+    assert!((seen.shape.signed_volume - area).abs() < 1e-4 * area, "{} and not {area}{options}\n{shapes}", seen.shape.signed_volume);
+    assert!(seen.shape.watertight && seen.shape.consistent_winding && seen.shape.non_manifold_verts == 0, "{:?}{options}\n{shapes}", seen.shape);
+}
+
+#[test]
+fn what_two_shapes_cover_together_counts_once() {
+    let at = |x: f64, y: f64, size: f64| format!(r#"<rect x="{x}" y="{y}" width="{size}" height="{size}"/>"#);
+    let hole = r#"<rect x="6" y="6" width="3" height="3"/>"#;
+    let two = [at(0.0, 0.0, 10.0), at(5.0, 5.0, 10.0)].concat();
+    for (drawing, area) in [
+        (two.clone(), 175.0),
+        ([at(5.0, 5.0, 10.0), at(0.0, 0.0, 10.0)].concat(), 175.0),
+        // The larger one first, and the smaller one first.
+        ([at(0.0, 0.0, 12.0), at(5.0, 5.0, 10.0)].concat(), 144.0 + 100.0 - 49.0),
+        ([at(5.0, 5.0, 11.0), at(0.0, 0.0, 10.0)].concat(), 121.0 + 100.0 - 25.0),
+        // Three in a row, and one four times.
+        ([at(0.0, 0.0, 10.0), at(5.0, 0.0, 10.0), at(10.0, 0.0, 10.0)].concat(), 200.0),
+        (at(0.0, 0.0, 10.0).repeat(4), 100.0),
+        // The two outlines of one path.
+        (r#"<path d="M0 0H10V10H0Z M5 5H15V15H5Z"/>"#.into(), 175.0),
+        // Beside them, a line with a width.
+        (format!(r#"{two}<path d="M0 30H40" stroke="black" stroke-width="2"/>"#), 175.0 + 80.0),
+    ] {
+        assert_area(&drawing, "", area);
+        assert_area(&drawing, ", colors=false", area);
+        assert_area(&drawing, ", colors=true", area);
+    }
+    // A hole is still one: in a plate that another one crosses, in both of them, and drawn twice.
+    for (drawing, area) in [
+        ([at(0.0, 0.0, 10.0), at(1.0, 1.0, 3.0), at(5.0, 5.0, 10.0)].concat(), 175.0 - 9.0),
+        (format!("{two}{hole}"), 175.0 - 9.0),
+        (format!("{two}{hole}{hole}"), 175.0 - 9.0),
+        // Two holes that cross are one.
+        ([at(0.0, 0.0, 20.0), at(2.0, 2.0, 6.0), at(5.0, 5.0, 6.0)].concat(), 400.0 - 72.0 + 9.0),
+        // And with a piece in the hole.
+        ([at(0.0, 0.0, 20.0), at(2.0, 2.0, 10.0), at(4.0, 4.0, 4.0), at(15.0, 15.0, 20.0)].concat(), 400.0 - 100.0 + 16.0 + 400.0 - 25.0),
+        (format!(r#"{two}{hole}<path d="M0 30H40" stroke="black" stroke-width="2"/>"#), 175.0 - 9.0 + 80.0),
+    ] {
+        assert_area(&drawing, ", colors=false", area);
+    }
 }
 
 /// A script that has such a drawing keeps the part that it had before the engine made copies.
@@ -414,18 +479,18 @@ fn copies_that_are_too_much_for_a_part_stay_out_and_the_rest_comes_in() {
     let more: String = (1..220).map(|i| format!(r##"<use href="#c" x="{}" y="{}"/>"##, i % 20, i / 20)).collect();
     let many = format!(r##"<svg viewBox="0 0 20 11"><polygon id="c" points="{round}"/>{more}</svg>"##);
     let one = 500.0 * 0.4 * 0.4 * (std::f64::consts::TAU / 1_000.0).sin();
-    // The copy crosses the hole that it copies, and colors=false takes no such drawing.
+    // The copy crosses the hole that it copies, and together they are one hole.
     let crossing = r##"<svg viewBox="0 0 30 20"><rect width="30" height="20"/><rect id="a" x="2" y="2" width="10" height="10"/><use href="#a" x="5" y="3"/></svg>"##;
     for (drawing, options, area, why) in [
         (many.as_str(), "", one, "faces, and 200000 is the most"),
         (&many, ", colors=true", one, "sides, and 200000 is the most"),
-        (crossing, ", colors=false", 500.0, "cross or touch"),
     ] {
         let seen = load(drawing, options);
         assert!((seen.shape.signed_volume - area).abs() < 1e-6, "{options}: {}", seen.shape.signed_volume);
         assert!(seen.said.contains("without the copies") && seen.said.contains(why) && seen.said.contains("shapes repeated with use"), "{}", seen.said);
     }
     assert!((load(crossing, "").shape.signed_volume - 600.0).abs() < 1e-6);
+    assert!((load(crossing, ", colors=false").shape.signed_volume - (600.0 - 2.0 * 100.0 + 35.0)).abs() < 1e-6);
 }
 
 /// Each of these ends at once, keeps the plain square, and says that something is missing.
