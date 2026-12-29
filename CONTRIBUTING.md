@@ -49,6 +49,7 @@ Report security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
 4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the nine default crates.
    Two jobs need more than Rust and Node.js 18: the WebAssembly one uses [Binaryen](https://github.com/WebAssembly/binaryen), and the STEP one uses [uv](https://docs.astral.sh/uv/).
    `npm run build:wasm` rewrites `wasm/alchemesh.wasm`, `npm run build:rig` rewrites `wasm/alchemesh-rig.wasm`, and `npm run build:person` rewrites `wasm/alchemesh-person.wasm`. Commit it only if you changed a crate that it contains.
+   When the module stops with `RuntimeError: unreachable`, build it with `ALCHEMESH_WASM_DEBUG=1 npm run build:wasm`: with `node --stack-trace-limit=50`, the `stack` of that error then names the Rust functions. That module is for your computer, so do not commit it. The text of the panic comes from the native program, `cargo run -p alchemesh-cli -- eval <script>`.
 5. Answer the questions in [How to review a change](docs/how-to/review-a-change.md) that match your diff.
 6. Fill in the template. It asks for proof that the change works in the running program and for the test failing before and passing after.
 

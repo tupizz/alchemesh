@@ -98,6 +98,9 @@ A loop that shows up in a profile belongs in one of the three.
 `[profile.wasm-release]` goes further, because a visitor downloads the module: `alchemesh-geometry` stops at `"s"`, `alchemesh-raster` at `2`, and `alchemesh-surface` is at `"z"` with the rest.
 A browser compiles a WebAssembly function twice, quickly at first and well once it proves busy, and it changes to the good version when the function is called again, never in the middle of a loop.
 So a loop that runs for long calls a function for each turn, marked `#[inline(never)]`, and `wasm-opt` gets `--one-caller-inline-max-function-size=1` so that it does not paste that function back.
+A panic in the module has nowhere to write, so the caller only gets `RuntimeError: unreachable`.
+Before `wasm-opt`, `scripts/quiet_panics.mjs` makes the functions that start a panic stop at once and clears the file, line and column of each place that can panic, which takes 180 KB off the module.
+The build stops when it does not know a panic of the standard library or misses one, as can happen with a new version of Rust.
 
 `[profile.cli]` is the same with `panic = "abort"`, for the `alchemesh` program alone: it does one job and ends, so it does not unwind the stack.
 The compiler writes the tables for unwinding all the same, so on Linux `crates/alchemesh-cli/build.rs` asks the linker to leave them out.
@@ -108,7 +111,7 @@ The MCP and HTTP servers keep unwinding, because they answer after a panic.
 
 ### Opt-in surfaces (excluded from `default-members`)
 
-- **`alchemesh-wasm`**: Compiles `alchemesh-lang` and `alchemesh-core` to `wasm32-unknown-unknown` using `[profile.wasm-release]` (`opt-level = "z"` except for the geometry kernel and the rasterizer, full LTO, single codegen unit, stripped symbols, then `wasm-opt`, without which the build fails). The zero-dependency npm package `alchemesh` wraps this module across three conditional entry points: `lib/workerd.mjs` (zero-boilerplate Cloudflare Workers), `lib/edge.mjs` (pure Web-standard Edge/browser loader with automatic trap-recovery cache eviction), and `lib/index.mjs` (Node.js/Bun/Deno with lazy local file loading).
+- **`alchemesh-wasm`**: Compiles `alchemesh-lang` and `alchemesh-core` to `wasm32-unknown-unknown` using `[profile.wasm-release]` (`opt-level = "z"` except for the geometry kernel and the rasterizer, full LTO, single codegen unit, panics without messages, then `wasm-opt`, without which the build fails). The zero-dependency npm package `alchemesh` wraps this module across three conditional entry points: `lib/workerd.mjs` (zero-boilerplate Cloudflare Workers), `lib/edge.mjs` (pure Web-standard Edge/browser loader with automatic trap-recovery cache eviction), and `lib/index.mjs` (Node.js/Bun/Deno with lazy local file loading).
 - **`alchemesh-server`**: A zero-dependency, multi-threaded HTTP/1.1 worker microservice built with `[profile.static-release]` (`lto = true`, `codegen-units = 1`, `strip = "symbols"`, `panic = "unwind"` preserved for per-request `catch_unwind`). While `Scene::new()` defaults to `allow_fs_import = true` and `max_statements = 4,096` for local CLI use, `alchemesh-server` hardens every request with `allow_fs_import = false`, `max_statements = 1,024`, a `16 MiB` request cap, a bounded worker queue (`workers * 8`), and 15-second socket timeouts.
 
 ## Inside the transactional kernel

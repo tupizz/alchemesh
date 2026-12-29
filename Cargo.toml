@@ -106,7 +106,8 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
-strip = true
+# `scripts/quiet_panics.mjs` finds functions by name. `wasm-opt` drops the names.
+strip = "debuginfo"
 
 # With `"z"` here too, booleans took 40% longer and previews 13%.
 [profile.wasm-release.package.alchemesh-geometry]
