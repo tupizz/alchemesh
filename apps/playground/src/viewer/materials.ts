@@ -137,7 +137,7 @@ function physical(source: Material, vertexColors: boolean): MeshPhysicalMaterial
     opacity: source.transmission > 0 ? 1 : source.opacity,
     transparent: source.opacity < 1 && source.transmission === 0,
     depthWrite: !clear,
-    ior: 1.45,
+    ior: source.ior ?? 1.45,
     side: source.doubleSided ? DoubleSide : FrontSide,
     vertexColors,
   });
