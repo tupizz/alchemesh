@@ -100,6 +100,7 @@ A browser compiles a WebAssembly function twice, quickly at first and well once 
 So a loop that runs for long calls a function for each turn, marked `#[inline(never)]`, and `wasm-opt` gets `--one-caller-inline-max-function-size=1` so that it does not paste that function back.
 A panic in the module has nowhere to write, so the caller only gets `RuntimeError: unreachable`.
 Before `wasm-opt`, `scripts/quiet_panics.mjs` makes the functions that start a panic stop at once and clears the file, line and column of each place that can panic, which takes 180 KB off the module.
+The modules of people and of the rig go through it too.
 The build stops when it does not know a panic of the standard library or misses one, as can happen with a new version of Rust.
 
 `[profile.cli]` is the same with `panic = "abort"`, for the `alchemesh` program alone: it does one job and ends, so it does not unwind the stack.
