@@ -30,6 +30,7 @@ import { at, type ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
+import { spanOf } from "../engine/origin.ts";
 import type { Bent, Box, Geometry, Image, Instant, Material, Part, Tint, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { Ball } from "./ball.ts";
@@ -125,6 +126,10 @@ const MOST_TO_HOVER = 40_000;
 const SLIP_PX = 4;
 /** A click this near to an edge is about the edge. */
 const EDGE_PX = 8;
+/** Up to this width, in points of the page, the round buttons at the right stand beside the scene and not above it. */
+const NARROW_PX = 600;
+/** What a scene leaves free there: at the left a little, and at the right the buttons and a little. */
+const BESIDE_PX = { left: 10, right: 44 };
 /** The ways to look for it. */
 const AROUND = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
@@ -1577,6 +1582,15 @@ export class Viewer {
     return this.#poses ? [...shown, this.#limbs.solid] : shown;
   }
 
+  /** How far the part goes along each of these ways. `null` when it is not in the view, or there more than once. */
+  spansOf(name: string, ways: readonly [Vec3, Vec3, Vec3]): Vec3 | null {
+    const { part } = this.#shown.get(name) ?? {};
+    if (part?.matrices.length !== 1) return null;
+    const [m] = part.matrices;
+    const { positions } = this.#shapes.get(part.geometry)!.source;
+    return ways.map(([x, y, z]) => spanOf(positions, [0, 4, 8].map((k) => m[k] * x + m[k + 1] * y + m[k + 2] * z) as Vec3)) as Vec3;
+  }
+
   /** It has all the places of a part that moves. */
   #solid({ part, box, sweep }: Shown): Solid {
     return { positions: this.#shapes.get(part.geometry)!.source.positions, matrices: part.matrices, box, ...sweep };
@@ -1739,7 +1753,7 @@ export class Viewer {
     // Its lines are as wide as the size of the view says.
     if (this.#filmed?.edges) this.#strike();
     this.#outline.resize(width, height, pixelRatio);
-    this.#camera.resize(width / height);
+    this.#camera.resize(width / height, width > NARROW_PX ? undefined : { left: BESIDE_PX.left / width, right: BESIDE_PX.right / width });
     if (this.#following === "scene") this.#camera.frame(this.#solids, false);
     this.#render(performance.now(), this.#isSlow);
   }

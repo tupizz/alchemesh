@@ -14,6 +14,35 @@ pub struct Framebuffer {
     pub owners: Vec<u32>,
 }
 
+/// Whether a triangle is over a place on the screen, and nearer than it. One that the place lies on is not.
+fn is_in_front(corners: [[f32; 3]; 3], place: [f32; 3], scale: f32) -> bool {
+    /// Pixels. Two triangles that share a side leave nothing between them.
+    const SIDE: f64 = 1e-3;
+    /// Of the range of depths, for what rounding does to an edge on its own surface.
+    const DEPTH: f64 = 1e-5;
+    let [a, b, c] = corners.map(|p| p.map(f64::from));
+    let [x, y, z] = place.map(f64::from);
+    let area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    if area == 0.0 {
+        return false;
+    }
+    let mut weights = [0.0; 3];
+    for (weight, [from, to]) in weights.iter_mut().zip([[b, c], [c, a], [a, b]]) {
+        let [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+        *weight = (dx * (y - from[1]) - dy * (x - from[0])) * area.signum();
+        if *weight < -SIDE * dx.hypot(dy) {
+            return false;
+        }
+    }
+    // Differences to one corner, because the depths can be much alike.
+    let (db, dc) = (b[2] - a[2], c[2] - a[2]);
+    let depth = a[2] + (weights[1] * db + weights[2] * dc) / area.abs();
+    // The corners are rounded to `f32` on the screen too, which counts most on a steep triangle.
+    let slope = ((db * (c[1] - a[1]) - dc * (b[1] - a[1])).abs() + (dc * (b[0] - a[0]) - db * (c[0] - a[0])).abs()) / area.abs();
+    let widest = [a, b, c].iter().fold(1.0, |most: f64, p| most.max(p[0].abs()).max(p[1].abs()));
+    z - depth > DEPTH * f64::from(scale) + slope * widest * f64::from(f32::EPSILON) * 2.0
+}
+
 impl Framebuffer {
     /// An image with no pixels, to [`reset`](Self::reset) before drawing.
     pub const fn new() -> Self {
@@ -78,6 +107,7 @@ impl Framebuffer {
         }
     }
 
+    /// Draws an edge where nothing is in front of it. `triangle` gives the corners of an owner.
     pub fn draw_line_z(
         &mut self,
         p0: [f32; 3],
@@ -85,6 +115,7 @@ impl Framebuffer {
         color: [u8; 3],
         infinity_depth: Option<f32>,
         vp: (i32, i32, i32, i32),
+        triangle: &dyn Fn(u32) -> [[f32; 3]; 3],
     ) {
         let dx = p1[0] - p0[0];
         let dy = p1[1] - p0[1];
@@ -96,8 +127,8 @@ impl Framebuffer {
         let inv = 1.0 / (steps as f32);
         for s in 0..=steps {
             let t = s as f32 * inv;
-            let x = (p0[0] + dx * t).round() as i32;
-            let y = (p0[1] + dy * t).round() as i32;
+            let at = [p0[0] + dx * t, p0[1] + dy * t];
+            let [x, y] = at.map(|v| v.round() as i32);
             if x < vp.0 || x >= vp.2 || y < vp.1 || y >= vp.3 {
                 continue;
             }
@@ -107,7 +138,9 @@ impl Framebuffer {
             // Cap the combined bias at 0.35% of that range so that a near object
             // cannot expose distant edges. Keep the original rounding at full bias.
             let scale = infinity_depth.map_or(1.0, |limit| (limit - z).clamp(0.0, 1.0));
-            if z - 0.0025 * scale <= self.zbuf[pi] + 0.001 * scale {
+            if z - 0.0025 * scale <= self.zbuf[pi] + 0.001 * scale
+                && !self.is_covered([at[0], at[1], z], [x as usize, y as usize], scale, triangle)
+            {
                 let ci = pi * 3;
                 if !self.alpha.is_empty() && self.alpha[pi] < 255 {
                     blend_pixel(
@@ -124,6 +157,38 @@ impl Framebuffer {
                 self.rgb[ci + 2] = ((self.rgb[ci + 2] as u16 * 3 + color[2] as u16 * 5) / 8) as u8;
             }
         }
+    }
+
+    /// Whether a triangle around the pixel is in front of this place of an edge.
+    ///
+    /// The depth of a pixel is the one at its centre, so an edge needs a bias to show on its own
+    /// surface, and with it shows through a thin sheet too. The plane of a triangle has a depth at
+    /// the place itself, and needs none. The triangle must be over that place: next to a fold or a
+    /// slit, the one at the centre of the pixel is another.
+    fn is_covered(&self, place: [f32; 3], [x, y]: [usize; 2], scale: f32, triangle: &dyn Fn(u32) -> [[f32; 3]; 3]) -> bool {
+        let owner = |x: usize, y: usize| {
+            let i = y * self.w + x;
+            (self.zbuf[i] < 2.0).then(|| self.owners[i])
+        };
+        let is_in_front = |id: u32| is_in_front(triangle(id), place, scale);
+        let middle = owner(x, y);
+        if middle.is_some_and(is_in_front) {
+            return true;
+        }
+        let mut last = middle;
+        for y in y.saturating_sub(1)..(y + 2).min(self.h) {
+            for x in x.saturating_sub(1)..(x + 2).min(self.w) {
+                let id = owner(x, y);
+                if id == middle || id == last {
+                    continue;
+                }
+                last = id;
+                if id.is_some_and(is_in_front) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
     pub fn glyph_3x5(ch: u8) -> [u8; 5] {

@@ -201,7 +201,7 @@ A topic ends with the operations of its subject that its text does not explain, 
 
 | Topic | Aliases | Exposed operators / behavior |
 | --- | --- | --- |
-| `deform` | `deform` | `solidify(t, offset=-1.0, open_top=false)`, `deform("bend"\|"twist"\|"taper", axis=, angle=, factor=, subdivs=)`, `deform("curve", path=, axis=, subdivs=)`, `deform("lattice", corners=[8 Vec3 points in (x,y,z) bit order])`, `smooth_add`/`smooth_cut`/`smooth_intersect` |
+| `deform` | `deform` | `solidify(t, offset=-1.0, open_top=false)`, `pull(right\|left\|back\|front\|top\|bottom, by, from=)` (after 0.4.8), `deform("bend"\|"twist"\|"taper", axis=, angle=, factor=, subdivs=)`, `deform("curve", path=, axis=, subdivs=)`, `deform("lattice", corners=[8 Vec3 points in (x,y,z) bit order])`, `smooth_add`/`smooth_cut`/`smooth_intersect` |
 | `curves` | `curves` | `rect2d`/`circle2d`/`ellipse2d`/`slot2d`/`regpoly2d`, `fillet2d`/`chamfer2d`/`offset2d`, `union2d`/`cut2d`/`intersect2d`, `bezier([(x,y,z), ...], segs=24)`, `nurbs([(x,y,z), ...], degree=3, segs=32, weights=)`, `extrude2d(profile_or_region, z0, z1, holes=...)`, `sweep(profile2d, path3d, scale_end=1.0, twist=0.0, closed=false)` |
 | `uv` | `uv`, `normals` | `smooth(angle=35, weighted=true)`, `flat()`, `unwrap(angle=45, margin=0.01)`, `decimate(ratio=0.5)` or `decimate(faces=500)` |
 | `remesh` | `remesh` | `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)`, `remesh(voxel_size=0.0)` (`0` = auto `diag/28`), `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)`, `load("path.glb\|obj\|stl", yup=)`, `load("drawing.svg", colors=)` (after 0.4.8) |
@@ -326,6 +326,7 @@ Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file si
 Each evaluation of Alchemesh-Pipe has a work budget of 80,000,000 units.
 A value that is calculated costs 1, and so does each list item that is made or copied.
 A mesh that goes in or out of an operation costs 3 for each face, 4 for each vertex and 40 for itself, and a line that a call adds to the answer, such as a `section()` report, costs 1,000.
+A mesh that goes in or out of a function of the script (`def`) costs only the 40: it is the same mesh, and the operations in the function count what they read and make.
 Loops, macro calls, joined lists, `scatter()` and `fn=` formulas share this budget and have no limit of their own: 20,000 grass blades that each have their own turn and size need about 1,000,000 units.
 The count does not depend on the computer, so a script that fits runs everywhere.
 

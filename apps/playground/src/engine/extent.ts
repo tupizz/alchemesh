@@ -5,8 +5,9 @@
 import { edit, type Field } from "../language/change.ts";
 import { carry } from "../language/parts.ts";
 import { heightOf, isDelicate, straight, withHeight } from "../language/shape.ts";
-import { corner, dot, minus, type Solid } from "./origin.ts";
-import type { Box, Extent, Side, Vec3 } from "./types.ts";
+import { corner, dot, minus, type Solid, spanOf, spotThrough, unmoved } from "./origin.ts";
+import type { Box, Extent, Side, Sized, Vec3 } from "./types.ts";
+import { lastOnWay } from "./way.ts";
 
 /** As many numbers as a person would call the numbers of one part. Lists of points have hundreds. */
 const MOST = 24;
@@ -15,6 +16,11 @@ const NOISE = 2e-6;
 
 /** Between two strips of a round surface, in radians: more than noise, and less than between two sides. */
 const BENDS = [0.02, 0.6];
+
+/** A part that can be this thin, as a share of what it is now, can be as thin as anybody wants. */
+const THIN = 1e-4;
+/** Enough to find the end with three digits, also for somebody who types centimetres for metres. */
+const TRIES = 20;
 
 const SIDES = [0, 1, 2] as const;
 
@@ -45,11 +51,26 @@ export function extentOf(asked: Asked): (Omit<Extent, "also"> & { uses: (Field |
   const height = heightOf(script, part, metre);
   if (height !== null) {
     const [wide, deep, tall] = sizeOf(own);
-    return { size: [wide, deep, height || tall], can: [null, null, height > 0], uses: [null, null, null], ...world };
+    return { size: [wide, deep, height || tall], can: [null, null, height > 0], uses: [null, null, null], ways: null, ...world };
   }
   const recipes = recipesOf(asked, fields, own);
   const canScale = recipes.includes(null) && scales(asked);
-  return { size: sizeOf(own), can: SIDES.map((side) => recipes[side] !== null || canScale) as Extent["can"], uses: SIDES.map((side) => recipes[side]?.field ?? null), ...world };
+  return { size: sizeOf(own), can: SIDES.map((side) => recipes[side] !== null || canScale) as Extent["can"], uses: SIDES.map((side) => recipes[side]?.field ?? null), ways: waysOf(asked, own), ...world };
+}
+
+/** Where the sides of the part go once it is turned. */
+function waysOf({ script, part, build, once }: Asked, own: Box): Extent["ways"] {
+  const { script: before, turns } = straight(script, part);
+  // A number with a name can turn the part and shape it at once.
+  if (!turns || /[a-z_]/i.test(turns.replace(/\b(?:rot|rotate|axis|angle|deg|[xyz])\b/g, ""))) return null;
+  return once("ways", () => {
+    const [made, now] = [before, script].map((text) => attempt(() => build(text)));
+    if (!made || !now) return null;
+    const turn = unmoved(made, now);
+    const ways = SIDES.map((side) => spotThrough(turn, { at: [0, 0, 0], normal: SIDES.map((k) => Number(k === side)) as Vec3 }).normal) as [Vec3, Vec3, Vec3];
+    const size = sizeOf(own);
+    return SIDES.every((side) => Math.abs(spanOf(now.positions, ways[side]) - size[side]) <= 1e-4 * Math.max(...size)) ? ways : null;
+  });
 }
 
 /** The script where this side of the part is that long, and the part stands where it stood. `null` when no change does only that. */
@@ -65,10 +86,46 @@ export function resized(asked: Asked, side: Side, length: number): string | null
   if (!own || !world) return null;
   const now = sizeOf(own)[side];
   const recipe = recipesOf(asked, fields, own)[side];
-  const grown = recipe ? byNumber(asked, recipe, recipe.field.value as number + (length - now) / recipe.slope, world) : scales(asked) && now > 0 ? byScale(script, part, side, length / now, world) : null;
-  const after = grown === null ? null : ownBox(asked, grown);
+  const lengthOf = (text: string | null) => {
+    const box = text === null ? null : ownBox(asked, text);
+    return box && sizeOf(box)[side];
+  };
+  const start = recipe?.field.value as number;
+  let value = recipe ? start + (length - now) / recipe.slope : 0;
+  let grown = recipe ? byNumber(asked, recipe, value, world) : scales(asked) && now > 0 ? byScale(script, part, side, length / now, world) : null;
+  let after = lengthOf(grown);
+  // A small change measures the slope, and of a thin part far from the middle it measures the noise too. The whole way knows it better.
+  if (recipe && after !== null && after !== now && Math.abs(after - length) > NOISE * Math.max(length, now)) {
+    value = start + ((length - now) * (value - start)) / (after - now);
+    const better = byNumber(asked, recipe, value, world);
+    const there = lengthOf(better);
+    if (there !== null && Math.abs(there - length) < Math.abs(after - length)) [grown, after] = [better, there];
+  }
   // A number can stop being the longest one on the way.
-  return after && Math.abs(sizeOf(after)[side] - length) <= 1e-4 * Math.max(length, now) ? grown : null;
+  return after !== null && Math.abs(after - length) <= 1e-4 * Math.max(length, now) ? grown : null;
+}
+
+/**
+ * The same, or the last length on the way there when the part cannot have this one. Every length that is too
+ * short has the same end. `null` when that is only zero, or when nothing gives this side a length.
+ */
+export function resizedTo(asked: Asked, side: Side, length: number): Omit<Sized, "size"> | null {
+  const script = resized(asked, side, length);
+  if (script !== null) return { script, length };
+  const now = heightOf(asked.script, asked.part, asked.metre) ?? sizeOf(ownBox(asked, asked.script) ?? NOWHERE)[side];
+  if (!(now > 0)) return null;
+  const far = length > 0 ? length : now * THIN;
+  if (length <= 0 && resized(asked, side, far) !== null) return null;
+  const last = lastOnWay(now, far, (to) => resized(asked, side, to), TRIES);
+  return last ? { script: last.found, length: last.to } : { script: asked.script, length: now };
+}
+
+/** How wide, deep and high the part is after that. Whoever made the script has measured it already. */
+export function sizeAfter(asked: Asked, { script, length }: Omit<Sized, "size">, side: Side): Vec3 {
+  const size = sizeOf(ownBox(asked, script) ?? NOWHERE);
+  // The one that somebody asked for has their digits, and a person has a height of their own.
+  size[side] = length;
+  return size;
 }
 
 function byScale(script: string, part: string, side: Side, by: number, world: Box): string | null {
@@ -179,6 +236,7 @@ function attempt<T>(work: () => T): T | null {
   }
 }
 
+const NOWHERE: Box = { min: [0, 0, 0], max: [0, 0, 0] };
 const sizeOf = ({ min, max }: Box): Vec3 => max.map((value, k) => Number((value - min[k]).toPrecision(6))) as Vec3;
 const middle = ({ min, max }: Box): [number, number] => [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
 const write = (value: number): string => String(Number(value.toPrecision(6)));

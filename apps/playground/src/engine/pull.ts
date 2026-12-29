@@ -1,10 +1,11 @@
 /**
- * Takes one side of a part out or in, by a number of the script. Every corner stays where it is or goes
+ * Takes one side of a part out or in, by a number of the script or by a step of its own. Every corner stays where it is or goes
  * all the way with the side, or there is no answer: a hole keeps its size and its place, and a round its width.
  */
-import { type Field, makerOf, splice, stepsOf, write } from "../language/change.ts";
-import { dot, type Solid } from "./origin.ts";
+import { type Field, insert, makerOf, PAINT, splice, stepsOf, write } from "../language/change.ts";
+import { dot, type Solid, spotBefore } from "./origin.ts";
 import type { Spot, Vec3 } from "./types.ts";
+import { lastOnWay } from "./way.ts";
 
 /** As many numbers as a person would call the numbers of one part. */
 const MOST = 24;
@@ -13,8 +14,16 @@ const NOISE = 1e-5;
 /** Numbers that make no side longer. */
 const OTHER = /^(?:move|rot|mat|color)/;
 const PLACE = /^(?:center|segs|bottom)/;
-/** A height can be at zero or below it, and a length cannot. */
-const isHeight = ({ label }: Field) => label === "top";
+/** Steps that leave the shape as it is. */
+const PLACES = new Set([...PAINT, "move", "translate", "rot", "rotate"]);
+/** The words of the language for the sides, by axis: the one at its end, and the one at its start. */
+const SIDES = [["right", "left"], ["back", "front"], ["top", "bottom"]] as const;
+/** The narrowest place for a cut, as a share of the part. */
+const NARROW = 1e-3;
+/** How far a step took a side. */
+const isPull = ({ step, label }: Field) => step === "pull" && label === "by";
+/** These can be at zero or below it, and a length cannot. */
+const isSigned = (field: Field) => field.label === "top" || isPull(field);
 
 interface Asked {
   script: string;
@@ -26,15 +35,26 @@ interface Asked {
   once: <T>(question: string, work: () => T) => T;
 }
 
+/** A number or a step. */
+type Way = Length | Cut;
+
+/** A step that takes all that is beyond the cut along, and makes longer what crosses it. */
+interface Cut {
+  /** The step goes before this one. */
+  index: number;
+  side: string;
+  from: number;
+}
+
 /** Which number is the length up to the side, and how the shape goes along so that the other side stays. */
-interface Way {
+interface Length {
   /** `null` when the shape starts at a height of its own, and only that one goes. */
   field: Field | null;
   /** The axis of the shape and the way on it, `base` for the height that it starts at, or `null` when the other side stays anyway. */
   shift: { axis: 0 | 1 | 2; sign: 1 | -1 } | "base" | null;
 }
 
-/** The script where the side with this spot is `by` further out. `null` when no number does only that. */
+/** The script where the side with this spot is `by` further out. `null` when nothing does only that. */
 export function pulled(asked: Asked, spot: Spot, by: number): string | null {
   if (!by || !Number.isFinite(by)) return null;
   const way = wayTo(asked, spot);
@@ -44,20 +64,10 @@ export function pulled(asked: Asked, spot: Spot, by: number): string | null {
 
 /** The same, or the last place on the way there when the side cannot go all of it. */
 export function pulledTo(asked: Asked, spot: Spot, by: number): { script: string; by: number } | null {
-  const at = (to: number) => {
-    const script = pulled(asked, spot, to);
-    return script === null ? null : { script, by: to };
-  };
-  let [best, far] = [at(by), by];
-  if (best || !wayTo(asked, spot)) return best;
-  let near = 0;
-  for (let i = 0; i < 12; i++) {
-    const middle = Number(((near + far) / 2).toPrecision(3));
-    const found = middle === near || middle === far ? null : at(middle);
-    if (found) [best, near] = [found, middle];
-    else far = middle;
-  }
-  return best;
+  const script = pulled(asked, spot, by);
+  if (script !== null || !wayTo(asked, spot)) return script === null ? null : { script, by };
+  const last = lastOnWay(0, by, (to) => pulled(asked, spot, to));
+  return last && { script: last.found, by: last.to };
 }
 
 /** Whether a person can pull this side. */
@@ -76,25 +86,99 @@ function wayTo(asked: Asked, spot: Spot): Way | null {
       const text = written(asked, way, by);
       return text !== null && isPulled(asked, text, spot, by);
     };
-    const numbers = fields.filter((field) => typeof field.value === "number" && (field.value > 0 || isHeight(field)) && !field.file && !OTHER.test(field.step) && !PLACE.test(field.label));
-    for (const field of numbers.slice(0, MOST)) {
+    const numbers = fields.filter((field) => typeof field.value === "number" && (field.value > 0 || isSigned(field)) && !field.file && !OTHER.test(field.step) && !PLACE.test(field.label));
+    // A side that went by a step goes on by that one.
+    for (const field of numbers.toSorted((a, b) => Number(isPull(b)) - Number(isPull(a))).slice(0, MOST)) {
       const grown = attempt(() => asked.build(written(asked, { field, shift: null }, by)!));
       if (!grown) continue;
       const [first, last] = along(grown, spot.normal);
       if (Math.abs(last - first - (high - low) - by) > noiseOf(now)) continue;
-      const shifts: Way["shift"][] = [null, "base", ...([0, 1, 2] as const).flatMap((axis) => [{ axis, sign: 1 } as const, { axis, sign: -1 } as const])];
+      const shifts: Length["shift"][] = [null, "base", ...([0, 1, 2] as const).flatMap((axis) => [{ axis, sign: 1 } as const, { axis, sign: -1 } as const])];
       for (const shift of shifts) if (isWay({ field, shift })) return { field, shift };
     }
     const base: Way = { field: null, shift: "base" };
-    return isWay(base) ? base : null;
+    if (isWay(base)) return base;
+    const cut = cutFor(asked, spot);
+    return cut && isWay(cut) ? cut : null;
   });
 }
 
-function written({ script, part, fields }: Asked, { field, shift }: Way, by: number): string | null {
+/** Where a step can cut the part for this side: as near to it as the part is straight, so that all else stays. */
+function cutFor({ script, part, build }: Asked, spot: Spot): Cut | null {
+  const steps = stepsOf(script, makerOf(script, part));
+  if (!steps?.length) return null;
+  // Before the steps that only turn or paint the part, where its sides still have the words of the shape.
+  const index = steps.findLastIndex(({ name }) => !PLACES.has(name ?? "")) + 1 || 1;
+  const after = (step: number) => attempt(() => build(script.slice(0, steps[step].to)));
+  const solid = after(index - 1);
+  if (!solid) return null;
+  const { at, normal } = spotBefore(steps.length, after, spot, index - 1);
+  const axis = normal.findIndex((value) => Math.abs(value) > 1 - LEAN ** 2);
+  if (axis < 0) return null;
+  const sign = Math.sign(normal[axis]);
+  const place = straightPlace(solid, axis, sign, at[axis] * sign);
+  return place && { index, side: SIDES[axis][sign > 0 ? 0 : 1], from: roundest(place[0] * sign, place[1] * sign) };
+}
+
+/** The last place before the side at `end` where all that is there goes straight to it. `null` when the part goes on after the side. */
+function straightPlace({ positions, indices }: Solid, axis: number, sign: number, end: number): [number, number] | null {
+  const near = noiseOf({ positions, indices });
+  const far = (i: number) => positions[3 * i + axis] * sign;
+  const stops: number[] = [];
+  for (const value of Array.from(new Set(indices), far).sort((a, b) => a - b)) if (!stops.length || value - stops.at(-1)! > near) stops.push(value);
+  if (Math.abs(stops.at(-1)! - end) > 2 * near) return null;
+  const stopOf = (value: number) => {
+    let [low, high] = [0, stops.length - 1];
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (stops[middle] <= value) low = middle;
+      else high = middle - 1;
+    }
+    return low;
+  };
+  // How many triangles start and end at each stop, and how many of them lean.
+  const [all, leaning] = [new Int32Array(stops.length), new Int32Array(stops.length)];
+  for (let i = 0; i < indices.length; i += 3) {
+    const own = [0, 1, 2].map((k) => indices[i + k]);
+    const [first, last] = [stopOf(Math.min(...own.map(far))), stopOf(Math.max(...own.map(far)))];
+    if (first === last) continue;
+    const side = sideOf(own.map((k) => Array.from(positions.subarray(3 * k, 3 * k + 3)) as Vec3), near);
+    if (!side) continue;
+    all[first]++;
+    all[last]--;
+    if (Math.abs(side.normal[axis]) <= LEAN + side.off) continue;
+    leaning[first]++;
+    leaning[last]--;
+  }
+  for (let k = 1; k < stops.length; k++) {
+    all[k] += all[k - 1];
+    leaning[k] += leaning[k - 1];
+  }
+  for (let k = stops.length - 2; k >= 0; k--) {
+    // Nothing goes over to the rest of the part.
+    if (!all[k]) return null;
+    if (!leaning[k] && stops[k + 1] - stops[k] > NARROW * (stops.at(-1)! - stops[0])) return [stops[k], stops[k + 1]];
+  }
+  return null;
+}
+
+/** The number with the fewest digits that is well between these two. */
+function roundest(a: number, b: number): number {
+  const [middle, room] = [(a + b) / 2, 0.4 * Math.abs(b - a)];
+  for (let digits = -Math.ceil(Math.log10(Math.abs(b - a))) - 1; ; digits++) {
+    const value = Math.round(middle * 10 ** digits) / 10 ** digits;
+    if (Math.abs(value - middle) <= room) return value + 0;
+  }
+}
+
+function written(asked: Asked, way: Way, by: number): string | null {
+  const { script, part, fields } = asked;
+  if ("side" in way) return insert(script, stepsOf(script, makerOf(script, part))!, way.index, `pull(${way.side}, ${write(by)}, from=${write(way.from)})`);
+  const { field, shift } = way;
   const changes: [Pick<Field, "from" | "to">, string][] = [];
   if (field) {
     const length = (field.value as number) + by;
-    if (!(length > 0 || isHeight(field))) return null;
+    if (!(length > 0 || isSigned(field))) return null;
     changes.push([field, write(length)]);
   }
   if (shift) {

@@ -230,26 +230,43 @@ test("the camera goes with Claude only when a part leaves the view", async ({ pl
   await expect(playground.properties).toContainText("6 × 6 × 4 mm");
 });
 
-test("the last part of a new scene is whole in the view, also when it fits in the box around the others", async ({ playground, page, claude }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  // The legs are the highest and the deepest, the seat is the widest, and the back is as wide and further up.
-  const bench = `units("m")
+/** The legs are the highest and the deepest, the seat is the widest, and the back is as wide and further up. */
+const BENCH = `units("m")
 legs = [box(0.04, 0.6, 0.82, at=(x, 0.04, 0.41)) for x in [-0.53, 0.53]] | mat("iron", color=(0.1, 0.1, 0.1))
 seat = box(1.3, 0.4, 0.03, at=(0, -0.05, 0.4)) | mat("oak", color=(0.5, 0.5, 0.5))
 back = box(1.3, 0.03, 0.35, at=(0, 0.3, 0.62)) | mat("red", color=(0.9, 0.02, 0.02))
 `;
-  claude.willAnswer(write(bench), say("A bench."));
+const isBack = (red: number, green: number, blue: number) => red > 100 && green < red / 2 && blue < red / 2;
+
+test("the last part of a new scene is whole in the view, also when it fits in the box around the others", async ({ playground, page, claude }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  claude.willAnswer(write(BENCH), say("A bench."));
   await playground.ask("A bench");
   await playground.giveKey();
   await expect(playground.conversation).toContainText("A bench.");
   await expect(playground.send).toBeVisible();
   await playground.cameraStops();
   const picture = await Picture.take(page);
-  const columns = picture.find((red, green, blue) => red > 100 && green < red / 2 && blue < red / 2).map(([column]) => column);
+  const columns = picture.find(isBack).map(([column]) => column);
   expect(columns.length).toBeGreaterThan(1000);
   expect(Math.max(...new Set(columns))).toBeLessThan(picture.width * 0.98);
   expect(Math.min(...new Set(columns))).toBeGreaterThan(picture.width * 0.02);
 });
+
+for (const width of [360, 390, 768])
+  test(`no button lies over the end of a wide scene in a window of ${width}`, async ({ playground, page }) => {
+    await playground.replaceScript(BENCH);
+    await expect(playground.partNames).toHaveText(["back", "legs", "seat"]);
+    await page.setViewportSize({ width, height: 844 });
+    await playground.fit();
+    const view = (await page.locator(".viewport canvas").boundingBox())!;
+    const buttons = await Promise.all(["Frame all", "Perspective"].map((name) => page.getByRole("button", { name }).boundingBox()));
+    const picture = await Picture.take(page);
+    const columns = picture.find(isBack).map(([column]) => column);
+    expect(columns.length).toBeGreaterThan(1000);
+    const end = view.x + (Math.max(...new Set(columns)) / picture.width) * view.width;
+    for (const button of buttons) expect(end).toBeLessThan(button!.x);
+  });
 
 test("the start of the lines stays in sight after Claude writes a long one", async ({ playground, page, claude }) => {
   const points = Array.from({ length: 40 }, (_, i) => `(${i}, ${i % 2 ? 9 : 5})`).join(", ");

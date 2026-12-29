@@ -2,9 +2,9 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
-import type { Aimed, Bent, Coated, EdgePlace, Extent, Format, Instant, Limb, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Coated, EdgePlace, Extent, Format, Instant, Limb, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
-/** A change that needs longer than this is stopped. A scene that was already made has no limit. */
+/** A script that needs longer than this is stopped, unless somebody let it take its time. */
 const TIME_LIMIT_MS = 20_000;
 /** What takes less than this needs no words. */
 const NOTICE_MS = 1000;
@@ -26,6 +26,8 @@ interface Job {
   /** `null` only waits for its turn. */
   request: Request | null;
   isLimited: boolean;
+  /** A script that is new to this page. */
+  isNew: boolean;
   /** The script still arrives, and more lines come. */
   isPiece: boolean;
   /** A place of a hand that goes on. Its next place makes this one useless. */
@@ -40,7 +42,8 @@ const isTint = ({ request }: Job) => request?.kind === "tint";
 
 /**
  * The engine, in a worker. Requests run one at a time, in order. Only the newest script matters: a
- * run that has not started is dropped when a newer one arrives, and one that has gets the limit.
+ * run that has not started is dropped when a newer one arrives, and one that has gets the limit. The
+ * first scene of the page ends at once then, because nobody made it here.
  *
  * A worker that takes too long, or breaks, is replaced by an empty one. The last good scene then
  * comes back before what needs it, without a limit, so the limit is only for what is new.
@@ -106,9 +109,9 @@ export class Engine {
 
   /**
    * `null` means that a newer run took its place. A script that is new to this page has a limit of
-   * time, and `isPiece` says that more of it comes.
+   * time, and so has one with `isLimited`. `isPiece` says that more of it comes.
    */
-  run(script: string, { isNew, isPiece = false }: { isNew: boolean; isPiece?: boolean }): Promise<RunResult | null> {
+  run(script: string, { isNew, isPiece = false, isLimited = isNew }: { isNew: boolean; isPiece?: boolean; isLimited?: boolean }): Promise<RunResult | null> {
     this.#tried = isNew ? script : null;
     if (this.#measuring?.script !== script) this.#measuring = null;
     if (this.#coating?.script !== script) this.#coating = null;
@@ -116,15 +119,20 @@ export class Engine {
     this.#drop((job) => isRun(job) || isTint(job));
     if (isRun(this.#active) && !this.#isRestoring) {
       const { script: before } = this.#active.request;
-      // It goes on when the new script starts from it: from the last good scene, or, without a limit, from a part of itself.
-      const isStart = isNew ? before === this.#good : hasAll(script, before, false);
+      // It goes on when the new script starts from it: from the last good scene, or, for the first scene and without a limit, from a part of itself.
+      const isFirst = this.#good === null && !this.#active.isNew;
+      const isStart = isNew && !isFirst ? before === this.#good : hasAll(script, before, false);
       if (script === before) this.#keep();
-      else if (!isStart) {
+      else if (isNew && isFirst && !isStart) {
+        this.#endless.add(before);
+        this.#empty();
+        this.#finish()!.resolve(null as never);
+      } else if (!isStart) {
         this.#isReplaced = true;
         this.#startLimit();
       }
     }
-    return this.#ask({ kind: "run", script }, isNew, isPiece);
+    return this.#ask({ kind: "run", script }, isLimited, isPiece, false, isNew);
   }
 
   /** What a colour changes in the last scene, from the script with a trial of it. `null` when a new scene or another trial comes first. */
@@ -254,8 +262,8 @@ export class Engine {
   }
 
   /** The script where this side of the part is that long. `null` as for `pull`. */
-  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number, isPassing: boolean): Promise<string | null> {
-    return this.#askInHand({ kind: "resize", script, part, fields, side, length }, isPassing);
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number, isOnWay: boolean, isPassing: boolean): Promise<Sized | null> {
+    return this.#askInHand({ kind: "resize", script, part, fields, side, length, isOnWay }, isPassing);
   }
 
   /** Whether the step can give an edge this width. The scene stays as it is. */
@@ -333,11 +341,11 @@ export class Engine {
   }
 
   #ask(request: null): Promise<void>;
-  #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>, isLimited?: boolean, isPiece?: boolean, isPassing?: boolean): Promise<Replies[K]>;
-  #ask(request: Request | null, isLimited = false, isPiece = false, isPassing = false): Promise<unknown> {
+  #ask<K extends Request["kind"]>(request: Extract<Request, { kind: K }>, isLimited?: boolean, isPiece?: boolean, isPassing?: boolean, isNew?: boolean): Promise<Replies[K]>;
+  #ask(request: Request | null, isLimited = false, isPiece = false, isPassing = false, isNew = false): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (this.#isOver) return;
-      this.#queue.push({ request, isLimited, isPiece, isPassing, resolve: resolve as Job["resolve"], reject });
+      this.#queue.push({ request, isLimited, isNew, isPiece, isPassing, resolve: resolve as Job["resolve"], reject });
       this.#next();
     });
   }
@@ -354,7 +362,7 @@ export class Engine {
       this.#load();
       if (!this.#isLoaded) return;
       this.#isRestoring = this.#needsScene(job);
-      if (this.#isRestoring) this.#active = { request: { kind: "run", script: this.#good! }, isLimited: false, isPiece: false, isPassing: false, resolve: () => {}, reject: () => {} };
+      if (this.#isRestoring) this.#active = { request: { kind: "run", script: this.#good! }, isLimited: false, isNew: false, isPiece: false, isPassing: false, resolve: () => {}, reject: () => {} };
       else this.#active = this.#queue.shift()!;
       this.#worker!.postMessage({ id: ++this.#id, request: this.#active.request! });
       if (this.#hasLimit) this.#startLimit();

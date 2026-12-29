@@ -10,7 +10,7 @@ arm = box(3, 1, 1) | rot(0, 0, turn)`;
 
 function page(script = SCRIPT) {
   const heard: string[] = [];
-  const at = { text: script, settled: script, why: null as string | null, second: 0.5, isPlaying: false };
+  const at = { text: script, settled: script, why: null as string | null, second: 0.5, isPlaying: false, isTaken: false };
   const desk: Desk = {
     get settled() {
       return at.settled;
@@ -21,9 +21,11 @@ function page(script = SCRIPT) {
     closed: () => at.why,
     show: (text) => void (at.text = text),
     restore: () => void (at.text = at.settled),
-    write: async (text) => {
+    write: (text) => {
+      if (at.isTaken) return null;
       heard.push("write");
       at.text = at.settled = text;
+      return Promise.resolve();
     },
     play: (isPlaying) => void (at.isPlaying = isPlaying),
     goTo: (second) => void (at.second = second),
@@ -90,6 +92,64 @@ test("a key that somebody else took away leaves the hand empty, and their text a
   assert.equal(hand.state.by, null);
   assert.equal(at.text, theirs);
   assert.ok(!heard.includes("write"));
+});
+
+const keys = (list: string) => `turn = animate(keys=[${list}])\narm = box(3, 1, 1) | rot(0, 0, turn)`;
+const listOf = (script: string) => /keys=\[(.*)\]/.exec(script)![1];
+
+for (const [what, theirs, inHand, after] of [
+  ["puts another key where it was", "(0, 0), (2, 10), (2, 70), (4, 0)", "(0, 0), (2, 10), (2.5, 70), (4, 0)", "(0, 0), (2, 10), (3, 70), (4, 0)"],
+  ["moves another key past where it was", "(0, 0), (2.2, 10), (2, 70), (4, 0)", "(0, 0), (2.2, 10), (2.5, 70), (4, 0)", "(0, 0), (2.2, 10), (3, 70), (4, 0)"],
+  ["gives it another time", "(0, 0), (1, 10), (2.2, 70), (4, 0)", "(0, 0), (1, 10), (2.7, 70), (4, 0)", "(0, 0), (1, 10), (3.2, 70), (4, 0)"],
+  ["gives it another value", "(0, 0), (1, 10), (2, 80), (4, 0)", "(0, 0), (1, 10), (2.5, 80), (4, 0)", "(0, 0), (1, 10), (3, 80), (4, 0)"],
+  ["writes a key before it", "(0, 0), (0.5, 5), (1, 10), (2, 70), (4, 0)", "(0, 0), (0.5, 5), (1, 10), (2.5, 70), (4, 0)", "(0, 0), (0.5, 5), (1, 10), (3, 70), (4, 0)"],
+  ["moves all of them, each to the time of the next one", "(1, 0), (2, 10), (3, 70), (5, 0)", "(1, 0), (2, 10), (3.5, 70), (5, 0)", "(1, 0), (2, 10), (4, 70), (5, 0)"],
+]) {
+  test(`somebody else ${what}: the hand still has the same key`, () => {
+    const { hand, at } = page(keys("(0, 0), (1, 10), (2, 70), (4, 0)"));
+    hand.choose(chosen(2));
+    hand.take();
+    hand.carry(15);
+    at.settled = keys(theirs);
+    hand.hear(at.settled);
+    assert.equal(listOf(at.text), inHand);
+    hand.carry(30);
+    hand.letGo(true);
+    assert.equal(listOf(at.settled), after);
+  });
+}
+
+test("a hand that gives up leaves its key where it is when somebody else has the place, and goes back when nobody does", () => {
+  for (const [theirs, left] of [["(0, 0), (2, 10), (2, 70), (4, 0)", "(0, 0), (2, 10), (2.5, 70), (4, 0)"], ["(0, 0), (2.2, 10), (2, 70), (4, 0)", "(0, 0), (2.2, 10), (2.5, 70), (4, 0)"], ["(0, 0), (1.5, 10), (2, 70), (4, 0)", "(0, 0), (1.5, 10), (2, 70), (4, 0)"]]) {
+    const { hand, at } = page(keys("(0, 0), (1, 10), (2, 70), (4, 0)"));
+    hand.choose(chosen(2));
+    hand.take(true);
+    hand.carry(15, { by: 5 });
+    at.settled = keys(theirs);
+    hand.letGo(false);
+    assert.equal(listOf(at.text), left);
+    assert.equal(at.text, at.settled);
+  }
+});
+
+test("a key that somebody else moved is still the chosen one, also before its scene comes", () => {
+  const { hand, at } = page(keys("(0, 0), (1, 10), (2, 70), (4, 0)"));
+  hand.choose(chosen(2));
+  at.text = at.settled = keys("(0, 0), (2, 10), (3, 70), (4, 0)");
+  hand.remove();
+  assert.equal(listOf(at.settled), "(0, 0), (2, 10), (4, 0)");
+});
+
+test("what somebody else has in their hand stays in the sheet as it is, whatever this hand asks for", () => {
+  for (const ask of [(hand: KeyHand) => hand.remove(), (hand: KeyHand) => hand.ease("hold"), (hand: KeyHand) => (hand.take(), hand.carry(5), hand.letGo(true))]) {
+    const { hand, at } = page();
+    hand.choose(chosen(1));
+    at.isTaken = true;
+    const before = hand.state;
+    ask(hand);
+    assert.equal(at.settled, SCRIPT);
+    assert.deepEqual(hand.state, before);
+  }
 });
 
 test("a time that a name sets does not move, and the hand says which name", () => {

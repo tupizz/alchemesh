@@ -89,10 +89,56 @@ test("holes, rounds, colours, a move and a turn of the part stay as they are", (
   }
 });
 
-test("a side that no number moves alone cannot be pulled", () => {
-  // The wall of a hole goes with both sides, and a part without numbers has none to change.
-  assert.equal(pull("p = box(60, 40, 24) | scale(2, 1, 1)", { at: [60, 1, 1], normal: [1, 0, 0] }, 8), null);
-  assert.equal(pull("p = extrude2d([(0, 0), (30, 0), (30, 20), (0, 20)], 0, 10)", { at: [30, 10, 5], normal: [1, 0, 0] }, 8), null);
+/** The step for a side that no number takes out, and what the part is after it. */
+for (const [name, script, spot, by, after] of [
+  ["a drawing", "p = extrude2d([(0, 0), (30, 0), (30, 20), (0, 20)], 0, 10)", { at: [30, 10, 5], normal: [1, 0, 0] }, 8, "p = extrude2d([(0, 0), (30, 0), (30, 20), (0, 20)], 0, 10) | pull(right, 8, from=20)"],
+  ["a part that a step made wider", "p = box(60, 40, 24) | scale(2, 1, 1)", { at: [60, 1, 1], normal: [1, 0, 0] }, 8, "p = box(60, 40, 24) | scale(2, 1, 1) | pull(right, 8, from=0)"],
+  // The turn and the paint come after, so the words of the side are the ones that the shape had.
+  ["a drawing that a turn follows", "p = extrude2d([(0, 0), (30, 0), (30, 20), (0, 20)], 0, 10) | color(1, 0, 0) | rot(0, 0, 90)", { at: [-10, 30, 5], normal: [0, 1, 0] }, 8, "p = extrude2d([(0, 0), (30, 0), (30, 20), (0, 20)], 0, 10) | pull(right, 8, from=20) | color(1, 0, 0) | rot(0, 0, 90)"],
+  // The cut is between the hole, which ends at 22, and the side at 30.
+  ["a drawing with a hole", "p = extrude2d([(-30, -20), (30, -20), (30, 20), (-30, 20)], 0, 10) | cut(cyl(4, 60) | move(18, 0, 0))", { at: [30, 10, 5], normal: [1, 0, 0] }, -5, "p = extrude2d([(-30, -20), (30, -20), (30, 20), (-30, 20)], 0, 10) | cut(cyl(4, 60) | move(18, 0, 0)) | pull(right, -5, from=26)"],
+  // The hole hangs on the same width as the box, so its number would take it along. It ends at 20.
+  ["a box whose holes go with its width", "w = 60\np = box(w, 40, 24) | cut(cyl(5, 60) | move(w / 4, 0, 0))", RIGHT, 4, "w = 60\np = box(w, 40, 24) | cut(cyl(5, 60) | move(w / 4, 0, 0)) | pull(right, 4, from=25)"],
+] as const) {
+  test(`no number takes the side of ${name} out, and a step of its own does`, () => {
+    const now = pull(script, spot as unknown as Spot, by);
+    assert.equal(now, after);
+    const along = spot.normal.findIndex((value) => value !== 0);
+    const [old, grown] = [range(script), range(after)];
+    old[along][1] += by;
+    assert.deepEqual(grown, old);
+  });
+}
+
+test("the next pull of that side changes the number of the step, in both directions, and another side gets its own", () => {
+  const drawn = "p = extrude2d([(0, 0), (30, 0), (30, 20), (0, 20)], 0, 10)";
+  const [out, side] = [`${drawn} | pull(right, 8, from=20)`, { at: [38, 10, 5], normal: [1, 0, 0] } as Spot];
+  assert.equal(pull(out, side, 4), `${drawn} | pull(right, 12, from=20)`);
+  assert.equal(pull(out, side, -10), `${drawn} | pull(right, -2, from=20)`);
+  assert.equal(pull(`${drawn} | pull(right, -2, from=20)`, { at: [28, 10, 5], normal: [1, 0, 0] }, 1), `${drawn} | pull(right, -1, from=20)`);
+  const both = pull(out, { at: [10, 0, 5], normal: [0, -1, 0] }, 3)!;
+  assert.equal(both, `${out} | pull(front, 3, from=10)`);
+  assert.deepEqual(range(both), [[0, 38], [-3, 20], [0, 10]]);
+});
+
+test("a round edge keeps its width when a step takes the side out, and comes as far in as the straight part goes", () => {
+  const round = "p = extrude2d([(-30, -20), (30, -20), (30, 20), (-30, 20)], -12, 12) | bevel(all, 3, segs=4)";
+  const now = pull(round, RIGHT, 10)!;
+  assert.equal(now, `${round} | pull(right, 10, from=0)`);
+  // A stretch of 10 mm of the section, whose four corners lost the rest of a square around a quarter of a circle with 4 segments.
+  const lost = 4 * 9 * (1 - (4 / 2) * Math.sin(Math.PI / 8));
+  assert.ok(Math.abs(volume(now) - volume(round) - 10 * (40 * 24 - lost)) < 0.1, `${volume(now) - volume(round)}`);
+  const stopped = furthest(round, RIGHT, -80)!;
+  assert.ok(stopped.by < -53.5 && stopped.by > -54, `${stopped.by}`);
+});
+
+test("a side that is round, leans, or is no end of the part cannot be pulled", () => {
+  assert.equal(pull("p = sphere(20)", { at: [20, 0, 0], normal: [1, 0, 0] }, 5), null);
+  const wedge = "p = extrude2d([(0, 0), (30, 0), (20, 20), (0, 20)], 0, 10)";
+  assert.equal(pull(wedge, { at: [25, 10, 5], normal: [2 / Math.sqrt(5), 1 / Math.sqrt(5), 0] }, 5), null);
+  // The wall of a hole would take the whole half of the part along.
+  const holed = "p = extrude2d([(-30, -20), (30, -20), (30, 20), (-30, 20)], 0, 10) | cut(box(10, 10, 60))";
+  assert.equal(pull(holed, { at: [-5, 1, 5], normal: [1, 0, 0] }, 5), null);
   // Past the other side.
   assert.equal(pull("p = box(60, 40, 24)", RIGHT, -60), null);
   assert.equal(pull("p = box(60, 40, 24)", RIGHT, -80), null);
@@ -130,9 +176,3 @@ for (const [name, holes] of [
     assert.ok(more > 7 * (40 * 24 - 8) && more < 7 * 40 * 24 + 0.5, `${more}`);
   });
 }
-
-test("a hole that would change its place keeps the side from going out", () => {
-  // The holes hang on the same width as the box, so they would go along.
-  const script = 'units("mm")\nw = 60\np = box(w, 40, 24, z0=0) | cut(cyl(1.6, 60) | move(w / 4, 0, 0)) | cut(cyl(1.6, 60) | move(-w / 4, 6, 0))\n';
-  assert.equal(pull(script, RIGHT, 4), null);
-});
