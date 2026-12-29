@@ -28,7 +28,7 @@ curl -s http://127.0.0.1:8080/health
 Expected response:
 
 ```json
-{"status":"ok","version":"0.4.8-dev","workers":4}
+{"status":"ok","version":"0.4.8","workers":4}
 ```
 
 ## Option B: Deploy the `FROM scratch` Docker image (AWS, Cloudflare, Cloud Run, Fly.io)
@@ -44,7 +44,7 @@ Because the container requires zero GPU and ~15 MB RAM, it deploys directly to *
 
 ## Option C: Static Linux binaries & offline sandboxes (AWS Lambda, ChatGPT VM)
 
-There is no release to download yet, so make the files in your clone.
+Make the files in your clone.
 The `Dockerfile` builds them, and `--output` copies the static `alchemesh` and `alchemesh-server` to the folder `dist`:
 
 ```bash
@@ -62,11 +62,11 @@ zip -j alchemesh-sandbox-linux-x86_64.zip dist/alchemesh sandbox/alchemesh.py sk
 [`server-release.yml`](https://github.com/tupizz/alchemesh/blob/main/.github/workflows/server-release.yml) makes the same files, and a static `alchemesh-mcp`, for a release.
 
 For **AWS Lambda**:
-- *Node.js runtime:* [install the package from a clone](embed-wasm-js.md#install-the-package) (architecture-independent WASM, fits a 128 MB Lambda).
+- *Node.js runtime:* [install the package](embed-wasm-js.md#install-the-package) (architecture-independent WASM, fits a 128 MB Lambda).
 - *Python runtime:* bundle the offline kit (or place `alchemesh` in a Lambda Layer at `/opt/bin/alchemesh`) and `import alchemesh`.
 - *Container / Custom runtime:* deploy `Dockerfile` with AWS Lambda Web Adapter (`AWS_LWA_PORT=8080`).
 
-For **agent VMs (`boat.dev`, Modal, E2B, Daytona, Colab)**: clone this repository and run `node bin/alchemesh.mjs` or `cargo build --release`, or use the static program directly.
+For **agent VMs (`boat.dev`, Modal, E2B, Daytona, Colab)**: run `npx -y alchemesh`, clone this repository and run `cargo build --release`, or use the static program directly.
 
 ## Evaluate a script and receive a binary mesh or render
 

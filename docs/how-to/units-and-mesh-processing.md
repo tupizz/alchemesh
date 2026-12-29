@@ -16,8 +16,8 @@ enclosure = box(100, 60, 25, z0=0)
 You can also set the starting unit from outside the script via `--unit` on both CLIs (native and npm), `{ unit: "mm" }` in the JS/TS API, or `"unit": "mm"` in `alchemesh-server` (`POST /v1/eval`):
 
 ```bash
-alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh                                  # native build
-node ~/src/alchemesh/bin/alchemesh.mjs eval --unit mm --out enclosure.3mf enclosure.alchemesh
+alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh          # native build
+npx -y alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh
 ```
 
 ## Verify how each exporter handles your declared unit
@@ -71,7 +71,7 @@ part = load("part.usda") | scale(1000)   # before: a file in metres came in 1000
 part = load("part.usda")                 # now
 ```
 
-Versions up to 0.4.8 ignored the unit of `.dxf` and `.svg`, and the same applies to them.
+Versions up to 0.4.7 ignored the unit of `.dxf` and `.svg`, and the same applies to them.
 For a drawing with a wrong unit, pass the right one to `alchemesh convert --from-unit`.
 
 ### Load a file that has the other axis up
@@ -89,7 +89,7 @@ Blender and Maya usually write it with Y up, so `load()`, `inspect` and `convert
 Nothing is turned until you say so: `yup=true` stands the part up, and `yup=false` keeps it and ends the warning.
 The playground writes `yup=true` in the line of a new file from these programs.
 
-Versions up to 0.4.8 ignored `yup=` in `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.fbx`, `.vox`, `.dxf` and `.svg`.
+Versions up to 0.4.7 ignored `yup=` in `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.fbx`, `.vox`, `.dxf` and `.svg`.
 If a script passes it for one of these formats and also turns the part by hand, remove one of the two.
 
 ### Operator checklist for dirty or high-poly meshes
@@ -126,7 +126,7 @@ Evaluating under default `--strict` fails with exit code `3`:
 
 ```bash
 printf 'cup = load("open_box.obj")\n' | alchemesh eval --strict -
-# ERR: line 1: invariant violation on 'cup': non-manifold result (WT=false, CW=true, NM=0, NMV=0, B=4, NaN=0); at (0.500, 0.500, 1.000) [4 bad edges, coplanar at z=1.000]. The imported surface is open. Use | solidify(t) to give it thickness (auto-rolled back)
+# ERR: line 1: invariant violation on 'cup': non-manifold result (WT=false, CW=true, NM=0, NMV=0, B=4, NaN=0); at (0.500, 0.500, 1.000) [4 bad edges, coplanar at z=1.000]. The imported surface is open. Use | repair() to cap holes or | solidify(t) to give it thickness (auto-rolled back)
 # exit code: 3
 ```
 
@@ -134,11 +134,11 @@ Evaluating with `--no-strict` exits `0`, prints the open-mesh warning, and still
 
 ```bash
 printf 'cup = load("open_box.obj")\n' | alchemesh eval --no-strict --out open_box.glb --render open_box.png -
-# ERR [0.77ms] parts=1
+# OK [0.77ms] parts=1
 # - cup: V=8 F=5 WT=BAD NM=0 B=4 g=0 vol=0.833 bbox=[0.00,0.00,0.00]..[1.00,1.00,1.00] size=[1.00,1.00,1.00]
 #   tags: imported(5)
 # diff: +cup (vol=0.833)
-# WARN: part 'cup' invalid solid (WT=false CW=true NM=0 B=4 vol=8.333e-1) at (0.500, 0.500, 1.000) [4 bad edges, coplanar at z=1.000]. The imported surface is open. Use | solidify(t) to give it thickness
+# WARN: part 'cup' invalid solid (WT=false CW=true NM=0 B=4 vol=8.333e-1) at (0.500, 0.500, 1.000) [4 bad edges, coplanar at z=1.000]. The imported surface is open. Use | repair() to cap holes or | solidify(t) to give it thickness
 # exit code: 0
 ```
 
