@@ -51,3 +51,6 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = Object.entries(TOOLS).map(([na
   const { $schema, ...schema } = z.toJSONSchema(input);
   return { name, description, input_schema: schema as Anthropic.Tool.InputSchema, eager_input_streaming: true };
 });
+
+/** The tools that change the script. */
+export const isEdit = (name: string) => name === "write_script" || name === "edit_script";

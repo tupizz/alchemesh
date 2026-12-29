@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ToolName } from "../agent/tools.ts";
+import { isEdit, type ToolName } from "../agent/tools.ts";
 import { diff, shorten } from "../language/diff.ts";
 import { Ways } from "./Connect.tsx";
 import { Check, Chevron, Cross, Part } from "./icons.tsx";
 import { Picture } from "./Picture.tsx";
 import type { Entry, Scene, State } from "./state.ts";
+import { type Outcome, type StepEntry, weigh } from "./weigh.ts";
 import type { Studio } from "./studio.ts";
 
 /** The conversation: what was said, and each step of the work. */
@@ -24,6 +25,7 @@ export function Log({ studio, state }: { studio: Studio | null; state: State }) 
     return () => observer.disconnect();
   }, []);
 
+  const { outcomes, joined } = useMemo(() => weigh(log), [log]);
   const last = log.at(-1);
   const waits = busy && last?.kind !== "answer" && !(last?.kind === "step" && last.state === "running");
   return (
@@ -35,9 +37,7 @@ export function Log({ studio, state }: { studio: Studio | null; state: State }) 
         pinned.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40;
       }}
     >
-      {log.map((entry) => (
-        <Item key={entry.id} entry={entry} studio={studio} state={state} />
-      ))}
+      {log.map((entry) => !joined.has(entry.id) && <Item key={entry.id} entry={entry} studio={studio} state={state} outcome={outcomes.get(entry.id)} />)}
       {waits && (
         <p className="waiting" role="status">
           <i />
@@ -77,8 +77,9 @@ const STEPS: Record<ToolName, Record<"running" | "done" | "failed" | "unfinished
   look: { running: "Looking at", done: "Looked at", failed: "Could not see", unfinished: "Did not look at" },
   check: { running: "Measuring", done: "Measured", failed: "Could not measure", unfinished: "Did not measure" },
 };
+const OUTCOMES: Record<Outcome, string> = { fixed: ", fixed later", blind: ", so there was nothing new to see" };
 
-function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; state: State }) {
+function Item({ entry, studio, state, outcome }: { entry: Entry; studio: Studio | null; state: State; outcome: Outcome | undefined }) {
   switch (entry.kind) {
     case "person":
       return (
@@ -107,7 +108,7 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
       if (entry.seconds === null) return null;
       return <Fold open={entry.text && <p className="thought">{entry.text}</p>}>{`Thought for ${duration(entry.seconds)}`}</Fold>;
     case "step":
-      return <Step entry={entry} since={entry.state === "running" && entry === state.log.at(-1) ? state.since : null} />;
+      return <Step entry={entry} outcome={outcome} since={entry.state === "running" && entry === state.log.at(-1) ? state.since : null} />;
     case "result":
       return <Picture src={entry.image} name="The scene after this answer" className="result" hasTools />;
     case "notice":
@@ -128,19 +129,20 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
 }
 
 /** `since` is for the step that goes on now. */
-function Step({ entry: { tool, input, state, image, before, after }, since }: { entry: Extract<Entry, { kind: "step" }>; since: number | null }) {
+function Step({ entry: { tool, input, state, image, before, after }, outcome, since }: { entry: StepEntry; outcome: Outcome | undefined; since: number | null }) {
   const { part = "" } = input as { part?: string };
   const about = part || (tool === "look" ? "the scene" : "");
   // One without a result was cut or stopped.
   const ending = state === "failed" && !after ? "unfinished" : state;
-  const change = useMemo(() => (after ? compare(before, state === "failed" ? { ...after, parts: before.parts } : after) : null), [before, after, state]);
+  const change = useMemo(() => (after && isEdit(tool) ? compare(before, state === "failed" ? { ...after, parts: before.parts } : after) : null), [tool, before, after, state]);
   return (
-    <div className="step" data-state={state}>
+    <div className="step" data-state={outcome === "fixed" ? outcome : state}>
       <Fold open={change && <Lines before={before.script} after={after!.script} />}>
-        {state === "running" ? <i /> : state === "done" ? <Check /> : <Cross />}
+        {state === "running" ? <i /> : state === "done" || outcome === "fixed" ? <Check /> : <Cross />}
         <span>
           {STEPS[tool][ending]}
           {about && ` ${about}`}
+          {outcome && OUTCOMES[outcome]}
         </span>
         {change && <small>{change}</small>}
         {since !== null && <Clock since={since} />}

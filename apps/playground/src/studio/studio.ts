@@ -5,6 +5,7 @@ import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
 import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { base64 } from "../agent/base64.ts";
+import { isEdit } from "../agent/tools.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type Asked, Recorder, toFile } from "../agent/record.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
@@ -2636,6 +2637,7 @@ export class Studio {
     const built = (this.#built = new Built(this.document.text));
     this.document.lock(true);
     this.#set({ busy: true, since: performance.now() });
+    this.#made = this.#scene.parts;
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
@@ -2741,21 +2743,36 @@ export class Studio {
         else this.#log({ kind: "thinking", text: event.text, started: this.#state.since, seconds: null });
         if (event.done) this.#set({ since: performance.now(), log: this.#state.log.map(thoughtOut) });
         break;
+      case "asks":
+        this.#request++;
+        break;
       case "tool": {
+        // All steps of a request arrive before the first of them runs, and then each one starts from what the last one left.
+        const before = this.#sceneBefore;
         const known = log.some((entry) => entry.id === event.id);
-        if (known) this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, input: event.input } : entry)) });
-        else this.#set({ log: [...log, { id: event.id, kind: "step", tool: event.name, input: event.input, state: "running", image: null, before: this.#scene, after: null }] });
+        if (known) this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, input: event.input, before } : entry)) });
+        else this.#set({ log: [...log, { id: event.id, kind: "step", tool: event.name, input: event.input, state: "running", image: null, before, after: null, request: this.#request, isEarlier: false }] });
         break;
       }
       case "result": {
         const image = event.image ? toUrl(event.image) : null;
-        this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene } : entry)) });
+        this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene, isEarlier: !isEdit(entry.tool) && !this.#isCurrent } : entry)) });
+        if (this.#isCurrent) this.#made = this.#scene.parts;
         break;
       }
       case "answered":
         // The free trial costs the person nothing.
         if (this.#connection) this.#set({ dollars: this.#state.dollars + event.dollars });
     }
+  }
+
+  /** How many requests the model had. */
+  #request = 0;
+  /** The parts of the last script that ran whole. The view can have a part of the next one. */
+  #made: string[] = [];
+  get #sceneBefore(): Scene {
+    const { script, parts } = this.#scene;
+    return { script, parts: this.#drawn === script ? parts : this.#made };
   }
 
   get #scene(): Scene {

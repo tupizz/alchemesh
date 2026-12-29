@@ -25,7 +25,7 @@ export type Entry =
   | { id: string; kind: "answer"; text: string }
   /** `started` is when the wait for it began, which can be long before its first word. `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
-  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null }
+  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null; /** Which request of the model it came with. */ request: number; /** It was about the scene of before, because the script did not run. */ isEarlier: boolean }
   /** The scene after an answer that changed it. */
   | { id: string; kind: "result"; image: string }
   /** What the person should know, when nothing went wrong. */

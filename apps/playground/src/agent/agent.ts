@@ -11,7 +11,7 @@ import type { Line } from "./providers.ts";
 import type { Reference } from "./reference.ts";
 import { MAX_REQUESTS, messageRequest, TITLES } from "./request.ts";
 import { type Size, sizeOf } from "./size.ts";
-import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
+import { isEdit, isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
 
 /** What the agent can do to the page. */
 export interface Workspace {
@@ -57,7 +57,6 @@ export class AgentError extends Error {
 }
 
 const MAX_BROKEN_INPUTS = 2;
-const isEdit = (name: string) => name === "write_script" || name === "edit_script";
 
 export class Agent {
   #conversation: Conversation;
