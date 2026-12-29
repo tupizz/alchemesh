@@ -13,6 +13,8 @@ export interface Presence {
   pose: Pose | null;
   /** A model is building for them. */
   builds: boolean;
+  /** `null` with an empty hand. What they wrote in the script from this letter of theirs on is in their hand. */
+  holds: number | null;
 }
 
 /** Bright enough for the dark panels and the grey view, and none like the orange of the selection. */
@@ -58,7 +60,7 @@ function toPose(value: unknown): Pose | null {
 /** `null` when it is not about a person. */
 export function toPresence(value: unknown): Presence | null {
   if (typeof value !== "object" || !value) return null;
-  const { name, color, selected, cursor, pointer, pose, builds } = value as Record<string, unknown>;
+  const { name, color, selected, cursor, pointer, pose, builds, holds } = value as Record<string, unknown>;
   if (typeof name !== "string" || !name.trim() || !COLORS[color as number]) return null;
   return {
     name: name.trim().slice(0, LONGEST_NAME),
@@ -68,5 +70,6 @@ export function toPresence(value: unknown): Presence | null {
     pointer: isPoint(pointer) ? pointer : null,
     pose: toPose(pose),
     builds: builds === true,
+    holds: isNumber(holds) ? holds : null,
   };
 }
