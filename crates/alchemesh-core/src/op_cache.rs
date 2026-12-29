@@ -114,6 +114,8 @@ impl OpCache {
         notes: &[String],
         used: u32,
     ) {
+        // A copy has none of the room that the lists of the mesh reserved while they grew.
+        let mesh = mesh.clone();
         let bytes = mesh.heap_bytes();
         // Every id of the result must be new or one of the inputs'.
         let known = |id: u32| id > key.base || key.ids.contains(&id);
@@ -129,7 +131,7 @@ impl OpCache {
         }
         self.clock += 1;
         let entry = OpEntry {
-            mesh: mesh.clone(),
+            mesh,
             certs,
             checks,
             notes: notes.to_vec(),
