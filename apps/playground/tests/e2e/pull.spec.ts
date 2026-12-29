@@ -219,6 +219,35 @@ test("a side that no number takes out goes by a step of its own, which the next 
   expect(await text(playground)).toBe(step(12));
 });
 
+for (const [by, name, after] of [[5, "goes on from where it is now", 17], [-40, "says how far it can go", null]] as const)
+  test(`a side that is pulled right after an undo, before its scene is there, ${name}`, async ({ playground, page }) => {
+    const step = (by: number) => PLATE.replace("segs=8)", `segs=8)\n  | pull(right, ${by}, from=10)`);
+    await withGate(page);
+    await playground.open();
+    await playground.work(step(12), "plate");
+    await playground.fit("3");
+    const { x, y, height } = await playground.middle();
+    await page.mouse.click(x + height * 0.24, y);
+    // Further in than the rounds are wide, so the old place of the side is not on the plate of before.
+    await field(playground).fill("-7");
+    await page.keyboard.press("Enter");
+    await wanted(playground, step(5));
+    await expect(playground.properties).toContainText("65 × 40 × 10 mm");
+    await expect(field(playground)).toBeEnabled();
+
+    await hold(page, "run");
+    await page.keyboard.press("ControlOrMeta+z");
+    await wanted(playground, step(12));
+    await field(playground).fill(String(by));
+    await page.keyboard.press("Enter");
+    await isHeld(page);
+    await letGo(page);
+    const alert = playground.properties.getByRole("alert");
+    if (after === null) await expect(alert).toHaveText(/^The side cannot go there\. It can go in by up to 30\.\d+ mm\.$/);
+    await wanted(playground, step(after ?? 12));
+    if (after !== null) await expect(alert).toBeHidden();
+  });
+
 test("a side that no number takes out alone has no arrow and no field", async ({ playground, page }) => {
   await playground.work('units("mm")\nball = sphere(20)\n', "ball");
   const { x, y } = await playground.middle();

@@ -262,7 +262,7 @@ export class Studio {
   /** What the measures in the panel are about. */
   #measured: { part: string; script: string | null } | null = null;
   /** The side in the hand. `last` is the script of the furthest place that it could go to, and `by` the newest place. A number that somebody types has `isDragged` false. */
-  #pulling: { before: string; part: string; spot: Spot; by: number; last: string | null; isDragged: boolean } | null = null;
+  #pulling: { before: string; part: string; spot: Promise<Spot | null>; by: number; last: string | null; isDragged: boolean } | null = null;
   /** The last length that a person asked for, until the engine has the script for it: the measures of before, and those in the panel. */
   #sizing: { measured: State["extent"]; shown: State["extent"]; side?: Side } | null = null;
   /** The joints of the scene on the screen. */
@@ -894,7 +894,7 @@ export class Studio {
     const before = this.document.settled;
     if (this.#pulling?.before !== before || this.#pulling.part !== part) {
       if (!this.#chosen || !this.#state.piece?.pulls) return;
-      this.#pulling = { before, part, spot: this.#chosen.piece.spot, by: 0, last: null, isDragged: false };
+      this.#pulling = { before, part, spot: this.#sideIn(before), by: 0, last: null, isDragged: false };
     } else if (moment === "preview" && this.#pulling.by === by) return;
     const pulling = this.#pulling;
     pulling.by = by;
@@ -903,7 +903,11 @@ export class Studio {
     this.#viewer?.follow("nothing");
     // A hand can go on past the last place. Somebody who types a number means that one.
     pulling.isDragged ||= moment === "preview";
-    const answer = by === 0 ? { script: before, by } : await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), pulling.spot, by, pulling.isDragged, moment === "preview").catch(() => null);
+    const spot = await pulling.spot;
+    // The hand let go of it, or is at another place by now.
+    if (this.#disposed || this.#pulling !== pulling || (moment === "preview" && pulling.by !== by)) return;
+    if (!spot) return this.cancelChange();
+    const answer = by === 0 ? { script: before, by } : await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), spot, by, pulling.isDragged, moment === "preview").catch(() => null);
     if (this.#disposed || this.#pulling !== pulling) return;
     if (this.document.settled !== before || this.#state.selected !== part || this.#state.busy || !this.#chosen?.made || !this.#state.piece) return this.cancelChange();
     const script = answer?.script ?? null;
@@ -927,13 +931,24 @@ export class Studio {
       const words = "The side cannot go there.";
       const refusal = { label: "Pull", words, instead: null };
       this.#set({ refusal });
-      const last = await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), pulling.spot, by, true, false).catch(() => null);
+      const last = await this.#engine.pull(before, part, fields(before, part, this.#operations, undefined, this.#tables), spot, by, true, false).catch(() => null);
       if (last && !this.#disposed && this.#state.refusal === refusal) this.#set({ refusal: { ...refusal, words: `${words} It can go ${by < 0 ? "in" : "out"} by up to ${Math.abs(last.by)} ${this.#state.unit}.` } });
       return;
     }
     this.#pulling = null;
     this.#rememberPulled(kept, part);
     void this.#write(kept, this.#state.selection, false);
+  }
+
+  /**
+   * Where the chosen side is in this script. After an undo, or another pull, the view still has it where it
+   * was until the new scene is there. `null` when that one does not come, or has no such side.
+   */
+  async #sideIn(script: string): Promise<Spot | null> {
+    // The scene can be on its way already.
+    if (this.#drawn !== script && !this.#typing) await this.#engine.turn().catch(() => {});
+    if (this.#drawn !== script && this.document.text === script) await this.#run(script).catch(() => null);
+    return this.#drawn === script ? (this.#chosen?.piece.spot ?? null) : null;
   }
 
   /** The step that makes the side can get a place, and is still the one of that side. */
