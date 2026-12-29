@@ -46,7 +46,7 @@ range-args     ::= open-expr (ws-nl "," ws-nl open-expr (ws-nl "," ws-nl open-ex
 
 pipe-op    ::= "add" | "union" | "cut" | "sub" | "diff" | "intersect"
              | "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" | "hull" | "merge"
-             | "bevel" | "shell" | "offset" | "extrude" | "inset" | "subsurf" | "subdiv" | "solidify" | "deform" | "imprint" | "grid_on"
+             | "bevel" | "shell" | "offset" | "extrude" | "inset" | "subsurf" | "subdiv" | "solidify" | "deform" | "pull" | "imprint" | "grid_on"
              | "extrude2d" | "fillet2d" | "chamfer2d" | "offset2d" | "union2d" | "cut2d" | "intersect2d"
              | "move" | "translate" | "rot" | "rotate" | "scale" | "align_z0" | "align" | "on" | "place_on" | "pivot"
              | "mirror" | "pattern_linear" | "pattern_radial" | "array" | "radial"

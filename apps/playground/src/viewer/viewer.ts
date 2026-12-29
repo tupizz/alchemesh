@@ -125,6 +125,10 @@ const MOST_TO_HOVER = 40_000;
 const SLIP_PX = 4;
 /** A click this near to an edge is about the edge. */
 const EDGE_PX = 8;
+/** Up to this width, in points of the page, the round buttons at the right stand beside the scene and not above it. */
+const NARROW_PX = 600;
+/** What a scene leaves free there: at the left a little, and at the right the buttons and a little. */
+const BESIDE_PX = { left: 10, right: 44 };
 /** The ways to look for it. */
 const AROUND = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
 /** Looking for what is under the pointer takes time, and people do not see it more often than this. */
@@ -384,11 +388,15 @@ export class Viewer {
       dragged: (x, y, pointer) => this.#takeSelection(x, y, pointer),
       released: () => this.#events.released(),
     });
+    // After three.js, which listens since it was made.
+    const isBack = () => this.#paintAgain();
+    renderer.domElement.addEventListener("webglcontextrestored", isBack);
     const observer = new ResizeObserver(() => this.#resize());
     observer.observe(container);
     this.#stop = () => {
       stopHands();
       stopNavigation();
+      renderer.domElement.removeEventListener("webglcontextrestored", isBack);
       observer.disconnect();
     };
     this.#resize();
@@ -755,15 +763,7 @@ export class Viewer {
   shade(shading: Shading): void {
     if (shading === this.#shading) return;
     this.#shading = shading;
-    this.#lighting.use(ENVIRONMENTS[shading], this.#lamps);
-    for (const [name, shown] of this.#shown) {
-      this.#remove(shown);
-      this.#shown.set(name, this.#build(shown.part, 0));
-    }
-    this.#putTone();
-    this.#sweep();
-    this.#showMoment();
-    this.#refresh();
+    this.#dress();
   }
 
   get pose(): Pose {
@@ -846,6 +846,11 @@ export class Viewer {
     if (this.#following === "nothing") this.#following = "whole";
   }
 
+  /** The graphics card answers. */
+  get canDraw(): boolean {
+    return !this.#renderer.getContext().isContextLost();
+  }
+
   /**
    * A picture of what the script makes, for someone who is not at the screen. It has nothing of the
    * person in it, not even what they hid, and they see nothing of it. No name stands for the whole
@@ -862,7 +867,7 @@ export class Viewer {
   }
 
   #photographed<T>(take: (photographer: Photographer) => T, isAsked: boolean): T | null {
-    if (!this.#shown.size || this.#renderer.getContext().isContextLost()) return null;
+    if (!this.#shown.size || !this.canDraw) return null;
     const start = performance.now();
     if (start < this.#restsUntil || (this.#isSlowAtPhotos && !isAsked)) return null;
     const isFirst = this.#photographer === null;
@@ -1536,6 +1541,33 @@ export class Viewer {
     shape.far = null;
   }
 
+  /** Everything on the screen, in the light and the materials of now, with the tone of a colour that is still in the hand. */
+  #dress(): void {
+    this.#lighting.use(ENVIRONMENTS[this.#shading], this.#lamps);
+    for (const [name, shown] of this.#shown) {
+      this.#remove(shown);
+      this.#shown.set(name, this.#build(shown.part, 0));
+    }
+    this.#putTone();
+    this.#sweep();
+    this.#showMoment();
+    this.#refresh();
+    this.#keepHold();
+  }
+
+  /**
+   * A graphics card that was lost comes back empty. three.js sends the shapes again, but what was
+   * drawn into a texture is gone, and after a crash also what the browser painted for one.
+   */
+  #paintAgain(): void {
+    this.#materials.forget();
+    this.#backdrops.dispose();
+    this.#photographer?.dispose();
+    this.#photographer = null;
+    this.#isPosed = false;
+    this.#dress();
+  }
+
   #refresh(): void {
     for (const [name, { group }] of this.#shown) group.visible = !this.#hidden.has(name);
     this.#shadowIsOld = true;
@@ -1587,7 +1619,8 @@ export class Viewer {
 
   #followScene(): void {
     const box = this.#bounds();
-    if (box.isEmpty() || box.equals(this.#framed)) return;
+    // A part that fits in the box around the others can still be out of the view: a corner of it is nearer than they are.
+    if (box.isEmpty() || (box.equals(this.#framed) && this.#camera.holds(this.#solids))) return;
     const first = this.#framed.isEmpty();
     this.#framed.copy(box);
     this.#camera.frame(this.#solids, this.#moves && !first);
@@ -1710,7 +1743,7 @@ export class Viewer {
     // Its lines are as wide as the size of the view says.
     if (this.#filmed?.edges) this.#strike();
     this.#outline.resize(width, height, pixelRatio);
-    this.#camera.resize(width / height);
+    this.#camera.resize(width / height, width > NARROW_PX ? undefined : { left: BESIDE_PX.left / width, right: BESIDE_PX.right / width });
     if (this.#following === "scene") this.#camera.frame(this.#solids, false);
     this.#render(performance.now(), this.#isSlow);
   }

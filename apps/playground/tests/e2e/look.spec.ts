@@ -1,8 +1,10 @@
 /** What the model gets when it looks: the scene as the page draws it, wherever the person is. */
 import type { Page } from "@playwright/test";
+import { crash, loseAndWait, LOSSES } from "./card.ts";
+import { holdAt, squares } from "./dropping.ts";
 import type { FakeClaude } from "./fake-claude.ts";
 import { Picture } from "./picture.ts";
-import { expect, type Playground, test } from "./playground.ts";
+import { expect, type Playground, slowDown, test } from "./playground.ts";
 
 const BLOCK = 'units("mm")\nblock = box(40, 40, 120, z0=0) | mat("red", color=(0.8, 0.05, 0.05), roughness=0.9)\n';
 const RED = 'mat("red", color=(0.8, 0.05, 0.05), roughness=0.9)';
@@ -36,7 +38,8 @@ async function ask(playground: Playground, claude: FakeClaude, answer: string, i
   claude.willAnswer({ blocks: inputs.map((input) => ({ tool: "look", input })) }, { blocks: [{ text: answer }] });
   await playground.ask("What do you see?");
   await then?.();
-  await expect(playground.conversation).toContainText(answer);
+  // Without a graphics card the browser needs many seconds to come back from a crash, and the page stands still.
+  await expect(playground.conversation).toContainText(answer, { timeout: 45_000 });
   const results = claude.received.at(-1)!.body.messages.at(-1)!.content;
   return Promise.all(
     results.map(async ({ content, is_error }) => {
@@ -403,4 +406,97 @@ test("a look at a scene that plays shows its first moment, and says so", async (
   expect(front.words).toContain("first moment");
   const rows = front.picture!.find((...colour) => isRed(colour)).map(([, row]) => row);
   expect(Math.min(...rows)).toBeGreaterThan(front.picture!.height / 2);
+});
+
+const CHROME = `units("mm")
+base = box(200, 120, 10) | mat("wood", color=(0.5, 0.3, 0.15), roughness=0.8)
+ball = sphere(30) | move(-40, 0, 35) | mat("chrome", color=(0.9, 0.9, 0.9), metallic=1, roughness=0.15)
+block = box(40, 40, 50) | move(50, 0, 30) | ${RED}
+`;
+
+test.describe("a lost graphics card", () => {
+  // Without a graphics card the browser needs half a minute to come back from a crash, and each point costs time.
+  test.describe.configure({ timeout: 180_000 });
+  test.use({
+    viewport: { width: 900, height: 500 },
+    // After three crashes a browser gives no page a graphics card, and the tests after these need one.
+    context: async ({ playwright }, use) => {
+      const browser = await playwright.chromium.launch();
+      const context = await browser.newContext();
+      await slowDown(context);
+      await use(context);
+      await browser.close();
+    },
+  });
+
+  for (const [what, lose] of Object.entries(LOSSES)) {
+    test(`after the graphics card ${what} and comes back, the person sees the same as before`, async ({ playground, page }) => {
+      await playground.work(CHROME, "ball");
+      const shown = async (shading: "Solid" | "Material") => {
+        await setOf(page, shading);
+        await playground.cameraStops();
+        return Picture.take(page);
+      };
+      const [solid, material] = [await shown("Solid"), await shown("Material")];
+      await loseAndWait(page, lose);
+      expect((await shown("Material")).difference(material)).toBeLessThan(8);
+      expect((await shown("Solid")).difference(solid)).toBeLessThan(8);
+    });
+
+    test(`after the graphics card ${what} and comes back, a part keeps its image`, async ({ playground, page }) => {
+      await setOf(page, "Material");
+      await playground.work('units("m")\nwall = box(2, 0.2, 2, z0=0) | mat("paint", color=(0.1, 0.1, 0.1), roughness=0.9)\n', "wall");
+      await page.keyboard.press("Escape");
+      await playground.fit("1");
+      await (await holdAt(page, await playground.middle(), { name: "squares.png", body: squares() }))();
+      await expect(playground.script).toContainText('texture="squares.png"');
+      const isYellow = ([red, green, blue]: number[]) => red > blue * 2 + 40 && green > blue * 2 + 40;
+      await expect.poll(async () => pointsOf(await Picture.take(page), isYellow)).toBeGreaterThan(0);
+      await playground.cameraStops();
+      const before = await Picture.take(page);
+      await loseAndWait(page, lose);
+      await playground.cameraStops();
+      expect((await Picture.take(page)).difference(before)).toBeLessThan(8);
+    });
+
+    test(`after the graphics card ${what} and comes back, the model sees the same as before`, async ({ playground, page, claude }) => {
+      await setOf(page, "Solid");
+      await playground.replaceScript(CHROME);
+      await expect(playground.partNames).toHaveText(["ball", "base", "block"]);
+      const [before] = await look(playground, claude, { view: "iso" });
+      await loseAndWait(page, lose);
+      const [after] = await lookAgain(playground, claude, { view: "iso" });
+      expect(after.words).toBe("");
+      // The picture is compressed, and the paint of its background has a little chance in it.
+      expect(after.picture!.difference(before.picture!)).toBeLessThan(40);
+    });
+  }
+
+  for (const what of ["loses its memory", "crashes"]) {
+    test(`when the graphics card ${what} in the middle of a picture, the engine makes it`, async ({ playground, page, claude }) => {
+      await setOf(page, "Solid");
+      await playground.work(BLOCK, "block");
+      // A request that blocks the page, so the crash comes while it draws.
+      await page.route("**/crash", async (route) => {
+        await crash(page);
+        await new Promise((ended) => setTimeout(ended, 500));
+        await route.fulfill({ body: "" });
+      });
+      await page.evaluate((isCrash) => {
+        const read = WebGL2RenderingContext.prototype.readPixels;
+        WebGL2RenderingContext.prototype.readPixels = function (...pixels: unknown[]) {
+          WebGL2RenderingContext.prototype.readPixels = read;
+          if (isCrash) {
+            const request = new XMLHttpRequest();
+            request.open("GET", "/crash", false);
+            request.send();
+          } else this.getExtension("WEBGL_lose_context")!.loseContext();
+          return Reflect.apply(read, this, pixels);
+        };
+      }, what === "crashes");
+      const [front] = await look(playground, claude, { view: "front", part: "block" });
+      expect(front.words).toMatch(/^The page cannot draw now, so this is a plain preview/);
+      expect(redRows(front.picture!)).toBeGreaterThan(0.3);
+    });
+  }
 });

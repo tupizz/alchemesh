@@ -25,9 +25,8 @@ export async function look({ viewer, engine, parts, isCurrent, moves }: Stage, v
   const words = isCurrent ? [] : [EARLIER];
   if (moves) words.push("The scene moves, and this is its first moment.");
   const photo = viewer?.photograph(view, part?.name ?? null);
-  let picture: Picture;
-  if (photo) {
-    picture = await toPicture(photo.canvas);
+  let picture = photo && (await develop(viewer!, photo.canvas));
+  if (photo && picture) {
     if (photo.name?.endsWith(COPIES)) words.push(`This shows all ${part!.matrices.length} copies of ${baseOf(photo.name)}.`);
     if (photo.unseenFrom.length) words.push(unseen(name, view, photo));
     if (photo.isAlone) words.push(`Other parts hide ${name} from here, so it is shown alone.`);
@@ -37,6 +36,12 @@ export async function look({ viewer, engine, parts, isCurrent, moves }: Stage, v
     if (part?.name.endsWith(COPIES)) words.push(`It shows one of the ${part.matrices.length} copies of ${baseOf(part.name)}.`);
   }
   return { picture, words: words.join(" ") };
+}
+
+/** `null` when the card was lost in the middle of the photo, which is black then. The page only hears of that after a pause. */
+export async function develop(viewer: Viewer, photo: OffscreenCanvas): Promise<Picture | null> {
+  const picture = await toPicture(photo);
+  return viewer.canDraw ? picture : null;
 }
 
 const baseOf = (copies: string) => copies.slice(0, -COPIES.length);

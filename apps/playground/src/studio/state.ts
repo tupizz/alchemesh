@@ -153,8 +153,8 @@ export interface State {
   gesture: string | null;
   /** The point that the hand gives to a part of a person, as the script gets it. */
   reached: string | null;
-  /** Why the hand cannot move what it drags. It goes away by itself. */
-  stuck: string | null;
+  /** Why the hand cannot move what it drags. It goes away by itself. `who` has it, or nobody. */
+  stuck: { who?: { name: string; color: string }; why: string } | null;
   canUndo: boolean;
   canRedo: boolean;
   log: Entry[];

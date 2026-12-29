@@ -25,9 +25,12 @@ export class Backdrops {
     return made;
   }
 
+  /** What is asked for after this is painted and baked again. */
   dispose(): void {
     for (const { background } of this.#made.values()) background.dispose();
     for (const room of this.#rooms.values()) room.dispose();
+    this.#made.clear();
+    this.#rooms.clear();
   }
 
   #room(around: () => Object3D): Texture {

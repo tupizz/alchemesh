@@ -164,7 +164,7 @@ export const ENDLESS = "slow = [box(20, 20, 1) | cut(cyl(0.3 + k*0.001, 3, segs=
 const SLOW = Number(process.env.SLOW ?? 1);
 
 /** Every page of the context has the slow processor, also the ones that a test opens. */
-async function slowDown(context: BrowserContext): Promise<void> {
+export async function slowDown(context: BrowserContext): Promise<void> {
   if (SLOW === 1) return;
   const slow = async (page: Page) => (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: SLOW });
   context.on("page", (page) => void slow(page).catch(() => {}));

@@ -1,5 +1,6 @@
 /** What changed between two scripts, line by line. */
 import { type Difference, difference } from "./replace.ts";
+import { wholes } from "./values.ts";
 
 export interface Row {
   kind: "same" | "added" | "removed";
@@ -41,7 +42,7 @@ function middle(a: string[], b: string[]): Row[] {
 
 /**
  * The pieces to replace in `before` to get `after`, in order. The lines that stay are in none of them, so
- * what somebody else changes there at the same time stays too.
+ * what somebody else changes there at the same time stays too. A value is in one piece or in none.
  */
 export function differences(before: string, after: string): Difference[] {
   const rows = diff(before, after);
@@ -73,12 +74,12 @@ export function differences(before: string, after: string): Difference[] {
 /** Lines that take the place of as many others change each on its own. */
 function oneByOne(at: number, before: string, after: string): Difference[] {
   const [a, b] = [before.split("\n"), after.split("\n")];
-  const move = ({ from, to, insert }: Difference, by: number) => ({ from: from + by, to: to + by, insert });
+  const between = (old: string, now: string, by: number) => wholes(old, now).map(({ from, to, insert }) => ({ from: from + by, to: to + by, insert }));
   const all = difference(before, after);
-  if (a.length !== b.length || (all.from === 0 && all.to === before.length)) return [move(all, at)];
+  if (a.length !== b.length || (all.from === 0 && all.to === before.length)) return between(before, after, at);
   let start = at;
   return a.flatMap((line, i) => {
-    const piece = line === b[i] ? [] : [move(difference(line, b[i]), start)];
+    const piece = line === b[i] ? [] : between(line, b[i], start);
     start += line.length + 1;
     return piece;
   });
