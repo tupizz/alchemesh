@@ -3,7 +3,7 @@
 use super::cad2d::{svg_length, SVG_NOT_DRAWN};
 use super::{XmlEvent, XmlTag, MAX_IMPORT_BYTES};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// A copy can have copies in it. Real drawings go two or three deep.
 const DEEPEST: usize = 32;
@@ -35,6 +35,9 @@ struct Copier<'a> {
     ends: Vec<usize>,
     /// The bytes of all events before each one.
     before: Vec<usize>,
+    /// Where the shapes start that only a clip or a mask repeats, in a drawing with images. None of these is read, and
+    /// the shape is the nearest thing to an image that is cut so. It stays where it waits.
+    stands_in: HashSet<usize>,
     bytes_left: usize,
     out: Vec<Cow<'a, XmlEvent>>,
     /// Whether a shape is drawn, and whether one only waits.
@@ -67,7 +70,22 @@ impl<'a> Copier<'a> {
             }
             before.push(before[i] + bytes);
         }
-        Self { events, ids, ends, before, bytes_left: MAX_IMPORT_BYTES, out: Vec::with_capacity(events.len()), draws: false, waits: false }
+        let (mut hides, mut draws) = (HashSet::new(), HashSet::new());
+        let (mut hidden_to, mut has_image) = (0, false);
+        for (i, event) in events.iter().enumerate() {
+            let XmlEvent::Tag(tag) = event else { continue };
+            if !tag.is_end && SVG_NOT_DRAWN.contains(&tag.local_name()) {
+                hidden_to = hidden_to.max(ends[i]);
+            }
+            has_image |= tag.local_name() == "image";
+            if tag.local_name() == "use" {
+                if let Some(start) = target_of(tag, &ids) {
+                    if i < hidden_to { &mut hides } else { &mut draws }.insert(start);
+                }
+            }
+        }
+        let stands_in = if has_image { &hides - &draws } else { HashSet::new() };
+        Self { events, ids, ends, before, stands_in, bytes_left: MAX_IMPORT_BYTES, out: Vec::with_capacity(events.len()), draws: false, waits: false }
     }
 
     /// Copy the events of `from..to`. `within` has the shapes that are being repeated, from the outside in.
@@ -96,6 +114,11 @@ impl<'a> Copier<'a> {
                 continue;
             }
             let is_shape = SHAPES.contains(&name);
+            if at < waits_to && self.stands_in.contains(&at) && !tag.is_end {
+                i = self.ends[at] + 1;
+                self.copy(at, i, within);
+                continue;
+            }
             if at < waits_to {
                 self.waits |= is_shape;
                 if !is_shape && !AROUND_SHAPES.contains(&name) {
@@ -118,8 +141,7 @@ impl<'a> Copier<'a> {
     /// Put a copy in the place of the `use` at `at`, unless it cannot have one.
     fn repeat(&mut self, at: usize, tag: &XmlTag, within: &mut Vec<usize>) -> bool {
         let events = self.events;
-        let id = tag.attr("href").and_then(|href| href.trim().strip_prefix('#'));
-        let Some(&start) = id.and_then(|id| self.ids.get(id)) else { return false };
+        let Some(start) = target_of(tag, &self.ids) else { return false };
         let end = self.ends[start];
         let bytes = self.before[end + 1] - self.before[start] + EVENT_BYTES;
         if within.contains(&start) || (start..=end).contains(&at) || within.len() >= DEEPEST || bytes > self.bytes_left {
@@ -160,4 +182,9 @@ impl<'a> Copier<'a> {
         self.out.push(end_of("g"));
         true
     }
+}
+
+/// Where the element starts that a `use` repeats.
+fn target_of(tag: &XmlTag, ids: &HashMap<&str, usize>) -> Option<usize> {
+    ids.get(tag.attr("href")?.trim().strip_prefix('#')?).copied()
 }

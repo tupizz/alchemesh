@@ -389,13 +389,27 @@ fn a_repeated_shape_takes_the_color_of_its_place_unless_it_has_its_own() {
     assert_colors(&drawing, &[("#00ff00", 25.0), (DARK, 25.0), (RED, 50.0)]);
 }
 
+/// Masks are not read. The shape of one is the nearest thing to the image that it cuts, which is not read either.
+#[test]
+fn a_shape_that_only_a_mask_repeats_stands_in_for_what_it_shows() {
+    let drawing = |more: &str| {
+        format!(r##"<svg viewBox="0 0 40 20"><defs><rect id="a" width="10" height="10"/></defs><mask id="m"><use href="#a"/></mask><image mask="url(#m)" width="30" height="20"/>{more}</svg>"##)
+    };
+    assert!(assert_colors(&drawing(""), &[("#000000", 100.0)]).said.contains("clips and masks, images"));
+    // A shape that a mask cuts is read, so nothing has to stand in for it.
+    let of_shape = drawing("").replace("<image", &format!(r#"<rect fill="{DARK}""#));
+    assert_colors(&of_shape, &[(DARK, 600.0)]);
+    // Once the drawing shows the shape itself, there is nothing to stand in for.
+    assert_colors(&drawing(&format!(r##"<use href="#a" x="20" fill="{RED}"/>"##)), &[(RED, 100.0)]);
+}
+
 /// Each of these ends at once, keeps the plain square, and says that something is missing.
 #[test]
 fn a_shape_that_repeats_itself_or_has_no_end_is_told_and_not_waited_for() {
     let doubled: String = (0..60).map(|i| format!(r##"<g id="n{}"><use href="#n{i}"/><use href="#n{i}" x="1"/></g>"##, i + 1)).collect();
     let chain: String = (0..20_000).map(|i| format!(r##"<g id="n{}"><use href="#n{i}"/></g>"##, i + 1)).collect();
-    let nested = "<defs>".repeat(20_000) + &"</defs>".repeat(20_000);
-    let long = format!(r##"<path id="p" d="M0 0h1v1z{}"/>"##, "M0 0h1v1z".repeat(100_000)) + &r##"<use href="#p"/>"##.repeat(20_000);
+    let nested = ["<defs>", "</defs>"].map(|tag| tag.repeat(20_000)).concat();
+    let long = format!(r##"<defs><path id="p" d="{}"/></defs>{}"##, "M0 0h1v1z".repeat(100_000), r##"<use href="#p"/>"##.repeat(20_000));
     for (what, more, is_told) in [
         ("itself", r##"<use id="a" href="#a"/>"##.to_string(), true),
         ("its own group", r##"<g id="a"><use href="#a"/></g>"##.into(), true),
@@ -403,7 +417,7 @@ fn a_shape_that_repeats_itself_or_has_no_end_is_told_and_not_waited_for() {
         ("nothing", r##"<use href="#gone"/><use href="other.svg#a"/><use/>"##.into(), true),
         ("twice as many each time", format!(r##"<defs><rect id="n0" width="1" height="1"/>{doubled}</defs><use href="#n60"/>"##), true),
         ("a long chain", format!(r##"<defs><rect id="n0" width="1" height="1"/>{chain}</defs><use href="#n20000"/>"##), true),
-        ("a long path many times", format!("<defs>{long}</defs>") + &r##"<use href="#p"/>"##.repeat(20_000), true),
+        ("a long path many times", long, true),
         ("deep in each other", nested, false),
     ] {
         let start = std::time::Instant::now();
