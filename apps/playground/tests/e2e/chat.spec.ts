@@ -30,6 +30,7 @@ test("each step says what it changed, and opens the lines", async ({ playground,
   await playground.ask("A stool");
   await playground.giveKey();
   await expect(playground.conversation).toContainText("A stool.");
+  await playground.conversation.getByRole("button", { name: /^Worked for/ }).click();
   // The lamp had 5 parts, and the stool has 3.
   const wrote = playground.conversation.getByRole("group").filter({ hasText: "Wrote the script" });
   await expect(wrote).toContainText("+3 −5 parts");

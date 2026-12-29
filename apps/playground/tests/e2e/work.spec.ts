@@ -42,7 +42,7 @@ test("a look and a measure after a script that failed are one line with it, and 
   await playground.giveKey();
   // While nobody has corrected it, it is one failure and not four.
   await expect(crosses(playground)).toHaveCount(1);
-  await expect(crosses(playground)).toContainText("Wrote a script with an error, so there was nothing new to see");
+  await expect(crosses(playground)).toContainText("Wrote a script with an error, and could not check it");
   await expect(shown(playground)).toHaveCount(1);
   await expect(playground.conversation).toContainText("A stool with a cap.");
   await expect(playground.send).toBeVisible();
@@ -54,4 +54,55 @@ test("a change that was never made stays a failure, also beside another one that
   claude.willAnswer({ blocks: [write(STOOL)] }, { blocks: [edit("no such line", "x"), edit("cyl(45, 6", "cyl(60, 6")] }, say("A wider seat."));
   await answered(playground, "A stool with a wide seat", "A wider seat.");
   await expect(crosses(playground)).toHaveText("An edit did not work");
+});
+
+test("the steps of an answer that ended are one line, which opens to all of them with the keyboard", async ({ playground, page, claude }) => {
+  claude.willAnswer({ blocks: [{ thinking: "Three legs." }, { text: "First the stool." }, write(STOOL), LOOK], thinksMs: 1200 }, { blocks: [edit("cyl(45, 6", "cyl(60, 6"), LOOK, CHECK] }, say("A stool with a wide seat."));
+  await playground.ask("A stool");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("A stool with a wide seat.");
+  await expect(work(playground)).toHaveText(/^Worked for \d+ s, 5 steps$/);
+  await expect(shown(playground)).toHaveCount(0);
+  await expect(playground.conversation.getByText(/^Thought for/)).toBeHidden();
+  await expect(playground.conversation.getByText("First the stool.")).toBeVisible();
+  // The picture of the scene under it does not push it away.
+  await expect(playground.conversation.getByText("A stool with a wide seat.")).toBeInViewport({ ratio: 1 });
+  await expect(playground.conversation.getByRole("img", { name: "The scene after this answer" })).toBeVisible();
+
+  await expect(work(playground)).toHaveAttribute("aria-expanded", "false");
+  await work(playground).focus();
+  await page.keyboard.press("Enter");
+  await expect(work(playground)).toHaveAttribute("aria-expanded", "true");
+  await expect(shown(playground)).toHaveText([/^Wrote the script/, /^Looked at/, /^Edited the script/, /^Looked at/, /^Measured/]);
+  await expect(playground.conversation.getByText(/^Thought for/)).toBeVisible();
+  await expect(work(playground)).toBeInViewport();
+  await page.keyboard.press("Enter");
+  await expect(shown(playground)).toHaveCount(0);
+});
+
+test("the last step is in sight while the model works, on a phone too", async ({ playground, page, claude }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "Chat" }).click();
+  claude.willAnswer({ blocks: [write(STOOL), LOOK, LOOK, LOOK] }, { ...{ blocks: [LOOK, LOOK, CHECK] } }, { ...say("Done."), thinksMs: 2500 });
+  await playground.ask("A stool");
+  await playground.giveKey();
+  await expect(step(playground, "Measured")).toBeInViewport({ ratio: 1 });
+  await expect(playground.conversation.getByRole("status")).toBeInViewport({ ratio: 1 });
+  await expect(work(playground)).toHaveCount(0);
+  await expect(playground.conversation).toContainText("Done.");
+  await expect(work(playground)).toBeVisible();
+});
+
+test("a failure that stayed is in sight beside the folded steps", async ({ playground, claude }) => {
+  claude.willAnswer({ blocks: [write(STOOL), LOOK] }, { blocks: [edit("no such line", "x")] }, say("The seat is as it was."));
+  await answered(playground, "A stool with a wide seat", "The seat is as it was.");
+  await expect(work(playground)).toHaveText(/3 steps$/);
+  await expect(shown(playground)).toHaveText(["An edit did not work"]);
+});
+
+test("a single step stays as it is", async ({ playground, claude }) => {
+  claude.willAnswer({ blocks: [write(STOOL)] }, say("A stool."));
+  await answered(playground, "A stool", "A stool.");
+  await expect(step(playground, "Wrote the script")).toBeVisible();
+  await expect(work(playground)).toHaveCount(0);
 });
