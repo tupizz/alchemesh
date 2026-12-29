@@ -780,7 +780,7 @@ const COLOR_SRC_BIT: u32 = 1 << 31;
 /// A source face with a color per corner, in working space. Every output face that comes from it
 /// takes the color at each of its corners from where that corner lies on it, after cleanup, so
 /// welds, T-junction splits and flips need not carry colors.
-struct ColorSrc {
+pub(crate) struct ColorSrc {
     /// The face's entry in the tag table.
     tag_idx: u32,
     /// The face's triangles and their corner colors.
@@ -801,6 +801,11 @@ impl ColorSrc {
         COLOR_SRC_BIT | (srcs.len() - 1) as u32
     }
 
+    /// Of face `fi` where it is, for an operation without a tag table. `None` when it has no color per corner.
+    pub(crate) fn of(mesh: &PolyMesh, fi: usize) -> Option<Self> {
+        Self::from_face(mesh, fi, &NormFrame::IDENTITY, 0)
+    }
+
     fn from_face(mesh: &PolyMesh, fi: usize, nf_frame: &NormFrame, tag_idx: u32) -> Option<Self> {
         let f = &mesh.faces[fi];
         if f.colors.is_empty() || f.colors.len() != f.verts.len() {
@@ -815,7 +820,7 @@ impl ColorSrc {
     }
 
     /// The color at `p`: interpolated at the point of the face nearest to `p`.
-    fn color_at(&self, p: Vec3) -> [f32; 4] {
+    pub(crate) fn color_at(&self, p: Vec3) -> [f32; 4] {
         crate::spatial::nearest_corner_color(p, self.tris.iter().map(|(v, c)| (v, c))).unwrap_or([1.0; 4])
     }
 }

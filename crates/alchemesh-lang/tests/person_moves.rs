@@ -2,6 +2,7 @@
 //! `alchemesh-person` bends by itself.
 
 use alchemesh_core::math::Vec3;
+use alchemesh_core::screen::Screen;
 use alchemesh_core::Scene;
 use alchemesh_lang::{eval_script, Dialect};
 use alchemesh_person::{Body, Move, Pose, Shape, Shaped};
@@ -356,4 +357,23 @@ fn a_file_has_one_skeleton_for_each_person_with_names_that_somebody_can_read() {
     // A still person stays a plain mesh.
     let still = File::of(&run("ana = person()").expect("a person"));
     assert!(still.root["skins"].is_null() && still.root["animations"].is_null());
+}
+
+#[test]
+fn a_player_gets_the_people_in_the_order_of_the_scene_every_time() {
+    // `zoe` comes first in the script, and the parts of a scene go by their names.
+    let people = ["zoe", "ana", "bea", "caio", "davi"];
+    let script: Vec<String> = people.iter().enumerate().map(|(i, name)| format!("{name} = person(height={}, at=({i}, 0, 0), moves=[(\"stop\", 1)])", 1.6 + 0.05 * i as f64)).collect();
+    let scene = run(&script.join("\n")).expect("five people");
+    // By chance the right order would come once in 120 times.
+    for round in 0..5 {
+        let mut screen = Screen::default();
+        // The second time every body is known already.
+        for look in 0..2 {
+            let shown = screen.show(&scene);
+            let name = |mesh: &str| shown.nodes.iter().find(|node| node.mesh == mesh).expect("the mesh of a node").name.clone();
+            let names: Vec<String> = screen.performance().people.iter().map(|person| name(&person.mesh)).collect();
+            assert_eq!(names, ["ana", "bea", "caio", "davi", "zoe"], "round {round}, look {look}");
+        }
+    }
 }

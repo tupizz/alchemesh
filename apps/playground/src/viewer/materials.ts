@@ -9,7 +9,7 @@ export type Shading = "wire" | "solid" | "material";
 /** How the outside of a part looks. */
 export type Surface = Exclude<Shading, "wire"> | "clay";
 
-const CLAY: Omit<Material, "doubleSided"> = { name: "clay", color: [0.45, 0.44, 0.42], opacity: 1, metallic: 0, roughness: 0.9, emissive: [0, 0, 0], transmission: 0, ior: 1.5, image: null, glow: null };
+const CLAY: Omit<Material, "doubleSided"> = { name: "clay", color: [0.45, 0.44, 0.42], opacity: 1, blends: false, cutoff: null, metallic: 0, roughness: 0.9, emissive: [0, 0, 0], transmission: 0, ior: 1.5, image: null, glow: null };
 
 const CLAYS = new Set([false, true].map((doubleSided) => JSON.stringify({ ...CLAY, doubleSided })));
 
@@ -127,19 +127,20 @@ export class Materials {
 }
 
 function physical(source: Material, vertexColors: boolean): MeshPhysicalMaterial {
-  const clear = source.opacity < 1 || source.transmission > 0;
+  const { opacity, blends, cutoff, transmission } = source;
   const material = new MeshPhysicalMaterial({
     color: new Color(...source.color),
     metalness: source.metallic,
     roughness: source.roughness,
     emissive: new Color(...source.emissive),
-    transmission: source.transmission,
+    transmission,
     // glTF alpha hides a surface. With transmission the light goes through instead.
-    opacity: source.transmission > 0 ? 1 : source.opacity,
-    transparent: source.opacity < 1 && source.transmission === 0,
-    depthWrite: !clear,
+    opacity: transmission > 0 ? 1 : opacity,
+    transparent: blends && transmission === 0,
+    alphaTest: cutoff ?? 0,
+    depthWrite: !blends && transmission === 0,
     // It also says how much a surface shines, and nothing but glass changes there.
-    ior: source.transmission > 0 ? source.ior : 1.45,
+    ior: transmission > 0 ? source.ior : 1.45,
     side: source.doubleSided ? DoubleSide : FrontSide,
     vertexColors,
   });

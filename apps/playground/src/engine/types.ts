@@ -28,6 +28,10 @@ export interface Material {
   name: string;
   color: Vec3;
   opacity: number;
+  /** What is behind it shows, by `opacity` times the alpha of its image and of the vertices. */
+  blends: boolean;
+  /** It is whole where the same alpha is this or more, and not there below it. */
+  cutoff: number | null;
   metallic: number;
   roughness: number;
   emissive: Vec3;

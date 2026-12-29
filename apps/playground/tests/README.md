@@ -22,6 +22,7 @@ Written before the code. Each line names the test that covers it.
 | The browser needs seconds to open the projects, or never does, and the whole visit has none and keeps nothing | The page does not wait. When they come, the last one opens, or what somebody made until then becomes a project of its own. Until they come, a change says "Not saved" | `e2e/late`, `e2e/addresses-safari` |
 | Only the files of the projects come late, and the page takes them for lost | The project opens and asks for them, and is whole when they come. A file that somebody drops until then is kept too | `e2e/late` |
 | A link asks for a file, and asks again after each reload | Whoever gives it has the scene in their projects, with the file, and one who only looks keeps nothing | `e2e/projects` |
+| A second tab with the same link, or with the one to edit a shared scene, asks for the file that the first tab has | It has the file, and what it changes is a project of its own | `e2e/projects`, `e2e/rooms` |
 | Someone who only looked finds that the page kept something | It keeps nothing before the first change | `e2e/privacy`, `e2e/rooms` |
 | The code is half written: an open bracket, an open string, a name cut in the middle | The last good scene, and no error while the text is still arriving | `unit/statements`, `e2e/build` |
 | A finished line is followed by `\| op` on the next line | The part appears, then changes. It is not duplicated | `unit/statements`, `e2e/build` |
@@ -386,6 +387,7 @@ Written before the code. Each line names the test that covers it.
 | An image on one face paints the whole part, or an image on one of many copies does nothing | The chosen face gets it, copies get it from the part that they are made from, and a part that cannot have it says why | `unit/image`, `e2e/images` |
 | Undo takes the image away and leaves the part grey | The part has the material of before, with its colour | `e2e/images` |
 | Someone sends a link of a scene with an image, and the friend gets an error in place of the scene | Before the link is copied, the page says which file stays behind. Whoever opens it sees the scene, with grey where the image goes | `e2e/images` |
+| A leaf of a file is a green card, because nobody read that its image lets through what is behind it, or its holes still make a shadow | What is behind it shows as the file says, by the alpha or whole from a level on, in the view, to the model, in a video and in the file that somebody takes. A hole leaves no trace | `e2e/see-through` |
 | What is called `.png` is no picture, or is too large for a graphics card | It is refused by its name, and nothing changes | `unit/files`, `e2e/images` |
 | A table has `23,5`, or `"Rio, RJ"` with its comma, and the bars are wrong | The engine and the page read both as a spreadsheet does. A quote that never closes is refused with its row | `unit/files`, `e2e/drop` |
 | A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |

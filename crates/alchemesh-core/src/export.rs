@@ -76,6 +76,19 @@ fn build_vcolor_blend_material() -> serde_json::Value {
     })
 }
 
+/// A number of a material as somebody wrote it. It has 32 bits and JSON has 64, so 0.3 would come out as 0.30000001192092896.
+fn written(number: f32) -> f64 {
+    number.to_string().parse().unwrap_or(f64::from(number))
+}
+
+/// Linear light as somebody wrote it in a file. The way there and back through sRGB can end beside the number,
+/// so this is the one with up to six decimals, when it is the same colour for the engine.
+fn written_linear(srgb: f32) -> f64 {
+    let linear = srgb_to_linear(srgb);
+    let short = ((f64::from(linear) * 1e6).round() / 1e6) as f32;
+    written(if linear_to_srgb(short) == srgb { short } else { linear })
+}
+
 /// Build a spec-compliant glTF 2.0 material JSON object from an Alchemesh `Material`.
 /// Converts sRGB `color[0..3]` and `emissive[0..3]` to linear RGB per glTF 2.0,
 /// keeps the alpha rule of an imported material, emits `alphaMode: "BLEND"` for others with `color[3] < 1.0`, and records any used KHR
@@ -85,37 +98,33 @@ fn build_gltf_material(
     mat: &Material,
     used_extensions: &mut BTreeSet<&'static str>,
 ) -> serde_json::Value {
-    let base_color = srgb_rgba_to_linear(mat.color);
+    let [r, g, b, a] = mat.color;
+    let base_color = [written_linear(r), written_linear(g), written_linear(b), written(a.clamp(0.0, 1.0))];
     let mut obj = serde_json::json!({
         "name": mat.name,
         "pbrMetallicRoughness": {
             "baseColorFactor": base_color,
-            "metallicFactor": mat.metallic.clamp(0.0, 1.0),
-            "roughnessFactor": mat.roughness.clamp(0.0, 1.0)
+            "metallicFactor": written(mat.metallic.clamp(0.0, 1.0)),
+            "roughnessFactor": written(mat.roughness.clamp(0.0, 1.0))
         }
     });
     if mat.is_alpha_blended() {
         obj["alphaMode"] = serde_json::json!("BLEND");
     } else if let Some(AlphaRule::Mask(cutoff)) = mat.alpha_rule {
         obj["alphaMode"] = serde_json::json!("MASK");
-        obj["alphaCutoff"] = serde_json::json!(cutoff);
+        obj["alphaCutoff"] = serde_json::json!(written(cutoff));
     }
     if mat.double_sided {
         obj["doubleSided"] = serde_json::json!(true);
     }
     let mut mat_exts = serde_json::Map::new();
     if mat.has_emissive() {
-        let em = [
-            srgb_to_linear(mat.emissive[0]),
-            srgb_to_linear(mat.emissive[1]),
-            srgb_to_linear(mat.emissive[2]),
-        ];
-        obj["emissiveFactor"] = serde_json::json!(em);
+        obj["emissiveFactor"] = serde_json::json!(mat.emissive.map(written_linear));
         if (mat.emissive_strength - 1.0).abs() > 1e-4 {
             used_extensions.insert("KHR_materials_emissive_strength");
             mat_exts.insert(
                 "KHR_materials_emissive_strength".into(),
-                serde_json::json!({ "emissiveStrength": mat.emissive_strength.max(0.0) }),
+                serde_json::json!({ "emissiveStrength": written(mat.emissive_strength.max(0.0)) }),
             );
         }
     }
@@ -124,7 +133,7 @@ fn build_gltf_material(
         used_extensions.insert("KHR_materials_transmission");
         mat_exts.insert(
             "KHR_materials_transmission".into(),
-            serde_json::json!({ "transmissionFactor": trans }),
+            serde_json::json!({ "transmissionFactor": written(trans) }),
         );
     }
     let ior = mat.ior.clamp(1.0, 3.0);
@@ -132,7 +141,7 @@ fn build_gltf_material(
         used_extensions.insert("KHR_materials_ior");
         mat_exts.insert(
             "KHR_materials_ior".into(),
-            serde_json::json!({ "ior": ior }),
+            serde_json::json!({ "ior": written(ior) }),
         );
     }
     if !mat_exts.is_empty() {

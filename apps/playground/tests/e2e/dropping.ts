@@ -10,8 +10,8 @@ interface Given {
   body: string | Buffer;
 }
 
-/** An image of 2 by 2 squares: red and green above, blue and yellow below. */
-export function squares(width = 64, height = 64): Buffer {
+/** A PNG with the red, green, blue and alpha of each point. Without the last one the file has no alpha at all. */
+export function png(width: number, height: number, colourAt: (x: number, y: number) => number[]): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type), data]);
     const [size, check] = [Buffer.alloc(4), Buffer.alloc(4)];
@@ -19,14 +19,19 @@ export function squares(width = 64, height = 64): Buffer {
     check.writeUInt32BE(crc32(body));
     return Buffer.concat([size, body, check]);
   };
-  const colours = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
-  const row = (y: number) => Buffer.from([0, ...Array.from({ length: width }, (_, x) => colours[Number(y >= height / 2) * 2 + Number(x >= width / 2)]).flat()]);
+  const row = (y: number) => Buffer.from([0, ...Array.from({ length: width }, (_, x) => colourAt(x, y)).flat()]);
   const head = Buffer.alloc(13);
   head.writeUInt32BE(width);
   head.writeUInt32BE(height, 4);
-  head.set([8, 2], 8);
+  head.set([8, colourAt(0, 0).length === 4 ? 6 : 2], 8);
   const lines = deflateSync(Buffer.concat(Array.from({ length: height }, (_, y) => row(y))));
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", head), chunk("IDAT", lines), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/** An image of 2 by 2 squares: red and green above, blue and yellow below. */
+export function squares(width = 64, height = 64): Buffer {
+  const colours = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
+  return png(width, height, (x, y) => colours[Number(y >= height / 2) * 2 + Number(x >= width / 2)]);
 }
 
 /** Holds files over the middle of the page, as a hand does from the desktop. Resolves with the way to let them go. */
