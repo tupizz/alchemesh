@@ -2906,14 +2906,17 @@ impl Scene {
             let _ = checks.overlap.set(OverlapCheck::Clear);
             let _ = checks.self_ix.set(OverlapCheck::Clear);
         }
-        if entry.overlap_check() != OverlapCheck::Clear || entry.self_ix_check() != OverlapCheck::Clear {
-            return;
-        }
-        self.keep_proof(shape, Proof { is_clear: true, ..known });
         if let (Some(first), Some(Elsewhere::NobodyLooked)) = (first, shown) {
-            let close = CloseFaces::of(mesh).filter(|close| !close.cross(mesh));
+            // The list looks at every two faces, so when none of the close ones cross, no face crosses another.
+            let close = CloseFaces::of(mesh).filter(|close| !close.cross(mesh) && entry.overlap_check() == OverlapCheck::Clear);
+            if close.is_some() {
+                let _ = checks.self_ix.set(OverlapCheck::Clear);
+            }
             let where_shown = close.map_or(Elsewhere::Everything, |close| Elsewhere::Only(Arc::new(close)));
             self.keep_proof(first, Proof { where_shown, ..self.proof_of(first) });
+        }
+        if entry.overlap_check() == OverlapCheck::Clear && entry.self_ix_check() == OverlapCheck::Clear {
+            self.keep_proof(shape, Proof { is_clear: true, ..known });
         }
     }
 
