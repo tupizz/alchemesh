@@ -56,7 +56,9 @@ function trianglesIn(path) {
   }
   const json = JSON.parse(bytesOf(path, 20, bytesOf(path, 12, 4).readUInt32LE()));
   assert.equal(statSync(path).size, bytesOf(path, 8, 4).readUInt32LE());
-  return json.meshes.flatMap(({ primitives }) => primitives).reduce((sum, { indices }) => sum + json.accessors[indices].count / 3, 0);
+  // Two parts of the same shape share one mesh.
+  const drawn = json.nodes.filter(({ mesh }) => mesh !== undefined).flatMap(({ mesh }) => json.meshes[mesh].primitives);
+  return drawn.reduce((sum, { indices }) => sum + json.accessors[indices].count / 3, 0);
 }
 
 let failures = 0;
@@ -101,6 +103,31 @@ await check("a short script that asks for twenty of them stops before it fills t
   assert.throws(() => session.eval(`_all = [${CUBE} | move(3 * i, 0, 0) for i in range(20)]`), /line 1: .*work budget/);
   assert.match(session.eval("").text, /small/, "the scene of before is still there");
   assert.ok(engine.memory.buffer.byteLength <= 817 * MB, `${engine.memory.buffer.byteLength / MB} MB`);
+});
+
+await check("two of them fit in one scene and in its GLB, and the scene of before comes back", async () => {
+  const engine = await loadAlchemesh(undefined, { fresh: true });
+  const session = engine.createSession();
+  session.eval(`one = ${CUBE}`, { strict: false });
+  session.eval("two = one | move(3, 0, 0)", { strict: false });
+  const file = join(folder, "two.glb");
+  writeFileSync(file, session.exportSceneBytes("glb"));
+  assert.equal(trianglesIn(file), 2 * TRIANGLES);
+  assert.match(session.tx("undo"), /^OK undo\n/);
+  assert.doesNotMatch(session.eval("").text, /two/);
+});
+
+await check("a file that says it has four thousand million triangles is refused at once", async () => {
+  const engine = await loadAlchemesh(undefined, { fresh: true });
+  const session = engine.createSession();
+  const stl = Buffer.alloc(84 + 50);
+  stl.writeUInt32LE(0xffffffff, 80);
+  session.insertAsset("lie.stl", stl);
+  assert.throws(() => session.eval('a = load("lie.stl")'), /STL/);
+  const ply = "ply\nformat binary_little_endian 1.0\nelement vertex 11999999\nproperty float x\nproperty float y\nproperty float z\nelement face 3999999\nproperty list uchar int vertex_indices\nend_header\n";
+  session.insertAsset("lie.ply", Buffer.from(ply));
+  assert.throws(() => session.eval('a = load("lie.ply")'), /PLY/);
+  assert.ok(engine.memory.buffer.byteLength <= 32 * MB, `${engine.memory.buffer.byteLength / MB} MB`);
 });
 
 if (failures) process.exit(1);

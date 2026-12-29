@@ -32,9 +32,9 @@ use crate::export_skin::Performer;
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use thiserror::Error;
 
 mod joints;
@@ -63,6 +63,8 @@ pub enum SceneError {
     NoCheckpoints,
     #[error("nothing to undo")]
     NothingToUndo,
+    #[error("nothing to undo: the older steps were forgotten to make room for large parts")]
+    StepsForgotten,
     #[error("scene has no parts to export")]
     EmptyScene,
     #[error("operation failed: {0}")]
@@ -338,14 +340,58 @@ struct SceneSnapshot {
 #[derive(Debug, Clone, Default)]
 struct SceneHistory {
     snapshots: BTreeMap<String, SceneSnapshot>,
-    undo_stack: Vec<SceneSnapshot>,
+    undo_stack: Vec<Step>,
+    /// Large parts needed the room of older steps.
+    has_forgotten: bool,
+}
+
+/// A scene to go back to. A transaction has a copy of the history, so a step that makes room for a large part
+/// has to be empty for both.
+type Step = Arc<Mutex<Option<Arc<SceneSnapshot>>>>;
+
+fn scene_of(step: &Step) -> Option<Arc<SceneSnapshot>> {
+    step.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+fn forget(step: &Step) {
+    *step.lock().unwrap_or_else(PoisonError::into_inner) = None;
+}
+
+/// How many faces a mesh is worth in memory. One with its own colours or a place in an image takes the room of two.
+fn worth(mesh: &PolyMesh) -> usize {
+    let count = mesh.faces.len();
+    // They come for a whole part, or for the faces of a side, so a look at some of them is enough.
+    let is_painted = (0..count).step_by(count / 16 + 1).map(|at| &mesh.faces[at]).any(|face| !face.colors.is_empty() || !face.uvs.is_empty());
+    if is_painted { 2 * count } else { count }
+}
+
+/// Counts what meshes are worth, each mesh once.
+#[derive(Default)]
+struct FaceCount {
+    known: HashSet<*const PolyMesh>,
+    faces: usize,
+}
+
+impl FaceCount {
+    fn add<'a>(&mut self, parts: &'a BTreeMap<String, Arc<CachedPart>>, instances: &'a BTreeMap<String, Copies>) -> &mut Self {
+        for mesh in meshes_of(parts, instances) {
+            if self.known.insert(Arc::as_ptr(mesh)) {
+                self.faces += worth(mesh);
+            }
+        }
+        self
+    }
+}
+
+fn meshes_of<'a>(parts: &'a BTreeMap<String, Arc<CachedPart>>, instances: &'a BTreeMap<String, Copies>) -> impl Iterator<Item = &'a Arc<PolyMesh>> {
+    parts.values().map(|part| &part.mesh).chain(instances.values().filter_map(|copies| copies.first()).map(|copy| &copy.mesh))
 }
 
 /// Full transactional savepoint for `eval_script`, isolated from `undo_stack` and `snapshots`
 /// so in-script `undo()`, `rollback()`, and `checkpoint()` cannot corrupt error recovery.
 #[derive(Debug, Clone)]
 pub struct SceneTransaction {
-    pre_snapshot: SceneSnapshot,
+    pre_snapshot: Arc<SceneSnapshot>,
     pre_revision: u64,
     pre_warnings: Vec<String>,
     pre_notes: Vec<String>,
@@ -444,6 +490,10 @@ pub struct Scene {
     pub max_faces_per_part: usize,
     /// In all parts together. What `inst()` copies counts once.
     pub max_faces: usize,
+    /// In the scene and in what it can go back to
+    pub max_session_faces: usize,
+    /// The scene of before, while a transaction changes it
+    before: Option<Arc<SceneSnapshot>>,
     pub max_statements: usize,
     /// The attached files, by the name that `load("name")` reads. The copies of a scene share the
     /// bytes of each one.
@@ -460,8 +510,8 @@ pub struct Scene {
 }
 
 /// No shell overlaps another, and no face crosses another.
-/// A part with fewer faces than this is cheaper to make than to count with the rest of a large scene.
-const WORTH_A_COUNT: usize = 200_000;
+/// A part that is a smaller share of a scene than this is cheaper to make than to count with the others: 200,000 faces.
+const LARGE_SHARE: usize = 40;
 const ALL_CLEAR: (Option<OverlapCheck>, Option<OverlapCheck>) = (Some(OverlapCheck::Clear), Some(OverlapCheck::Clear));
 
 impl Default for Scene {
@@ -490,6 +540,8 @@ impl Scene {
             fs_import_root: None,
             max_faces_per_part: limits().faces,
             max_faces: limits().scene_faces(),
+            max_session_faces: limits().session_faces(),
+            before: None,
             max_statements: 4_096,
             assets: BTreeMap::new(),
             query_notes: Vec::new(),
@@ -2158,11 +2210,26 @@ impl Scene {
                 &supported,
             )));
         };
+        self.check_room_to_write(format)?;
         write(&SceneInput::new(
             self,
             format.is_yup_by_default(),
             &ConvertOptions::default(),
         )?)
+    }
+
+    /// A web module has 4 GB. A GLB of the largest scene fits there, and the other formats take three times as much
+    /// for a face. Running out would end the session.
+    fn check_room_to_write(&self, format: Format) -> Result<(), SceneError> {
+        const MOST: usize = crate::limits::USUAL.faces;
+        let faces = self.faces_without("");
+        if cfg!(target_arch = "wasm32") && faces > MOST && !matches!(format, Format::Glb) {
+            return Err(SceneError::OpFailed(format!(
+                "the scene has {faces} faces, and a .{} file with more than {MOST} does not fit in the memory of the web module. Write a .glb, or one part at a time",
+                format.extensions()[0]
+            )));
+        }
+        Ok(())
     }
 
     /// Export all named scene parts as a multi-part scene file, in any of
@@ -2342,7 +2409,10 @@ impl Scene {
         f: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
         let tx = self.begin_transaction();
-        match f(self) {
+        self.before = Some(Arc::clone(&tx.pre_snapshot));
+        let result = f(self);
+        self.before = None;
+        match result {
             Ok(val) => {
                 self.commit_transaction(tx);
                 Ok(val)
@@ -2356,7 +2426,7 @@ impl Scene {
 
     pub fn begin_transaction(&self) -> SceneTransaction {
         SceneTransaction {
-            pre_snapshot: self.capture_snapshot(),
+            pre_snapshot: Arc::new(self.capture_snapshot()),
             pre_revision: self.revision,
             pre_warnings: self.eval_warnings.clone(),
             pre_notes: self.query_notes.clone(),
@@ -2370,11 +2440,7 @@ impl Scene {
         // the last state restored by undo, or the starting state for a plain eval.
         let remaining = self.history.undo_stack.len();
         let popped = tx.history.undo_stack.len().saturating_sub(remaining);
-        let baseline = tx
-            .history
-            .undo_stack
-            .get(remaining)
-            .unwrap_or(&tx.pre_snapshot);
+        let baseline = tx.history.undo_stack.get(remaining).and_then(scene_of).unwrap_or_else(|| Arc::clone(&tx.pre_snapshot));
         let settings_changed =
             self.unit != baseline.unit || self.export_settings != baseline.export_settings;
         let edits = self.revision - tx.pre_revision > popped as u64
@@ -2390,17 +2456,15 @@ impl Scene {
             // A scripted rollback may already have pushed one or more frames.
             // Commit the whole eval as one edit, even when history was at capacity.
             self.history.undo_stack = tx.history.undo_stack;
-            self.history.undo_stack.push(tx.pre_snapshot);
-            if self.history.undo_stack.len() > 64 {
-                self.history.undo_stack.remove(0);
-            }
+            self.push_step(tx.pre_snapshot);
         }
     }
 
     pub fn abort_transaction(&mut self, tx: SceneTransaction) {
-        self.restore_snapshot(tx.pre_snapshot);
+        self.restore_snapshot(Arc::unwrap_or_clone(tx.pre_snapshot));
         self.revision = tx.pre_revision;
         self.history = tx.history;
+        self.drop_forgotten();
         self.query_notes = tx.pre_notes;
         self.meta.section_reports = tx.pre_sections;
         self.eval_warnings = tx.pre_warnings;
@@ -2408,10 +2472,57 @@ impl Scene {
 
     pub fn push_undo(&mut self) {
         let snap = self.capture_snapshot();
-        self.history.undo_stack.push(snap);
+        self.push_step(Arc::new(snap));
+    }
+
+    fn push_step(&mut self, snap: Arc<SceneSnapshot>) {
+        self.history.undo_stack.push(Arc::new(Mutex::new(Some(snap))));
         if self.history.undo_stack.len() > 64 {
             self.history.undo_stack.remove(0);
         }
+        self.forget_steps(0, self.max_session_faces);
+        self.drop_forgotten();
+    }
+
+    /// Empties the oldest steps until the session has at most `most` faces with `more` that come now.
+    fn forget_steps(&self, more: usize, most: usize) {
+        let steps = &self.history.undo_stack;
+        let faces = |scene: &SceneSnapshot| meshes_of(&scene.parts, &scene.instances).map(|mesh| mesh.faces.len()).sum::<usize>();
+        // Together they are worth no more than when each mesh counts every time, and twice. This is quick.
+        let all = steps.iter().filter_map(scene_of).map(|scene| faces(&scene)).sum::<usize>() + self.history.snapshots.values().map(faces).sum::<usize>();
+        if 2 * all + self.faces_without("") + 2 * self.before.as_deref().map_or(0, faces) + more <= most {
+            return;
+        }
+        let mut count = self.kept_faces();
+        for (age, step) in steps.iter().rev().enumerate() {
+            let Some(scene) = scene_of(step) else { continue };
+            count.add(&scene.parts, &scene.instances);
+            if count.faces + more > most {
+                steps[..steps.len() - age].iter().for_each(forget);
+                break;
+            }
+        }
+    }
+
+    /// The scene, the one of before and the checkpoints
+    fn kept_faces(&self) -> FaceCount {
+        let mut count = FaceCount::default();
+        count.add(&self.parts, &self.instances);
+        for scene in self.history.snapshots.values().chain(self.before.as_deref()) {
+            count.add(&scene.parts, &scene.instances);
+        }
+        count
+    }
+
+    fn drop_forgotten(&mut self) {
+        let before = self.history.undo_stack.len();
+        self.history.undo_stack.retain(|step| scene_of(step).is_some());
+        self.history.has_forgotten |= self.history.undo_stack.len() < before;
+    }
+
+    /// How many steps are left, when older ones were forgotten to make room for large parts.
+    pub fn steps_after_forgetting(&self) -> Option<usize> {
+        self.history.has_forgotten.then_some(self.history.undo_stack.len())
     }
 
     pub fn checkpoint(&mut self, name: &str) {
@@ -2479,12 +2590,10 @@ impl Scene {
     }
 
     pub fn undo(&mut self) -> Result<(), SceneError> {
-        let snap = self
-            .history
-            .undo_stack
-            .pop()
-            .ok_or(SceneError::NothingToUndo)?;
-        self.restore_snapshot(snap);
+        let Some(snap) = self.history.undo_stack.pop().as_ref().and_then(scene_of) else {
+            return Err(if self.history.has_forgotten { SceneError::StepsForgotten } else { SceneError::NothingToUndo });
+        };
+        self.restore_snapshot(Arc::unwrap_or_clone(snap));
         self.revision += 1;
         self.query_notes.clear();
         self.meta.section_reports.clear();
@@ -2720,16 +2829,49 @@ impl Scene {
     }
 
     /// Stops before a large part joins others that leave no room for it. [`Self::check_size`] looks at the small ones.
-    fn check_room_for(&self, name: &str, faces: usize) -> Result<(), SceneError> {
-        if faces < WORTH_A_COUNT {
+    fn check_room_for(&self, name: &str, mesh: &PolyMesh) -> Result<(), SceneError> {
+        if mesh.faces.len() < self.max_faces / LARGE_SHARE {
             return Ok(());
         }
-        self.check_faces(self.faces_without(name) + faces)
+        let faces = worth(mesh);
+        self.check_faces(self.faces_without(name) + faces)?;
+        self.check_checkpoints(name, faces)?;
+        self.forget_steps(faces, self.most_at_work());
+        Ok(())
+    }
+
+    /// While a script runs, the scene of before is still there beside the new one.
+    fn most_at_work(&self) -> usize {
+        self.max_session_faces.max(self.max_faces.saturating_mul(2))
+    }
+
+    /// Nobody forgets a checkpoint, so a scene has to fit beside them.
+    fn check_checkpoints(&self, name: &str, more: usize) -> Result<(), SceneError> {
+        if self.history.snapshots.is_empty() {
+            return Ok(());
+        }
+        let mut count = FaceCount::default();
+        for scene in self.history.snapshots.values() {
+            count.add(&scene.parts, &scene.instances);
+        }
+        let held = count.faces;
+        // The part that this one replaces goes, unless a checkpoint has it.
+        count.known.extend(self.parts.get(name).map(|part| Arc::as_ptr(&part.mesh)));
+        let all = count.add(&self.parts, &self.instances).faces + more;
+        let with_before = self.before.as_deref().map_or(all, |scene| count.add(&scene.parts, &scene.instances).faces + more);
+        if all <= self.max_session_faces && with_before <= self.most_at_work() {
+            return Ok(());
+        }
+        Err(SceneError::OpFailed(format!(
+            "the checkpoints hold {held} faces, which leaves no room for this scene: with them it has {all}, and {} is the most. Save over a checkpoint that you no longer need, or reset the scene",
+            self.max_session_faces
+        )))
     }
 
     /// Whether all parts together have no more faces than a scene can have.
     pub fn check_size(&self) -> Result<(), SceneError> {
-        self.check_faces(self.faces_without(""))
+        self.check_faces(self.faces_without(""))?;
+        self.check_checkpoints("", 0)
     }
 
     fn check_faces(&self, faces: usize) -> Result<(), SceneError> {
@@ -2737,14 +2879,14 @@ impl Scene {
             return Ok(());
         }
         Err(SceneError::OpFailed(format!(
-            "the scene would have {faces} faces, and {} is the most for all parts together. Place copies with inst(), lower subsurf levels, or decimate()",
+            "the scene would have {faces} faces, and {} is the most for all parts together. A face with its own colours or image counts twice. Place copies with inst(), lower subsurf levels, or decimate()",
             self.max_faces
         )))
     }
 
     fn faces_without(&self, name: &str) -> usize {
-        let parts = self.parts.iter().filter(|(part, _)| *part != name).map(|(_, part)| part.mesh.faces.len());
-        let copies = self.instances.iter().filter(|(set, _)| *set != name).filter_map(|(_, copies)| copies.first()).map(|copy| copy.mesh.faces.len());
+        let parts = self.parts.iter().filter(|(part, _)| *part != name).map(|(_, part)| worth(&part.mesh));
+        let copies = self.instances.iter().filter(|(set, _)| *set != name).filter_map(|(_, copies)| copies.first()).map(|copy| worth(&copy.mesh));
         parts.chain(copies).sum()
     }
 
@@ -2776,7 +2918,7 @@ impl Scene {
                 self.max_faces_per_part
             )));
         }
-        self.check_room_for(&name, mesh.faces.len())?;
+        self.check_room_for(&name, &mesh)?;
         let key = self.op_cache.as_ref().and_then(|_| {
             let mut key = OpKeyBuilder::default();
             key.mesh(&mesh);
@@ -3277,7 +3419,7 @@ impl Scene {
                 self.max_faces_per_part
             )));
         }
-        self.check_room_for(&name, proto.faces.len())?;
+        self.check_room_for(&name, &proto)?;
         let mut inv = MeshInvariants::compute(&proto);
         if inv.boundary_edges == 0 && inv.signed_volume < 0.0 {
             proto.flip_winding();
