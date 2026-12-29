@@ -2642,6 +2642,7 @@ export class Studio {
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
     this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew, pictures });
+    this.#log({ kind: "work", started: this.#state.since, seconds: null });
     const references = pictures.flatMap(({ reference }) => reference ?? []);
     const through: Asked["through"] = this.#state.scripted ? "demo" : (this.#connection?.provider ?? "free");
     this.#recorder.begin({ text, about: this.#state.selection, startsAnew, model, through, pictures: references.map(({ full }) => full) });
@@ -2669,7 +2670,7 @@ export class Studio {
     if (this.#disposed) return false;
     this.#set({
       busy: false,
-      log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : thoughtOut(entry))),
+      log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : timed(entry))),
     });
     this.#together?.show({ builds: false });
     this.document.lock(!this.#canEdit);
@@ -2741,7 +2742,7 @@ export class Studio {
       case "thinking":
         if (last?.kind === "thinking" && last.seconds === null) this.#set({ log: [...log.slice(0, -1), { ...last, text: event.text }] });
         else this.#log({ kind: "thinking", text: event.text, started: this.#state.since, seconds: null });
-        if (event.done) this.#set({ since: performance.now(), log: this.#state.log.map(thoughtOut) });
+        if (event.done) this.#set({ since: performance.now(), log: this.#state.log.map((entry) => (entry.kind === "thinking" ? timed(entry) : entry)) });
         break;
       case "asks":
         this.#request++;
@@ -2889,6 +2890,7 @@ export class Studio {
       // Numbers and functions come first, and make nothing to look at. The scene of before is worth more until then.
       if (!result.parts.length && this.#state.parts.length) return this.#noteEarlier();
       this.#show(result, script);
+      this.#isPiece = true;
       void this.#mix();
       performance.measure("alchemesh:line-to-scene", { start });
     });
@@ -2899,6 +2901,8 @@ export class Studio {
     void this.#run(this.document.text, false, !this.#isLinked);
   }
 
+  /** The scene in the view is the finished part of a script that arrives. */
+  #isPiece = false;
   /** The scene in the view is not the one of the script that arrives. */
   #noteEarlier(): void {
     if (this.#state.parts.length && !this.#state.isEarlier) this.#set({ isEarlier: true });
@@ -2933,7 +2937,7 @@ export class Studio {
     }
     const trouble = result.ok ? null : (result.trouble ?? null);
     const error = result.ok || trouble ? null : result;
-    if (!result.ok && (this.#state.busy || this.#together?.someoneBuilds)) this.#noteEarlier();
+    if (!result.ok && !this.#isPiece && (this.#state.busy || this.#together?.someoneBuilds)) this.#noteEarlier();
     if (error) this.#lateError = window.setTimeout(() => this.#blame(error), this.#state.busy ? 0 : ERROR_MS);
     else this.#blame(null);
     this.#set({ trouble });
@@ -3050,6 +3054,7 @@ export class Studio {
   #show(scene: Extract<RunResult, { ok: true }>, script: string): void {
     if (this.#drawn === null) performance.mark("alchemesh:first-scene");
     this.#drawn = script;
+    this.#isPiece = false;
     const hand = this.#state.gesture !== null && this.#underHand?.script === script ? this.#underHand.names : null;
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
@@ -3114,8 +3119,9 @@ export class Studio {
   }
 }
 
-const thoughtOut = (entry: Entry): Entry =>
-  entry.kind === "thinking" && entry.seconds === null ? { ...entry, seconds: Math.ceil((performance.now() - entry.started) / 1000) } : entry;
+/** A thought, or the work on a message, that ends now. */
+const timed = (entry: Entry): Entry =>
+  (entry.kind === "thinking" || entry.kind === "work") && entry.seconds === null ? { ...entry, seconds: Math.ceil((performance.now() - entry.started) / 1000) } : entry;
 
 const ENDED: Partial<Record<Closed, string>> = {
   [Closed.TooLong]: "A shared scene has at most 100 KB of script. You now work on a copy of your own.",
