@@ -24,7 +24,7 @@ use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{edge_key, EdgeAdjacency, Face, PolyMesh};
 use crate::primitives::make_extrude_2d;
 use alchemesh_geometry::polygon2d::{
-    poly_area_2d, segs_properly_intersect, triangulate_polygon_with_holes_2d,
+    cross2d, poly_area_2d, segs_properly_intersect, triangulate_polygon_with_holes_2d,
 };
 use alchemesh_geometry::selector::{EdgeSelector, FaceSelector};
 use smallvec::{smallvec, SmallVec};
@@ -460,14 +460,7 @@ fn inset_single_face(
 }
 
 fn segs_cross_2d(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> bool {
-    let orient = |p: (f64, f64), q: (f64, f64), r: (f64, f64)| -> f64 {
-        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
-    };
-    let o1 = orient(a, b, c);
-    let o2 = orient(a, b, d);
-    let o3 = orient(c, d, a);
-    let o4 = orient(c, d, b);
-    (o1 * o2 < 0.0) && (o3 * o4 < 0.0)
+    (cross2d(a, b, c) * cross2d(a, b, d) < 0.0) && (cross2d(c, d, a) * cross2d(c, d, b) < 0.0)
 }
 
 fn loop_self_crosses_2d(pts: &[(f64, f64)]) -> bool {
@@ -494,10 +487,16 @@ fn loops_cross_2d(a: &[(f64, f64)], b: &[(f64, f64)]) -> bool {
     for i in 0..a.len() {
         let a0 = a[i];
         let a1 = a[(i + 1) % a.len()];
-        for j in 0..b.len() {
-            if segs_cross_2d(a0, a1, b[j], b[(j + 1) % b.len()]) {
+        // The side of each vertex of `b`, worked out once: few edges of `b` pass to the other side.
+        let Some(mut from) = b.last().map(|&p| (p, cross2d(a0, a1, p))) else {
+            return false;
+        };
+        for &p in b {
+            let to = (p, cross2d(a0, a1, p));
+            if from.1 * to.1 < 0.0 && segs_cross_2d(a0, a1, from.0, to.0) {
                 return true;
             }
+            from = to;
         }
     }
     false
@@ -5847,4 +5846,55 @@ pub fn conform_profile_onto_mesh(
     }
     out.ensure_outward_winding();
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Loop = Vec<(f64, f64)>;
+
+    /// Ask for each pair of edges alone.
+    fn cross_by_pairs(a: &Loop, b: &Loop) -> bool {
+        let edges = |line: &Loop| (0..line.len()).map(|i| (line[i], line[(i + 1) % line.len()])).collect::<Vec<_>>();
+        let others = edges(b);
+        edges(a).iter().any(|&(p, q)| others.iter().any(|&(r, s)| segs_cross_2d(p, q, r, s)))
+    }
+
+    fn polygon(center: (f64, f64), radius: f64, sides: usize, turn: f64) -> Loop {
+        (0..sides)
+            .map(|i| turn - std::f64::consts::TAU * i as f64 / sides as f64)
+            .map(|a| (center.0 + radius * a.cos(), center.1 + radius * a.sin()))
+            .collect()
+    }
+
+    #[test]
+    fn holes_cross_when_a_pair_of_their_edges_does() {
+        let (mut apart, mut crossed) = (0, 0);
+        for sides in [3, 4, 5, 12, 48] {
+            for degrees in 0..90 {
+                let turn = f64::from(degrees).to_radians();
+                let along = (turn.cos(), turn.sin());
+                let first = polygon((0.0, 0.0), 1.0, sides, turn + 0.25 * std::f64::consts::PI);
+                // Inside, crossed, almost touching, touching, almost apart, and far on the same line.
+                for gap in [0.0, 0.3, 1.4, 2.0 - 1e-9, 2.0 - 1e-15, 2.0, 2.0 + 1e-15, 2.0 + 1e-9, 2.4, 6.0, 48.0] {
+                    for step in [(along.0 * gap, along.1 * gap), (gap, 0.0)] {
+                        let second: Loop = first.iter().map(|p| (p.0 + step.0, p.1 + step.1)).collect();
+                        let expected = cross_by_pairs(&first, &second);
+                        assert_eq!(loops_cross_2d(&first, &second), expected, "{sides} sides, {degrees} degrees, gap {gap}");
+                        assert_eq!(loops_cross_2d(&second, &first), cross_by_pairs(&second, &first));
+                        apart += usize::from(!expected);
+                        crossed += usize::from(expected);
+                    }
+                }
+            }
+        }
+        assert!(apart > 0 && crossed > 0, "{apart} apart, {crossed} crossed");
+        // Edges on one line cross by rounding alone here, 17 units apart. The width of a bevel depends on that.
+        let first = vec![(-0.9, -6.9), (-6.9, 1.1), (1.1, 7.1), (7.1, -0.9)];
+        let second = vec![(20.7, 9.3), (14.7, 17.3), (22.7, 23.3), (28.7, 15.3)];
+        assert!(cross_by_pairs(&first, &second) && loops_cross_2d(&first, &second));
+        assert!(!loops_cross_2d(&Loop::new(), &polygon((0.0, 0.0), 1.0, 4, 0.0)));
+        assert!(!loops_cross_2d(&polygon((0.0, 0.0), 1.0, 4, 0.0), &Loop::new()));
+    }
 }
