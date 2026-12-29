@@ -7586,6 +7586,7 @@ pub fn check_overlapping_components(mesh: &PolyMesh) -> OverlapCheck {
         return OverlapCheck::Clear;
     }
 
+    FULL_CHECKS.set(FULL_CHECKS.get() + 1);
     // 2. Per-component scale-invariant signed compactness (vol / area^1.5) and global bounds.
     //    Computing per component in local normalized coordinates prevents micro-scale underflow,
     //    macro-scale overflow, and distant-origin precision loss.
@@ -8178,6 +8179,7 @@ pub fn check_self_intersections_with_witness(mesh: &PolyMesh, budget: u64) -> (O
     if mesh.self_intersection_certified() {
         return (OverlapCheck::Clear, None);
     }
+    FULL_CHECKS.set(FULL_CHECKS.get() + 1);
     // On large meshes (>= 100k faces) a short world-frame probe would always exhaust its budget
     // and trigger up to 6 redundant BVH rebuilds; spend the full budget on the world frame first
     // (#823). Smaller diagonal meshes still probe rotated frames cheaply first.
@@ -8251,6 +8253,16 @@ pub(crate) fn close_faces_cross(mesh: &PolyMesh, pairs: &[ClosePair], cuts: &Cut
             })
         })
     })
+}
+
+thread_local! {
+    static FULL_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread looked at all the faces of a mesh for shells that overlap or faces that cross.
+#[doc(hidden)]
+pub fn full_checks() -> usize {
+    FULL_CHECKS.get()
 }
 
 /// Verdict of [`certify_from_operand`].

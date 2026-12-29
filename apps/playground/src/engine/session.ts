@@ -6,7 +6,7 @@ import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { another, type Field, roundAfter, steps } from "../language/change.ts";
 import { TRIAL, trials, tried } from "../language/coat.ts";
-import { only } from "../language/shape.ts";
+import { isAlone, only } from "../language/shape.ts";
 import { camerasIn, hasCamera, looking, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
@@ -501,7 +501,12 @@ export class Session {
       isFurther = true;
       return answer;
     };
-    const build = (text: string) => this.#alone(text, part);
+    // Every question looks at the part as it is now, so it is made and read once.
+    const build = (text: string) => {
+      if (text !== script) return this.#alone(text, part);
+      if (!known.has("now")) known.set("now", this.#shown(script, part) ?? this.#alone(script, part));
+      return known.get("now") as Solid | null;
+    };
     const [, unit = "m"] = /\bunits?\(\s*["'](\w+)["']/.exec(script) ?? [];
     return { script, part, fields, build, once, metre: IN_A_METRE[unit] ?? 1 };
   }
@@ -522,6 +527,12 @@ export class Session {
     const { words, isBroken } = after(step);
     const refusal = refusalOf(words.filter((one) => !known.includes(one) || !known.splice(known.indexOf(one), 1)), width);
     return { refusal, isTaken: !isBroken && !refusal };
+  }
+
+  /** The part from the scene of the page, when it is there as its own statements make it. */
+  #shown(script: string, part: string): Solid | null {
+    const { script: shown, nodes, moving } = this.#source;
+    return script === shown && !moving.includes(part) && isAlone(script) ? solidOf(this.#current(), nodes, part) : null;
   }
 
   /** The same without the rest of the scene, which can take seconds. */
