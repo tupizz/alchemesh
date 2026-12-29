@@ -436,7 +436,8 @@ export class Engine {
       // A scene that breaks the engine is not one to come back to.
       if (this.#isRestoring) this.#good = null;
       const kind = this.#active?.request?.kind;
-      const [file, script] = event.message.includes(NO_MEMORY)
+      // The error of a worker can come without words.
+      const [file, script] = event.message?.includes(NO_MEMORY)
         ? ["this file needs more memory than the page has. Try one with fewer triangles.", "This script needs more memory than the page has. Try fewer divisions, or fewer parts."]
         : ["the engine stopped on this file. Try a simpler one.", "The engine stopped on this script. Try a simpler shape."];
       this.#replace(noScene(kind === "give" || kind === "measure" ? file : script));
