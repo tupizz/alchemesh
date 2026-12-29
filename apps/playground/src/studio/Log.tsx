@@ -85,13 +85,14 @@ const duration = (seconds: number) => (seconds < 60 ? `${seconds} s` : [`${Math.
 
 /** The seconds that passed, for whoever looks. A screen reader finds them, and does not read each one aloud. */
 function Clock({ since }: { since: number }) {
-  const [now, setNow] = useState(since);
-  const passed = Math.max(0, now - since);
+  const [seconds, setSeconds] = useState(0);
   useEffect(() => {
-    const timer = setTimeout(() => setNow(performance.now()), 1000 - (passed % 1000));
-    return () => clearTimeout(timer);
-  });
-  const seconds = Math.floor(passed / 1000);
+    // Four times a second, because a timer comes a little early or late, and a second must not be missed.
+    const tick = () => setSeconds(Math.floor((performance.now() - since) / 1000));
+    tick();
+    const timer = setInterval(tick, 250);
+    return () => clearInterval(timer);
+  }, [since]);
   return (
     <span className="clock" role="timer" aria-live="off">
       {seconds > 0 && duration(seconds)}
