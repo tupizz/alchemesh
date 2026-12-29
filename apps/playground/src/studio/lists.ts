@@ -16,7 +16,7 @@ export function blocksOf(text: string): (string | List)[] {
   let open: { indent: number; list: List }[] = [];
   const close = () => {
     const paragraph = words.join("\n").replace(/^\s*\n|\s+$/g, "");
-    if (paragraph) blocks.push(paragraph);
+    if (paragraph) blocks.push(...paragraph.split(/\n\s*\n/));
     words = [];
   };
   for (const line of text.replace(MARK, "").split("\n")) {

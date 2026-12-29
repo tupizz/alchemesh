@@ -22,6 +22,8 @@ export type Panel = (typeof PANELS)[number];
 export type Entry =
   /** `about` is the part that went along. It `startsAnew` when the model got nothing of what is above it. */
   | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean; pictures?: readonly Attached[]; /** How many an earlier visit sent. */ lost?: number }
+  /** Stands before what the model does for the message above it. `seconds` is `null` until that ends. */
+  | { id: string; kind: "work"; started: number; seconds: number | null }
   | { id: string; kind: "answer"; text: string }
   /** `started` is when the wait for it began, which can be long before its first word. `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }

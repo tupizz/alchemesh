@@ -1,4 +1,4 @@
-/** What the failures in a conversation come to, once the steps after them are known. */
+/** What the steps in a conversation come to, once the ones after them are known. */
 import { isEdit } from "../agent/tools.ts";
 import type { Entry } from "./state.ts";
 
@@ -29,6 +29,29 @@ export function weigh(log: readonly Entry[]): { outcomes: ReadonlyMap<string, Ou
     open = open.filter(({ id }) => outcomes.get(id) !== "fixed");
   }
   return { outcomes, joined };
+}
+
+/** The work on a message that ended, as one line. */
+export interface Folded {
+  /** The line that stands for it. */
+  id: string;
+  steps: number;
+  /** What the line hides. A failure that stayed is not in it, and neither are the words of the model. */
+  hides: ReadonlySet<string>;
+}
+
+/** One line in the place of another one would only hide it. */
+const FEWEST = 2;
+
+export function fold(log: readonly Entry[], { outcomes, joined }: ReturnType<typeof weigh>): Folded[] {
+  return log.flatMap((work, at) => {
+    if (work.kind !== "work" || work.seconds === null) return [];
+    const end = log.findIndex(({ kind }, i) => i > at && kind === "person");
+    const all = log.slice(at, end < 0 ? undefined : end).filter(({ id }) => !joined.has(id));
+    const steps = all.filter((entry) => entry.kind === "step");
+    const hidden = all.filter((entry) => entry.kind === "thinking" || (entry.kind === "step" && (entry.state === "done" || outcomes.get(entry.id) === "fixed")));
+    return steps.length && hidden.length >= FEWEST ? [{ id: work.id, steps: steps.length, hides: new Set(hidden.map(({ id }) => id)) }] : [];
+  });
 }
 
 /**

@@ -714,11 +714,6 @@ h2 {
   font-weight: 600;
 }
 
-.stats strong {
-  margin-right: 10px;
-  font-weight: 600;
-}
-
 .stats span {
   margin-left: 10px;
   color: #c4c4c4;
@@ -1684,6 +1679,10 @@ ul.message {
   margin-top: auto;
 }
 
+.log > [hidden] {
+  display: none;
+}
+
 .person {
   align-self: flex-end;
   max-width: 88%;
@@ -1699,6 +1698,7 @@ ul.message {
 }
 
 .answer {
+  scroll-margin-top: 12px;
   display: grid;
   gap: 8px;
   white-space: pre-wrap;
@@ -1755,14 +1755,11 @@ ul.message {
 
 .line small,
 .clock {
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 
-.clock {
-  flex: none;
-}
-
-summary.line {
+.line:is(summary, button) {
   position: relative;
   isolation: isolate;
   width: fit-content;
@@ -1774,20 +1771,21 @@ summary.line::-webkit-details-marker {
   display: none;
 }
 
-summary.line::before {
+.line:is(summary, button)::before {
   content: "";
   position: absolute;
   z-index: -1;
   inset: -5px -6px;
 }
 
-summary.line > svg:last-child {
+.line:is(summary, button) > svg:last-child {
   color: var(--text-quiet);
   margin-left: -5px;
   transition: rotate 0.15s var(--ease-out);
 }
 
-[open] > summary.line > svg:last-child {
+[open] > summary.line > svg:last-child,
+[aria-expanded="true"].line > svg:last-child {
   rotate: 90deg;
 }
 
@@ -3388,7 +3386,7 @@ kbd {
   }
 
   .controls select:hover,
-  summary.line:hover,
+  .line:is(summary, button):hover,
   .about button:hover svg {
     color: var(--text);
   }
