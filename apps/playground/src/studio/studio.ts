@@ -96,7 +96,6 @@ function save(file: Blob, ending: string): void {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
-/** The target of a joint, while it is in the hand. */
 type Paint = Change & { kind: "color" | "wear"; color: Vec3 };
 /** Colours that few scenes have, and that the engine gives back as they are. */
 const TRIALS: Vec3[] = [[1, 0, 1], [0, 1, 1], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 0], [1, 1, 1]];
@@ -117,6 +116,7 @@ interface Brush {
   trial?: Vec3;
 }
 
+/** The target of a joint, while it is in the hand. */
 interface Lead {
   joint: string;
   /** The last place that the joint reached */
