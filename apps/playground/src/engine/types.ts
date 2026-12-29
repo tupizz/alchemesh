@@ -300,6 +300,8 @@ export interface Pulled {
 export interface Sized {
   script: string;
   length: number;
+  /** How wide, deep and high the part is then. A round one is as deep as it is wide. */
+  size: Vec3;
 }
 
 /** The script with another target. */

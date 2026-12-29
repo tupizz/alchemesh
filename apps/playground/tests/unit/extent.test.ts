@@ -217,7 +217,7 @@ for (const [name, script, side, wrong, limit] of LIMITS)
 
 test("a length that the part can have is not another one, and a part that can be as thin as anybody wants has no least length", () => {
   const box = 'units("mm")\na = box(60, 40, 10, z0=0)\n';
-  assert.deepEqual(onWay(box, WIDTH, 0.5), { script: box.replace("60", "0.5"), length: 0.5 });
+  assert.deepEqual(onWay(box, WIDTH, 0.5), { script: box.replace("60", "0.5"), length: 0.5, size: [0.5, 40, 10] });
   for (const none of [0, -5]) assert.equal(onWay(box, WIDTH, none), null);
 });
 
