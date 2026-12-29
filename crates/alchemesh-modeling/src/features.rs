@@ -689,8 +689,12 @@ fn detect_cylinders(
     let mut cluster_of = vec![usize::MAX; np];
     let mut gathered_for = vec![usize::MAX; mesh.verts.len()];
 
-    // Side by side, because the search reads them tens of millions of times.
-    let normals: Vec<Vec3> = patches.iter().map(|p| p.normal).collect();
+    // The normals of the neighbors side by side: a large flat side has thousands, and the search reads
+    // them for each of the small faces beside it.
+    let normals_beside: Vec<Vec<Vec3>> = patch_adj.iter().map(|beside| beside.iter().map(|&nb| patches[nb].normal).collect()).collect();
+    // The neighbors that lie along the axis, for each patch of a cluster, and where those of the next begin.
+    let mut along: Vec<usize> = Vec::new();
+    let mut along_ends: Vec<usize> = Vec::new();
     let across: Vec<Vec<Vec3>> = patches.iter().map(|p| points_across(mesh, p, diag)).collect();
     // The axes for which a set of patches was measured. A set that became a cylinder is claimed and does
     // not come back, so whatever is here was none.
@@ -721,6 +725,8 @@ fn detect_cylinders(
 
         // Grow connected patch cluster whose normals stay perpendicular to `init_axis`
         // and transition smoothly across shared edges.
+        along.clear();
+        along_ends.clear();
         let mut cluster: Vec<usize> = Vec::new();
         let mut queue = VecDeque::new();
         cluster_of[p0] = p0;
@@ -728,19 +734,21 @@ fn detect_cylinders(
 
         while let Some(cur) = queue.pop_front() {
             cluster.push(cur);
-            for &nb in &patch_adj[cur] {
+            for (&nb, normal) in patch_adj[cur].iter().zip(&normals_beside[cur]) {
+                if normal.dot(init_axis).abs() > 0.05 {
+                    continue;
+                }
+                along.push(nb);
                 if claimed[nb] || cluster_of[nb] == p0 {
                     continue;
                 }
-                if normals[nb].dot(init_axis).abs() > 0.05 {
-                    continue;
-                }
-                let dot = normals[cur].dot(normals[nb]);
+                let dot = patches[cur].normal.dot(*normal);
                 if dot >= min_cos {
                     cluster_of[nb] = p0;
                     queue.push_back(nb);
                 }
             }
+            along_ends.push(along.len());
         }
 
         if cluster.len() < 5 {
@@ -749,10 +757,11 @@ fn detect_cylinders(
 
         // Refine cylinder axis from all smooth internal pairs in the cluster.
         let mut axis_acc = Vec3::ZERO;
-        for &a in &cluster {
-            for &b in &patch_adj[a] {
+        let mut from = 0;
+        for (&a, &end) in cluster.iter().zip(&along_ends) {
+            for &b in &along[from..end] {
                 if b > a && cluster_of[b] == p0 {
-                    let cross = normals[a].cross(normals[b]);
+                    let cross = patches[a].normal.cross(patches[b].normal);
                     if cross.len_sq() > 1e-10 {
                         let aligned = if cross.dot(init_axis) < 0.0 {
                             -cross
@@ -763,6 +772,7 @@ fn detect_cylinders(
                     }
                 }
             }
+            from = end;
         }
         let axis = if axis_acc.len_sq() > 1e-12 {
             canonical_axis(axis_acc)
