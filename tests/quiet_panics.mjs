@@ -55,6 +55,12 @@ assert.equal(memory(after, LIKE_A_PLACE, 16).readUInt32LE(8), 12, "four numbers 
 
 const [first, ...rest] = PANICS;
 assert.throws(() => quietPanics(moduleOf({ panics: rest }), { places: 1 }), new RegExp(`not in the module.*${first}`, "s"));
+// A small module has only some of them, and still stops at one that nobody knows.
+const small = run(quietPanics(moduleOf({ panics: [first] }), { places: 1, hasAll: false }));
+assert.throws(() => small.stop(), /unreachable/);
+assert.equal(memory(small, 0, 1)[0], 0);
+assert.throws(() => quietPanics(moduleOf({ panics: [] }), { places: 1, hasAll: false }), /no panics/);
+assert.throws(() => quietPanics(moduleOf({ panics: [first], others: [symbol("core::panicking::panic_new_way")] }), { places: 1, hasAll: false }), /panic_new_way/);
 assert.throws(() => quietPanics(moduleOf({ others: [symbol("core::panicking::panic_new_way")] }), { places: 1 }), /core::panicking::panic_new_way/);
 assert.throws(() => quietPanics(moduleOf({ others: [symbol("alloc::vec::drain_failed")] }), { places: 1 }), /alloc::vec::drain_failed/);
 // Our own functions can have any name, and what the standard library does after a panic began is never reached.

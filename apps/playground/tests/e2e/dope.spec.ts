@@ -289,3 +289,37 @@ test("a click on a name chooses its keys, and the arrow beside it hides what is 
   await sheet.region.getByRole("listitem").filter({ hasText: "crate" }).getByRole("button").first().click();
   await expect(sheet.row("X Location")).toBeHidden();
 });
+
+/** A camera far away, so that each place has three negative numbers. */
+const FAR = `units("mm")
+eye = animate(keys=[(0, (-123.4, -234.5, -345.6)), (4, (-456.7, -567.8, -678.9))])
+crate = box(20, 20, 20)
+camera(eye=eye, target=animate(keys=[(0, (-111, -222, -333)), (4, (-3.25, -14.75, 0.72))]), fov=animate(40, 60, seconds=4))`;
+
+for (const width of [1280, 390])
+  test(`at ${width} points every name is whole, and its numbers stay on one line in the row`, async ({ playground, page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    if (width === 390) await page.getByRole("tab", { name: "Script", exact: true }).click();
+    await playground.replaceScript(FAR);
+    const sheet = await Sheet.open(playground, page, { second: 0 });
+    const names = ["Location", "Target", "Field of view"];
+    for (const name of names) await expect(sheet.row(name)).toBeVisible();
+    const place = sheet.region.getByRole("listitem").filter({ hasText: "Location" });
+    await expect(place).toContainText(/-123(\.4)?, -23[45](\.5)?, -34[56](\.6)?/);
+    for (const name of names) {
+      const seen = await sheet.region.getByRole("listitem").filter({ hasText: name }).evaluate((row) => {
+        const [button, value] = [row.querySelector<HTMLElement>(".name")!, row.querySelector<HTMLElement>("[data-value]")!];
+        const text = document.createRange();
+        text.selectNodeContents(value);
+        const [outer, inner] = [row.getBoundingClientRect(), value.getBoundingClientRect()];
+        return {
+          isNameWhole: button.scrollWidth <= button.clientWidth,
+          lines: new Set([...text.getClientRects()].map(({ top }) => Math.round(top))).size,
+          isInside: inner.top >= outer.top && inner.bottom <= outer.bottom && inner.right <= outer.right,
+          isApart: button.getBoundingClientRect().right <= inner.left || inner.width <= 1,
+          isTold: value.title === value.textContent && value.checkVisibility(),
+        };
+      });
+      expect(seen, name).toEqual({ isNameWhole: true, lines: 1, isInside: true, isApart: true, isTold: true });
+    }
+  });
