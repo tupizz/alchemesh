@@ -111,6 +111,12 @@ npm run build -w apps/playground
 npm run demo-pictures -w apps/playground -- camper-van    # without a name, all of them
 ```
 
+## Pictures in a conversation
+
+`src/files/reference.ts` makes the picture of a person ready: it is drawn anew, which drops what the camera wrote into the file, in one size for own accounts and three for the free trial.
+`src/agent/conversation.ts` keeps them in the first message when the conversation starts again.
+On the free trial at most three share 45,000 bytes, which leaves room for the longest text and the heaviest look at the scene within the 180 KB of a request.
+
 ## When a conversation goes wrong
 
 “Download the conversation” is in the window of the conversation and in the search.

@@ -50,6 +50,8 @@ interface Frame {
   x: number;
   y: number;
   side: number;
+  /** Less than the side for a picture that lies down. */
+  height?: number;
 }
 
 /** The points of a frame that a thing covers, and the ones where nothing is in front of it. */
@@ -135,6 +137,17 @@ export class Photographer {
     return { canvas, view, name, isAlone, unseenFrom };
   }
 
+  /** All of the things from the corner, lying down: three to two, for a person. */
+  takeWide(): OffscreenCanvas {
+    this.#light(null);
+    const height = Math.round((SIDE * 2) / 3);
+    const camera = this.#aim(this.#things.map(({ solid }) => solid), { from: "iso", x: 0, y: 0, side: SIDE, height });
+    this.#lighting.draw(camera, this.#turntable.distance);
+    const canvas = new OffscreenCanvas(SIDE, height);
+    canvas.getContext("2d")!.putImageData(this.#film.develop(), 0, 0);
+    return canvas;
+  }
+
   dispose(): void {
     this.place([]);
     this.#film.dispose();
@@ -149,7 +162,8 @@ export class Photographer {
   }
 
   /** What is drawn next falls on this square of the film. */
-  #aim(subject: Solid[], { from, x, y, side }: Frame): PerspectiveCamera | OrthographicCamera {
+  #aim(subject: Solid[], { from, x, y, side, height = side }: Frame): PerspectiveCamera | OrthographicCamera {
+    this.#turntable.resize(side / height);
     this.#turntable.isOrthographic = from !== "iso";
     this.#turntable.look(from, false);
     this.#turntable.frame(subject, false);
@@ -157,7 +171,7 @@ export class Photographer {
     const camera = this.#turntable.active;
     seeAll(camera, this.#box, this.#turntable.distance);
     const { target } = this.#film;
-    target.viewport.set(x, SIDE - side - y, side, side);
+    target.viewport.set(x, SIDE - height - y, side, height);
     target.scissor.copy(target.viewport);
     this.#renderer.setRenderTarget(target);
     return camera;

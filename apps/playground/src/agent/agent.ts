@@ -3,10 +3,12 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { unlessStopped } from "../arrival.ts";
 import type { Picture, Sight, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
+import { base64 } from "./base64.ts";
 import { cost, type ModelId, type Usage } from "./models.ts";
 import { type Before, Conversation, type Scene } from "./conversation.ts";
 import { type Said, systemPrompt } from "./prompt.ts";
 import type { Line } from "./providers.ts";
+import type { Reference } from "./reference.ts";
 import { MAX_REQUESTS, messageRequest } from "./request.ts";
 import { type Size, sizeOf } from "./size.ts";
 import { isTool, type ToolInput, type ToolName, TOOLS } from "./tools.ts";
@@ -79,6 +81,10 @@ export class Agent {
     return this.#conversation.about;
   }
 
+  get references(): readonly Reference[] {
+    return this.#conversation.references;
+  }
+
   /** A scene ran, for the person or for the work. */
   see(scene: Scene): void {
     this.#conversation.see(scene);
@@ -90,11 +96,11 @@ export class Agent {
   }
 
   /** Another account or another company gets another agent, because the messages carry thinking that only the first one can read. */
-  async send(line: Line, model: ModelId, text: string, signal: AbortSignal): Promise<void> {
-    const { limits } = line;
+  async send(line: Line, model: ModelId, text: string, signal: AbortSignal, pictures: readonly Reference[] = []): Promise<void> {
+    const { limits, references } = line;
     const page = () => ({ script: this.#workspace.script(), selected: this.#workspace.selected() });
     this.#system ??= systemPrompt(await unlessStopped(this.#workspace.reference(), signal));
-    const takeBack = this.#conversation.ask(text, page(), limits);
+    const takeBack = this.#conversation.ask(text, page(), limits, pictures, references);
 
     this.#isHeard = false;
     let isAnswered = false;
@@ -246,9 +252,3 @@ export class Agent {
 
 /** Every service says it with this number, and each one with other words. */
 const isTooLong = (error: unknown) => (error as { status?: number } | null)?.status === 413;
-
-export function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
