@@ -30,6 +30,7 @@ import { at, type ScriptCamera } from "../engine/cameras.ts";
 import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
+import { spanOf } from "../engine/origin.ts";
 import type { Bent, Box, Geometry, Image, Instant, Material, Part, Tint, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { Ball } from "./ball.ts";
@@ -1579,6 +1580,15 @@ export class Viewer {
   get #solids(): Solid[] {
     const shown = [...this.#shown.values()].filter(({ group }) => group.visible).map((shown) => this.#solid(shown));
     return this.#poses ? [...shown, this.#limbs.solid] : shown;
+  }
+
+  /** How far the part goes along each of these ways. `null` when it is not in the view, or there more than once. */
+  spansOf(name: string, ways: readonly [Vec3, Vec3, Vec3]): Vec3 | null {
+    const { part } = this.#shown.get(name) ?? {};
+    if (part?.matrices.length !== 1) return null;
+    const [m] = part.matrices;
+    const { positions } = this.#shapes.get(part.geometry)!.source;
+    return ways.map(([x, y, z]) => spanOf(positions, [0, 4, 8].map((k) => m[k] * x + m[k + 1] * y + m[k + 2] * z) as Vec3)) as Vec3;
   }
 
   /** It has all the places of a part that moves. */

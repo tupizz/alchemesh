@@ -168,3 +168,92 @@ for (const [name, script, side] of [
     await page.keyboard.press("ControlOrMeta+z");
     await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
   });
+
+for (const [name, turn] of [["", ""], [" that lies on its side", " | rot(0, 90, 0)"], [" that leans", " | rot(20, 0, 30)"]] as const)
+  test(`the measures go along while a hand has the radius of a tube${name}, and come back with it`, async ({ playground, page }) => {
+    await playground.work(`units("mm")\na = cyl(20, 30)${turn}\n`, "a");
+    await expect(field(playground, "Width")).toBeEnabled();
+    await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
+    const radius = async () => Number(await field(playground, "cyl radius").inputValue());
+    const go = await take(page, playground, "cyl radius");
+    await go(-24);
+    await expect.poll(async () => (await sizes(playground)).join()).toBe([24, 24, 30].join());
+    expect(await radius()).toBe(12);
+    await go(0);
+    await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
+    await go(-24);
+    await expect.poll(() => sizes(playground)).toEqual([24, 24, 30]);
+    await page.mouse.up();
+    await page.waitForTimeout(1000);
+    expect(await sizes(playground)).toEqual([24, 24, 30]);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
+  });
+
+test("the angle of a part that somebody turns by its number leaves its measures as they are", async ({ playground, page }) => {
+  await playground.work('units("mm")\na = box(60, 40, 10) | rot(0, 0, 30)\n', "a");
+  await expect(field(playground, "Width")).toBeEnabled();
+  const before = await text(playground);
+  await (await take(page, playground, "rot rz"))(30);
+  await expect.poll(() => text(playground)).not.toBe(before);
+  await page.waitForTimeout(700);
+  expect(await sizes(playground)).toEqual([60, 40, 10]);
+  await page.mouse.up();
+});
+
+test("the height of a person goes along with its number, and Escape takes both back", async ({ playground, page }) => {
+  await playground.work("a = person(height=1.7)\n", "a");
+  await expect(field(playground, "Height")).toBeEnabled();
+  const before = await text(playground);
+  await (await take(page, playground, "person height"))(6);
+  await expect.poll(() => text(playground)).not.toBe(before);
+  const held = await field(playground, "person height").inputValue();
+  expect(Number(held)).toBeGreaterThan(1.7);
+  await expect(field(playground, "Height")).toHaveValue(held);
+  await page.keyboard.press("Escape");
+  await expect(field(playground, "Height")).toHaveValue("1.7");
+  await expect(field(playground, "person height")).toHaveValue("1.7");
+  await page.mouse.up();
+});
+
+for (const name of ["Width", "cyl radius", "Pull"])
+  test(`Escape lets go of ${name} alone, with the value of before and no step to undo`, async ({ playground, page }) => {
+    await playground.work('units("mm")\na = cyl(20, 30, z0=0)\n', "a");
+    const isSide = name === "Pull";
+    if (isSide) {
+      await playground.fit("7");
+      const { x, y } = await playground.middle();
+      await page.mouse.click(x + 10, y + 10);
+      await expect(field(playground, "Pull")).toBeVisible();
+      await playground.fit("1");
+      await expect(page.locator(".side-arrow")).toBeVisible();
+    }
+    const height = field(playground, "cyl height");
+    const first = await text(playground);
+    await write(playground, "cyl height", "50");
+    await expect.poll(() => text(playground)).toBe(first.replace("30", "50"));
+    const before = await text(playground);
+    const was = await field(playground, name).inputValue();
+    await expect(field(playground, name)).toBeEnabled();
+    if (!isSide) await expect.poll(() => sizes(playground)).toEqual([40, 40, 50]);
+    const go = await take(page, playground, name);
+    await go(-30);
+    await expect.poll(() => text(playground)).not.toBe(before);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => text(playground)).toBe(before);
+    await expect(field(playground, name)).toHaveValue(was);
+    // The hand is still down, and has nothing any more.
+    await go(-60);
+    await page.mouse.up();
+    await page.waitForTimeout(700);
+    expect(await text(playground)).toBe(before);
+    await expect(field(playground, name)).toHaveValue(was);
+    await expect(field(playground, name)).not.toBeFocused();
+    if (!isSide) expect(await sizes(playground)).toEqual([40, 40, 50]);
+    // The part, its side and the open panel stay as they were.
+    await expect(height).toBeVisible();
+    await expect(playground.parts.first()).toHaveAttribute("aria-selected", "true");
+    if (isSide) await expect(page.locator(".side-arrow")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => text(playground)).toBe(first);
+  });
