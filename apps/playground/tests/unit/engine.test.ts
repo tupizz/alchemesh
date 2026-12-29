@@ -375,6 +375,58 @@ function hear<T>(work: Promise<T>): { said: T | undefined } {
 }
 const later = (ms: number) => clock.pass(ms);
 
+test("a scene from the disk has the limit, until somebody lets it take its time", async () => {
+  const engine = new Engine(() => {});
+  const heavy = "heavy 30000";
+  const opened = hear(engine.run(heavy, { isNew: false, isLimited: true }));
+  await later(19_000);
+  assert.equal(opened.said, undefined);
+  await later(2000);
+  assert.equal((opened.said as unknown as { trouble?: string }).trouble, "slow");
+  const anyway = hear(engine.run(heavy, { isNew: false }));
+  await later(31_000);
+  assert.equal(anyway.said?.ok, true);
+  engine.dispose();
+});
+
+for (const isLimited of [true, false]) {
+  test(`a new script takes the place of the first scene at once, ${isLimited ? "with" : "without"} a limit on that scene`, async () => {
+    const engine = new Engine(() => {});
+    const opened = hear(engine.run(`slow ${FOREVER}`, { isNew: false, isLimited }));
+    await later(5000);
+    const box = hear(engine.run("box 10", NEW));
+    await later(1000);
+    assert.equal(opened.said, null);
+    assert.equal(box.said?.ok, true);
+    const checked = hear(engine.check());
+    await later(1000);
+    assert.equal(checked.said as unknown, "box 10");
+    // What nobody waited for is no scene to compare with.
+    const compared = hear(engine.effects([`slow ${FOREVER}`]));
+    await later(1000);
+    assert.notEqual(compared.said, undefined);
+    engine.dispose();
+  });
+}
+
+test("a line more does not start the first scene again, nor its limit", async () => {
+  const engine = new Engine(() => {});
+  void engine.run("heavy 15000", { isNew: false, isLimited: true });
+  await later(12_000);
+  const typed = hear(engine.run("heavy 15000\nbox 10", NEW));
+  await later(4000);
+  assert.equal(typed.said?.ok, true);
+  engine.dispose();
+
+  const other = new Engine(() => {});
+  void other.run(`slow ${FOREVER}`, { isNew: false, isLimited: true });
+  await later(12_000);
+  const more = hear(other.run(`slow ${FOREVER}\nbox 10`, NEW));
+  await later(9000);
+  assert.equal((more.said as { trouble?: string }).trouble, "slow");
+  other.dispose();
+});
+
 test("a script is not blamed for the scene of before, which somebody stopped on its way back", async () => {
   const engine = new Engine(() => {});
   void engine.run("heavy 15000", NEW);
