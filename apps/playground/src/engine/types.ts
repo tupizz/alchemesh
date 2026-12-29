@@ -276,6 +276,8 @@ export interface Extent extends Box {
   can: [boolean | null, boolean | null, boolean | null];
   /** The other parts that change with each of them. */
   also: [string[], string[], string[]];
+  /** Where its width, its depth and its height go in the scene. `null` for a part that nobody turned, and for one where that is not known. */
+  ways: [Vec3, Vec3, Vec3] | null;
 }
 
 /** The body of a person with a part at another point, for the mesh that the scene has. */

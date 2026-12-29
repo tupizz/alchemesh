@@ -839,22 +839,49 @@ export class Studio {
   /** Asks the engine how large the part is without its turns, and which numbers of the script make it so. */
   async #noteExtent(part: string): Promise<void> {
     const script = this.document.text;
-    // While something is in the hand, the measures wait for the end of it.
-    if (script !== this.document.settled || !this.#isCurrent) return;
-    if (this.#measured?.part === part && this.#measured.script === script) return;
+    if (!this.#isCurrent) return;
+    if (script !== this.document.settled) return this.#noteExtentInHand(part, script);
+    // A hand on a number is back where it started, or the number has its new value now.
+    const inHand = this.#sizing && this.#sizing.side === undefined ? this.#sizing : null;
+    if (inHand) this.#sizing = null;
+    if (this.#measured?.part === part && this.#measured.script === script) {
+      if (inHand?.measured && this.#state.extent === inHand.shown) this.#set({ extent: inHand.measured });
+      return;
+    }
     const isSame = this.#measured?.part === part;
     const measured = (this.#measured = { part, script });
     const size = this.#state.parts.find(({ name }) => name === part)?.measures?.size;
     if (!isSame && size) {
       const height = heightOf(script, part, IN_A_METRE[this.#state.unit]);
       const [width, depth, tall] = size;
-      this.#set({ extent: { size: [width, depth, height ?? tall], can: height === null ? [true, true, true] : [null, null, true], also: [[], [], []], isReady: false } });
+      this.#set({ extent: { size: [width, depth, height ?? tall], can: height === null ? [true, true, true] : [null, null, true], also: [[], [], []], ways: null, isReady: false } });
     }
     const extent = await this.#engine.extent(script, part, this.#fieldsOf(part)).catch(() => null);
     if (this.#disposed || this.#measured !== measured) return;
     // The script changed. What the panel shows stays until its scene is there and asks again.
     if (extent === "later") this.#measured = { part, script: null };
-    else this.#set({ extent: extent && { ...extent, isReady: true } });
+    else {
+      const known = extent && { ...extent, isReady: true };
+      // A hand took a number in the meantime, and the panel has the measures of what is on the screen.
+      if (this.#sizing?.shown && this.#sizing.shown === this.#state.extent) this.#sizing.measured = known;
+      else this.#set({ extent: known });
+    }
+  }
+
+  /** While a hand has a number, the scene on the screen says how large the part is. The engine measures it at the end. */
+  #noteExtentInHand(part: string, script: string): void {
+    const { extent, parts, unit } = this.#state;
+    const size = parts.find(({ name }) => name === part)?.measures?.size;
+    const sizing = this.#sizing?.shown === extent ? this.#sizing : null;
+    if (!extent || !size || this.#drawn !== script || this.#measured?.part !== part || sizing?.side !== undefined) return;
+    const height = heightOf(script, part, IN_A_METRE[unit]);
+    const { isTurned, turns } = straight(script, part);
+    let now: Vec3 | null = height === null ? size : [size[0], size[1], height];
+    if (height === null && isTurned) now = extent.ways && turns === straight(this.document.settled, part).turns ? (this.#viewer?.spansOf(part, extent.ways) ?? null) : null;
+    if (!now) return;
+    const shown = { ...extent, size: now };
+    this.#sizing = { measured: sizing ? sizing.measured : extent, shown };
+    this.#set({ extent: shown });
   }
 
   /** The part in the hand is that many times as large, and the engine only hears of it at the end. */
