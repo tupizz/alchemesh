@@ -347,6 +347,8 @@ export interface AlchemeshMeshMaterial {
   roughness: number;
   emissive: [number, number, number];
   transmission: number;
+  /** How much it bends the light, from 1 to 3. */
+  ior: number;
   doubleSided: boolean;
   /** It multiplies `color`. */
   image: AlchemeshMeshImage | null;

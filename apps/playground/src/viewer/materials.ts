@@ -3,12 +3,13 @@ import type { Image, Material, Vec3 } from "../engine/types.ts";
 import { isGlass } from "./glass.ts";
 import { Images } from "./images.ts";
 import { occlude } from "./lighting/occlusion.ts";
+import { bend } from "./lighting/refraction.ts";
 
 export type Shading = "wire" | "solid" | "material";
 /** How the outside of a part looks. */
 export type Surface = Exclude<Shading, "wire"> | "clay";
 
-const CLAY: Omit<Material, "doubleSided"> = { name: "clay", color: [0.45, 0.44, 0.42], opacity: 1, metallic: 0, roughness: 0.9, emissive: [0, 0, 0], transmission: 0, image: null, glow: null };
+const CLAY: Omit<Material, "doubleSided"> = { name: "clay", color: [0.45, 0.44, 0.42], opacity: 1, metallic: 0, roughness: 0.9, emissive: [0, 0, 0], transmission: 0, ior: 1.5, image: null, glow: null };
 
 const CLAYS = new Set([false, true].map((doubleSided) => JSON.stringify({ ...CLAY, doubleSided })));
 
@@ -137,11 +138,13 @@ function physical(source: Material, vertexColors: boolean): MeshPhysicalMaterial
     opacity: source.transmission > 0 ? 1 : source.opacity,
     transparent: source.opacity < 1 && source.transmission === 0,
     depthWrite: !clear,
-    ior: 1.45,
+    // It also says how much a surface shines, and nothing but glass changes there.
+    ior: source.transmission > 0 ? source.ior : 1.45,
     side: source.doubleSided ? DoubleSide : FrontSide,
     vertexColors,
   });
   if (!isGlass(material)) occlude(material);
+  else if (material.transmission) bend(material);
   return material;
 }
 

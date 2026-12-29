@@ -93,6 +93,8 @@ pub struct ScreenMaterial {
     pub roughness: f32,
     pub emissive: [f32; 3],
     pub transmission: f32,
+    /// How much it bends the light, from 1 to 3
+    pub ior: f32,
     pub double_sided: bool,
     /// It multiplies the colour.
     pub image: Option<ScreenImage>,
@@ -112,6 +114,7 @@ impl ScreenMaterial {
             roughness: material.roughness.clamp(0.0, 1.0),
             emissive: [0, 1, 2].map(|channel| srgb_to_linear(material.emissive[channel]) * strength),
             transmission: material.transmission.clamp(0.0, 1.0),
+            ior: material.ior.clamp(1.0, 3.0),
             double_sided: material.double_sided,
             image: material.base_color_tex.as_ref().map(|texture| images.of(texture)),
             glow: material.emissive_tex.as_ref().map(|texture| images.of(texture)),
@@ -128,6 +131,7 @@ impl ScreenMaterial {
             roughness: 0.5,
             emissive: [0.0; 3],
             transmission: 0.0,
+            ior: 1.5,
             double_sided: false,
             image: None,
             glow: None,

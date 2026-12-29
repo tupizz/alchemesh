@@ -63,6 +63,12 @@ async function lookAnew(page: Page): Promise<Picture> {
   return look(page);
 }
 const isAlike = (one: Picture, other: Picture) => expect(one.moved(other, 8)).toBeLessThan(2);
+/** How many points have another colour for one picture only. */
+function blinks(before: Picture, now: Picture, after: Picture): number {
+  const key = ([column, row]: [number, number]) => row * now.width + column;
+  const [since, until] = [new Set(before.unlike(now, 60).map(key)), new Set(before.unlike(after, 60).map(key))];
+  return now.unlike(after, 60).map(key).filter((at) => since.has(at) && !until.has(at)).length;
+}
 const isOther = (one: Picture, other: Picture) => expect(one.unlike(other).length).toBeGreaterThan(200);
 
 /** The first row of the sheet under this name. */
@@ -222,4 +228,67 @@ camera(eye=animate(keys=[(0, (0, -4, 2)), (2, (0, -4, 2))]), target=(0, 0, 1))`)
   const later = await look(page);
   isOther(later, start);
   isAlike(later, await lookAnew(page));
+});
+
+test("the view of the camera has what glass bends at each place of the camera, and rests", async ({ playground, page }) => {
+  await playground.replaceScript(scene('ball = sphere(1.5, segs=96, at=(5, -2, 2)) | mat("glass", color=(1, 1, 1), transmission=1, roughness=0)\nfence = box(0.4, 0.2, 5, z0=0) | color(0, 0.2, 0.8) | array(12, step=(1, 0, 0)) | move(-0.5, 2.8, 0)'));
+  const sheet = await Sheet.open(playground, page);
+  await through(page);
+  const row = await rowOf(sheet, "Camera", "Location");
+  const start = await look(page);
+  await sheet.drag(row, 60, 100);
+  const held = await look(page);
+  isOther(held, start);
+  const drawn = await rest(page);
+  await page.waitForTimeout(1000);
+  expect(await rest(page)).toBe(drawn);
+  isAlike(held, await lookAnew(page));
+  await page.keyboard.press("Escape");
+  isAlike(await look(page), start);
+});
+
+test("what passes behind glass while the camera moves goes the other way in it, without a blink or a trail", async ({ playground, page }) => {
+  test.slow();
+  await playground.replaceScript(`units("m")
+t = animate(0, 4, seconds=2)
+ball = sphere(1, segs=96, at=(0, 0, 1)) | mat("glass", color=(1, 1, 1), transmission=1, roughness=0)
+post = box(0.5, 0.2, 3, at=(t - 2, 2, 1.5)) | color(0.8, 0.05, 0.05)
+floor = box(8, 8, 0.1, at=(0, 0, -0.05))
+camera(eye=(0.2 * t - 0.4, -7, 1.5), target=(0, 0, 1))`);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  const time = page.getByRole("slider", { name: "Time" });
+  await through(page);
+  const frames: Picture[] = [];
+  for (let i = 0; i < 9; i++) {
+    await time.fill(String(0.9 + i * 0.025));
+    frames.push(await look(page));
+  }
+  // Behind the middle of the ball the post is only in the glass, and over the ball it is itself.
+  const columns = (row: number) => frames.map((frame) => {
+    const at = frame.find((red, green) => red > green * 2 + 40).flatMap(([column, line]) => (line === Math.round(frame.height * row) ? [column] : []));
+    return at.reduce((sum, column) => sum + column, 0) / at.length;
+  });
+  const [inGlass, itself] = [columns(0.5), columns(0.35)];
+  for (let i = 1; i < frames.length; i++) {
+    expect(itself[i], `the post, picture ${i}`).toBeGreaterThan(itself[i - 1]);
+    expect(inGlass[i], `the post in the glass, picture ${i}`).toBeLessThan(inGlass[i - 1]);
+  }
+  for (let i = 1; i < frames.length - 1; i++) expect(blinks(frames[i - 1], frames[i], frames[i + 1]), `picture ${i}`).toBeLessThan(20);
+  isAlike(frames.at(-1)!, await lookAnew(page));
+});
+
+test("a turn with the mouse leaves no trail in glass", async ({ playground, page }) => {
+  test.slow();
+  await playground.replaceScript(`units("m")
+ball = sphere(1, segs=96, at=(0, 0, 1)) | mat("glass", color=(1, 1, 1), transmission=1, roughness=0)
+fence = box(0.3, 0.2, 3, z0=0) | color(0, 0.2, 0.8) | array(8, step=(1, 0, 0)) | move(-3.5, 2, 0)`);
+  const start = await look(page);
+  const { x, y, width, height } = (await page.locator(".viewport canvas").boundingBox())!;
+  await page.mouse.move(x + width * 0.2, y + height * 0.2);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x + width * (0.2 + i * 0.03), y + height * 0.2);
+  await page.mouse.up();
+  const turned = await look(page);
+  isOther(turned, start);
+  isAlike(turned, await lookAnew(page));
 });
