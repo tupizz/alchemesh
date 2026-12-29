@@ -1,5 +1,5 @@
 /** The script, in CodeMirror. It holds the text and the undo history for the whole page. */
-import { defaultKeymap, history, historyField, historyKeymap, indentWithTab, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
+import { defaultKeymap, historyField, historyKeymap, indentWithTab, redoDepth, undoDepth } from "@codemirror/commands";
 import { bracketMatching, HighlightStyle, StreamLanguage, syntaxHighlighting } from "@codemirror/language";
 import { Annotation, ChangeSet, type ChangeSpec, Compartment, EditorState, type Extension, RangeSetBuilder, StateEffect, StateField, Transaction } from "@codemirror/state";
 import { Decoration, type DecorationSet, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
@@ -7,6 +7,7 @@ import { tags } from "@lezer/highlight";
 import { callAround } from "../language/change.ts";
 import { differences } from "../language/diff.ts";
 import type { Box } from "./place.ts";
+import { type Held, steps, travel, turn, under } from "./steps.ts";
 
 const KEYWORDS = /^(?:def|for|in|if|else|assert|and|or|not|true|false)\b/;
 
@@ -155,8 +156,6 @@ const hangingLines = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
-/** Changes with the same number undo together. */
-const turn = Annotation.define<number>();
 /** Text of a gesture that did not end yet. It is not a step to undo. */
 const passing = Annotation.define<true>();
 /** Someone else wrote it. */
@@ -183,6 +182,8 @@ export interface DocumentEvents {
   cursor: (at: number) => void;
   /** Every change that was made here, also the ones that pass. */
   changed: (changes: ChangeSet) => void;
+  /** A gesture took something in the hand, or let go of all of it. The last text of it was in `changed` before. */
+  held: (isHeld: boolean) => void;
   /** Where the person is in the text. `null` when they are somewhere else. */
   focused: (range: { anchor: number; head: number } | null) => void;
 }
@@ -193,7 +194,7 @@ export class ScriptDocument {
   #past = new Compartment();
   #history: Extension;
   /** What a gesture that did not end yet will go back to, and the change that leads there. */
-  #held: { state: EditorState; back: ChangeSet } | null = null;
+  #held: Held | null = null;
   /** The last text that `write` put here, and how to take it back. */
   #written: { text: string; past: EditorState; back: ChangeSet } | null = null;
   /** Where the last of the marked parts starts. */
@@ -201,15 +202,11 @@ export class ScriptDocument {
   #lastTurn = 0;
   #lastChange = 0;
 
+  readonly #events: DocumentEvents;
+
   constructor(script: string, events: DocumentEvents) {
-    this.#history = history({
-      newGroupDelay: Number.MAX_SAFE_INTEGER,
-      joinToEvent: (transaction, adjacent) => {
-        const id = transaction.annotation(turn) ?? 0;
-        if (id !== this.#lastTurn) return false;
-        return id > 0 || (adjacent && performance.now() - this.#lastChange < TYPING_PAUSE_MS);
-      },
-    });
+    this.#events = events;
+    this.#history = steps((_, isAdjacent) => this.#lastTurn === 0 && isAdjacent && performance.now() - this.#lastChange < TYPING_PAUSE_MS);
     this.view = new EditorView({
       state: EditorState.create({
         doc: script,
@@ -225,12 +222,24 @@ export class ScriptDocument {
           syntaxHighlighting(colors),
           marks,
           cursors,
+          EditorView.domEventHandlers({
+            beforeinput: (event) => {
+              const way = event.inputType === "historyUndo" ? "undo" : event.inputType === "historyRedo" ? "redo" : null;
+              if (!way) return false;
+              event.preventDefault();
+              return this.#travel(way);
+            },
+          }),
           this.#past.of(this.#history),
-          keymap.of([{ key: "Mod-z", run: () => events.undoes() }, ...historyKeymap, ...defaultKeymap, indentWithTab]),
+          keymap.of([
+            { key: "Mod-z", run: () => events.undoes() || this.#travel("undo"), preventDefault: true },
+            { key: "Mod-y", mac: "Mod-Shift-z", run: () => this.#travel("redo"), preventDefault: true },
+            { linux: "Ctrl-Shift-z", run: () => this.#travel("redo"), preventDefault: true },
+            ...historyKeymap, ...defaultKeymap, indentWithTab]),
           this.#locked.of([]),
           EditorView.contentAttributes.of({ "aria-label": "Script", "aria-description": "Esc, then Tab, leaves it", autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
           EditorView.updateListener.of((update) => {
-            for (const transaction of update.transactions) if (transaction.docChanged && !transaction.annotation(received)) events.changed(transaction.changes);
+            if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(received))) events.changed(update.changes);
             if (update.docChanged || update.selectionSet || update.focusChanged) events.focused(update.view.hasFocus ? update.state.selection.main : null);
             if (update.docChanged) {
               const change = update.transactions.find((transaction) => transaction.docChanged)!;
@@ -283,6 +292,7 @@ export class ScriptDocument {
    */
   preview(text: string, follow = false): void {
     if (!this.#held) {
+      this.#events.held(true);
       this.#held = { state: this.view.state, back: ChangeSet.empty(this.view.state.doc.length) };
       this.view.dispatch({ effects: this.#past.reconfigure(EditorState.readOnly.of(true)) });
     }
@@ -293,6 +303,12 @@ export class ScriptDocument {
 
   /** Takes back what `preview` showed. Returns false when there is nothing to take back. */
   restore(): boolean {
+    const isBack = this.#restore();
+    if (isBack) this.#events.held(false);
+    return isBack;
+  }
+
+  #restore(): boolean {
     if (!this.#held) return false;
     const { state, back } = this.#held;
     this.#held = null;
@@ -319,15 +335,13 @@ export class ScriptDocument {
   /**
    * Takes in what someone else wrote. It is not a step to undo here, and the steps that are go on
    * working around it. A gesture that did not end yet keeps its text, and so does what it goes back to.
+   * What they wrote over a value in the hand is theirs, until the hand gives that value again.
    */
   receive(specs: ChangeSpec[]): void {
     const changes = ChangeSet.of(specs, this.view.state.doc.length);
     if (changes.empty) return;
     const annotations = [received.of(true), Transaction.addToHistory.of(false)];
-    if (this.#held) {
-      const { state, back } = this.#held;
-      this.#held = { state: state.update({ changes: changes.map(back), annotations }).state, back: back.map(changes, true) };
-    }
+    if (this.#held) this.#held = under(this.#held, this.view.state.doc, changes, annotations);
     this.view.dispatch({ changes, annotations });
   }
 
@@ -337,10 +351,11 @@ export class ScriptDocument {
 
   /** Replaces the text. One `id` is one step to undo. */
   write(text: string, id: number, follow = false): void {
-    this.restore();
+    const isHeld = this.#restore();
     const past = this.view.state;
     const changes = this.#replace(text, [turn.of(id)], follow);
     this.#written = changes && { text, past, back: changes.invert(past.doc) };
+    if (isHeld) this.#events.held(false);
   }
 
   /** Touches only what differs, so that the cursor and the marks stay, and what others write between two changes. */
@@ -389,13 +404,19 @@ export class ScriptDocument {
     this.view.focus();
   }
 
+  #travel(way: "undo" | "redo"): boolean {
+    const made = travel(this.view.state, way);
+    if (made.length) this.view.dispatch(made);
+    return made.length > 0;
+  }
+
   undo(): void {
     this.restore();
-    undo(this.view);
+    this.#travel("undo");
   }
 
   redo(): void {
     this.restore();
-    redo(this.view);
+    this.#travel("redo");
   }
 }

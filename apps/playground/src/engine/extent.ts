@@ -6,7 +6,8 @@ import { edit, type Field } from "../language/change.ts";
 import { carry } from "../language/parts.ts";
 import { heightOf, isDelicate, straight, withHeight } from "../language/shape.ts";
 import { corner, dot, minus, type Solid } from "./origin.ts";
-import type { Box, Extent, Side, Vec3 } from "./types.ts";
+import type { Box, Extent, Side, Sized, Vec3 } from "./types.ts";
+import { lastOnWay } from "./way.ts";
 
 /** As many numbers as a person would call the numbers of one part. Lists of points have hundreds. */
 const MOST = 24;
@@ -15,6 +16,11 @@ const NOISE = 2e-6;
 
 /** Between two strips of a round surface, in radians: more than noise, and less than between two sides. */
 const BENDS = [0.02, 0.6];
+
+/** A part that can be this thin, as a share of what it is now, can be as thin as anybody wants. */
+const THIN = 1e-4;
+/** Enough to find the end with three digits, also for somebody who types centimetres for metres. */
+const TRIES = 20;
 
 const SIDES = [0, 1, 2] as const;
 
@@ -65,10 +71,38 @@ export function resized(asked: Asked, side: Side, length: number): string | null
   if (!own || !world) return null;
   const now = sizeOf(own)[side];
   const recipe = recipesOf(asked, fields, own)[side];
-  const grown = recipe ? byNumber(asked, recipe, recipe.field.value as number + (length - now) / recipe.slope, world) : scales(asked) && now > 0 ? byScale(script, part, side, length / now, world) : null;
-  const after = grown === null ? null : ownBox(asked, grown);
+  const lengthOf = (text: string | null) => {
+    const box = text === null ? null : ownBox(asked, text);
+    return box && sizeOf(box)[side];
+  };
+  const start = recipe?.field.value as number;
+  let value = recipe ? start + (length - now) / recipe.slope : 0;
+  let grown = recipe ? byNumber(asked, recipe, value, world) : scales(asked) && now > 0 ? byScale(script, part, side, length / now, world) : null;
+  let after = lengthOf(grown);
+  // A small change measures the slope, and of a thin part far from the middle it measures the noise too. The whole way knows it better.
+  if (recipe && after !== null && after !== now && Math.abs(after - length) > NOISE * Math.max(length, now)) {
+    value = start + ((length - now) * (value - start)) / (after - now);
+    const better = byNumber(asked, recipe, value, world);
+    const there = lengthOf(better);
+    if (there !== null && Math.abs(there - length) < Math.abs(after - length)) [grown, after] = [better, there];
+  }
   // A number can stop being the longest one on the way.
-  return after && Math.abs(sizeOf(after)[side] - length) <= 1e-4 * Math.max(length, now) ? grown : null;
+  return after !== null && Math.abs(after - length) <= 1e-4 * Math.max(length, now) ? grown : null;
+}
+
+/**
+ * The same, or the last length on the way there when the part cannot have this one. Every length that is too
+ * short has the same end. `null` when that is only zero, or when nothing gives this side a length.
+ */
+export function resizedTo(asked: Asked, side: Side, length: number): Sized | null {
+  const script = resized(asked, side, length);
+  if (script !== null) return { script, length };
+  const now = heightOf(asked.script, asked.part, asked.metre) ?? sizeOf(ownBox(asked, asked.script) ?? NOWHERE)[side];
+  if (!(now > 0)) return null;
+  const far = length > 0 ? length : now * THIN;
+  if (length <= 0 && resized(asked, side, far) !== null) return null;
+  const last = lastOnWay(now, far, (to) => resized(asked, side, to), TRIES);
+  return last ? { script: last.found, length: last.to } : { script: asked.script, length: now };
 }
 
 function byScale(script: string, part: string, side: Side, by: number, world: Box): string | null {
@@ -179,6 +213,7 @@ function attempt<T>(work: () => T): T | null {
   }
 }
 
+const NOWHERE: Box = { min: [0, 0, 0], max: [0, 0, 0] };
 const sizeOf = ({ min, max }: Box): Vec3 => max.map((value, k) => Number((value - min[k]).toPrecision(6))) as Vec3;
 const middle = ({ min, max }: Box): [number, number] => [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
 const write = (value: number): string => String(Number(value.toPrecision(6)));

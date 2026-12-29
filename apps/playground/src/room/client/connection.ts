@@ -91,6 +91,13 @@ export class RoomConnection {
     if (Object.entries(change).some(([name, value]) => JSON.stringify(value) !== JSON.stringify(me[name as keyof Presence]))) this.#presence.setLocalState({ ...me, ...change });
   }
 
+  /** The others hear of a full hand before the text from it, and of an empty one after that. */
+  hold(holds: number | null): void {
+    this.#sendChanges();
+    this.show({ holds });
+    this.#sendPresence();
+  }
+
   /** Deletes the room for everyone. The server answers by ending the connection. */
   delete(): void {
     this.#send(Kind.Delete, new Uint8Array());

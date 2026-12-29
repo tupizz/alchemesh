@@ -733,7 +733,7 @@ for (const kind of ["pull", "resize"] as const) {
     const engine = new Engine(() => {});
     const heard: unknown[] = [];
     const ask = (by: number, isPassing: boolean) => {
-      const answer = kind === "pull" ? engine.pull("lamp 10", "lamp", [], { at: [0, 0, 0], normal: [0, 0, 1] }, by, true, isPassing) : engine.resize("lamp 10", "lamp", [], 0, by, isPassing);
+      const answer = kind === "pull" ? engine.pull("lamp 10", "lamp", [], { at: [0, 0, 0], normal: [0, 0, 1] }, by, true, isPassing) : engine.resize("lamp 10", "lamp", [], 0, by, true, isPassing);
       void answer.then((said) => (heard[by] = said));
     };
     void engine.run("lamp 10", { isNew: true });

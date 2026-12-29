@@ -49,7 +49,7 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
     case "pull":
       return on.pull(request.script, request.part, request.fields, request.spot, request.by, request.isOnWay);
     case "resize":
-      return on.resize(request.script, request.part, request.fields, request.side, request.length);
+      return on.resize(request.script, request.part, request.fields, request.side, request.length, request.isOnWay);
     case "width":
       return on.width(request.script, request.part, request.step, request.width);
     case "shares":
@@ -89,7 +89,7 @@ async function answerWithPeople(on: Session, { id, request }: { id: number; requ
 
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
-  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "faces" in value || "by" in value || "refusal" in value || "matrix" in value) return [];
+  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "faces" in value || "by" in value || "length" in value || "refusal" in value || "matrix" in value) return [];
   if ("second" in value) return [value.matrices.buffer];
   if ("normals" in value) return [value.positions.buffer, value.normals.buffer];
   if ("bytes" in value) return [value.bytes.buffer];

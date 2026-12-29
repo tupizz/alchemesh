@@ -1,5 +1,6 @@
 /** A click near an edge of the selected part chooses it, and Round and Chamfer change that edge and no other. */
 import { expect, Playground, test } from "./playground.ts";
+import { isReadable } from "./readable.ts";
 
 const PLATE = `units("mm")
 plate = box(60, 40, 10)
@@ -124,6 +125,11 @@ test("a width that does not fit changes nothing, and one click takes the one tha
   await expect(number(playground, "Round")).toHaveValue("0");
   await expect(number(playground, "Round")).toHaveAccessibleDescription(/30 does not fit here/);
   expect(await text(playground)).toBe(PLATE);
+  await isReadable(playground.properties.getByRole("alert"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "Parts" }).click();
+  await isReadable(playground.properties.getByRole("alert"));
+  await page.setViewportSize({ width: 1280, height: 800 });
   await playground.properties.getByRole("button", { name: /^Use / }).click();
   await expect.poll(() => text(playground)).toMatch(/bevel\(between\(front, top\), [\d.]+, segs=8\)/);
   const first = await text(playground);
