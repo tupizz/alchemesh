@@ -53,6 +53,9 @@ export function only(script: string, part: string): string {
   return [...settings, ...sourcesOf(script, part)].sort((a, b) => a.from - b.from).map(({ from, to }) => script.slice(from, to)).join("\n");
 }
 
+/** Whether every part is where its own statements put it. A group, a rig and a loop can change parts that they only name. */
+export const isAlone = (script: string): boolean => statements(script).every(({ name, from, to }) => name !== null || /^(?:units?|include|camera|light|sun)\b/.test(script.slice(from, to)));
+
 /** Where a person has their height. `argument` is `null` when the script leaves it to the engine. */
 export function personOf(script: string, part: string): { argument: Argument | null; at: number; isAlone: boolean; isScaled: boolean } | null {
   let name: string | null = part;
