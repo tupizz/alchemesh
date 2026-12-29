@@ -141,6 +141,13 @@ vase = box(40, 40, 40) | move(500, 0, 0) | ${RED}
   expect(vase.words).toBe("");
 });
 
+test("a ball of glass turns what is behind it around for the model too", async ({ playground, claude }) => {
+  await playground.work(`units("mm")\nleft = box(100, 4, 160) | move(-50, 150, 0) | ${RED}\nright = box(100, 4, 160) | move(50, 150, 0) | ${BLUE}\nball = sphere(40, segs=96) | mat("glass", color=(1, 1, 1), transmission=1, roughness=0)\n`, "ball");
+  const [{ picture }] = await look(playground, claude, { view: "front" });
+  // Nearer to the middle the ball mirrors a lamp of the room.
+  expect([0.25, 0.39, 0.61, 0.75].map((x) => isBlue(picture!.colour(x, 0.5)))).toEqual([false, true, false, true]);
+});
+
 test("copies are in the picture, and every name of the engine finds them", async ({ playground, page, claude }) => {
   await playground.work(
     `units("mm")
