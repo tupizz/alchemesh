@@ -213,6 +213,21 @@ test("a saved script with an OBJ of Blender keeps its result, and the page says 
   await expect(page.locator(".message.warning")).toContainText("yup=true");
 });
 
+test("everything that the engine warns about is told, with the script and without it", async ({ playground, page }) => {
+  await playground.replaceScript(`units("mm")\nstool = box(20, 20, 20) | bevel(all, 15)\nsign = load("sign.svg")\nmark = load("mark.svg")\n`);
+  await drop(page, { name: "sign.svg", body: LOGO.replace("</svg>", "<text>Hello</text></svg>") }, { name: "mark.svg", body: MARK.replace("</svg>", '<image href="a.png"/></svg>') });
+  await expect(playground.partNames).toHaveText(["mark", "sign", "stool"]);
+  const said = page.locator(".message.warning").getByRole("listitem");
+  await expect(said).toHaveCount(3);
+  for (const words of ["clamped", "texts", "images"]) await expect(said.filter({ hasText: words })).toBeInViewport();
+  await page.keyboard.press("ControlOrMeta+b");
+  const pill = page.getByRole("status", { name: "About the scene" });
+  await expect(pill).toContainText("Left out of the SVG: texts");
+  await expect(pill).toContainText("Left out of the SVG: images");
+  await pill.getByRole("button", { name: "Close" }).click();
+  await expect(pill).toBeHidden();
+});
+
 test("a file lands beside a hidden part too, and not in it", async ({ playground, page }) => {
   await playground.replaceScript(`${STOOL}chair = box(100, 100, 100, at=(400, 0, 0))\n`);
   await expect(playground.partNames).toHaveText(["chair", "stool"]);
