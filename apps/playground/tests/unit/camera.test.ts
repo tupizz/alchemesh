@@ -1,9 +1,10 @@
 /** The camera of the view starts where the camera of the script is, so a person who takes it sees no jump. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Matrix4, PerspectiveCamera, Quaternion, Vector3 } from "three";
+import { Box3, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from "three";
 import type { Turn } from "../../src/engine/cameras.ts";
 import { TurntableCamera } from "../../src/viewer/camera.ts";
+import type { Solid } from "../../src/viewer/reach.ts";
 import { frameIn } from "../../src/viewer/shot.ts";
 
 const VIEWS = [{ width: 1040, height: 760 }, { width: 384, height: 380 }];
@@ -51,4 +52,22 @@ test("a turn goes around what was in the middle, and the whole scene has the usu
   camera.look("front", false);
   camera.update(0);
   assert.equal(camera.perspective.fov, new TurntableCamera().perspective.fov);
+});
+
+test("the camera knows when a new shape is out of its view, also in the box that the others already fill", () => {
+  const solid = (...points: number[][]): Solid => ({ positions: new Float32Array(points.flat()), matrices: [new Matrix4().toArray()], box: new Box3().setFromPoints(points.map((at) => new Vector3(...at))) });
+  // From the front: a tall pole in the middle, a wide plank far behind, and then a plank as wide at the front.
+  const scene = [solid([0, -1, -1], [0, -1, 1]), solid([-2, 1, 0], [2, 1, 0])];
+  const near = solid([-2, -1, 0], [2, -1, 0]);
+  const box = (solids: Solid[]) => solids.reduce((all, one) => all.union(one.box), new Box3());
+  assert.ok(box(scene).equals(box([...scene, near])));
+
+  const camera = new TurntableCamera();
+  camera.look("front", false);
+  camera.frame(scene, false);
+  assert.ok(camera.holds(scene));
+  assert.ok(!camera.holds([...scene, near]));
+  // It is about where the camera goes, and not about where it is on the way.
+  camera.frame([...scene, near], true);
+  assert.ok(camera.holds([...scene, near]));
 });
