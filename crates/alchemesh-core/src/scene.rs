@@ -383,6 +383,11 @@ impl FaceCount {
     }
 }
 
+/// No scene is worth more than this, and it is quick to know.
+fn most_worth(parts: &BTreeMap<String, Arc<CachedPart>>, instances: &BTreeMap<String, Copies>) -> usize {
+    2 * meshes_of(parts, instances).map(|mesh| mesh.faces.len()).sum::<usize>()
+}
+
 fn meshes_of<'a>(parts: &'a BTreeMap<String, Arc<CachedPart>>, instances: &'a BTreeMap<String, Copies>) -> impl Iterator<Item = &'a Arc<PolyMesh>> {
     parts.values().map(|part| &part.mesh).chain(instances.values().filter_map(|copies| copies.first()).map(|copy| &copy.mesh))
 }
@@ -2487,10 +2492,10 @@ impl Scene {
     /// Empties the oldest steps until the session has at most `most` faces with `more` that come now.
     fn forget_steps(&self, more: usize, most: usize) {
         let steps = &self.history.undo_stack;
-        let faces = |scene: &SceneSnapshot| meshes_of(&scene.parts, &scene.instances).map(|mesh| mesh.faces.len()).sum::<usize>();
-        // Together they are worth no more than when each mesh counts every time, and twice. This is quick.
-        let all = steps.iter().filter_map(scene_of).map(|scene| faces(&scene)).sum::<usize>() + self.history.snapshots.values().map(faces).sum::<usize>();
-        if 2 * all + self.faces_without("") + 2 * self.before.as_deref().map_or(0, faces) + more <= most {
+        let most_of = |scene: &SceneSnapshot| most_worth(&scene.parts, &scene.instances);
+        // Together they are worth no more than when a mesh counts each time that it is there.
+        let all = steps.iter().filter_map(scene_of).map(|scene| most_of(&scene)).sum::<usize>() + self.history.snapshots.values().map(most_of).sum::<usize>();
+        if all + most_worth(&self.parts, &self.instances) + self.before.as_deref().map_or(0, most_of) + more <= most {
             return;
         }
         let mut count = self.kept_faces();
@@ -2870,6 +2875,9 @@ impl Scene {
 
     /// Whether all parts together have no more faces than a scene can have.
     pub fn check_size(&self) -> Result<(), SceneError> {
+        if self.history.snapshots.is_empty() && most_worth(&self.parts, &self.instances) <= self.max_faces {
+            return Ok(());
+        }
         self.check_faces(self.faces_without(""))?;
         self.check_checkpoints("", 0)
     }
