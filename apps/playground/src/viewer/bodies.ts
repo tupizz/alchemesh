@@ -26,8 +26,9 @@ export function surface({ source, mesh: geometry, skin }: { source: Geometry; me
 /** Light goes through glass. */
 export const hasShadow = ({ materials }: Geometry): boolean => materials.every(({ transmission }) => transmission === 0);
 
-/** Moves one copy of a part. A wireframe has lines for each copy, before the surface. */
-export function put({ group, places }: Body, { copy, matrix }: Placed): void {
+/** Moves one copy of a part. A wireframe has lines for each copy, before the surface. Returns false when the copy is there already. */
+export function put({ group, places }: Body, { copy, matrix }: Placed): boolean {
+  if (places[copy].elements.every((value, i) => value === matrix[i])) return false;
   const to = places[copy].fromArray(matrix);
   group.children.forEach((child, i) => {
     if (child instanceof InstancedMesh) {
@@ -35,4 +36,5 @@ export function put({ group, places }: Body, { copy, matrix }: Placed): void {
       child.instanceMatrix.needsUpdate = true;
     } else if (child.userData.solid || i === copy) to.decompose(child.position, child.quaternion, child.scale);
   });
+  return true;
 }

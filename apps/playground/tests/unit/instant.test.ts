@@ -66,6 +66,16 @@ test("a part that moved only in the hand goes back", () => {
   assert.deepEqual(matrices(scene, movement.at(2)).get("b 0")!.slice(12, 15), [0, 0, 0]);
 });
 
+test("each copy has one place, the one of the hand, so whoever draws it sees whether it is new", () => {
+  const { session, movement } = show(STANDS);
+  const moving = "a = box(1, 1, 1) | move(animate(0, 4, seconds=4), 0, 0)\nb = box(1, 1, 1) | move(0, animate(5, 9, seconds=4), 0)";
+  movement.hold(session.instant(moving, 2, STANDS));
+  for (const second of [2, 3]) {
+    const placed = movement.at(second).map(({ part, copy }) => `${part} ${copy}`);
+    assert.deepEqual(placed.sort(), ["a 0", "b 0"], `at ${second} s`);
+  }
+});
+
 test("the camera of the script goes along", () => {
   const { session } = show(arm(1));
   const [seen] = session.instant(arm(2), 0.5, arm(1)).cameras;
