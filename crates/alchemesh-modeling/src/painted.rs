@@ -25,7 +25,11 @@ pub struct Painted {
 const MAX_SIDES: usize = 200_000;
 /// The same for the sides that the crossings leave. Of 2,655 real drawings, the one with the most has 218,323.
 const MAX_CUT_SIDES: usize = 250_000;
+/// Pairs of sides that reach the same X, which are looked at together. Of 2,655 real drawings, the one with the most
+/// has 79 million, and five times that takes ten seconds.
+const MAX_PAIRS: usize = 200_000_000;
 const TOO_MANY_CROSSINGS: &str = "the outlines of the drawing cross in too many places to tell apart. Simplify its curves";
+const TOO_MANY_PAIRS: &str = "the drawing has too many long lines side by side. Draw fewer of them, or load it in pieces";
 
 /// What the shapes, from the lowest to the highest, look like on white paper, from `z0` to `z1`.
 ///
@@ -50,12 +54,25 @@ pub fn extrude_painted(shapes: &[Painted], z0: f64, z1: f64) -> Result<PolyMesh,
         .collect();
     // Points this close are one. Where a crossing is too flat to tell its sides apart, a coarser weld closes it.
     for weld in [1e-8, 1e-7, 1e-6, 1e-5] {
-        let plan = cut(&outlines, long * weld).ok_or(TOO_MANY_CROSSINGS)?;
+        let plan = cut(&outlines, long * weld)?;
         if let Some(pieces) = Pieces::new(plan, low, long, &shapes) {
             return pieces.extrude(z0.min(z1), z0.max(z1)).ok_or_else(|| "no closed shape covers anything".into());
         }
     }
     Err(TOO_MANY_CROSSINGS.into())
+}
+
+/// Whether these lines take many seconds to compare with each other, as thousands of long ones side by side do.
+pub fn has_too_many_pairs(outlines: &[Vec<Pt2>]) -> bool {
+    let mut spans: Vec<(f64, f64)> = outlines.iter().flat_map(|line| sides_of(line)).map(|(a, b)| (a.0.min(b.0), a.0.max(b.0))).collect();
+    spans.sort_shared_by(|a, b| a.0.total_cmp(&b.0));
+    pairs_in(spans.into_iter()) > MAX_PAIRS
+}
+
+/// How many pairs of these spans touch. They come in the order of their left ends.
+fn pairs_in(spans: impl Iterator<Item = (f64, f64)>) -> usize {
+    let spans: Vec<(f64, f64)> = spans.collect();
+    spans.iter().enumerate().map(|(n, (_, right))| spans.partition_point(|(left, _)| left <= right).saturating_sub(n + 1)).sum()
 }
 
 struct Shape<'a> {
@@ -129,8 +146,8 @@ fn color_at(shapes: &[Shape], p: Pt2) -> Option<[u8; 3]> {
 type Side = (usize, usize);
 type Plan = (Vec<Pt2>, Vec<Side>);
 
-/// The corners and the sides of a drawing in which two sides meet only at a corner, or nothing when they are too many.
-fn cut(outlines: &[(Pt2, Pt2)], weld: f64) -> Option<Plan> {
+/// The corners and the sides of a drawing in which two sides meet only at a corner, or why they are too many.
+fn cut(outlines: &[(Pt2, Pt2)], weld: f64) -> Result<Plan, &'static str> {
     let mut corners = Corners { points: Vec::new(), cells: FastMap::default(), weld };
     let mut sides: Vec<(usize, usize)> = outlines.iter().map(|&(a, b)| (corners.at(a), corners.at(b))).collect();
     // A side that moves to a corner beside it can cross another one, so look again until none does.
@@ -156,11 +173,11 @@ fn cut(outlines: &[(Pt2, Pt2)], weld: f64) -> Option<Plan> {
             next.push((from, b));
         }
         if next.len() > MAX_CUT_SIDES {
-            return None;
+            return Err(TOO_MANY_CROSSINGS);
         }
         sides = next;
     }
-    Some((corners.points, sides))
+    Ok((corners.points, sides))
 }
 
 struct Corners {
@@ -186,18 +203,21 @@ impl Corners {
     }
 
     /// Where each side has to be cut: the side, how far along it, and the corner. In this order.
-    fn cuts(&mut self, sides: &[(usize, usize)]) -> Option<Vec<(usize, f64, usize)>> {
+    fn cuts(&mut self, sides: &[(usize, usize)]) -> Result<Vec<(usize, f64, usize)>, &'static str> {
         let mut order: Vec<(f64, f64, usize)> = sides
             .iter()
             .enumerate()
             .map(|(i, &(a, b))| (self.points[a].0.min(self.points[b].0) - self.weld, self.points[a].0.max(self.points[b].0) + self.weld, i))
             .collect();
         order.sort_shared_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+        if pairs_in(order.iter().map(|&(left, right, _)| (left, right))) > MAX_PAIRS {
+            return Err(TOO_MANY_PAIRS);
+        }
         let mut cuts = Vec::new();
         for (n, &(_, right, i)) in order.iter().enumerate() {
             // A closed outline has a side for each corner.
             if self.points.len() > MAX_CUT_SIDES {
-                return None;
+                return Err(TOO_MANY_CROSSINGS);
             }
             let (a, b) = sides[i];
             let (pa, pb) = (self.points[a], self.points[b]);
@@ -228,7 +248,7 @@ impl Corners {
         }
         cuts.sort_shared_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         cuts.dedup_by_key(|cut| (cut.0, cut.2));
-        Some(cuts)
+        Ok(cuts)
     }
 }
 
