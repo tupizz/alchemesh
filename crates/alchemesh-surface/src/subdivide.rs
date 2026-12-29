@@ -31,8 +31,11 @@ pub fn subsurf_catmull_clark_with_seam_creases(
     op_id: u32,
 ) -> PolyMesh {
     let cos_thresh = crease_deg.map(|d| d.to_radians().cos());
-    let mut curr = mesh.clone();
-    for _ in 0..levels.min(4) {
+    if levels == 0 {
+        return mesh.clone();
+    }
+    let mut curr = catmull_clark_step(mesh, cos_thresh, crease_seams, op_id);
+    for _ in 1..levels.min(4) {
         curr = catmull_clark_step(&curr, cos_thresh, crease_seams, op_id);
     }
     curr

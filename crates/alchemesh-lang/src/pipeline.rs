@@ -1229,13 +1229,16 @@ impl Evaluator<'_> {
         line: usize,
     ) -> Result<Val, String> {
         // A function of the script only hands meshes over. The steps in it pay for what they read and make.
-        let units = if self.macros.contains_key(name) { units_of_same } else { units_in };
-        self.budget.spend(pos.iter().chain(kw.values()).map(units).sum(), line)?;
+        let is_own = self.macros.contains_key(name);
+        let units = if is_own { units_of_same } else { units_in };
+        let given = pos.iter().chain(kw.values()).map(units).sum();
+        self.budget.spend(given, line)?;
         let lines = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         let value = self
             .eval_call_inner(name, pos, kw, arg_names, line)
             .map_err(|err| if self.macros.contains_key(name) { err } else { attach_topic_usage_hint(name, err) })?;
-        self.budget.spend(units(&value) + value.copied_items(), line)?;
+        let made = units(&value);
+        self.budget.spend(if is_own { made } else { made.saturating_sub(given) } + value.copied_items(), line)?;
         let lines_now = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         self.budget.spend_lines(lines_now.saturating_sub(lines), line)?;
         Ok(value)
@@ -3860,8 +3863,6 @@ impl Evaluator<'_> {
         lhs_ident: Option<&str>,
         step: Option<&Call>,
     ) -> Result<CertifiedMesh, String> {
-        let units = mesh_units(&mesh) + pos.iter().chain(kw.values()).map(units_in).sum::<usize>();
-        self.budget.spend(units, line)?;
         let key = self.op_key(&mesh, known_certs, known_checks, op_name, &pos, &kw);
         if let Some(hit) = key.as_ref().and_then(|k| self.scene.cached_op(k)) {
             return Ok(hit);
@@ -4312,6 +4313,8 @@ impl Evaluator<'_> {
                             self.scene.max_faces_per_part
                         ));
                     }
+                    // Each new face costs three units, and at least half a corner of four.
+                    self.budget.check(5 * est_faces.saturating_sub(mesh.faces.len()), line)?;
                 }
                 let before_sharp = if eff_lv > 0 && crease_deg.is_none() {
                     Some(alchemesh_core::ops::count_sharp_dihedral_edges(&mesh, 15.0))
