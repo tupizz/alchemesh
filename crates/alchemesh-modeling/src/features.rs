@@ -601,6 +601,58 @@ fn mark_of(patch: usize) -> u64 {
     (mixed ^ (mixed >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9)
 }
 
+/// Some points of a patch that is large in the part: the ones furthest out in a few directions, and a
+/// few of the others. Empty for a small patch, which costs little to measure.
+fn points_across(mesh: &PolyMesh, patch: &CoplanarPatch, diag: f64) -> Vec<Vec3> {
+    if patch.faces.len() < 64 || patch.bbox.size().len() < 0.25 * diag {
+        return Vec::new();
+    }
+    let ids = patch.faces.iter().flat_map(|&fi| &mesh.faces[fi].verts);
+    let mut points: Vec<Vec3> = ids.clone().step_by(patch.faces.len() / 16).map(|&vi| mesh.verts[vi]).collect();
+    let u = patch.normal.cross(if patch.normal.z.abs() < 0.9 { Vec3::Z } else { Vec3::X }).normalized();
+    let v = patch.normal.cross(u);
+    let mut ends = [(f64::NEG_INFINITY, Vec3::ZERO); 16];
+    for &vi in ids {
+        let p = mesh.verts[vi];
+        for (i, end) in ends.iter_mut().enumerate() {
+            let (sin, cos) = (i as f64 * std::f64::consts::TAU / 16.0).sin_cos();
+            let out = p.dot(u) * cos + p.dot(v) * sin;
+            if out > end.0 {
+                *end = (out, p);
+            }
+        }
+    }
+    points.extend(ends.map(|end| end.1));
+    points
+}
+
+/// Whether no cylinder with a radius of at most `most` goes through these points, within what
+/// [`detect_cylinders`] lets a point be off. A flat side with points at both ends and in its middle is
+/// not round.
+///
+/// For a point `t` of the way from `a` to `b` and `off` beside that line, the square of its distance from
+/// any center is the mean of theirs less `t (1 - t) |ab|^2`, and `off` changes it by less than twice
+/// `off` times the largest distance.
+fn are_on_no_cylinder(points: &[Vec3], u: Vec3, v: Vec3, most: f64, diag: f64) -> bool {
+    let flat = |p: &Vec3| (p.dot(u), p.dot(v));
+    let Some(first) = points.first().map(flat) else { return false };
+    let far = |from: (f64, f64)| {
+        let away = |p: (f64, f64)| (p.0 - from.0) * (p.0 - from.0) + (p.1 - from.1) * (p.1 - from.1);
+        points.iter().map(flat).fold(from, |best, p| if away(p) > away(best) { p } else { best })
+    };
+    let a = far(first);
+    let b = far(a);
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let length = dx * dx + dy * dy;
+    let tol = (0.04 * most).max(1e-4 * diag);
+    points.iter().map(flat).any(|p| {
+        let (x, y) = (p.0 - a.0, p.1 - a.1);
+        let t = (x * dx + y * dy) / length;
+        let off = (x * dy - y * dx).abs() / length.sqrt();
+        t * (1.0 - t) * length > 1.01 * (4.0 * most * tol + 2.0 * off * (most + tol))
+    })
+}
+
 fn detect_cylinders(
     mesh: &PolyMesh,
     patches: &[CoplanarPatch],
@@ -608,6 +660,7 @@ fn detect_cylinders(
     face_adj: &[Vec<usize>],
     face_valid: &[bool],
     face_c: &[Vec3],
+    size: Vec3,
     diag: f64,
 ) -> (Vec<CylindricalFeature>, Vec<bool>) {
     let np = patches.len();
@@ -636,6 +689,9 @@ fn detect_cylinders(
     let mut cluster_of = vec![usize::MAX; np];
     let mut gathered_for = vec![usize::MAX; mesh.verts.len()];
 
+    // Side by side, because the search reads them tens of millions of times.
+    let normals: Vec<Vec3> = patches.iter().map(|p| p.normal).collect();
+    let across: Vec<Vec<Vec3>> = patches.iter().map(|p| points_across(mesh, p, diag)).collect();
     // The axes for which a set of patches was measured. A set that became a cylinder is claimed and does
     // not come back, so whatever is here was none.
     let mut measured: FastMap<u64, Vec<Vec3>> = map_with_capacity(0);
@@ -676,10 +732,10 @@ fn detect_cylinders(
                 if claimed[nb] || cluster_of[nb] == p0 {
                     continue;
                 }
-                if patches[nb].normal.dot(init_axis).abs() > 0.05 {
+                if normals[nb].dot(init_axis).abs() > 0.05 {
                     continue;
                 }
-                let dot = patches[cur].normal.dot(patches[nb].normal);
+                let dot = normals[cur].dot(normals[nb]);
                 if dot >= min_cos {
                     cluster_of[nb] = p0;
                     queue.push_back(nb);
@@ -696,7 +752,7 @@ fn detect_cylinders(
         for &a in &cluster {
             for &b in &patch_adj[a] {
                 if b > a && cluster_of[b] == p0 {
-                    let cross = patches[a].normal.cross(patches[b].normal);
+                    let cross = normals[a].cross(normals[b]);
                     if cross.len_sq() > 1e-10 {
                         let aligned = if cross.dot(init_axis) < 0.0 {
                             -cross
@@ -719,6 +775,19 @@ fn detect_cylinders(
             continue;
         }
 
+        // Orthonormal 2D basis (u, v) perpendicular to axis.
+        let ref_v = if axis.z.abs() < 0.9 { Vec3::Z } else { Vec3::X };
+        let u = ref_v.cross(axis).normalized();
+        let v = axis.cross(u);
+
+        // The arc that a cylinder needs has two patches at least 1.6 times its radius apart, and they are
+        // not further apart than the part is wide.
+        let width = |way: Vec3| size.x * way.x.abs() + size.y * way.y.abs() + size.z * way.z.abs();
+        let most = width(u).hypot(width(v)) / 1.6;
+        if cluster.iter().any(|&p| are_on_no_cylinder(&across[p], u, v, most, diag)) {
+            continue;
+        }
+
         // Each face around a hole can start the search, and most find the same patches again. From here on
         // only the patches and the axis count.
         let set = cluster.iter().fold(0_u64, |sum, &patch| sum.wrapping_add(mark_of(patch)));
@@ -727,11 +796,6 @@ fn detect_cylinders(
             continue;
         }
         axes.push(axis);
-
-        // Orthonormal 2D basis (u, v) perpendicular to axis.
-        let ref_v = if axis.z.abs() < 0.9 { Vec3::Z } else { Vec3::X };
-        let u = ref_v.cross(axis).normalized();
-        let v = axis.cross(u);
 
         // Gather unique vertices in cluster and project to (x, y, t).
         let mut vert_ids: Vec<usize> = Vec::new();
@@ -1369,7 +1433,7 @@ pub fn extract_features(mesh: &PolyMesh) -> MeshFeatures {
     let face_adj = build_face_adjacency(mesh, &face_valid);
     let (patches, patch_of_face) = segment_coplanar_patches(mesh, &face_n, &face_a, &face_c, &face_adj, diag);
     let (cylinders, claimed_by_cyl) =
-        detect_cylinders(mesh, &patches, &patch_of_face, &face_adj, &face_valid, &face_c, diag);
+        detect_cylinders(mesh, &patches, &patch_of_face, &face_adj, &face_valid, &face_c, size, diag);
 
     let area_floor = total_area * 1e-5;
     let mut planes: Vec<PlanarRegion> = patches
