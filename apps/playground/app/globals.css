@@ -2165,6 +2165,11 @@ summary.line > svg:last-child {
   scale: 0.96;
 }
 
+.send .spinner::before {
+  border-color: rgb(255 255 255 / 0.35);
+  border-top-color: #fff;
+}
+
 .send:disabled,
 .primary:disabled {
   background: #3a3a3a;

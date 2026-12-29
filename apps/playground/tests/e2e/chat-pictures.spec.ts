@@ -103,6 +103,63 @@ test("a message can be only a picture, and Enter sends it", async ({ playground,
   expect(sent(claude, 0)).toHaveLength(1);
 });
 
+/** A device that needs long for a picture: none is ready before the test says so. */
+async function slowly(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const convert = OffscreenCanvas.prototype.convertToBlob;
+    OffscreenCanvas.prototype.convertToBlob = async function (options) {
+      await promise;
+      return convert.call(this, options);
+    };
+    Object.assign(window, { goOn: resolve });
+  });
+  return () => page.evaluate(() => (window as unknown as { goOn: () => void }).goOn());
+}
+
+test("a message that is sent before its picture is ready waits for it, says so, and goes out by itself", async ({ playground, page, claude }) => {
+  claude.willAnswer(say("A stool."));
+  const goOn = await slowly(page);
+  await add(page, png());
+  await expect(shots(page)).toHaveCount(1);
+  await playground.ask("Like this one");
+  await expect(playground.send).toHaveAttribute("aria-busy", "true");
+  await expect(playground.message).toHaveValue("Like this one");
+  await expect(playground.connect).toBeHidden();
+  await goOn();
+  await playground.giveKey();
+  await answered(playground, "A stool.");
+  await expect(playground.message).toHaveValue("");
+  expect(sent(claude, 0)).toHaveLength(1);
+});
+
+test("a message that waits stays when its picture cannot be used, or when the person writes on", async ({ playground, page, claude }) => {
+  claude.willAnswer(say("Hello."), say("A stool."));
+  await playground.ask("Hi");
+  await playground.giveKey();
+  await answered(playground, "Hello.");
+  const goOn = await slowly(page);
+  await add(page, png("good.png"), png("broken.png", squares(400, 300).subarray(0, 200)));
+  await playground.ask("Like these");
+  await expect(playground.send).toHaveAttribute("aria-busy", "true");
+  await goOn();
+  await expect(problem(page)).toContainText("broken.png cannot be opened");
+  await expect(playground.send).not.toHaveAttribute("aria-busy", "true");
+  await expect(playground.message).toHaveValue("Like these");
+  await expect(ready(page)).toHaveCount(1);
+
+  const goOnAgain = await slowly(page);
+  await add(page, png("second.png"));
+  await playground.message.press("Enter");
+  await expect(playground.send).toHaveAttribute("aria-busy", "true");
+  await playground.message.pressSequentially(", but red");
+  await expect(playground.send).not.toHaveAttribute("aria-busy", "true");
+  await goOnAgain();
+  await expect(ready(page)).toHaveCount(2);
+  await expect(playground.message).toHaveValue("Like these, but red");
+  expect(claude.received).toHaveLength(1);
+});
+
 test("files that cannot be used say why, and the good ones beside them stay", async ({ playground: _, page }, info) => {
   await add(page, png("good.png"), png("broken.png", squares(400, 300).subarray(0, 200)), { name: "phone.heic", mimeType: "image/heic", buffer: Buffer.from("no") }, { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("no") });
   await expect(problem(page)).toContainText("broken.png cannot be opened");

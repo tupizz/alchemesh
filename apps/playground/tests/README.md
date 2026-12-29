@@ -218,6 +218,7 @@ Written before the code. Each line names the test that covers it.
 | The conversation starts again and the model builds without the picture that it should follow | It is in the first message of the shorter one | `unit/conversation`, `e2e/chat-pictures` |
 | Someone wants a reference and gets a texture, or the other way round, or loses the text in the field over it | The field says what it does while the file is over it, and keeps its text | `e2e/chat-pictures` |
 | A picture is lost when the message waits for a key, fails or is stopped | It goes back into the field, or out again with the next try | `e2e/chat-pictures` |
+| Someone with a slow phone sends a message while its pictures are made ready, and nothing happens | The button shows that it waits, and the message goes out by itself. It stays when a picture is of no use or the person writes on | `e2e/chat-pictures` |
 | Ten pictures push the button to send off a phone | They are in one row that moves sideways, and the page says how many it left out | `e2e/chat-pictures` |
 | Another company gets the pictures of the messages before it | They go with the earlier messages, only when the person ticks that | `e2e/chat-pictures` |
 | The page forgets the pictures on a reload, and the model answers as if it saw them | The page and the model both read that they are gone | `unit/conversation`, `e2e/chat-pictures` |

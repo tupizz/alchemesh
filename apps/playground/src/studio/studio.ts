@@ -2169,7 +2169,7 @@ export class Studio {
     const problems = files.filter((file) => !isPicture(file)).map(({ name }) => `${name} is no picture. Use a PNG, a JPEG or a WebP.`);
     const over = pictures.length - added.length;
     if (over) problems.push(`A message takes ${most} pictures. ${over} ${over === 1 ? "is" : "are"} not here.`);
-    this.#set({ attached: [...this.#state.attached, ...added.map(([, one]) => one)], attachProblem: null });
+    this.#set({ attached: [...this.#state.attached, ...added.map(([, one]) => one)], attachProblem: problems.join(" ") || null });
     // One after the other: a phone has no memory for ten open photos.
     for (const [file, { id }] of added) {
       try {
@@ -2178,10 +2178,10 @@ export class Studio {
         this.#set({ attached: this.#state.attached.map((one) => (one.id === id ? { id, url, reference } : one)) });
       } catch (error) {
         problems.push((error as Error).message);
-        this.detach(id);
+        // Both at once: a message that waits for this picture must not go without it.
+        this.#set({ attached: this.#state.attached.filter((one) => one.id !== id), attachProblem: problems.join(" ") });
       }
     }
-    if (problems.length) this.#set({ attachProblem: problems.join(" ") });
   }
 
   detach(id: string): void {
