@@ -24,7 +24,7 @@ use alchemesh_core::change::ShapePrint;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::mesh::Face;
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
-use alchemesh_core::room::{cuts_of_wide_faces, CloseFaces};
+use alchemesh_core::room::CloseFaces;
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::sorting::SharedSort as _;
 use alchemesh_core::uv::ImageFit;
@@ -57,12 +57,11 @@ pub(crate) type CachedChecks = (
 pub(crate) type PipeVal = (Val, Option<(bool, bool)>, CachedChecks);
 
 /// What is still known about a mesh after a step. A closed surface is about its faces, and not about places.
-enum Kept {
+pub(crate) enum Kept {
     Nothing,
     Closed(bool),
-    /// Free of overlaps when these faces still do not cross. `wide` has the triangles of the faces with more than
-    /// four corners, which the checks cut again.
-    Clear { is_closed: bool, close: Arc<CloseFaces>, wide: Vec<[usize; 3]> },
+    /// Free of overlaps when these faces still do not cross
+    Clear { is_closed: bool, close: Arc<CloseFaces> },
 }
 
 /// A solid with fewer faces is checked again in less time than it takes to keep anything.
@@ -3902,7 +3901,7 @@ impl Evaluator<'_> {
 
     /// What a step that only takes another place keeps of what is known about a mesh. A large solid is proved
     /// before it goes anywhere, because the proof is good for the next place too.
-    fn kept_when_placed(
+    pub(crate) fn kept_when_placed(
         &self,
         mesh: &PolyMesh,
         certs: Option<(bool, bool)>,
@@ -3921,16 +3920,16 @@ impl Evaluator<'_> {
             || self.scene.strict_manifold && (is_proved || is_checked && mesh.faces.len() >= WORTH_A_PROOF);
         let is_closed = certs.is_some_and(|(_, is_closed)| is_closed);
         match is_worth_it.then(|| self.scene.close_faces(mesh)).flatten() {
-            Some(close) => Kept::Clear { is_closed, close, wide: cuts_of_wide_faces(mesh) },
+            Some(close) => Kept::Clear { is_closed, close },
             None => Kept::Closed(is_closed),
         }
     }
 
     /// What is known about a mesh that was placed.
-    fn known_after(&self, kept: &Kept, mesh: &PolyMesh) -> (Option<(bool, bool)>, CachedChecks) {
+    pub(crate) fn known_after(&self, kept: &Kept, mesh: &PolyMesh) -> (Option<(bool, bool)>, CachedChecks) {
         let clear = Some(alchemesh_core::boolean::OverlapCheck::Clear);
         match kept {
-            Kept::Clear { is_closed, close, wide } if cuts_of_wide_faces(mesh) == *wide && self.scene.is_clear_elsewhere(mesh, close) => {
+            Kept::Clear { is_closed, close } if self.scene.is_clear_elsewhere(mesh, close) => {
                 (Some((true, *is_closed)), (clear, clear))
             }
             Kept::Clear { is_closed: true, .. } | Kept::Closed(true) => (Some((false, true)), (None, None)),

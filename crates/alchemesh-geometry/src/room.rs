@@ -7,7 +7,9 @@
 use crate::boolean::{close_faces_cross, connected_face_groups, OVERLAP_WORLD_BUDGET, SELF_INTERSECTION_BUDGET};
 use crate::bvh4::Bvh4;
 use crate::math::{Aabb, Vec3};
-use crate::mesh::PolyMesh;
+use crate::fasthash::FastMap;
+use crate::mesh::{GeomHasher, PolyMesh};
+use smallvec::SmallVec;
 
 /// Room enough, as a part of the longest side of the shape. The checks compare with 1e-7 of that side, and a
 /// turn makes it at most 1.74 times longer.
@@ -33,6 +35,8 @@ pub struct CloseFaces {
     pairs: Vec<ClosePair>,
     /// The checks turn a shape with this many neighbours, and measure at other angles too.
     is_crowded: bool,
+    /// How the faces with more than four corners were cut
+    cut: u128,
 }
 
 impl CloseFaces {
@@ -48,9 +52,14 @@ impl CloseFaces {
         let corners: Vec<Vec3> = mesh.verts.iter().map(|&corner| (corner - center) * (1.0 / longest)).collect();
         let mut triangles: Vec<[usize; 3]> = Vec::with_capacity(mesh.faces.len() * 2);
         let mut face_of: Vec<u32> = Vec::with_capacity(mesh.faces.len() * 2);
+        let mut cut = GeomHasher::new();
         for face in 0..mesh.faces.len() {
+            let first = triangles.len();
             if !add_every_cut(mesh, &corners, face, &mut triangles) {
                 return None;
+            }
+            if mesh.faces[face].verts.len() > 4 {
+                count_in(&mut cut, &triangles[first..]);
             }
             face_of.resize(triangles.len(), face as u32);
         }
@@ -93,7 +102,7 @@ impl CloseFaces {
         let is_one_shell = |[one, other]: [u32; 2]| shell_of[one as usize] == shell_of[other as usize];
         let pairs = close.into_iter().map(|faces| ClosePair { faces, is_one_shell: is_one_shell(faces) }).collect();
         // The rest of the checks look at each pair of neighbours from both sides.
-        Some(Self { pairs, is_crowded: looked > OVERLAP_WORLD_BUDGET / 4 })
+        Some(Self { pairs, is_crowded: looked > OVERLAP_WORLD_BUDGET / 4, cut: cut.finish() })
     }
 
     pub fn count(&self) -> usize {
@@ -102,13 +111,30 @@ impl CloseFaces {
 
     /// Whether two of them cross, for `mesh`, which is the shape at another place. It says yes in doubt.
     pub fn cross(&self, mesh: &PolyMesh) -> bool {
-        !self.pairs.is_empty() && close_faces_cross(mesh, &self.pairs, self.is_crowded)
+        let mut cuts = Cuts::default();
+        let mut cut = GeomHasher::new();
+        for face in (0..mesh.faces.len()).filter(|&face| mesh.faces[face].verts.len() > 4) {
+            let triangles = mesh.triangulate_face(face);
+            count_in(&mut cut, &triangles);
+            cuts.insert(face as u32, triangles);
+        }
+        if cut.finish() != self.cut {
+            return true;
+        }
+        for face in self.pairs.iter().flat_map(|pair| pair.faces) {
+            cuts.entry(face).or_insert_with(|| mesh.triangulate_face(face as usize));
+        }
+        !self.pairs.is_empty() && close_faces_cross(mesh, &self.pairs, &cuts, self.is_crowded)
     }
 }
 
-/// The triangles of the faces with more than four corners, which are cut again at each place.
-pub fn cuts_of_wide_faces(mesh: &PolyMesh) -> Vec<[usize; 3]> {
-    (0..mesh.faces.len()).filter(|&face| mesh.faces[face].verts.len() > 4).flat_map(|face| mesh.triangulate_face(face)).collect()
+/// The triangles of the faces that [`CloseFaces::cross`] looks at, each face cut once.
+pub(crate) type Cuts = FastMap<u32, SmallVec<[[usize; 3]; 2]>>;
+
+/// Counts in a face with more than four corners. Rounding can cut it in another way at another place.
+fn count_in(cut: &mut GeomHasher, triangles: &[[usize; 3]]) {
+    cut.word(triangles.len() as u64);
+    triangles.iter().flatten().for_each(|&corner| cut.word(corner as u64));
 }
 
 /// Adds the triangles of a face. A face of four corners can be cut along the other diagonal at another place, so

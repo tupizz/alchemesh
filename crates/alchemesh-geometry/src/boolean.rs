@@ -28,7 +28,7 @@ use crate::bvh4::Bvh4;
 use crate::fasthash::{FastMap, FastSet};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Face, LineageId, PolyMesh, Tag, PERSON};
-use crate::room::ClosePair;
+use crate::room::{ClosePair, Cuts};
 use smallvec::SmallVec;
 use std::f64::consts::PI;
 
@@ -8218,7 +8218,7 @@ pub fn check_self_intersections_with_witness(mesh: &PolyMesh, budget: u64) -> (O
 
 /// Whether one of the close pairs crosses, at any of the angles at which the two checks can look. The checks say
 /// that two parallel faces are apart when their boxes are, which another angle does not: here it does not count.
-pub(crate) fn close_faces_cross(mesh: &PolyMesh, pairs: &[ClosePair], is_crowded: bool) -> bool {
+pub(crate) fn close_faces_cross(mesh: &PolyMesh, pairs: &[ClosePair], cuts: &Cuts, is_crowded: bool) -> bool {
     let Some(unit) = SiFrame::new(mesh.aabb()) else { return true };
     let mut frames = vec![None];
     if is_crowded {
@@ -8228,7 +8228,7 @@ pub(crate) fn close_faces_cross(mesh: &PolyMesh, pairs: &[ClosePair], is_crowded
     let everywhere = Aabb { min: Vec3::splat(f64::NEG_INFINITY), max: Vec3::splat(f64::INFINITY) };
     frames.iter().any(|frame| {
         let triangles = |face: u32| {
-            mesh.triangulate_face(face as usize).into_iter().filter_map(|corners| {
+            cuts.get(&face).into_iter().flatten().filter_map(|&corners| {
                 let [a, b, c] = corners.map(|corner| {
                     let point = unit.point(mesh.verts[corner]);
                     frame.map_or(point, |[x, y, z]: [Vec3; 3]| Vec3::new(point.dot(x), point.dot(y), point.dot(z)))
