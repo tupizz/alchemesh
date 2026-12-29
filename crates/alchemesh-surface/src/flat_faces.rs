@@ -12,7 +12,7 @@ use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::PolyMesh;
 use alchemesh_geometry::polygon2d::{poly_area_2d, triangulate_polygon_with_holes_2d};
 
-use crate::subdivide::{edge_runs, HalfEdge};
+use crate::subdivide::{edge_runs, face_normals, HalfEdge};
 
 /// Two faces look the same way when the cosine between them is above this (0.08 degrees).
 const SAME_WAY: f64 = 1.0 - 1e-6;
@@ -23,6 +23,8 @@ const TURNS: f64 = 0.819;
 const SHARP: f64 = 1.217;
 /// How much of the way to the nearest thing in front of it a strip takes.
 const ROOM: f64 = 0.2;
+
+const NONE: usize = usize::MAX;
 
 /// A corner of a face, and the edge that starts there.
 struct Corner {
@@ -46,6 +48,8 @@ struct Corner {
     /// How far the first new point is from its end, in lengths of the edge.
     share: f64,
     is_done: bool,
+    /// The next corner of the border of its side, or [`NONE`].
+    peer: usize,
 }
 
 /// A point of the mesh.
@@ -61,8 +65,9 @@ struct Spot {
 
 /// Faces of one plane that touch each other and look alike. The first face knows them.
 struct Side {
-    /// The corners where the edges to other sides start.
-    border: Vec<usize>,
+    /// One of the corners where the edges to other sides start, or [`NONE`], and how many they are.
+    border: usize,
+    edges: usize,
     is_split: bool,
     /// More than one when its pieces would pull unevenly.
     odd: usize,
@@ -189,31 +194,28 @@ impl Net<'_> {
         self.fans = fans;
     }
 
-    /// The outline of a flat side from the edge of `start` on.
+    /// The next edge along the outline of a flat side.
     #[inline(never)]
-    fn outline(&self, start: usize) -> Vec<usize> {
-        let mut outline = Vec::new();
-        let mut c = start;
-        while outline.is_empty() || c != start {
-            outline.push(c);
-            c = self.next(c);
-            while self.is_inside(c) {
-                c = self.next(self.mate(c));
-            }
+    fn after(&self, c: usize) -> usize {
+        let mut c = self.next(c);
+        while self.is_inside(c) {
+            c = self.next(self.mate(c));
         }
-        outline
+        c
     }
 
     /// Whether a flat side has one outline with at most four turns.
     #[inline(never)]
-    fn is_plain(&self, side: &Side) -> bool {
-        let outline = self.outline(side.border[0]);
-        let mut turns = 0;
-        for (i, &c) in outline.iter().enumerate() {
-            let before = outline[if i == 0 { outline.len() } else { i } - 1];
-            turns += usize::from(self.inward(before).dot(self.inward(c)) < SAME_WAY);
+    fn is_plain(&self, side: usize) -> bool {
+        let Side { border, edges, .. } = self.sides[side];
+        let (mut c, mut length, mut turns) = (border, 0, 0);
+        while length == 0 || c != border {
+            let after = self.after(c);
+            turns += usize::from(self.inward(c).dot(self.inward(after)) < SAME_WAY);
+            length += 1;
+            c = after;
         }
-        outline.len() == side.border.len() && turns <= 4
+        length == edges && turns <= 4
     }
 
     /// Point `i` of an edge or of the inner side of its strip. The edge and how far the point is along
@@ -289,7 +291,9 @@ impl Net<'_> {
             if self.is_inside(c) {
                 self.sides[side].is_split = true;
             } else {
-                self.sides[side].border.push(c);
+                self.corners[c].peer = self.sides[side].border;
+                self.sides[side].border = c;
+                self.sides[side].edges += 1;
                 self.corners[fan].is_end = true;
                 self.corners[after].is_end = true;
             }
@@ -304,10 +308,9 @@ impl Net<'_> {
                 self.sides[side].odd += odd;
             }
         }
-        for i in 0..self.sides.len() {
-            let side = &self.sides[i];
-            if !side.is_split || side.border.is_empty() || self.is_plain(side) {
-                self.sides[i].odd = 0;
+        for side in 0..self.sides.len() {
+            if !self.sides[side].is_split || self.sides[side].border == NONE || self.is_plain(side) {
+                self.sides[side].odd = 0;
             }
         }
     }
@@ -347,6 +350,7 @@ impl Net<'_> {
         }
     }
 
+    #[inline(never)]
     fn limit(&mut self, c: usize, width: f64) {
         let spot = &mut self.spots[self.web[self.corners[c].vert]];
         spot.width = spot.width.min(width);
@@ -355,28 +359,30 @@ impl Net<'_> {
     /// Strips that touch are equally wide: a part of the way to the nearest thing in front of them.
     #[inline(never)]
     fn find_widths(&mut self) {
-        for side in 0..self.sides.len() {
-            let border = std::mem::take(&mut self.sides[side].border);
-            for &c in &border {
-                if !self.corners[c].has_strip {
-                    continue;
-                }
-                let (edge, inward) = (self.along(c), self.inward(c));
-                let part = edge * (1.0 / edge.len_sq());
-                let moves = |c: usize| self.corners[self.fans[c]].moves;
-                let shrinks = (moves(c) - moves(self.next(c))).dot(part);
-                self.limit(c, 0.6 / shrinks.max(1e-9));
-                for &p in &border {
-                    let from = self.at(p) - self.at(c);
-                    let gap = (from - edge * from.dot(part).max(0.0).min(1.0)).len();
-                    if from.dot(inward) > 0.1 * gap && self.corners[self.fans[p]].moves.dot(inward) <= 0.0 {
-                        self.limit(c, ROOM * gap);
-                        self.limit(p, ROOM * gap);
-                    }
-                }
+        for c in 0..self.corners.len() {
+            if !self.corners[c].has_strip {
+                continue;
             }
-            self.sides[side].border = border;
+            let (edge, inward) = (self.along(c), self.inward(c));
+            let part = edge * (1.0 / edge.len_sq());
+            let shrinks = (self.moves(c) - self.moves(self.next(c))).dot(part);
+            self.limit(c, 0.6 / shrinks.max(1e-9));
+            let mut p = self.sides[self.side(c)].border;
+            while p != NONE {
+                let from = self.at(p) - self.at(c);
+                let gap = (from - edge * from.dot(part).max(0.0).min(1.0)).len();
+                if from.dot(inward) > 0.1 * gap && self.moves(p).dot(inward) <= 0.0 {
+                    self.limit(c, ROOM * gap);
+                    self.limit(p, ROOM * gap);
+                }
+                p = self.corners[p].peer;
+            }
         }
+    }
+
+    #[inline(never)]
+    fn moves(&self, c: usize) -> Vec3 {
+        self.corners[self.fans[c]].moves
     }
 
     #[inline(never)]
@@ -450,28 +456,31 @@ impl Net<'_> {
 
     /// Whether subdivision keeps what is inside the strips of a side as it is.
     #[inline(never)]
-    fn is_fixed(&self, side: &Side) -> bool {
-        side.odd > 1 || side.border.iter().all(|&c| self.corners[c].has_strip)
+    fn is_fixed(&self, side: usize) -> bool {
+        let mut c = self.sides[side].border;
+        while c != NONE && self.corners[c].has_strip {
+            c = self.corners[c].peer;
+        }
+        c == NONE || self.sides[side].odd > 1
     }
 
     /// Write what is left of a side inside its strips: one face, or the triangles between its
     /// outlines. `None` when they do not fill it.
     #[inline(never)]
-    fn write_inside(&mut self, border: &[usize], is_plain: bool) -> Option<()> {
+    fn write_inside(&mut self, side: usize) -> Option<()> {
         // A drawing of about size one, seen from above, is what the limits of the triangles are made for.
-        let first = border[0];
+        let first = self.sides[side].border;
         let scale = 1.0 / self.mesh.aabb().size().len();
         let (u, v) = (self.along(first).normalized() * scale, self.inward(first) * scale);
         let origin = self.at(first);
         let mut points = Vec::new();
         let mut outer = (Vec::new(), Vec::new());
         let mut holes = Vec::new();
-        for &start in border {
-            if self.corners[start].is_done {
-                continue;
-            }
+        let mut start = first;
+        while start != NONE {
             let mut outline = (Vec::new(), Vec::new());
-            for c in self.outline(start) {
+            let mut c = start;
+            while !self.corners[c].is_done {
                 self.corners[c].is_done = true;
                 for i in 0..=self.new_points(c) {
                     let point = self.point(c, i, 1);
@@ -480,6 +489,11 @@ impl Net<'_> {
                     outline.1.push(points.len());
                     points.push(point);
                 }
+                c = self.after(c);
+            }
+            start = self.corners[start].peer;
+            if outline.1.is_empty() {
+                continue;
             }
             if poly_area_2d(&outline.0) > 0.0 {
                 outer = outline;
@@ -487,7 +501,7 @@ impl Net<'_> {
                 holes.push(outline);
             }
         }
-        if is_plain {
+        if self.is_plain(side) {
             self.write(first, &points);
             return Some(());
         }
@@ -512,12 +526,9 @@ impl Net<'_> {
         let mut first_fixed = 0;
         for is_fixed in [false, true] {
             first_fixed = self.out.faces.len();
-            for i in 0..self.sides.len() {
-                let side = &self.sides[i];
-                if !side.border.is_empty() && self.is_fixed(side) == is_fixed {
-                    let is_plain = self.is_plain(side);
-                    let border = std::mem::take(&mut self.sides[i].border);
-                    self.write_inside(&border, is_plain)?;
+            for side in 0..self.sides.len() {
+                if self.sides[side].border != NONE && self.is_fixed(side) == is_fixed {
+                    self.write_inside(side)?;
                 }
             }
         }
@@ -529,11 +540,9 @@ impl Net<'_> {
 /// A mesh with strips along its edges, and the first of its faces that must stay as they are. `None`
 /// when it has no flat face that smoothing would pull out of shape: this is the only place that
 /// decides it.
+#[inline(never)]
 pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(PolyMesh, usize)> {
-    let mut normals = Vec::with_capacity(mesh.faces.len());
-    for face in 0..mesh.faces.len() {
-        normals.push(mesh.face_normal(face));
-    }
+    let normals = face_normals(mesh);
     let is_split = |run: &[HalfEdge]| run.len() == 2 && normals[run[0].1 as usize].dot(normals[run[1].1 as usize]) > SAME_WAY;
     if !edge_runs(half_edges).any(is_split) {
         return None;
@@ -551,7 +560,7 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(Poly
     };
     net.out.faces.clear();
     for (face, f) in mesh.faces.iter().enumerate() {
-        net.sides.push(Side { border: Vec::new(), is_split: false, odd: 0 });
+        net.sides.push(Side { border: NONE, edges: 0, is_split: false, odd: 0 });
         let first = net.corners.len();
         for (i, &vert) in f.verts.iter().enumerate() {
             let next = if i + 1 < f.verts.len() { first + i + 1 } else { first };
@@ -559,7 +568,7 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(Poly
                 face,
                 vert,
                 next,
-                mate: usize::MAX,
+                mate: NONE,
                 has_strip: false,
                 placed: vert,
                 moves: Vec3::ZERO,
@@ -569,17 +578,18 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(Poly
                 count: [0; 2],
                 share: 0.0,
                 is_done: false,
+                peer: NONE,
             });
         }
     }
     for run in edge_runs(half_edges) {
         if let [a, b] = run {
-            net.corners[a.2 as usize].mate = b.2 as usize;
-            net.corners[b.2 as usize].mate = a.2 as usize;
+            net.corners[(a.2 / 2) as usize].mate = (b.2 / 2) as usize;
+            net.corners[(b.2 / 2) as usize].mate = (a.2 / 2) as usize;
         }
     }
     // Each edge of a closed mesh has two sides.
-    if net.corners.iter().any(|corner| corner.mate == usize::MAX) {
+    if net.corners.iter().any(|corner| corner.mate == NONE) {
         return None;
     }
     let first_fixed = net.even_out()?;

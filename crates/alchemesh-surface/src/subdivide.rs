@@ -33,68 +33,70 @@ pub fn subsurf_catmull_clark_with_seam_creases(
     crease_seams: bool,
     op_id: u32,
 ) -> PolyMesh {
-    Subdivision::new(mesh, levels, crease_deg, crease_seams).run(op_id).0
+    match smooth_within(mesh, levels, crease_deg, crease_seams, op_id, usize::MAX) {
+        Ok((smooth, _)) => smooth,
+        Err(_) => mesh.clone(),
+    }
 }
 
-/// A subdivision that is ready to run. Without creases, making it evens out the flat faces that a
-/// boolean left, so that [`Self::mesh`] tells how many faces will come out before they exist.
-pub struct Subdivision<'a> {
-    mesh: &'a PolyMesh,
-    half_edges: Vec<HalfEdge>,
-    /// The mesh with its flat faces made again, when smoothing would dent them, and the first of its
-    /// faces that stay as they are.
-    even: Option<(PolyMesh, usize)>,
+/// The smooth mesh, and whether its flat faces were made again first: without creases, that evens out
+/// what a boolean left. When it gives a surface that crosses itself, the mesh is smoothed as it was.
+/// The error is how many faces there would be, when they are more than `max_faces`.
+pub fn smooth_within(
+    mesh: &PolyMesh,
+    levels: usize,
+    crease_deg: Option<f64>,
+    crease_seams: bool,
+    op_id: u32,
+    max_faces: usize,
+) -> Result<(PolyMesh, bool), usize> {
+    let levels = levels.min(4);
+    if levels == 0 {
+        return Ok((mesh.clone(), false));
+    }
+    let half_edges = sorted_half_edges(mesh);
+    // Each corner becomes a face, and then each face four.
+    let faces = |half_edges: &[HalfEdge]| half_edges.len().saturating_mul(1 << (2 * (levels - 1)));
+    if crease_deg.is_none() {
+        if let Some((even, first_fixed)) = even_out(mesh, &half_edges) {
+            let half_edges = sorted_half_edges(&even);
+            if faces(&half_edges) <= max_faces {
+                let mut smooth = steps(&even, half_edges, levels, None, false, first_fixed, op_id);
+                if check_self_intersections(&smooth, SELF_INTERSECTION_BUDGET) == OverlapCheck::Clear {
+                    smooth.add_certificates(true, false);
+                    return Ok((smooth, true));
+                }
+            }
+        }
+    }
+    let faces = faces(&half_edges);
+    if faces > max_faces {
+        return Err(faces);
+    }
+    let crease_cos = crease_deg.map(|d| d.to_radians().cos());
+    Ok((steps(mesh, half_edges, levels, crease_cos, crease_seams, usize::MAX, op_id), false))
+}
+
+#[inline(never)]
+fn steps(
+    mesh: &PolyMesh,
+    mut half_edges: Vec<HalfEdge>,
+    levels: usize,
     crease_cos: Option<f64>,
     crease_seams: bool,
-    levels: usize,
+    mut first_fixed: usize,
+    op_id: u32,
+) -> PolyMesh {
+    let mut smooth = catmull_clark_step(mesh, &half_edges, crease_cos, crease_seams, &mut first_fixed, op_id);
+    for _ in 1..levels {
+        half_edges = sorted_half_edges(&smooth);
+        smooth = catmull_clark_step(&smooth, &half_edges, crease_cos, crease_seams, &mut first_fixed, op_id);
+    }
+    smooth
 }
 
-impl<'a> Subdivision<'a> {
-    pub fn new(mesh: &'a PolyMesh, levels: usize, crease_deg: Option<f64>, crease_seams: bool) -> Self {
-        let levels = levels.min(4);
-        let half_edges = if levels > 0 { sorted_half_edges(mesh) } else { Vec::new() };
-        let even = if crease_deg.is_none() { even_out(mesh, &half_edges) } else { None };
-        Self { mesh, half_edges, even, crease_cos: crease_deg.map(|d| d.to_radians().cos()), crease_seams, levels }
-    }
-
-    /// The mesh that is subdivided.
-    pub fn mesh(&self) -> &PolyMesh {
-        self.even.as_ref().map_or(self.mesh, |(mesh, _)| mesh)
-    }
-
-    /// The smooth mesh, and whether its flat faces were made again. When that gives a surface that
-    /// crosses itself, the mesh is smoothed as it was.
-    pub fn run(mut self, op_id: u32) -> (PolyMesh, bool) {
-        if let Some((even, first_fixed)) = self.even.take() {
-            let half_edges = sorted_half_edges(&even);
-            let mut smooth = self.steps(&even, half_edges, first_fixed, op_id);
-            if check_self_intersections(&smooth, SELF_INTERSECTION_BUDGET) == OverlapCheck::Clear {
-                smooth.add_certificates(true, false);
-                return (smooth, true);
-            }
-        }
-        let half_edges = std::mem::take(&mut self.half_edges);
-        (self.steps(self.mesh, half_edges, usize::MAX, op_id), false)
-    }
-
-    fn steps(&self, mesh: &PolyMesh, mut half_edges: Vec<HalfEdge>, mut first_fixed: usize, op_id: u32) -> PolyMesh {
-        let mut smooth = None;
-        for level in 0..self.levels {
-            let from = smooth.as_ref().unwrap_or(mesh);
-            if level > 0 {
-                half_edges = sorted_half_edges(from);
-            }
-            let next = catmull_clark_step(from, &half_edges, self.crease_cos, self.crease_seams, first_fixed, op_id);
-            // Each corner becomes a face, in the same order.
-            first_fixed = from.faces.iter().take(first_fixed).map(|f| f.verts.len()).sum();
-            smooth = Some(next);
-        }
-        smooth.unwrap_or_else(|| mesh.clone())
-    }
-}
-
-/// One side of an edge: its two points, the lower one in the high bits, then the face and the corner
-/// where the edge starts, counted over all faces.
+/// One side of an edge: its two points, the lower one in the high bits, then the face, and twice the
+/// corner where the edge starts, counted over all faces, plus one when it goes to the higher point.
 pub(crate) type HalfEdge = (u64, u32, u32);
 
 /// The edges of a mesh from both sides, in the order of their points.
@@ -106,12 +108,12 @@ fn sorted_half_edges(mesh: &PolyMesh) -> Vec<HalfEdge> {
             let vj = f.verts[if i + 1 < f.verts.len() { i + 1 } else { 0 }];
             if vi != vj {
                 let (u, v) = if vi < vj { (vi, vj) } else { (vj, vi) };
-                half_edges.push((((u as u64) << 32) | (v as u64), fi as u32, corner));
+                half_edges.push((((u as u64) << 32) | (v as u64), fi as u32, 2 * corner + u32::from(vi < vj)));
             }
             corner += 1;
         }
     }
-    sort_by_edge(&mut half_edges);
+    half_edges.sort_unstable_by_key(|&(key, _, _)| key);
     half_edges
 }
 
@@ -128,21 +130,8 @@ pub fn count_sharp_dihedral_edges(mesh: &PolyMesh, deg: f64) -> (usize, usize) {
         return (0, 0);
     }
     let cos_thresh = deg.to_radians().cos();
-    let face_normals: Vec<Vec3> = (0..n_faces).map(|fi| mesh.face_normal(fi)).collect();
-    // (key=(lo<<32)|hi, fi, 1 when it goes from lo to hi)
-    let mut half_edges: Vec<(u64, u32, u32)> = Vec::with_capacity(n_faces * 4);
-    for (fi, f) in mesh.faces.iter().enumerate() {
-        let k = f.verts.len();
-        for i in 0..k {
-            let a = f.verts[i];
-            let b = f.verts[(i + 1) % k];
-            if a != b {
-                let (u, v, fwd) = if a < b { (a, b, true) } else { (b, a, false) };
-                half_edges.push((((u as u64) << 32) | (v as u64), fi as u32, u32::from(fwd)));
-            }
-        }
-    }
-    sort_by_edge(&mut half_edges);
+    let face_normals = face_normals(mesh);
+    let half_edges = sorted_half_edges(mesh);
     let mut convex = 0usize;
     let mut concave = 0usize;
     let mut i = 0usize;
@@ -160,7 +149,7 @@ pub fn count_sharp_dihedral_edges(mesh: &PolyMesh, deg: f64) -> (usize, usize) {
             if n0.len_sq() > 1e-18 && n1.len_sq() > 1e-18 && n0.dot(n1) < cos_thresh {
                 let u = (key >> 32) as usize;
                 let v = (key & 0xFFFF_FFFF) as usize;
-                let e = if half_edges[i].2 == 1 {
+                let e = if half_edges[i].2 & 1 == 1 {
                     mesh.verts[v] - mesh.verts[u]
                 } else {
                     mesh.verts[u] - mesh.verts[v]
@@ -177,8 +166,9 @@ pub fn count_sharp_dihedral_edges(mesh: &PolyMesh, deg: f64) -> (usize, usize) {
     (convex, concave)
 }
 
-fn sort_by_edge(half_edges: &mut [(u64, u32, u32)]) {
-    half_edges.sort_unstable_by_key(|&(key, _, _)| key);
+#[inline(never)]
+pub(crate) fn face_normals(mesh: &PolyMesh) -> Vec<Vec3> {
+    (0..mesh.faces.len()).map(|fi| mesh.face_normal(fi)).collect()
 }
 
 /// Zero-HashMap, sort-based Catmull-Clark subdivision step (with optional sharp-crease preservation).
@@ -190,23 +180,16 @@ fn catmull_clark_step(
     half_edges: &[HalfEdge],
     crease_cos: Option<f64>,
     crease_seams: bool,
-    first_fixed: usize,
+    first_fixed: &mut usize,
     op_id: u32,
 ) -> PolyMesh {
     let n_verts = mesh.verts.len();
     let n_faces = mesh.faces.len();
     let seam_cos = 20.0_f64.to_radians().cos();
 
-    let face_normals: Vec<Vec3> = if crease_cos.is_some() || crease_seams {
-        (0..n_faces).map(|fi| mesh.face_normal(fi)).collect()
-    } else {
-        Vec::new()
-    };
+    let face_normals = if crease_cos.is_some() || crease_seams { face_normals(mesh) } else { Vec::new() };
 
     let mut stays = vec![false; n_verts];
-    for &v in mesh.faces.iter().skip(first_fixed).flat_map(|f| &f.verts) {
-        stays[v] = true;
-    }
 
     // 1. Face points & vertex-face accumulation in a single pass
     let mut face_pts: Vec<Vec3> = Vec::with_capacity(n_faces);
@@ -219,8 +202,9 @@ fn catmull_clark_step(
     }
     let total_corners = *corner_offsets.last().unwrap_or(&0);
 
-    for f in &mesh.faces {
+    for (fi, f) in mesh.faces.iter().enumerate() {
         let k = f.verts.len();
+        let is_fixed = fi >= *first_fixed;
         let mut sum = Vec3::ZERO;
         for &vi in &f.verts {
             sum += mesh.verts[vi];
@@ -230,6 +214,7 @@ fn catmull_clark_step(
         for &vi in &f.verts {
             v_face_sum[vi] += fp;
             v_face_cnt[vi] += 1;
+            stays[vi] |= is_fixed;
         }
     }
 
@@ -288,7 +273,7 @@ fn catmull_clark_step(
         let edge_id = edge_pts.len() as u32;
         edge_pts.push(ep);
         for item in &half_edges[i..j] {
-            corner_edge[item.2 as usize] = edge_id;
+            corner_edge[(item.2 / 2) as usize] = edge_id;
         }
 
         v_edge_sum[u] += mid;
@@ -303,6 +288,9 @@ fn catmull_clark_step(
         }
         i = j;
     }
+
+    // Each corner becomes a face, in the same order.
+    *first_fixed = corner_offsets.get(*first_fixed).copied().unwrap_or(usize::MAX);
 
     let n_edges = edge_pts.len();
     let mut out = PolyMesh::new();
