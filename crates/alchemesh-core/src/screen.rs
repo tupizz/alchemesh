@@ -9,7 +9,7 @@
 use crate::export::{pack_glb_primitives, srgb_rgba_to_linear, srgb_to_linear};
 use crate::export_opts::{prepare_part, ExportSettings};
 use crate::instancing::Trs;
-use crate::mesh::{FileBytes, Material, PolyMesh, Texture};
+use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::op_cache::OpKeyBuilder;
 use crate::person::Skin;
 use crate::rig::{Node, Rig};
@@ -89,6 +89,10 @@ pub struct ScreenMaterial {
     pub name: String,
     pub color: [f32; 3],
     pub opacity: f32,
+    /// What is behind it shows, by `opacity` and the alpha of its image and of the vertices
+    pub blends: bool,
+    /// Whole where the same alpha is this or more, and not there below it
+    pub cutoff: Option<f32>,
     pub metallic: f32,
     pub roughness: f32,
     pub emissive: [f32; 3],
@@ -108,6 +112,8 @@ impl ScreenMaterial {
             name: material.name.clone(),
             color: [r, g, b],
             opacity,
+            blends: material.is_alpha_blended(),
+            cutoff: if let Some(AlphaRule::Mask(level)) = material.alpha_rule { Some(level) } else { None },
             metallic: material.metallic.clamp(0.0, 1.0),
             roughness: material.roughness.clamp(0.0, 1.0),
             emissive: [0, 1, 2].map(|channel| srgb_to_linear(material.emissive[channel]) * strength),
@@ -124,6 +130,8 @@ impl ScreenMaterial {
             name: String::new(),
             color: [0.6; 3],
             opacity: 1.0,
+            blends: false,
+            cutoff: None,
             metallic: 0.0,
             roughness: 0.5,
             emissive: [0.0; 3],

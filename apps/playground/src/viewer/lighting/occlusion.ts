@@ -5,7 +5,6 @@
  * (https://arxiv.org/abs/2301.11376).
  */
 import {
-  type BufferGeometry,
   DepthTexture,
   FloatType,
   HalfFloatType,
@@ -28,6 +27,7 @@ import {
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 import { isGlass } from "../glass.ts";
+import { keepHoles, materialOf } from "./holes.ts";
 import { smoothShadow } from "./shadow.ts";
 
 /** As parts of the size of the scene. The two were chosen against Cycles. */
@@ -148,18 +148,22 @@ export class Occlusion {
   #shapes = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthTexture: new DepthTexture(1, 1, FloatType) });
   #grainy = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGFormat, depthBuffer: false });
   #smooth = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGFormat, depthBuffer: false, wrapS: RepeatWrapping, wrapT: RepeatWrapping });
-  #normals = new MeshNormalMaterial({ blending: NoBlending });
+  #normals = Object.assign(new MeshNormalMaterial({ blending: NoBlending }), { map: null });
   #look = pass({ uDepth: null, uNormal: null, uProjection: new Matrix4(), uInverse: new Matrix4(), uSize: new Vector2(), uReach: 0, uThickness: 0, uNear: 0, uIsFlat: false }, LOOK);
   #blur = pass({ uMap: null, uPoint: new Vector2() }, BLUR);
 
   constructor() {
-    // A wall that the camera sees through from behind hides nothing.
-    this.#normals.onBeforeRender = (_renderer, _scene, _camera, _geometry, object, group) => {
-      const { material } = object as Mesh;
-      // The types say that this is another kind of group. A mesh with one material has none.
-      const { side } = Array.isArray(material) ? material[(group as unknown as BufferGeometry["groups"][number]).materialIndex!] : material;
-      if (this.#normals.side === side) return;
-      this.#normals.side = side;
+    this.#normals.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <uv_pars_fragment>", "#include <uv_pars_fragment>\n#include <map_pars_fragment>\n#include <alphatest_pars_fragment>")
+        .replace("#include <normal_fragment_begin>", "#include <map_fragment>\n#include <alphatest_fragment>\n#include <normal_fragment_begin>");
+    };
+    this.#normals.onBeforeRender = (renderer, _scene, _camera, _geometry, object, group) => {
+      const material = materialOf(object, group);
+      keepHoles(this.#normals, renderer, material);
+      // A wall that the camera sees through from behind hides nothing.
+      if (this.#normals.side === material.side) return;
+      this.#normals.side = material.side;
       this.#normals.needsUpdate = true;
     };
   }
