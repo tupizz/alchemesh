@@ -409,13 +409,16 @@ fn a_shape_that_only_a_mask_repeats_stands_in_for_what_it_shows() {
 /// A script that has such a drawing keeps the part that it had before the engine made copies.
 #[test]
 fn copies_that_are_too_much_for_a_part_stay_out_and_the_rest_comes_in() {
-    let more: String = (1..1_800).map(|i| format!(r##"<use href="#c" x="{}" y="{}"/>"##, i % 60, i / 60)).collect();
-    let many = format!(r##"<svg viewBox="0 0 60 30"><circle id="c" cx=".5" cy=".5" r=".4"/>{more}</svg>"##);
+    // 220 shapes of 1,000 sides: too many faces in one color, and too many sides in colors.
+    let round: String = (0..1_000).map(|i| f64::from(i) * std::f64::consts::TAU / 1_000.0).map(|a| format!("{},{} ", 0.5 + 0.4 * a.cos(), 0.5 + 0.4 * a.sin())).collect();
+    let more: String = (1..220).map(|i| format!(r##"<use href="#c" x="{}" y="{}"/>"##, i % 20, i / 20)).collect();
+    let many = format!(r##"<svg viewBox="0 0 20 11"><polygon id="c" points="{round}"/>{more}</svg>"##);
+    let one = 500.0 * 0.4 * 0.4 * (std::f64::consts::TAU / 1_000.0).sin();
     // The copy crosses the shape, and colors=false takes no such drawing.
     let crossing = r##"<svg viewBox="0 0 15 10"><rect id="a" width="10" height="10"/><use href="#a" x="5"/></svg>"##;
     for (drawing, options, area, why) in [
-        (many.as_str(), "", disc(0.4), "200000 is the most"),
-        (&many, ", colors=true", disc(0.4), "200000 is the most"),
+        (many.as_str(), "", one, "faces, and 200000 is the most"),
+        (&many, ", colors=true", one, "sides, and 200000 is the most"),
         (crossing, ", colors=false", 100.0, "cross or touch"),
     ] {
         let seen = load(drawing, options);
