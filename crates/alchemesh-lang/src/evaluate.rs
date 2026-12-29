@@ -35,7 +35,9 @@ pub(crate) struct Evaluator<'a> {
     /// The results of earlier runs, in a live session.
     pub(crate) memory: Option<&'a mut Memory>,
     pub(crate) depth: usize,
-    stmts: usize,
+    pub(crate) stmts: usize,
+    /// How many loops the value of now is in
+    pub(crate) loops: usize,
     pub(crate) budget: WorkBudget,
     pub(crate) join_bytes_left: usize,
     pub(crate) macro_depth: usize,
@@ -149,6 +151,7 @@ impl<'a> Evaluator<'a> {
             macros: HashMap::new(),
             depth: 0,
             stmts: 0,
+            loops: 0,
             budget: WorkBudget::default(),
             join_bytes_left: MAX_JOIN_BYTES,
             macro_depth: 0,
@@ -673,13 +676,15 @@ impl<'a> Evaluator<'a> {
                 }
                 Ok(Val::List(values))
             }
-            ExprKind::Comprehension { item, clauses } => {
+            ExprKind::Comprehension { item, clauses } => this.value_in_time(expr, |this| {
                 let ctx = format!("line {}: list comprehension", expr.line);
                 let mut items = Vec::new();
-                this.comprehension(clauses, item, &ctx, &mut items)?;
-                Ok(Val::List(items))
-            }
-            ExprKind::Call(call) => this.call(call),
+                this.loops += 1;
+                let result = this.comprehension(clauses, item, &ctx, &mut items);
+                this.loops -= 1;
+                result.map(|()| Val::List(items))
+            }),
+            ExprKind::Call(call) => this.value_in_time(expr, |this| this.call(call)),
             ExprKind::Element { value, steps } => {
                 let (value, done) = match value.as_name() {
                     Some(name) => this.named_element(value.line, name, steps)?,
