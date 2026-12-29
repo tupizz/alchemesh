@@ -14,6 +14,7 @@ use std::fmt::Write;
 use std::hash::Hasher;
 use std::mem::size_of;
 use std::path::Path;
+use std::sync::Arc;
 
 /// Writes everything that a script leaves: the meshes with their operation ids and certificates, the
 /// measures, the warnings, the settings and the exported file.
@@ -23,6 +24,10 @@ fn describe(scene: &Scene, out: &mut impl Write) -> std::fmt::Result {
     }
     for node in scene.placed_nodes() {
         writeln!(out, "node {} {:?} {:?}", node.name, node.trs, node.group)?;
+        // Copies share a shape, so the first one of each set says it.
+        if node.name.ends_with("_0") {
+            writeln!(out, "{:?}", node.mesh)?;
+        }
     }
     writeln!(out, "{:?} {:?} {:?} {:?}", scene.unit, scene.export_settings, scene.chord_tol(), scene.scalars())?;
     writeln!(out, "{:?} {:?} {:?}", scene.cameras(), scene.lights(), scene.consumed_helper_names())?;
@@ -387,6 +392,182 @@ const STALE: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "copies that stay while something else in the scene changes",
+        &[
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], rot=[(0, 0, 9), (0, 0, 5)], name="peg") | move(0, 1, 0)
+a = box(1, 1, 1, at=(0, 5, 0))"#,
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], rot=[(0, 0, 9), (0, 0, 5)], name="peg") | move(0, 1, 0)
+a = box(1, 2, 1, at=(0, 5, 0))"#,
+            r#"_p = box(1, 1, 1)
+a = box(1, 2, 1, at=(0, 5, 0))
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], rot=[(0, 0, 9), (0, 0, 5)], name="peg") | move(0, 1, 0)"#,
+            r#"_p = box(1, 1, 1)
+a = box(1, 2, 1, at=(0, 5, 0))"#,
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], rot=[(0, 0, 9), (0, 0, 5)], name="peg") | move(0, 1, 0)
+camera(eye=(5, 5, 5))"#,
+        ],
+    ),
+    (
+        "operations above the shape of the copies, which give it other operation ids",
+        &[
+            r#"_p = box(1, 1, 1) | cut(cyl(0.2, 3))
+pegs = inst(_p, at=[(0, 0, 0), (2, 0, 0)])"#,
+            r#"a = box(4, 4, 1, at=(9, 0, 0)) | cut(cyl(0.2, 3, at=(9, 0, 0)))
+_p = box(1, 1, 1) | cut(cyl(0.2, 3))
+pegs = inst(_p, at=[(0, 0, 0), (2, 0, 0)])"#,
+            r#"_p = box(1, 1, 1) | cut(cyl(0.2, 3))
+pegs = inst(_p, at=[(0, 0, 0), (2, 0, 0)])
+b = _p | move(0, 9, 0)"#,
+        ],
+    ),
+    (
+        "names that a set of copies reads: its shape, its places, their number and a word",
+        &[
+            r#"n = 3
+w = "peg"
+ps = [(2*i, 0, 0) for i in range(n)]
+_p = box(1, 1, 1)
+inst(_p, at=ps, name=w, group="g")"#,
+            r#"n = 4
+w = "peg"
+ps = [(2*i, 0, 0) for i in range(n)]
+_p = box(1, 1, 1)
+inst(_p, at=ps, name=w, group="g")"#,
+            r#"n = 4
+w = "pin"
+ps = [(2*i, 0, 0) for i in range(n)]
+_p = box(1, 1, 1)
+inst(_p, at=ps, name=w, group="g")"#,
+            r#"n = 4
+w = "pin"
+ps = [(2*i, 0, 0) for i in range(n)]
+_p = box(1, 1, 1) | color(0.9, 0, 0)
+inst(_p, at=ps, name=w, group="g")"#,
+            r#"n = 4
+w = "pin"
+ps = [(3*i, 0, 0) for i in range(n)]
+_p = box(1, 1, 1) | color(0.9, 0, 0)
+inst(_p, at=ps, name=w, group="g")"#,
+            r#"n = 4
+w = "pin"
+_p = box(1, 1, 1) | color(0.9, 0, 0)
+inst(_p, at=ps, name=w, group="g")"#,
+        ],
+    ),
+    (
+        "a name that a set of copies reads and that gets another value below it",
+        &[
+            r#"d = 2
+_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 0), (d, 0, 0)], name="peg")
+d = 5
+_p = box(2, 2, 2)
+inst(_p, at=[(0, 9, 0), (d, 9, 0)], name="pin")"#,
+            r#"d = 2
+_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 0), (d, 0, 0)], name="peg")
+d = 6
+_p = box(2, 3, 2)
+inst(_p, at=[(0, 9, 0), (d, 9, 0)], name="pin")"#,
+            r#"d = 2
+_p = box(1, 1, 1)
+d = 6
+_p = box(2, 3, 2)
+inst(_p, at=[(0, 0, 0), (d, 0, 0)], name="peg")
+inst(_p, at=[(0, 9, 0), (d, 9, 0)], name="pin")"#,
+        ],
+    ),
+    (
+        "copies that a macro places, called twice, with a name of the caller in it",
+        &[
+            r#"h = 1
+_p = box(1, 1, 1)
+def row(y, n) = inst(_p, at=[(2*i, y, h) for i in range(3)], name=n)
+row(0, "a")
+row(5, "b")"#,
+            r#"h = 2
+_p = box(1, 1, 1)
+def row(y, n) = inst(_p, at=[(2*i, y, h) for i in range(3)], name=n)
+row(0, "a")
+row(5, "b")"#,
+            r#"h = 2
+_p = box(1, 1, 1)
+def row(y, n) = inst(_p, at=[(3*i, y, h) for i in range(3)], name=n)
+row(0, "a")
+row(5, "b")"#,
+            r#"h = 2
+_p = box(1, 1, 1)
+def row(y, n) = inst(_p, at=[(3*i, y, h) for i in range(3)], name=n)
+row(0, "a")
+row(5, "a")"#,
+            r#"h = 2
+_p = box(1, 1, 1)
+def row(y, n) = inst(_p, at=[(3*i, y, h) for i in range(3)], name=n)
+row(0, "a")
+row(0, "a")"#,
+        ],
+    ),
+    (
+        "joints that turn copies and aim at a point, over a set that stays",
+        &[
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 2), (0, 0, 4)], name="peg")
+joint("neck", ["peg"], at=(0, 0, 1))
+aim("neck", (5, 0, 5), along=(0, 0, 1))"#,
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 2), (0, 0, 4)], name="peg")
+joint("neck", ["peg"], at=(0, 0, 1))
+aim("neck", (0, 5, 5), along=(0, 0, 1))"#,
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 2), (0, 0, 4)], name="peg")
+joint("neck", ["peg"], at=(0, 0, 0))
+aim("neck", (0, 5, 5), along=(0, 0, 1))"#,
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 2), (0, 0, 4)], name="peg")"#,
+        ],
+    ),
+    (
+        "a part, or another set, that takes the name of a copy above it",
+        &[
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], name="peg")
+b = box(1, 1, 1, at=(0, 5, 0))"#,
+            r#"_p = box(1, 1, 1)
+peg_1 = box(1, 1, 1, at=(0, 5, 0))
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], name="peg")"#,
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 7, 0)], name="peg_1")
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], name="peg")"#,
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], name="peg")"#,
+        ],
+    ),
+    (
+        "copies of a shape that is open or inside out, which a strict scene refuses",
+        &[
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], name="peg")"#,
+            r#"_p = sheet([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)])
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], name="peg")"#,
+            r#"_p = box(1, 1, 1)
+inst(_p, at=[(0, 0, 0), (2, 0, 0)], name="peg")
+a = box(1, 1, 1, at=(0, 9, 0))"#,
+        ],
+    ),
+    (
+        "copies with a warning, one line lower",
+        &[
+            r#"_p = box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0)))
+inst(box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0))), at=[(0, 0, 0), (5, 0, 0)], name="peg")"#,
+            r#"
+_p = box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0)))
+inst(box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0))), at=[(0, 0, 0), (5, 0, 0)], name="peg")"#,
+        ],
+    ),
+    (
         "the warning of an operation that does nothing, or not what it says",
         &[
             "a = box(2, 2, 2) | cut(cyl(0.3, 3, at=(9, 0, 0)))\nb = box(2, 2, 2) | deform(\"noise\", amount=0.1, scale=2)\nc = box(1, 1, 1) | subsurf(1, crease=0.5)",
@@ -453,6 +634,62 @@ fn a_file_that_changes_is_read_again() {
         ],
     );
     assert_eq!(session.work().calculated, 1, "only include() itself runs again");
+}
+
+#[test]
+fn copies_of_a_file_that_changes_are_placed_again() {
+    let shape = "_p = load(\"tile.obj\")\ninst(_p, at=[(0, 0, 0), (5, 0, 0)], name=\"tile\")\na = box(1, 1, 1, at=(0, 9, 0))";
+    let inside = "inst(load(\"tile.obj\"), at=[(0, 0, 0), (5, 0, 0)], name=\"tile\")";
+    let tile = |x: u32| format!("v 0 0 0\nv {x} 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n");
+    let places = "inst(box(1, 1, 1), at=[(x, y, 0) for x, y in load_csv(\"places.csv\")], name=\"peg\")";
+    let (small, large) = (tile(1), tile(2));
+    follow(
+        scene(false),
+        "copies of an attached file",
+        &[
+            Attach("tile.obj", &small),
+            Run(shape),
+            Run(inside),
+            Attach("tile.obj", &large),
+            Run(shape),
+            Run(inside),
+            Attach("places.csv", "0,0\n2,0"),
+            Run(places),
+            Attach("places.csv", "0,0\n3,0"),
+            Run(places),
+        ],
+    );
+}
+
+/// The page asks for one second at each step of a hand, and it compares only the sets that are not the same one.
+#[test]
+fn copies_that_nothing_changed_are_the_same_ones() {
+    let script = |eye: f64| format!(
+        "_p = box(1, 1, 1)\ndef bed(k) = [(2*i, k, 0) for i in range(50)]\nred = inst(_p, at=bed(0), name=\"red\")\ninst(_p, at=bed(5)) | move(0, 0, 1)\ncamera(eye=({eye}, 5, 5))"
+    );
+    let mut session = Session::new(scene(false), DEFAULT_MEMORY);
+    session.run(&script(4.0)).expect("a good script");
+    let before = ["red", "p"].map(|set| session.scene().shared_copies(set).expect("a set"));
+
+    session.run(&script(4.1)).expect("a good script");
+
+    for (set, before) in ["red", "p"].iter().zip(&before) {
+        assert!(Arc::ptr_eq(before, &session.scene().shared_copies(set).expect("a set")), "{set}");
+    }
+    assert_eq!(session.work().calculated, 1, "only the camera");
+}
+
+/// Sets that no scene has any more count, and the oldest ones go.
+#[test]
+fn old_sets_of_copies_stay_inside_the_memory_of_the_session() {
+    let budget = 2_000_000;
+    let mut session = Session::new(scene(false), budget);
+    let mut most = 0;
+    for step in 0..40 {
+        session.run(&format!("_p = box(1, 1, 1)\ninst(_p, at=[(2*i, {step}, 0) for i in range(500)], name=\"peg\")")).expect("a good script");
+        most = most.max(session.bytes());
+    }
+    assert!(most > budget / 4 && most <= budget / 2, "{most} bytes");
 }
 
 #[test]

@@ -101,6 +101,21 @@ reach("elbow", (23 + t / 4, 0, 6 + t / 3), from="shoulder", tip=(20, 0, 3), bend
 }
 
 #[test]
+fn copies_that_stand_still_and_the_ones_that_a_joint_takes_along_stay_right() {
+    let script = r#"
+t = TIME
+_p = box(0.2, 0.2, 1)
+still = inst(_p, at=[(i, 9, 0) for i in range(5)])
+inst(_p, at=[(i, 3 + t, 0) for i in range(5)], name="grass")
+inst(_p, at=[(20, 0, 2), (20, 0, 4)], name="peg")
+joint("neck", ["peg"], at=(20, 0, 1))
+aim("neck", (25, t, 5), along=(0, 0, 1))
+"#;
+    assert_same(script, "animate(keys=[(0, 0), (4, 4)])", "animate(keys=[(0, 0), (1, 3), (4, 4)])", &SECONDS);
+    assert_same(script, "2", "animate(keys=[(0, 1), (4, 3)])", &SECONDS);
+}
+
+#[test]
 fn what_stood_still_starts_to_move_and_what_moved_stands_still() {
     let script = "a = box(1, 2, 3) | move(TIME, 0, 0)\nb = box(1, 1, 1) | move(0, animate(0, 4, seconds=4), 9)";
     assert_same(script, "5", "animate(keys=[(0, 5), (4, 9)])", &SECONDS);

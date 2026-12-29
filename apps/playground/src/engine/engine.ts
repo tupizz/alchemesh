@@ -2,7 +2,7 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
-import type { Aimed, Bent, Coated, EdgePlace, Extent, Format, Instant, Limb, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Coated, EdgePlace, Extent, Format, Instant, Limb, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -254,8 +254,8 @@ export class Engine {
   }
 
   /** The script where this side of the part is that long. `null` as for `pull`. */
-  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number, isPassing: boolean): Promise<string | null> {
-    return this.#askInHand({ kind: "resize", script, part, fields, side, length }, isPassing);
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number, isOnWay: boolean, isPassing: boolean): Promise<Sized | null> {
+    return this.#askInHand({ kind: "resize", script, part, fields, side, length, isOnWay }, isPassing);
   }
 
   /** Whether the step can give an edge this width. The scene stays as it is. */

@@ -83,12 +83,15 @@ export interface CoatState {
   isOwn: boolean;
 }
 
-/** A width that an edge cannot have. */
+/** What the panel calls the sides of a part, and the words of a refusal too. */
+export const SIDES = ["Width", "Depth", "Height"] as const;
+
+/** A number that the shape cannot have. */
 export interface Refusal {
   /** The field that the person changed. */
   label: string;
   words: string;
-  /** Gives the edge a width that the engine takes. `null` when it takes none of those near it. */
+  /** Gives it a number that the engine takes. `null` when it takes none of those near it. */
   instead: { width: number; take: () => void } | null;
 }
 
@@ -153,8 +156,8 @@ export interface State {
   gesture: string | null;
   /** The point that the hand gives to a part of a person, as the script gets it. */
   reached: string | null;
-  /** Why the hand cannot move what it drags. It goes away by itself. */
-  stuck: string | null;
+  /** Why the hand cannot move what it drags. It goes away by itself. `who` has it, or nobody. */
+  stuck: { who?: { name: string; color: string }; why: string } | null;
   canUndo: boolean;
   canRedo: boolean;
   log: Entry[];

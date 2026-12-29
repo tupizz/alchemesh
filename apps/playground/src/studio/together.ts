@@ -1,5 +1,6 @@
 /** Joins a room with the script and the 3D view of this page. It loads when someone opens or makes a room. */
 import type { ChangeSet } from "@codemirror/state";
+import type { Difference } from "../language/replace.ts";
 import { Binding } from "../room/client/binding.ts";
 import { RoomConnection } from "../room/client/connection.ts";
 import { type Key, toHash, toView } from "../room/key.ts";
@@ -80,7 +81,7 @@ export class Together {
     this.#room = { canEdit: key.access === "edit", isLive: false, me: toSomebody(me), people: [], following: null, links };
     this.#connection = new RoomConnection(
       key,
-      { ...me, selected: null, cursor: null, pointer: null, pose: null, builds: false },
+      { ...me, selected: null, cursor: null, pointer: null, pose: null, builds: false, holds: null },
       {
         joined: () => {
           this.#binding = new Binding(this.#connection.doc, host.document, host.received, isMaker);
@@ -114,6 +115,25 @@ export class Together {
 
   wrote(changes: ChangeSet): void {
     this.#binding?.send(changes);
+  }
+
+  /** The person took something in the hand, or let go. */
+  hold(isHeld: boolean): void {
+    if (this.#binding) this.#connection.hold(isHeld ? this.#binding.next : null);
+  }
+
+  /** Whether anybody else has something in the hand. */
+  get isHeld(): boolean {
+    return this.#room.isLive && this.#connection.people.some(({ holds }) => holds !== null);
+  }
+
+  /** Who has something in the hand that this would change. Without a connection nobody holds anything here. */
+  holder(places: () => Difference[]): Somebody | null {
+    if (!this.isHeld) return null;
+    const { people } = this.#connection;
+    const id = this.#binding?.holder(places(), people);
+    const person = people.find((one) => one.id === id);
+    return person ? { id: person.id, ...toSomebody(person) } : null;
   }
 
   focused(range: { anchor: number; head: number } | null): void {

@@ -57,6 +57,8 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) placed_sets: HashSet<String>,
     /// The sets that the current statement placed.
     pub(crate) new_sets: Vec<String>,
+    /// How many times this script changed the scene by placing copies.
+    pub(crate) placings: u64,
     /// The joints that this script made, and the ones that follow a target of it.
     pub(crate) new_joints: HashSet<String>,
     pub(crate) new_aims: HashSet<String>,
@@ -162,6 +164,7 @@ impl<'a> Evaluator<'a> {
             name_only_mats: HashMap::new(),
             placed_sets: HashSet::new(),
             new_sets: Vec::new(),
+            placings: 0,
             new_joints: HashSet::new(),
             new_aims: HashSet::new(),
             copies: None,
@@ -513,6 +516,7 @@ impl<'a> Evaluator<'a> {
             "scale" => format!(", or change the part that it copies: inst(part | scale(...), at=..., name=\"{set}\")"),
             _ => String::new(),
         };
+        self.placings += 1;
         self.scene.place_copies(set, |copy| {
             placement.of_copy(&copy.trs).map_err(|why| format!("{ctx}: '{}' {why}{instead}", copy.name))
         })

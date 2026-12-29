@@ -7,7 +7,6 @@
 use crate::boolean::{close_faces_cross, connected_face_groups, OVERLAP_WORLD_BUDGET, SELF_INTERSECTION_BUDGET};
 use crate::bvh4::Bvh4;
 use crate::math::{Aabb, Vec3};
-use crate::fasthash::FastMap;
 use crate::mesh::{GeomHasher, PolyMesh};
 use smallvec::SmallVec;
 
@@ -75,7 +74,8 @@ impl CloseFaces {
                 a + b + c
             },
         );
-        let (mut close, mut looked) = (std::collections::BTreeSet::new(), 0u64);
+        // Each one is a pair of faces, the lower one in the high half. A pair can come once for each pair of triangles.
+        let (mut close, mut looked) = (Vec::<u64>::new(), 0u64);
         tree.for_each_self_overlap_leaf_pair(ROOM, |some, others, is_same_leaf| {
             for (at, &one) in some.iter().enumerate() {
                 for &other in &others[if is_same_leaf { at + 1 } else { 0 }..] {
@@ -83,13 +83,20 @@ impl CloseFaces {
                     let (one, other) = (one as usize, other as usize);
                     let meet = triangles[one].iter().any(|corner| triangles[other].contains(corner));
                     if !meet && !are_apart(&points(one), &points(other)) {
-                        let (one, other) = (face_of[one], face_of[other]);
-                        close.insert([one.min(other), one.max(other)]);
+                        let (one, other) = (u64::from(face_of[one]), u64::from(face_of[other]));
+                        close.push(one.min(other) << 32 | one.max(other));
                     }
                 }
             }
-            looked <= SELF_INTERSECTION_BUDGET && close.len() <= MOST_CLOSE
+            if close.len() > 4 * MOST_CLOSE {
+                keep_each_once(&mut close);
+                if close.len() > MOST_CLOSE {
+                    return false;
+                }
+            }
+            looked <= SELF_INTERSECTION_BUDGET
         });
+        keep_each_once(&mut close);
         if looked > SELF_INTERSECTION_BUDGET || close.len() > MOST_CLOSE {
             return None;
         }
@@ -99,8 +106,11 @@ impl CloseFaces {
                 faces.iter().for_each(|&face| shell_of[face] = shell as u32);
             }
         }
-        let is_one_shell = |[one, other]: [u32; 2]| shell_of[one as usize] == shell_of[other as usize];
-        let pairs = close.into_iter().map(|faces| ClosePair { faces, is_one_shell: is_one_shell(faces) }).collect();
+        let pair = |faces: u64| {
+            let faces = [(faces >> 32) as u32, faces as u32];
+            ClosePair { faces, is_one_shell: shell_of[faces[0] as usize] == shell_of[faces[1] as usize] }
+        };
+        let pairs = close.into_iter().map(pair).collect();
         // The rest of the checks look at each pair of neighbours from both sides.
         Some(Self { pairs, is_crowded: looked > OVERLAP_WORLD_BUDGET / 4, cut: cut.finish() })
     }
@@ -111,25 +121,27 @@ impl CloseFaces {
 
     /// Whether two of them cross, for `mesh`, which is the shape at another place. It says yes in doubt.
     pub fn cross(&self, mesh: &PolyMesh) -> bool {
-        let mut cuts = Cuts::default();
         let mut cut = GeomHasher::new();
         for face in (0..mesh.faces.len()).filter(|&face| mesh.faces[face].verts.len() > 4) {
-            let triangles = mesh.triangulate_face(face);
-            count_in(&mut cut, &triangles);
-            cuts.insert(face as u32, triangles);
+            count_in(&mut cut, &mesh.triangulate_face(face));
         }
         if cut.finish() != self.cut {
             return true;
         }
-        for face in self.pairs.iter().flat_map(|pair| pair.faces) {
-            cuts.entry(face).or_insert_with(|| mesh.triangulate_face(face as usize));
-        }
+        let mut faces: Vec<u64> = self.pairs.iter().flat_map(|pair| pair.faces).map(u64::from).collect();
+        keep_each_once(&mut faces);
+        let cuts: Cuts = faces.into_iter().map(|face| (face as u32, mesh.triangulate_face(face as usize))).collect();
         !self.pairs.is_empty() && close_faces_cross(mesh, &self.pairs, &cuts, self.is_crowded)
     }
 }
 
-/// The triangles of the faces that [`CloseFaces::cross`] looks at, each face cut once.
-pub(crate) type Cuts = FastMap<u32, SmallVec<[[usize; 3]; 2]>>;
+/// The triangles of the faces that [`CloseFaces::cross`] looks at, each face cut once, in the order of the faces.
+pub(crate) type Cuts = Vec<(u32, SmallVec<[[usize; 3]; 2]>)>;
+
+fn keep_each_once(numbers: &mut Vec<u64>) {
+    numbers.sort_unstable();
+    numbers.dedup();
+}
 
 /// Counts in a face with more than four corners. Rounding can cut it in another way at another place.
 fn count_in(cut: &mut GeomHasher, triangles: &[[usize; 3]]) {
@@ -148,21 +160,24 @@ fn add_every_cut(mesh: &PolyMesh, corners: &[Vec3], face: usize, triangles: &mut
                 let across = (corners[b] - corners[a]).cross(corners[c] - corners[a]);
                 across.dot(normal) / longest_side_sq([a, b, c].map(|corner| corners[corner])).max(f64::MIN_POSITIVE)
             };
-            let (one, other) = ([[a, b, c], [a, c, d]], [[b, c, d], [b, d, a]]);
-            let is_sure = |cut: [[usize; 3]; 2]| cut.iter().all(|&triangle| turns(triangle) > THINNEST);
-            let is_wrong = |cut: [[usize; 3]; 2]| cut.iter().any(|&triangle| turns(triangle) < -THINNEST);
+            let both = [[a, b, c], [a, c, d], [b, c, d], [b, d, a]];
+            let turns = both.map(turns);
+            let is_sure = |cut: usize| turns[cut].min(turns[cut + 1]) > THINNEST;
+            let is_wrong = |cut: usize| turns[cut].min(turns[cut + 1]) < -THINNEST;
+            let (one, other) = (0, 2);
             let (long, short) = ((corners[a] - corners[c]).len_sq(), (corners[b] - corners[d]).len_sq());
             let are_different = (long - short).abs() > SAME_LENGTH * long.max(short);
-            if is_sure(one) && (is_wrong(other) || is_sure(other) && are_different && long < short) {
-                triangles.extend(one);
-            } else if is_sure(other) && (is_wrong(one) || is_sure(one) && are_different && short < long) {
-                triangles.extend(other);
-            } else {
-                triangles.extend(one);
-                triangles.extend(other);
-            }
+            triangles.extend_from_slice(
+                if is_sure(one) && (is_wrong(other) || is_sure(other) && are_different && long < short) {
+                    &both[..2]
+                } else if is_sure(other) && (is_wrong(one) || is_sure(one) && are_different && short < long) {
+                    &both[2..]
+                } else {
+                    &both
+                },
+            );
         }
-        _ => triangles.extend(mesh.triangulate_face(face)),
+        _ => triangles.extend_from_slice(&mesh.triangulate_face(face)),
     }
     triangles.len() > first
         && triangles[first..].iter().all(|triangle| {
@@ -190,8 +205,16 @@ fn are_apart(one: &[Vec3; 3], other: &[Vec3; 3]) -> bool {
     let sides = |[a, b, c]: &[Vec3; 3]| [*b - *a, *c - *b, *a - *c];
     let (one_sides, other_sides) = (sides(one), sides(other));
     let normals = [one_sides[0].cross(one_sides[1]), other_sides[0].cross(other_sides[1])];
-    [Vec3::X, Vec3::Y, Vec3::Z].into_iter().chain(normals).any(shows_room)
-        || one_sides.iter().any(|&side| shows_room(normals[0].cross(side)))
-        || other_sides.iter().any(|&side| shows_room(normals[1].cross(side)))
-        || one_sides.iter().any(|&one| other_sides.iter().any(|&other| shows_room(one.cross(other))))
+    // The cheap directions first: most triangles are apart along an axis.
+    (0..20).any(|at| {
+        shows_room(match at {
+            0 => Vec3::X,
+            1 => Vec3::Y,
+            2 => Vec3::Z,
+            3 | 4 => normals[at - 3],
+            5..=7 => normals[0].cross(one_sides[at - 5]),
+            8..=10 => normals[1].cross(other_sides[at - 8]),
+            _ => one_sides[(at - 11) / 3].cross(other_sides[(at - 11) % 3]),
+        })
+    })
 }

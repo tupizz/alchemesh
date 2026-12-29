@@ -104,6 +104,8 @@ pub struct SceneTraces {
     pub ops: u32,
     /// Whether it read an attached file.
     pub reads_attached: bool,
+    /// How many times it changed the scene, besides the sets of copies that it leaves.
+    pub revisions: u64,
     approximate: bool,
     chord_cap_exceeded: bool,
     notes: Vec<String>,
@@ -157,15 +159,16 @@ impl Scene {
     }
 
     /// What happened since `mark`. `None` when it is more than [`Scene::leave_traces`] can repeat:
-    /// a part, a setting, a camera or a checkpoint that changed, or a file read from the disk.
-    pub fn traces_since(&self, mark: &SceneMark) -> Option<SceneTraces> {
+    /// a part, a setting, a camera or a checkpoint that changed, or a file read from the disk. `placed` is how
+    /// many of the changes only placed copies, which the caller can repeat.
+    pub fn traces_since(&self, mark: &SceneMark, placed: u64) -> Option<SceneTraces> {
         let now = self.mark();
         let (before, after) = (mark.settings, now.settings);
         let settled = SceneSettings { approximate: true, chord_cap_exceeded: true, ..before };
         let same = settled == SceneSettings { approximate: true, chord_cap_exceeded: true, ..after }
             && (after.approximate || !before.approximate)
             && (after.chord_cap_exceeded || !before.chord_cap_exceeded)
-            && now.revision == mark.revision
+            && now.revision == mark.revision + placed
             && now.nodes == mark.nodes
             && now.checkpoint == mark.checkpoint
             && now.disk == mark.disk;
@@ -173,6 +176,7 @@ impl Scene {
         Some(SceneTraces {
             ops: now.op_counter.checked_sub(mark.op_counter)?,
             reads_attached: now.attached != mark.attached,
+            revisions: placed,
             approximate: after.approximate,
             chord_cap_exceeded: after.chord_cap_exceeded,
             notes: self.query_notes.get(mark.notes..)?.to_vec(),
@@ -185,6 +189,7 @@ impl Scene {
     /// Leave the same traces again.
     pub fn leave_traces(&mut self, traces: &SceneTraces) {
         self.op_counter += traces.ops;
+        self.revision += traces.revisions;
         self.boolean_approximate |= traces.approximate;
         self.meta.chord_cap_exceeded |= traces.chord_cap_exceeded;
         self.query_notes.extend_from_slice(&traces.notes);

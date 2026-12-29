@@ -15,7 +15,7 @@ use crate::{eval_script_core, evaluate_script, Dialect, LangError};
 use crate::syntax::tree::Statement;
 use alchemesh_core::boolean::{report_tool_nudges, with_tool_nudge_report, ToolNudge};
 use alchemesh_core::instancing::Trs;
-use alchemesh_core::scene::SceneCamera;
+use alchemesh_core::scene::{Copies, SceneCamera, SceneInstance};
 use alchemesh_core::sorting::SharedSort as _;
 use alchemesh_core::{Observation, Pivot, PlacedPart, PolyMesh, Scene, SceneSettings, SceneTraces};
 use std::collections::{HashMap, HashSet};
@@ -291,6 +291,8 @@ struct Kept {
     materials: HashMap<String, NameOnlyMaterial>,
     counts: Counts,
     operands: Operands,
+    /// The sets of copies that it placed. The scene of the next run gets the same ones.
+    sets: Vec<(String, Copies)>,
     /// The operation ids that can be in the value, from the results that it read and from itself, in
     /// the order of the script.
     sources: Sources,
@@ -442,7 +444,7 @@ impl Memory {
 
     fn keep(&mut self, text: &str, mut kept: Kept) {
         kept.last_run = self.run;
-        kept.bytes = text.len() + size_of::<Kept>() + kept.outcome.as_ref().map_or(0, Outcome::bytes);
+        kept.bytes = text.len() + size_of::<Kept>() + kept.outcome.as_ref().map_or(0, Outcome::bytes) + kept.sets.iter().map(|(_, copies)| bytes_of(copies)).sum::<usize>();
         let results = self.kept.entry(text.into()).or_default();
         results.push(kept);
         let oldest = results.iter().enumerate().filter(|(_, kept)| !kept.in_scene).min_by_key(|(_, kept)| kept.last_run);
@@ -471,6 +473,13 @@ impl Memory {
         let renamed = Arc::new(renamed);
         self.renamed.insert(Arc::as_ptr(mesh), (Arc::clone(mesh), Arc::clone(&renamed)));
         Some(renamed)
+    }
+
+    /// Copies share one mesh.
+    fn rename_copies(&mut self, copies: &mut Copies, before: &[Source], now: &[Source]) -> Option<()> {
+        let mesh = self.rename(&copies.first()?.mesh, before, now)?;
+        Arc::make_mut(copies).iter_mut().for_each(|copy| copy.mesh = Arc::clone(&mesh));
+        Some(())
     }
 
     fn rename_value(&mut self, value: &mut Val, before: &[Source], now: &[Source]) -> Option<()> {
@@ -505,6 +514,11 @@ impl Outcome {
         }
         of(&self.value)
     }
+}
+
+fn bytes_of(copies: &Copies) -> usize {
+    let own: usize = copies.iter().map(|copy| size_of::<SceneInstance>() + copy.name.capacity()).sum();
+    own + copies.first().map_or(0, |copy| copy.mesh.heap_bytes())
 }
 
 /// The lines of the functions in a value.
@@ -621,7 +635,7 @@ impl Evaluator<'_> {
         let mut id = None;
         if let Some(kept) = self.recall(statement, &place) {
             if let Some(outcome) = kept.outcome.clone() {
-                self.leave(&kept);
+                self.leave(&kept, statement.span.start);
                 for read in &kept.reads {
                     self.depends_on(&read.name);
                 }
@@ -643,7 +657,9 @@ impl Evaluator<'_> {
                 && kept.place == *place
                 && (!kept.traces.reads_attached || kept.files == memory.files)
                 && (!kept.names_lines() || kept.line == statement.line)
-                && self.counts_fit(&kept.counts);
+                && self.counts_fit(&kept.counts)
+                // Where a name is there twice, the call says which one.
+                && kept.sets.iter().all(|(set, _)| !self.placed_sets.contains(set) && self.scene.has_room_for_copies(set));
             let is_same = is_free
                 && kept.reads.iter().all(|read| {
                     self.seen(read.kind, &read.name).is_some_and(|now| now.is(&read.seen, kept.names_lines()))
@@ -659,6 +675,9 @@ impl Evaluator<'_> {
                 if let (Some(part), Val::Mesh(mesh)) = (&mut outcome.part, &outcome.value) {
                     *part = part.with_ids_of(Arc::clone(mesh));
                 }
+            }
+            for (_, copies) in &mut kept.sets {
+                memory.rename_copies(copies, &before, &kept.sources)?;
             }
         }
         memory.work.reused += 1;
@@ -691,8 +710,16 @@ impl Evaluator<'_> {
     }
 
     /// Does what the statement did besides giving a value.
-    fn leave(&mut self, kept: &Kept) {
+    fn leave(&mut self, kept: &Kept, start: usize) {
         self.scene.leave_traces(&kept.traces);
+        for (set, copies) in &kept.sets {
+            self.scene.put_copies(set, Arc::clone(copies));
+            self.placed_sets.insert(set.clone());
+            self.new_sets.push(set.clone());
+        }
+        if let Some(memory) = self.memory.as_deref_mut().filter(|memory| memory.reading.is_none()) {
+            memory.makers.sets.extend(kept.sets.iter().map(|(set, _)| (set.clone(), start)));
+        }
         report_tool_nudges(&kept.nudges);
         for (name, material) in &kept.materials {
             self.name_only_mats.entry(name.clone()).or_insert_with(|| material.clone());
@@ -722,6 +749,7 @@ impl Evaluator<'_> {
         let mark = self.scene.mark();
         let materials = std::mem::take(&mut self.name_only_mats);
         let before = (self.budget.spent(), self.join_bytes_left);
+        let placings = self.placings;
 
         let (outcome, nudges) = with_tool_nudge_report(|| calculate(self))?;
 
@@ -730,9 +758,14 @@ impl Evaluator<'_> {
         for (name, material) in &materials {
             self.name_only_mats.entry(name.clone()).or_insert_with(|| material.clone());
         }
-        let traces = self.scene.traces_since(&mark);
+        let mut traces = self.scene.traces_since(&mark, self.placings - placings);
+        let kept_sets: Vec<_> = self.new_sets.iter().filter_map(|set| Some((set.clone(), self.scene.shared_copies(set)?))).collect();
+        if let Some(traces) = &mut traces {
+            // Each set that comes back is one change.
+            traces.revisions -= kept_sets.len() as u64;
+        }
         let Some(memory) = self.memory.as_deref_mut() else { return Ok((outcome, None)) };
-        let sets = self.new_sets.drain(..).map(|set| (set, statement.span.start));
+        let sets = self.new_sets.iter().map(|set| (set.clone(), statement.span.start));
         // A set of an included script comes from no statement of this one.
         memory.makers.sets.extend(sets.filter(|_| outer.is_none()));
         let Some(reading) = std::mem::replace(&mut memory.reading, outer) else { return Ok((outcome, None)) };
@@ -766,6 +799,7 @@ impl Evaluator<'_> {
                 refined: self.refined_reads.clone(),
                 group: self.pending_group.clone(),
             },
+            sets: kept_sets,
             sources: sources.into(),
             files,
             bytes: 0,

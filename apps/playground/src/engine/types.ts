@@ -253,7 +253,7 @@ export type Request =
   | { kind: "extent"; script: string; part: string; fields: readonly Field[] }
   | { kind: "canPull"; script: string; part: string; fields: readonly Field[]; spot: Spot }
   | { kind: "pull"; script: string; part: string; fields: readonly Field[]; spot: Spot; by: number; isOnWay: boolean }
-  | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number }
+  | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number; isOnWay: boolean }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
@@ -296,6 +296,12 @@ export interface Pulled {
   by: number;
 }
 
+/** The script where one side of a part has another length, and that length. */
+export interface Sized {
+  script: string;
+  length: number;
+}
+
 /** The script with another target. */
 export interface Aimed {
   script: string;
@@ -331,7 +337,7 @@ export interface Replies {
   /** "later" is the same here. */
   canPull: boolean | "later";
   pull: Pulled | null;
-  resize: string | null;
+  resize: Sized | null;
   width: WidthAnswer;
   /** The other parts that change with a number. */
   shares: string[];
