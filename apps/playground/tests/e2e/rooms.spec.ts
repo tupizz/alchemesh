@@ -759,6 +759,7 @@ const letScenesCome = ({ page }: Guest) => page.evaluate(() => (window as never 
 for (const [what, change] of [
   ["number", (ana: Guest) => ana.properties.getByRole("textbox", { name: "radius" }).fill("12")],
   ["color", (ana: Guest) => ana.properties.getByLabel("Color").fill("#ff0000")],
+  ["color in an open picker", async (ana: Guest) => (await passOver(ana, ["#ff0000", "#00c000", "#2040d0"]), await letGoOf(ana))],
 ] as const) {
   test(`a ${what} that is changed before the scene with the part of a friend comes never goes to that part`, async ({ browser, claude }) => {
     const ana = await Guest.outside(browser);
@@ -1458,6 +1459,22 @@ test("somebody loses the connection with a colour in the hand, and the other one
   await passOver(bea, ["#f0f010"]);
   await letGoOf(bea);
   await bothHave([ana, bea], TABLE.replace("60))", "60)) | color(0.941, 0.941, 0.063)"));
+});
+
+test("somebody closes a picker that was refused after the other one took the colour back: the part stays without one", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  const name = await nameOf(bea);
+  await passOver(ana, ["#c03020"]);
+  await expect(bea.script).toContainText("color(");
+  await passOver(bea, ["#20c040"]);
+  await isTold(bea, name);
+  await letGoOf(ana);
+  await ana.undo.click();
+  await bothHave([ana, bea], TABLE);
+  await letGoOf(bea);
+  // What Bea writes next comes after anything that the picker wrote.
+  await bea.writeAtEndOf("units", "\nball = sphere(4)");
+  await bothHave([ana, bea], TABLE.replace("\n", "\nball = sphere(4)\n"));
 });
 
 test("somebody leaves with a number in the hand, and the other one can take it", async ({ browser }) => {

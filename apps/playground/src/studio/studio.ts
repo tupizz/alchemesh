@@ -190,6 +190,9 @@ const widthIn = (change: Change): number | null =>
 const withWidth = (change: Change, width: number): Change => (change.kind === "round" ? { ...change, width } : ({ ...change, value: width } as Change));
 const saidOf = (result: RunResult | null): readonly string[] => (!result ? [] : result.ok ? result.warnings : [result.message]);
 
+/** What became of a change by hand. After `refused` the hand can try again, and after `over` the rest of its gesture is about nothing. */
+export type Answer = "written" | "refused" | "over";
+
 export class Studio {
   readonly document: ScriptDocument;
   /** The hand of the sheet with the keys. */
@@ -1068,20 +1071,20 @@ export class Studio {
   }
 
   /** Gives what is chosen a colour. `null` gives a side that of the part again. */
-  color(color: Vec3 | null, moment: "preview" | "keep"): boolean {
+  color(color: Vec3 | null, moment: "preview" | "keep"): Answer {
     const { coat, selected } = this.#state;
-    if (!coat) return false;
+    if (!coat) return "refused";
     let on: Coated | undefined;
     if (coat.on === "side") {
       if (this.#side?.script !== this.document.settled) {
         this.#waiting = { color, moment };
         this.#noteHistory();
-        return true;
+        return "written";
       }
-      if (!this.#side.coated) return false;
+      if (!this.#side.coated) return "refused";
       on = this.#side.coated;
     } else if (coat.on === "facing") on = { faces: this.#chosen ? this.#face.way! : "top" };
-    if (!selected || (!color && !on)) return false;
+    if (!selected || (!color && !on)) return "refused";
     return this.change((on ? { kind: "color", color, on } : { kind: "color", color }) as Change, moment);
   }
 
@@ -1279,12 +1282,11 @@ export class Studio {
 
   /**
    * Writes a change of the selected parts into the script. A preview can come many times, and the
-   * whole gesture is one step to undo. A number belongs to one part, the last one. Returns false when
-   * nothing of it is in the script.
+   * whole gesture is one step to undo. A number belongs to one part, the last one.
    */
-  change(change: Change, moment: "preview" | "keep"): boolean {
+  change(change: Change, moment: "preview" | "keep"): Answer {
     const { selection, selected, hidden, busy } = this.#state;
-    if (!selected || busy || !this.#canEdit) return false;
+    if (!selected || busy || !this.#canEdit) return "refused";
     this.#viewer?.follow("nothing");
     this.#set({ refusal: null });
     const isValue = change.kind === "number" || change.kind === "text";
@@ -1301,8 +1303,13 @@ export class Studio {
     const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
     const parts = change.kind === "color" ? this.#painted(moving) : isShape ? [selected] : moving;
     const script = carry(before, parts, field ? { ...change, field } as Change : change);
-    if (script === null || ((change.kind === "round" || (change.kind === "color" && !change.color)) && script === before)) return this.#giveUp();
-    if (this.#isTaken(script)) return false;
+    if (script === null) return this.#giveUp();
+    // Letting go of copies leaves the part that they came from chosen, and this was not about that one.
+    if (script === before && (change.kind === "round" || (change.kind === "color" && !change.color))) {
+      this.cancelChange();
+      return copies ? "over" : "written";
+    }
+    if (this.#isTaken(script)) return copies ? "over" : "refused";
     if (change.kind === "round") this.#rounded = { script, made: { step: change.step + 1, pattern: patternOf(script, selected, change.step + 1)! } };
     if (moment === "keep") {
       if (copies) this.#reveal(copies.names);
@@ -1310,18 +1317,18 @@ export class Studio {
       const ran = this.#write(script, copies?.names ?? selection, false);
       const step = change.kind === "round" ? change.step + 1 : field ? (steps(script, selected)?.findIndex(({ from, to }) => from <= field.from && field.from < to) ?? -1) : -1;
       if (width !== null && step >= 0 && !copies) void this.#checkWidth(change, { part: selected, step, width }, before, script, ran);
-      return true;
+      return "written";
     }
     this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
     if ((change.kind === "color" && change.color) || change.kind === "wear") this.#brushWith(change as Paint, parts, copies ? before : null);
     else if (isShape) void this.#run(script);
-    return true;
+    return "written";
   }
 
-  #giveUp(): false {
+  #giveUp(): "over" {
     this.cancelChange();
-    return false;
+    return "over";
   }
 
   /** The colour that a hand drags. The view paints it, and the engine runs when the hand lets go. */

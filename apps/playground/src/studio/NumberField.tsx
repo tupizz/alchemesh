@@ -1,6 +1,7 @@
 import { type PointerEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useRunning } from "./running.ts";
+import type { Answer } from "./studio.ts";
 
 interface Props {
   label: string;
@@ -9,8 +10,8 @@ interface Props {
   value: number;
   /** What one step of the hand adds. Without it, the value says how much. */
   step?: number;
-  /** Called many times with "preview" while the person drags, and once with "keep". Returns false when the number stays as it is. */
-  onChange: (value: number, moment: "preview" | "keep") => boolean | void;
+  /** Called many times with "preview" while the person drags, and once with "keep". */
+  onChange: (value: number, moment: "preview" | "keep") => Answer | void;
   onCancel: () => void;
   /** The field is about to change. */
   onStart: () => void;
@@ -50,13 +51,18 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
       if (last === null) onStart();
       const by = Math.round(travelled / 3) * step * (ctrlKey ? 10 : 1);
       last = least(value + by);
-      setDraft(change(last, "preview") === false ? null : String(last));
+      const answer = change(last, "preview");
+      if (answer === "over") stop();
+      else setDraft(answer === "refused" ? null : String(last));
     };
-    const end = ({ type }: Event) => {
+    const stop = () => {
       field.removeEventListener("pointermove", move);
       field.removeEventListener("pointerup", end);
       field.removeEventListener("pointercancel", end);
       setDraft(null);
+    };
+    const end = ({ type }: Event) => {
+      stop();
       if (last === null) {
         if (type === "pointerup") {
           field.focus();
