@@ -575,6 +575,19 @@ impl Net<'_> {
 /// decides it.
 #[inline(never)]
 pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(PolyMesh, usize)> {
+    // Quick, because every smoothed part pays for it: where a cut leaves a flat face in uneven pieces,
+    // five faces or more meet at some point.
+    let mut faces_at = vec![0u32; mesh.verts.len()];
+    let mut most = 0;
+    for f in &mesh.faces {
+        for &v in &f.verts {
+            faces_at[v] += 1;
+            most = most.max(faces_at[v]);
+        }
+    }
+    if most < 5 {
+        return None;
+    }
     let normals = face_normals(mesh);
     let is_split = |run: &[HalfEdge]| run.len() == 2 && normals[run[0].1 as usize].dot(normals[run[1].1 as usize]) > SAME_WAY;
     if !edge_runs(half_edges).any(is_split) || mesh.faces.iter().any(|f| f.verts.len() < 3) {

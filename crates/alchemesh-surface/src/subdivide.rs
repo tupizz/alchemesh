@@ -190,31 +190,32 @@ fn catmull_clark_step(
     let face_normals = if crease_cos.is_some() || crease_seams { face_normals(mesh) } else { Vec::new() };
 
     let mut stays = vec![false; n_verts];
+    for f in mesh.faces.get(*first_fixed..).unwrap_or_default() {
+        for &v in &f.verts {
+            stays[v] = true;
+        }
+    }
 
     // 1. Face points & vertex-face accumulation in a single pass
     let mut face_pts: Vec<Vec3> = Vec::with_capacity(n_faces);
     let mut v_face_sum = vec![Vec3::ZERO; n_verts];
     let mut v_face_cnt = vec![0u32; n_verts];
     let mut corner_offsets: Vec<usize> = Vec::with_capacity(n_faces + 1);
+    let mut total_corners = 0;
     corner_offsets.push(0);
     for f in &mesh.faces {
-        corner_offsets.push(corner_offsets.last().copied().unwrap_or(0) + f.verts.len());
-    }
-    let total_corners = *corner_offsets.last().unwrap_or(&0);
-
-    for (fi, f) in mesh.faces.iter().enumerate() {
         let k = f.verts.len();
-        let is_fixed = fi >= *first_fixed;
         let mut sum = Vec3::ZERO;
         for &vi in &f.verts {
             sum += mesh.verts[vi];
         }
         let fp = if k > 0 { sum / (k as f64) } else { Vec3::ZERO };
         face_pts.push(fp);
+        total_corners += k;
+        corner_offsets.push(total_corners);
         for &vi in &f.verts {
             v_face_sum[vi] += fp;
             v_face_cnt[vi] += 1;
-            stays[vi] |= is_fixed;
         }
     }
 
