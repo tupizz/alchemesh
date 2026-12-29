@@ -28,7 +28,7 @@ use alchemesh_core::room::CloseFaces;
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::sorting::SharedSort as _;
 use alchemesh_core::uv::ImageFit;
-use alchemesh_core::{PlacedPart, PolyMesh, Scene};
+use alchemesh_core::{PlacedPart, PolyMesh, Scene, WORTH_A_PROOF};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -60,12 +60,11 @@ pub(crate) type PipeVal = (Val, Option<(bool, bool)>, CachedChecks);
 pub(crate) enum Kept {
     Nothing,
     Closed(bool),
+    /// Nobody asked yet whether the shape with this fingerprint is free of overlaps.
+    Placed { is_closed: bool, shape: u128 },
     /// Free of overlaps when these faces still do not cross
     Clear { is_closed: bool, close: Arc<CloseFaces> },
 }
-
-/// A solid with fewer faces is checked again in less time than it takes to keep anything.
-const WORTH_A_PROOF: usize = 1000;
 
 type CertifiedMesh = (PolyMesh, Option<(bool, bool)>, CachedChecks);
 
@@ -3933,6 +3932,10 @@ impl Evaluator<'_> {
         let is_closed = certs.is_some_and(|(_, is_closed)| is_closed);
         match is_worth_it.then(|| self.scene.close_faces(mesh)).flatten() {
             Some(close) => Kept::Clear { is_closed, close },
+            // Without strict only the parts are checked, at the end, so a value costs nothing before.
+            None if !self.scene.strict_manifold && mesh.faces.len() >= WORTH_A_PROOF => {
+                Kept::Placed { is_closed, shape: mesh.geometry_fingerprint() }
+            }
             None => Kept::Closed(is_closed),
         }
     }
@@ -3940,11 +3943,14 @@ impl Evaluator<'_> {
     /// What is known about a mesh that was placed.
     pub(crate) fn known_after(&self, kept: &Kept, mesh: &PolyMesh) -> (Option<(bool, bool)>, CachedChecks) {
         let clear = Some(alchemesh_core::boolean::OverlapCheck::Clear);
+        if let Kept::Placed { shape, .. } = kept {
+            self.scene.keep_origin(mesh, *shape);
+        }
         match kept {
             Kept::Clear { is_closed, close } if self.scene.is_clear_elsewhere(mesh, close) => {
                 (Some((true, *is_closed)), (clear, clear))
             }
-            Kept::Clear { is_closed: true, .. } | Kept::Closed(true) => (Some((false, true)), (None, None)),
+            Kept::Clear { is_closed: true, .. } | Kept::Placed { is_closed: true, .. } | Kept::Closed(true) => (Some((false, true)), (None, None)),
             _ => (None, (None, None)),
         }
     }

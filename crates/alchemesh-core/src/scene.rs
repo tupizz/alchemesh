@@ -21,7 +21,7 @@ use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{FileBytes, Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
-use crate::proofs::{Elsewhere, Proof, Proofs};
+use crate::proofs::{Elsewhere, Proof, Proofs, WORTH_A_PROOF};
 use crate::room::CloseFaces;
 use crate::ops;
 use crate::primitives;
@@ -2862,7 +2862,7 @@ impl Scene {
         };
         let close = CloseFaces::of(mesh).filter(is_clear).map(Arc::new);
         let elsewhere = close.clone().map_or(Elsewhere::Everything, Elsewhere::Only);
-        self.keep_proof(shape, Proof { is_clear: known.is_clear || close.is_some(), elsewhere });
+        self.keep_proof(shape, Proof { is_clear: known.is_clear || close.is_some(), elsewhere, ..known });
         close
     }
 
@@ -2871,9 +2871,50 @@ impl Scene {
     pub fn is_clear_elsewhere(&self, mesh: &PolyMesh, close: &Arc<CloseFaces>) -> bool {
         let is_clear = !close.cross(mesh);
         if is_clear {
-            self.keep_proof(mesh.geometry_fingerprint(), Proof { is_clear, elsewhere: Elsewhere::Only(Arc::clone(close)) });
+            let shape = mesh.geometry_fingerprint();
+            self.keep_proof(shape, Proof { is_clear, elsewhere: Elsewhere::Only(Arc::clone(close)), ..self.proof_of(shape) });
         }
         is_clear
+    }
+
+    /// Remembers that `mesh` is the shape with the fingerprint `source` at another place, or at another equal size.
+    #[doc(hidden)]
+    pub fn keep_origin(&self, mesh: &PolyMesh, source: u128) {
+        let shape = mesh.geometry_fingerprint();
+        // An edit of a step in the middle makes that shape new, and the first one stays.
+        let first = self.proof_of(source).placed_from.unwrap_or(source);
+        if first != shape {
+            self.keep_proof(shape, Proof { placed_from: Some(first), ..self.proof_of(shape) });
+        }
+    }
+
+    /// Answers the two checks of a part, from what was proved when that is enough. Only a part that passes both is
+    /// remembered, so one with a defect is always looked at from zero.
+    fn check_once(&self, entry: &CachedPart) {
+        let (mesh, checks) = (&*entry.mesh, &entry.checks);
+        let is_answered = checks.overlap.get().is_some() && checks.self_ix.get().is_some();
+        if is_answered || mesh.is_person() || mesh.faces.len() < WORTH_A_PROOF {
+            return;
+        }
+        let shape = mesh.geometry_fingerprint();
+        let known = self.proof_of(shape);
+        // What is inside an open shell can depend on the angle.
+        let first = known.placed_from.filter(|_| entry.inv.is_valid_solid());
+        let shown = first.map(|first| self.proof_of(first).where_shown);
+        let is_clear = known.is_clear || matches!(&shown, Some(Elsewhere::Only(close)) if !close.cross(mesh));
+        if is_clear {
+            let _ = checks.overlap.set(OverlapCheck::Clear);
+            let _ = checks.self_ix.set(OverlapCheck::Clear);
+        }
+        if entry.overlap_check() != OverlapCheck::Clear || entry.self_ix_check() != OverlapCheck::Clear {
+            return;
+        }
+        self.keep_proof(shape, Proof { is_clear: true, ..known });
+        if let (Some(first), Some(Elsewhere::NobodyLooked)) = (first, shown) {
+            let close = CloseFaces::of(mesh).filter(|close| !close.cross(mesh));
+            let where_shown = close.map_or(Elsewhere::Everything, |close| Elsewhere::Only(Arc::new(close)));
+            self.keep_proof(first, Proof { where_shown, ..self.proof_of(first) });
+        }
     }
 
     fn lock_op_cache(&self) -> Option<std::sync::MutexGuard<'_, OpCache>> {
@@ -3838,6 +3879,7 @@ impl Scene {
                 }
                 warnings.push(warning);
             }
+            self.check_once(entry);
             let overlap = entry.overlap_check();
             if overlap == OverlapCheck::Overlap {
                 all_manifold = false;
@@ -4074,6 +4116,7 @@ impl Scene {
                 &mut findings,
             );
             if entry.inv.is_valid_solid() {
+                self.check_once(entry);
                 if entry.overlap_check() == OverlapCheck::Overlap {
                     findings.push(LintFinding {
                         severity: LintSeverity::Warn,
