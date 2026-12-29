@@ -2,6 +2,7 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
+import { NO_MEMORY } from "./types.ts";
 import type { Aimed, Bent, Coated, EdgePlace, Extent, Format, Instant, Limb, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A script that needs longer than this is stopped, unless somebody let it take its time. */
@@ -435,7 +436,10 @@ export class Engine {
       // A scene that breaks the engine is not one to come back to.
       if (this.#isRestoring) this.#good = null;
       const kind = this.#active?.request?.kind;
-      this.#replace(noScene(kind === "give" || kind === "measure" ? "the engine stopped on this file. Try a simpler one." : "The engine stopped on this script. Try a simpler shape."));
+      const [file, script] = event.message.includes(NO_MEMORY)
+        ? ["this file needs more memory than the page has. Try one with fewer triangles.", "This script needs more memory than the page has. Try fewer divisions, or fewer parts."]
+        : ["the engine stopped on this file. Try a simpler one.", "The engine stopped on this script. Try a simpler shape."];
+      this.#replace(noScene(kind === "give" || kind === "measure" ? file : script));
     };
     for (const [name, bytes] of this.#files) worker.postMessage({ gift: { name, bytes } });
     return worker;

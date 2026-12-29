@@ -1,5 +1,8 @@
 /** A part with 393,216 triangles: eight sides, divided seven times, make 48 * 4^6 squares. */
+import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
+import { withMemoryLimit } from "../../../mcp/src/memory.mjs";
+import { toLink } from "../../src/studio/share.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 const LARGE = "drum = cyl(1, 2, segs=8) | subsurf(4, crease=true) | subsurf(3, crease=true)\n";
@@ -84,5 +87,52 @@ test("a click on a part above 400,000 triangles is about all of it, and the pane
   await playground.properties.getByRole("textbox", { name: "Color" }).fill("#c02020");
   await page.keyboard.press("Enter");
   await expect(playground.script).toContainText("color(");
+  await expect(playground.scriptError).toBeHidden();
+});
+
+const NINE = "cube = box(2, 2, 2) | subsurf(4) | subsurf(4) | subsurf(1)\n";
+const linkTo = (script: string) => toLink(script, "http://localhost:4174/");
+const view = (page: Page) => page.getByRole("region", { name: "3D view" });
+
+test("a cube that is divided 9 times opens, the view turns meanwhile, and one division more leaves it there", async ({ page }) => {
+  // A link has no limit of time, and a machine without a graphics card draws each of these frames for seconds.
+  test.setTimeout(240_000);
+  const playground = new Playground(page);
+  await playground.appear(await linkTo(NINE));
+  await expect(playground.stopCalculating).toBeVisible({ timeout: 60_000 });
+  const compass = page.getByRole("button", { name: "Top view" });
+  const before = await compass.boundingBox();
+  await page.keyboard.press("1");
+  await expect.poll(async () => JSON.stringify(await compass.boundingBox())).not.toBe(JSON.stringify(before));
+  await expect(playground.stopCalculating).toBeVisible();
+
+  // 2 * 6 * 4^9
+  await expect(view(page)).toContainText("3,145,728 triangles", { timeout: 120_000 });
+  await playground.replaceScript(NINE.replace("subsurf(1)", "subsurf(2)"));
+  // 6 * 4^10 squares
+  await expect(playground.scriptError).toContainText("6291456 faces", { timeout: 60_000 });
+  await expect(playground.scriptError).toContainText("4000000");
+  await expect(view(page)).toContainText("3,145,728 triangles");
+});
+
+test("when the memory runs out the page says so, keeps the scene of before, and the next script works", async ({ page }) => {
+  test.setTimeout(120_000);
+  // Room for a small scene, and not for the 175 MB of 8 divisions.
+  await page.route("**/*.wasm", async (route) => {
+    const response = await route.fetch();
+    const module = await response.body();
+    const isEngine = module.length > 2_000_000;
+    await route.fulfill({ response, body: isEngine ? withMemoryLimit(module, 100 * 16) : module });
+  });
+  const playground = new Playground(page);
+  await playground.open();
+  await playground.replaceScript("small = box(1, 1, 1)\n");
+  await expect(playground.partNames).toHaveText(["small"]);
+  await playground.replaceScript("large = box(1, 1, 1) | subsurf(4) | subsurf(4)\n");
+  await expect(playground.scriptError).toContainText("memory", { timeout: 60_000 });
+  await expect(playground.scriptError).toContainText("fewer divisions");
+  await expect(playground.partNames).toHaveText(["small"]);
+  await playground.replaceScript("next = box(1, 1, 1)\n");
+  await expect(playground.partNames).toHaveText(["next"]);
   await expect(playground.scriptError).toBeHidden();
 });

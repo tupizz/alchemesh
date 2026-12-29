@@ -370,3 +370,6 @@ export interface Gift {
  * `isFetching`, it waits for the network and not for the engine.
  */
 export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string } | { id: number; isFetching: boolean };
+
+/** What a worker says when it broke because the engine could get no more memory. */
+export const NO_MEMORY = "The engine has no memory left";
