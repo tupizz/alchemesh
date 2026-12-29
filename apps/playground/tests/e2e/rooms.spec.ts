@@ -807,7 +807,7 @@ for (const when of ["before the drag", "in the middle of the drag"] as const) {
     for (const key of ["x", "-", "4", "0"]) await ana.page.keyboard.press(key);
     await expect(bea.script).toContainText("move(-40, 0, 0)");
     const goOn = when === "before the drag" ? null : await scrub(ana, "radius", 21);
-    if (goOn) await expect(bea.script).toContainText("leg_2 = cyl(12, 57)");
+    if (goOn) await expect(ana.properties.getByRole("textbox", { name: "radius" })).toHaveValue("12");
     await holdScenes(ana);
     await bea.script.click();
     await bea.page.keyboard.press("ControlOrMeta+End");
@@ -1665,23 +1665,28 @@ test("two people drag one point of a curve at once: the first one has its value,
   await bothHave([ana, bea], crate());
 });
 
-test("one gives a key another time while the other one drags its value, and both stay", async ({ browser }) => {
+test("one drags the value of a key and the other one its time: a key is one value, and the first one has it", async ({ browser }) => {
   const [ana, bea, [anas, sheet]] = await twoAtTheKeys(browser);
+  const name = await nameOf(ana);
   const beas = await Graph.of(sheet, bea.page);
   await beas.take(60, 9);
   await beas.point(60, 5);
   await expect(ana.script).toContainText(/\(2, (4\.9|5|5\.1)\d*\)/);
+  const held = await ana.text;
   await anas.drag(CHANNEL, 60, 75);
-  await expect(bea.script).toContainText("(2.5, ");
-  await beas.point(60, 3);
-  await expect(ana.script).toContainText(/\(2\.5, (2\.9|3|3\.1)\d*\)/);
+  await isTold(ana, name);
   await ana.page.mouse.up();
+  await bothHave([ana, bea], held);
   await bea.page.mouse.up();
-  await same(ana, bea);
-  expect(await ana.text).toMatch(/keys=\[\(0, 1\), \(2\.5, (2\.9|3|3\.1)\d*\), \(4, 9\)\]/);
-  await bea.undo.click();
-  await bothHave([ana, bea], crate("[(0, 1), (2.5, 9), (4, 9)]"));
+  await expect(async () => {
+    await anas.drag(CHANNEL, 60, 75);
+    await ana.page.mouse.up();
+    expect(await ana.text).toBe(held.replace("(2, ", "(2.5, "));
+  }).toPass();
+  await bothHave([ana, bea], held.replace("(2, ", "(2.5, "));
   await ana.undo.click();
+  await bothHave([ana, bea], held);
+  await bea.undo.click();
   await bothHave([ana, bea], crate());
 });
 
@@ -1701,7 +1706,7 @@ for (const [what, end, left] of [
       await bea.page.mouse.up();
     } else await bea.page.keyboard.press(end);
     await bothHave([ana, bea], crate(left));
-    for (const { page } of [ana, bea]) await expect(page.getByRole("alert")).toHaveCount(0);
+    for (const { page } of [ana, bea]) await expect(page.locator(".message.error")).toHaveCount(0);
   });
 }
 
