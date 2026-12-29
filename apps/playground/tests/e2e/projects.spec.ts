@@ -657,6 +657,40 @@ test("a file that a link asks for is asked for once, and stays after a reload", 
   await next.projects.expectNames("Untitled");
 });
 
+test("a file that a link asked for is there in a second tab with the same link, while the first one is open", async ({ playground, page, context }) => {
+  const link = await toLink('logo = load("logo.svg")\n', "/");
+  const expectSize = async ({ page, partNames, properties, parts }: Playground, size: string) => {
+    await expect(partNames).toHaveText(["logo"]);
+    await parts.getByRole("button", { name: "logo", exact: true }).click();
+    await expect(properties, page.url()).toContainText(size);
+  };
+  await playground.appear(link);
+  await expect(playground.scriptError).toContainText("This page does not have logo.svg");
+  await drop(page, { name: "logo.svg", body: LOGO });
+  await expectSize(playground, "80 × 40 × 1 m");
+  await expect.poll(() => filesOnDisk(page)).toEqual(["logo.svg"]);
+
+  const other = await context.newPage();
+  const second = new Playground(other);
+  await second.appear(link);
+  await expectSize(second, "80 × 40 × 1 m");
+  // Who only looks keeps nothing, so there is still one project, and it is the one of the first tab.
+  const projects = new Projects(other);
+  await projects.open();
+  await projects.expectNames("Untitled");
+  await other.keyboard.press("Escape");
+  expect(await filesOnDisk(other)).toEqual(["logo.svg"]);
+
+  // What the second one changes is a scene of its own, with its file.
+  await second.replaceScript('logo = load("logo.svg") | scale(0.5)\n');
+  await expectSize(second, "40 × 20 × 0.5 m");
+  await expect.poll(() => filesOnDisk(other)).toEqual(["logo.svg", "logo.svg"]);
+  await other.reload();
+  await expectSize(second, "40 × 20 × 0.5 m");
+  await page.reload();
+  await expectSize(playground, "80 × 40 × 1 m");
+});
+
 test("a second tab gets a copy with the files, and takes none from the first", async ({ playground, page, context }) => {
   await twoLogos(playground, page);
   await expect.poll(() => filesOnDisk(page)).toHaveLength(2);

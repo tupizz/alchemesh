@@ -15,6 +15,7 @@ import {
   WebGLRenderTarget,
 } from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { keepHoles, materialOf } from "./holes.ts";
 
 /** It is soft everywhere, so it needs few points. */
 const SIZE = 256;
@@ -60,6 +61,7 @@ export class ContactShadow extends Group {
         "gl_FragColor = vec4( vec3( 0.0 ), pow( 1.0 - fragCoordZ, 1.6 ) );",
       );
     };
+    this.#depth.onBeforeRender = (renderer, _scene, _camera, _geometry, object, group) => keepHoles(this.#depth, renderer, materialOf(object, group));
     this.#plane = new Mesh(
       new PlaneGeometry(1, 1),
       new MeshBasicMaterial({ map: this.#target.texture, transparent: true, depthWrite: false, toneMapped: false }),

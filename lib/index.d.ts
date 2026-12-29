@@ -343,10 +343,16 @@ export interface AlchemeshMeshMaterial {
   name: string;
   color: [number, number, number];
   opacity: number;
+  /** What is behind it shows, by `opacity` times the alpha of its image and of the vertices. */
+  blends: boolean;
+  /** It is whole where the same alpha is this or more, and not there below it. `null` in all but the masks of a glTF file. */
+  cutoff: number | null;
   metallic: number;
   roughness: number;
   emissive: [number, number, number];
   transmission: number;
+  /** How much it bends the light, from 1 to 3. */
+  ior: number;
   doubleSided: boolean;
   /** It multiplies `color`. */
   image: AlchemeshMeshImage | null;

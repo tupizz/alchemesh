@@ -9,7 +9,7 @@
 use crate::export::{pack_glb_primitives, srgb_rgba_to_linear, srgb_to_linear};
 use crate::export_opts::{prepare_part, ExportSettings};
 use crate::instancing::Trs;
-use crate::mesh::{FileBytes, Material, PolyMesh, Texture};
+use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::op_cache::OpKeyBuilder;
 use crate::person::Skin;
 use crate::rig::{Node, Rig};
@@ -89,10 +89,16 @@ pub struct ScreenMaterial {
     pub name: String,
     pub color: [f32; 3],
     pub opacity: f32,
+    /// What is behind it shows, by `opacity` and the alpha of its image and of the vertices
+    pub blends: bool,
+    /// Whole where the same alpha is this or more, and not there below it
+    pub cutoff: Option<f32>,
     pub metallic: f32,
     pub roughness: f32,
     pub emissive: [f32; 3],
     pub transmission: f32,
+    /// How much it bends the light, from 1 to 3
+    pub ior: f32,
     pub double_sided: bool,
     /// It multiplies the colour.
     pub image: Option<ScreenImage>,
@@ -108,10 +114,13 @@ impl ScreenMaterial {
             name: material.name.clone(),
             color: [r, g, b],
             opacity,
+            blends: material.is_alpha_blended(),
+            cutoff: if let Some(AlphaRule::Mask(level)) = material.alpha_rule { Some(level) } else { None },
             metallic: material.metallic.clamp(0.0, 1.0),
             roughness: material.roughness.clamp(0.0, 1.0),
             emissive: [0, 1, 2].map(|channel| srgb_to_linear(material.emissive[channel]) * strength),
             transmission: material.transmission.clamp(0.0, 1.0),
+            ior: material.ior.clamp(1.0, 3.0),
             double_sided: material.double_sided,
             image: material.base_color_tex.as_ref().map(|texture| images.of(texture)),
             glow: material.emissive_tex.as_ref().map(|texture| images.of(texture)),
@@ -124,10 +133,13 @@ impl ScreenMaterial {
             name: String::new(),
             color: [0.6; 3],
             opacity: 1.0,
+            blends: false,
+            cutoff: None,
             metallic: 0.0,
             roughness: 0.5,
             emissive: [0.0; 3],
             transmission: 0.0,
+            ior: 1.5,
             double_sided: false,
             image: None,
             glow: None,
@@ -155,6 +167,8 @@ struct Prepared {
     id: String,
     /// Someone who moves, and where they are in the space of `mesh`
     person: Option<(Arc<Skin>, Trs)>,
+    /// How many others the scene shows first
+    after: usize,
 }
 
 /// The numbers of the people who move, for a player.
@@ -245,11 +259,18 @@ impl Screen {
         materials.flat_map(|material| [&material.base_color_tex, &material.emissive_tex]).flatten().find(is_it)
     }
 
-    /// The people of the last scene who move.
+    /// The people of the last scene who move, in its order.
     pub fn performance(&self) -> Performance {
         let mut all = Performance::default();
-        for Prepared { id, person, .. } in self.prepared.values() {
-            let Some((skin, place)) = person.as_ref().filter(|_| all.people.iter().all(|known| known.mesh != *id)) else { continue };
+        let mut next = 0;
+        // They are few, so to look for each one costs less than a list in order.
+        while let Some(Prepared { id, person: Some((skin, place)), after, .. }) =
+            self.prepared.values().filter(|prepared| prepared.person.is_some() && prepared.after >= next).min_by_key(|prepared| prepared.after)
+        {
+            next = after + 1;
+            if all.people.iter().any(|known| known.mesh == *id) {
+                continue;
+            }
             let start = all.numbers.len();
             skin.numbers(place, &mut all.numbers);
             all.people.push(Performer { mesh: id.clone(), bones: skin.bones.len(), numbers: [start, all.numbers.len() - start] });
@@ -267,8 +288,9 @@ impl Screen {
         let key = (Arc::as_ptr(source), is_copy);
         let settings = self.settings;
         let images = &mut self.images;
+        let after = self.prepared.len();
         Some(self.prepared.entry(key).or_insert_with(|| {
-            before.remove(&key).unwrap_or_else(|| {
+            let known = before.remove(&key).unwrap_or_else(|| {
                 // A copy keeps the origin of its part, whatever the pivot is.
                 let (mesh, pivot) = match is_copy {
                     true => (Arc::clone(source), Trs::IDENTITY),
@@ -279,8 +301,9 @@ impl Screen {
                 };
                 let materials: Vec<_> = mesh.materials.iter().map(|material| ScreenMaterial::new(material, images)).collect();
                 let person = scene.timeline().and_then(|timeline| timeline.person(&mesh)).map(|(skin, place)| (Arc::clone(skin), place));
-                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person }
-            })
+                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person, after }
+            });
+            Prepared { after, ..known }
         }))
     }
 }

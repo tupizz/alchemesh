@@ -269,7 +269,11 @@ The kinds are cameras, lights, images, animations, skeletons, vertex colors, UV 
 In a `.dxf` they are also splines, ellipses, blocks, texts and contours that do not close.
 An entity of a `.dxf`, an element of an `.svg` or a line of an `.obj` that the reader does not know is told by its own name, with how often it comes, such as `REGION (3)`.
 A layer of a `.dxf` that is off or frozen comes in all the same, and so does an entity that is marked as hidden. The warning names the layer.
-In an `.svg` they are also the stroke of filled shapes, dashes, texts, clips, masks, patterns, markers, animations and blend modes. A path or a polygon with a mistake in it is read up to the mistake. A clip does not cut the shape that uses it.
+In an `.svg` they are also the stroke of filled shapes, dashes, texts, patterns, markers, animations and blend modes. A path or a polygon with a mistake in it is read up to the mistake.
+A `clip-path` or a `mask` cuts the shape, the group or the `use` that names it, with its stroke, as a browser shows it (after 0.4.8). It can be an attribute, a `style` or a simple rule of the style sheet, and one can be inside another.
+A mask is read when it has only opaque shapes in white and black, or in any color with `mask-type: alpha`. One with gray, transparency, a gradient, a pattern, an image, a text, a filter or dashes is not guessed: the shapes that it cuts come in whole, and a warning says why. The same happens with a clip that has a text, is in another file or is written in CSS, such as `circle()`.
+A drawing whose clips and masks have too many parts to work out is refused.
+A drawing inside another one is not cut at the edge of its place, and neither is a symbol. The warning about clips and masks tells when that shows.
 A shape that `use` repeats is in each place where the drawing puts it (after 0.4.8). It is left out, with a warning, when it is in another file, repeats itself, or asks for more than 8 MB of copies. When a part with the copies would have more than 200,000 faces or cannot be made, the drawing comes in without them.
 Shapes in `defs` or `symbol` that nothing repeats are not drawn. A file that has nothing else, such as a set of icons, keeps them all, and a warning says so.
 What the drawing hides, with `display`, `visibility` or an opacity of 0, is left out. A style sheet is not read, so what only a class hides still comes in.
@@ -294,10 +298,11 @@ Shapes can cross, touch or lie inside one another.
 A half transparent color is mixed with what is under it, on white paper.
 
 `colors=false` reads a shape inside another one as its hole, whatever their colors, as for a plate with holes to cut.
+What two shapes that cross cover together counts once.
 
 Without `colors=`, the drawing is read as with `colors=false`, so a script from an older version keeps its part.
 If the drawing has more to show in its colors, a warning says so, and either value ends it.
-A drawing that cannot be read so, because its shapes cross or touch, comes in with its colors.
+Many drawings whose shapes cross or touch come in with their colors instead, and a warning says so.
 The playground writes `colors=true` in the line of a new file when it applies.
 
 ### What survives a `.glb` import → export round trip
@@ -316,7 +321,7 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | UV coordinates (`TEXCOORD_0`) | Yes | Yes | Imported UVs are kept, with the `KHR_texture_transform` of the material's images applied to them; `\| unwrap(...)` generates analytic `{Plane, Cylinder, Cone, Sphere, Torus}` (exact polar paper-cone sectors, 6-chart gnomonic Cube-Sphere, 4-quadrant torus strips), structured `R × C` sweep/loft/sheet, and LSCM UVs with `0` inverted UV triangles. |
 | Analytic B-Rep & quad topology (`extras.alchemesh_surfaces`, `alchemesh_tri_surfaces`, `quad_tris`) | Yes | Yes | Preserves analytic surface tags (including revolved `Sphere` and `Torus` arcs) and polygonal quad pairs across Alchemesh ↔ Hullyeah `.glb` handoffs. |
 | Normals (`NORMAL`) & tangents (`TANGENT`) | Dropped | Recomputed on export | By default, angle-weighted normals smooth edges under 35 degrees. Use `\| smooth(angle)` or `\| flat()` on a part. A standalone `smooth(...)` or `flat()` sets the scene default. Primitives with UVs get tangents, including those with imported UVs. Use `\| unwrap(...)` or `\| tangents(...)` to generate them. |
-| Vertex colors (`COLOR_0`) | Yes | Yes, for parts that have them | `\| vcolor(...)` paints per-corner colors. Moving, rotating, scaling, `smooth()`, `mirror()`, `decimate()` and booleans (`add`, `cut`, `intersect`) preserve them. Booleans interpolate colors on split faces. Faces from an unpainted part keep their material color. |
+| Vertex colors (`COLOR_0`) | Yes | Yes, for parts that have them | `\| vcolor(...)` paints per-corner colors. Moving, rotating, scaling, `smooth()`, `mirror()`, `decimate()`, `bisect()` and booleans (`add`, `cut`, `intersect`) preserve them. Booleans and `bisect()` interpolate colors on split faces. Faces from an unpainted part keep their material color. |
 | Cameras & lights (`cameras`, `KHR_lights_punctual`) | Dropped, with a warning | Yes, those of the script | `camera(...)`, `light(...)` and `sun(...)` write them. |
 | Animations of nodes (`animations`) | Dropped, with a warning | Yes, one for the scene | [`animate(...)`](../how-to/animate-a-scene.md) moves parts, copies, joints and cameras. |
 | Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, lines and points | Dropped, with a warning | Not exported | Handled downstream in Blender for now. The [roadmap](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md#where-this-is-going) has them. |

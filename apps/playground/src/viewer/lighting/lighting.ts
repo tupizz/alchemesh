@@ -21,6 +21,7 @@ import { Grid } from "./grid.ts";
 import { type Lamp, Lamps } from "./lamps.ts";
 import { Occlusion } from "./occlusion.ts";
 import { Pool } from "./pool.ts";
+import { Refraction } from "./refraction.ts";
 
 export class Lighting {
   #renderer: WebGLRenderer;
@@ -38,7 +39,9 @@ export class Lighting {
   /** Only for a scene with lamps. */
   #glow: Glow | null = null;
   #occlusion = new Occlusion();
+  #refraction = new Refraction();
   #size = 1;
+  #box = new Box3();
 
   constructor(renderer: WebGLRenderer, scene: Scene, backdrops: Backdrops, environment: Environment, lamps: readonly Lamp[] = []) {
     this.#renderer = renderer;
@@ -80,6 +83,7 @@ export class Lighting {
     const { sun, contact } = this.#environment;
     this.#contact.draw(this.#renderer, this.#scene, contact ? box : new Box3(), [this.#grid, this.#floor, this.#pool]);
     this.#size = box.getSize(new Vector3()).length();
+    this.#box.copy(box);
     this.#lamps.fit(this.#scene, box);
     this.#pool.fit(box);
     if (!sun) return;
@@ -114,7 +118,7 @@ export class Lighting {
 
   /** In a hurry the corners keep the light of the room, which takes a second drawing of the scene to know. */
   draw(camera: PerspectiveCamera | OrthographicCamera, distance: number, isInHurry = false): void {
-    this.#light(camera, distance, isInHurry, () => this.#renderer.render(this.#scene, camera));
+    this.#light(camera, distance, isInHurry, () => this.#render(camera));
     if (this.#lamps.isLit) this.#glow?.draw(this.#renderer, this.#scene, camera);
   }
 
@@ -128,7 +132,7 @@ export class Lighting {
       this.#light(camera, distance, false, () => {
         for (const color of colors) {
           this.#scene.background = color;
-          this.#renderer.render(this.#scene, camera);
+          this.#render(camera);
           drawn();
         }
       });
@@ -140,6 +144,11 @@ export class Lighting {
     }
   }
 
+  #render(camera: PerspectiveCamera | OrthographicCamera): void {
+    this.#refraction.use(this.#scene.background);
+    this.#renderer.render(this.#scene, camera);
+  }
+
   /** Everything that `draw` draws has the light of this camera. */
   #light(camera: PerspectiveCamera | OrthographicCamera, distance: number, isInHurry: boolean, draw: () => void): void {
     const back = camera.getWorldDirection(new Vector3()).negate();
@@ -147,7 +156,12 @@ export class Lighting {
     this.#contact.seenFrom("isOrthographicCamera" in camera ? back.z * Infinity || 0 : camera.position.z);
     this.#renderer.toneMapping = this.#environment.tone;
     const isOccluded = this.#environment.around !== null && !isInHurry;
-    if (isOccluded) this.#occlusion.prepare(this.#renderer, this.#scene, camera, this.#size, [this.#grid, this.#floor, this.#contact, this.#pool]);
+    const around = [this.#grid, this.#floor, this.#contact, this.#pool];
+    if (isOccluded) this.#occlusion.prepare(this.#renderer, this.#scene, camera, this.#size, around);
+    this.#refraction.prepare(this.#renderer, this.#scene, camera, this.#box, () => {
+      if (!isOccluded) this.#occlusion.measure(this.#renderer, this.#scene, camera, around);
+      return this.#occlusion.depth;
+    });
     try {
       draw();
     } finally {
@@ -165,6 +179,7 @@ export class Lighting {
     this.#pool.dispose();
     this.#glow?.dispose();
     this.#occlusion.dispose();
+    this.#refraction.dispose();
   }
 }
 

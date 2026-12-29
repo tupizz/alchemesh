@@ -75,10 +75,11 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, isLate: boolean, eng
     const open = await OpenProject.open(shelf!, project, engine);
     return open && { script: open.script, project: open, invited: open.room };
   };
-  const copy = async (project: Project) => {
-    const first = begin({ name: `${project.name} copy`, isNamed: true, script: project.script }, await shelf!.files(project));
-    void first.project!.awaitFiles(project);
-    return first;
+  /** Another one, with the files of a project that another tab has. */
+  const beside = async (project: Project, first: Parameters<typeof begin>[0]) => {
+    const begun = begin(first, await shelf!.files(project));
+    void begun.project!.awaitFiles(project);
+    return begun;
   };
   const all = () => (isLate ? [] : (shelf?.all().catch(() => []) ?? []));
 
@@ -102,7 +103,8 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, isLate: boolean, eng
     if (invited) {
       const code = invited.access === "edit" ? invited.code : null;
       const known = code && (await all()).find(({ room }) => room === code);
-      const first = (known && (await open(known))) || begin({ name: "Shared scene", script: "", room: code });
+      const shared = { name: "Shared scene", script: "", room: code };
+      const first = known ? ((await open(known)) ?? (await beside(known, shared))) : begin(shared);
       return { ...first, invited };
     }
     try {
@@ -110,7 +112,10 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, isLate: boolean, eng
       if (linked) {
         const { script, seen } = linked;
         const known = (await all()).find((project) => project.script === script);
-        return { ...((known && (await open(known))) || { ...begin({ name: UNTITLED, script }), isLinked: true }), seen };
+        const own = known && (await open(known));
+        if (own) return { ...own, seen };
+        const first = { name: UNTITLED, script };
+        return { ...(known ? await beside(known, first) : begin(first)), isLinked: true, seen };
       }
     } catch {
       return { ...begin(LAMP), problem: "This link is damaged, so its scene cannot be opened." };
@@ -120,7 +125,7 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, isLate: boolean, eng
   if (id === NEW) return begin({ name: UNTITLED, script: "" });
   const project = id && !isLate && (await shelf?.read(id).catch(() => undefined));
   // A tab that was duplicated has the id of the first one.
-  if (project) return (await open(project)) ?? copy(project);
+  if (project) return (await open(project)) ?? beside(project, { name: `${project.name} copy`, isNamed: true, script: project.script });
   const [last] = await all();
   return (last && (await open(last))) || begin(LAMP);
 }
