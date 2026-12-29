@@ -23,6 +23,7 @@ import {
   Vector3,
   WebGLRenderer,
 } from "three";
+import { Blocks, MANY } from "./blocks.ts";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
@@ -44,6 +45,7 @@ import { Gizmo, type Handle, sizeAt, type Tool } from "./gizmo.ts";
 import { describe, type Footing, Grab, type Motion } from "./grab.ts";
 import { Backdrops } from "./lighting/backdrops.ts";
 import { ENVIRONMENTS } from "./lighting/environments.ts";
+import { LineWork } from "./lines/work.ts";
 import type { AlchemeshLight } from "../../../../lib/index";
 import { type Lamp, lampsOf } from "./lighting/lamps.ts";
 import { Lighting } from "./lighting/lighting.ts";
@@ -164,8 +166,12 @@ interface Shape {
   /** The same corners with fewer triangles, once they are there. */
   far: BufferGeometry | null;
   edges: BufferGeometry | null;
+  /** With many triangles it can have no line at all, and then it stays solid. */
+  hasNoLines: boolean;
   /** Its faces, once somebody looked for one. */
   pieces: Pieces | null;
+  /** Boxes around its triangles, once a ray came, when it has many. */
+  blocks: Blocks | null;
   /** Of someone who moves */
   skin: Skin | null;
 }
@@ -288,6 +294,17 @@ export class Viewer {
     this.#isPosed = false;
     this.#draw();
   });
+  #lineWork = new LineWork(
+    () => new Worker(new URL("./lines/lines.worker.ts", import.meta.url), { type: "module" }),
+    ({ id, lines }) => {
+      const shape = this.#shapes.get(id);
+      if (!shape) return;
+      if (lines.length) shape.edges = new BufferGeometry().setAttribute("position", new BufferAttribute(lines, 3));
+      else shape.hasNoLines = true;
+      this.#strike();
+      if (this.#shading === "wire") this.#dress();
+    },
+  );
   #far = new Far(
     () => new Worker(new URL("./far/far.worker.ts", import.meta.url), { type: "module" }),
     (id, few) => {
@@ -415,7 +432,7 @@ export class Viewer {
       this.#drop(source.id);
       const mesh = toBuffer(source);
       const person = movement?.person(source.id);
-      this.#shapes.set(source.id, { source, mesh, far: null, edges: null, pieces: null, skin: person ? new Skin(person, source, mesh) : null });
+      this.#shapes.set(source.id, { source, mesh, far: null, edges: null, hasNoLines: false, pieces: null, blocks: null, skin: person ? new Skin(person, source, mesh) : null });
     }
     const now = performance.now();
     const before = this.#shown;
@@ -442,6 +459,7 @@ export class Viewer {
     for (const id of [...this.#shapes.keys()]) if (!used.has(id)) this.#drop(id);
     // The same numbers in another unit may lose more, or less.
     if (!isSameUnit) for (const shape of this.#shapes.values()) this.#dropFar(shape);
+    this.#lineWork.keep(used);
     this.#far.keep(new Set(isSameUnit ? [...used].filter((id) => !geometries.some((geometry) => geometry.id === id)) : []));
     // The card draws copies from one list of points, so it cannot also bend them.
     const copied = new Set(parts.flatMap(({ geometry, matrices }) => (matrices.length > 1 ? [geometry] : [])));
@@ -764,6 +782,7 @@ export class Viewer {
   shade(shading: Shading): void {
     if (shading === this.#shading) return;
     this.#shading = shading;
+    if (shading !== "wire") this.#lineWork.keep(new Set());
     this.#dress();
   }
 
@@ -978,6 +997,7 @@ export class Viewer {
     clearTimeout(this.#pointing);
     this.#others.dispose();
     this.#far.dispose();
+    this.#lineWork.keep(new Set());
     for (const dye of this.#dyes.values()) dye.dispose();
     for (const id of [...this.#shapes.keys()]) this.#drop(id);
     this.#materials.dispose();
@@ -1011,12 +1031,12 @@ export class Viewer {
       const shape = this.#shapes.get(part.geometry)!;
       const places = part.matrices.map((elements) => new Matrix4().fromArray(elements));
       const group = new Group();
-      if (skin !== "wire") {
-        const mesh = surface(shape, places, this.#materials, skin);
+      const outline = skin === "wire" ? this.#linesOf(shape) : null;
+      if (!outline) {
+        const mesh = surface(shape, places, this.#materials, skin === "wire" ? "solid" : skin);
         mesh.userData.solid = true;
         return { name, places, group: group.add(mesh) };
       }
-      const outline = (shape.edges ??= edgesOf(shape));
       for (const place of places) {
         const lines = edges!.of(outline);
         lines.applyMatrix4(place);
@@ -1484,10 +1504,10 @@ export class Viewer {
     const { source } = shape;
     const group = new Group();
     const places = part.matrices.map((elements) => new Matrix4().fromArray(elements));
-    if (this.#shading === "wire") {
-      shape.edges ??= edgesOf(shape);
+    const edges = this.#shading === "wire" ? this.#linesOf(shape) : null;
+    if (edges) {
       for (const place of places) {
-        const lines = new LineSegments(shape.edges, this.#wire);
+        const lines = new LineSegments(edges, this.#wire);
         lines.applyMatrix4(place);
         group.add(lines);
       }
@@ -1496,12 +1516,22 @@ export class Viewer {
     const mesh = surface(shape, places, this.#materials, shading);
     if (this.#shading === "wire") mesh.castShadow = false;
     // Wire mode still needs the surface, to be picked and outlined.
-    if (this.#shading === "wire") mesh.layers.set(UNSEEN);
+    if (edges) mesh.layers.set(UNSEEN);
     mesh.userData.solid = true;
     group.add(mesh);
     this.#scene.add(group);
     if (!shape.skin) shape.mesh.computeBoundingBox();
     return { part, group, places, box: boxOf(shape, places), isFar: false, arrived, isPosed: false, sweep: null };
+  }
+
+  /** `null` while the lines of a part with many triangles are on their way. */
+  #linesOf(shape: Shape): BufferGeometry | null {
+    if (shape.edges || shape.hasNoLines) return shape.edges;
+    if (isLarge(shape)) {
+      this.#lineWork.want(shape.source.id, shape.source);
+      return null;
+    }
+    return (shape.edges = edgesOf(shape));
   }
 
   /** A line of WebGL is one point wide, however small the points are. This gives the wireframe the width that it has on the screen, until the result is called. */
@@ -1726,9 +1756,10 @@ export class Viewer {
       const solid = shown.group.visible && !through?.has(shown) && solidOf(shown.group);
       if (!solid) continue;
       const { geometry } = solid;
+      const shape = this.#shapes.get(shown.part.geometry)!;
       // The faces that a click finds are the ones of the scene.
-      if (this.#dyes.get(name)?.hasOwnShape) solid.geometry = this.#shapes.get(shown.part.geometry)!.mesh;
-      const hit = ray.intersectObject(solid, false)[0];
+      if (this.#dyes.get(name)?.hasOwnShape) solid.geometry = shape.mesh;
+      const [hit] = isLarge(shape) ? (shape.blocks ??= new Blocks(shape.source)).hits(ray, solid) : ray.intersectObject(solid, false);
       solid.geometry = geometry;
       if (hit && hit.distance < (nearest?.distance ?? Infinity)) nearest = { name, distance: hit.distance, point: hit.point, triangle: hit.faceIndex!, copy: hit.instanceId ?? 0 };
     }
@@ -1967,6 +1998,9 @@ function hasRefused(card: WebGLRenderingContext | WebGL2RenderingContext): boole
 
 /** The surface of a part, which is there in every shading. */
 const solidOf = (group: Group): Mesh | undefined => group.children.find((child): child is Mesh => child.userData.solid);
+
+/** Someone who moves has another surface at each moment, and never so many triangles. */
+const isLarge = ({ skin, source }: Shape): boolean => !skin && source.indices.length / 3 > MANY;
 
 const edgesOf = ({ skin, mesh }: Shape): BufferGeometry => skin?.edges() ?? new EdgesGeometry(mesh, 1);
 
