@@ -11,10 +11,11 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
-import { Agent } from "../../src/agent/agent.ts";
+import { Agent, type AgentEvent } from "../../src/agent/agent.ts";
+import type { Usage } from "../../src/agent/models.ts";
 import { type Line, PROVIDERS, trialLine } from "../../src/agent/providers.ts";
 import { Recorder, toFile } from "../../src/agent/record.ts";
-import { type Answer, replay } from "../../src/agent/replay.ts";
+import { type Answer, replay, toEvents, toServerSentEvent } from "../../src/agent/replay.ts";
 import { Session } from "../../src/engine/session.ts";
 import { replaceOnce } from "../../src/language/replace.ts";
 
@@ -31,13 +32,17 @@ Object.assign(globalThis, { location: new URL("https://alchemesh.dev/") });
 type Refused = { status: number; type: string; message: string };
 const PACE = { characters: 40, every: 0, pause: 0 };
 
+/** An answer with its tokens. A replay costs nothing, so it has none. */
+const counted = (answer: Answer, usage: Usage) =>
+  new Response([...toEvents(answer, "counted", PACE, usage as never)].map(({ event }) => toServerSentEvent(event)).join(""), { headers: { "content-type": "text/event-stream" } });
+
 /** A person at the page. The network gives the answers in order. */
-function visit(line: () => Promise<Line>, answers: (Answer | Refused)[], keys: string[] = []) {
+function visit(line: () => Promise<Line>, answers: ((Answer & { usage?: Usage }) | Refused)[], keys: string[] = []) {
   const page = { script: "", requests: 0 };
   globalThis.fetch = async (url, init) => {
     page.requests++;
     const answer = answers.shift()!;
-    if (!("status" in answer)) return replay([answer], PACE)(url, init);
+    if (!("status" in answer)) return answer.usage ? counted(answer, answer.usage) : replay([answer], PACE)(url, init);
     return Response.json({ type: "error", error: answer }, { status: answer.status, headers: { "x-should-retry": "false" } });
   };
   const run = async (text: string) => {
@@ -187,6 +192,32 @@ test("the command shows what failed and why, an error that comes again, and an a
   assert.match(shown, /413/);
   assert.match(shown, /started again/i);
   assert.match(shown, /first word/i);
+});
+
+test("the command counts the tokens that the model read, wrote to its cache and found there", async () => {
+  const usage = { input_tokens: 1_200, cache_creation_input_tokens: 3_400, cache_read_input_tokens: 20_000, output_tokens: 700 };
+  const { ask, file } = visit(mine, [{ ...say("A stool."), usage }]);
+  await ask("A stool");
+  const path = join(folder, "counted.json");
+  writeFileSync(path, file());
+  const shown = command(path);
+  // Opus 5.6, for a million: 4 dollars to read, 5 to keep, 0.2 to find again and 20 to write.
+  assert.match(shown, /24\.6k in \(20\.0k cached\), 700 out, \$0\.0398/);
+});
+
+test("what comes after the end of a turn, or before its first request, changes nothing", async () => {
+  const late: AgentEvent[] = [{ kind: "text", delta: "Late." }, { kind: "written", id: "gone", json: "{}" }, { kind: "result", id: "gone", ok: true, words: "" }, { kind: "lost", error: new Error("late") }, { kind: "answered", stop: "end_turn", usage: { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, dollars: 9 }];
+  const recorder = new Recorder(() => STOOL);
+  const asked = { text: "A stool", about: [], startsAnew: false, model: "claude-opus-5-6", through: "anthropic" } as const;
+  for (const event of late) recorder.hear(event);
+  recorder.begin(asked);
+  for (const event of late) recorder.hear(event);
+  assert.deepEqual(recorder.turns[0].requests, []);
+  recorder.hear({ kind: "asks", sent: { messages: 1, text: 1, images: 0, bytes: 1 } });
+  recorder.end({ how: "stopped", error: new Error("stopped"), words: null });
+  const before = structuredClone(recorder.turns);
+  for (const event of late) recorder.hear(event);
+  assert.deepEqual(recorder.turns, before);
 });
 
 test("the file played again, without a model, ends in the same script with the same failures", async () => {
