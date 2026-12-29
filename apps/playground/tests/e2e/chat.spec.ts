@@ -90,3 +90,25 @@ test("the message shows the part that goes with it, and it can be left out", asy
   expect(first).toContain("<selected_part>shade</selected_part>");
   expect(second).not.toContain("selected_part");
 });
+
+test("a list in an answer is a list, with the second line of a point under its first", async ({ playground, claude }) => {
+  const text = "The parts fit like this.\n\n**Fits**\n- **Lid:** goes in from the back and rests on an edge that is wide enough to hold it while the glue dries.\n- **Pins:** two each, 3 mm.\n  - The left one is longer.\n\nThen print it:\n1. The body\n2. The lid\n\nIt is 180 - 20 mm wide.";
+  claude.willAnswer(say(text));
+  await playground.ask("How does it fit?");
+  await playground.giveKey();
+  const answer = playground.conversation.locator(".answer");
+  await expect(answer).toContainText("180 - 20 mm wide.");
+  await expect(answer.getByRole("list")).toHaveCount(3);
+  await expect(answer.getByRole("listitem")).toHaveCount(5);
+  await expect(answer).not.toContainText("- Lid");
+  await expect(answer).not.toContainText("**");
+  await expect(answer.getByRole("list").nth(1)).toHaveText("The left one is longer.");
+  await expect(answer.locator("ol")).toHaveText(/The body\s*The lid/);
+  // Every line of a long point starts at the same place.
+  const starts = await answer.getByRole("listitem").first().evaluate((item) => {
+    const range = document.createRange();
+    range.selectNodeContents(item);
+    return [...new Set([...range.getClientRects()].filter(({ width }) => width > 0).map(({ top, left }) => [Math.round(top / 8), Math.round(left)] as const).reduce((lines, [top, left]) => lines.set(top, Math.min(left, lines.get(top) ?? Infinity)), new Map<number, number>()).values())];
+  });
+  expect(starts).toHaveLength(1);
+});
