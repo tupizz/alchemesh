@@ -1,5 +1,6 @@
 //! A change of a part, as an interface asks for it in JSON, and the new script.
 
+use alchemesh_core::sorting::map_of;
 use alchemesh_lang::edit::Change;
 use alchemesh_lang::live::Session;
 use serde_json::{json, Value};
@@ -26,7 +27,7 @@ pub fn edit_script(session: &mut Session, script: &str, part: &str, change: &Val
 /// `body` is what the host was asked for, and `matrix` brings that body, in metres, to where it is in the scene.
 pub fn points(session: &mut Session, script: &str, part: &str) -> Result<Value, String> {
     let person = session.points(script, part)?;
-    let points: serde_json::Map<_, _> = person.points().into_iter().map(|(name, at)| (name, json!(at))).collect();
+    let points: serde_json::Map<_, _> = map_of(person.points().into_iter().map(|(name, at)| (name, json!(at))));
     Ok(json!({ "points": points, "body": person.body, "matrix": person.place.to_matrix() }))
 }
 

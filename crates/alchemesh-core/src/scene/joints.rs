@@ -7,6 +7,7 @@ use super::{CachedPart, Scene, SceneError};
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::rig::{Aim, Diagnostic, Joint, Limb, Motion, Rig};
+use crate::sorting::map_of;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -36,7 +37,7 @@ impl Pose<'_> {
 
     /// Capture just the held parts. The scene can reassign them before the next observation.
     pub(super) fn part_motions(&self) -> BTreeMap<String, Motion> {
-        self.held.iter().map(|(name, &joint)| (name.clone(), self.motions[joint])).collect()
+        map_of(self.held.iter().map(|(name, &joint)| (name.clone(), self.motions[joint])))
     }
 
     pub(crate) fn of(&self, part: &str) -> Option<Motion> {
