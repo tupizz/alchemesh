@@ -3174,10 +3174,8 @@ impl Evaluator<'_> {
                     .transpose()?
                     .unwrap_or(false);
                 let colors = kw.get("colors").map(|v| v.as_bool(&ctx)).transpose()?;
-                let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
-                let mut mesh = self.scene.load_drawing_mesh_with_warnings(path_or_key, yup, colors, &mut warnings)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
-                if let Some(w) = warnings.message() {
+                let (mut mesh, said) = self.scene.load_shape(path_or_key, yup, colors).map_err(|e| format!("{ctx}: {e}"))?;
+                if let Some(w) = said {
                     self.scene.push_warning(format!("{ctx}: {w}"));
                 }
                 if do_union {
