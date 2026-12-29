@@ -1,5 +1,6 @@
 //! How a material of a GLB treats its alpha stays with it: opaque, blended, or cut out at a level.
 
+use alchemesh_core::screen::Screen;
 use alchemesh_core::Scene;
 use alchemesh_lang::{eval_script, Dialect};
 use serde_json::{json, Value};
@@ -153,5 +154,28 @@ fn the_numbers_of_a_material_of_a_script_come_out_as_they_are_in_it() {
         assert_eq!(material["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"], json!(2.7));
         assert_eq!(material["extensions"]["KHR_materials_transmission"]["transmissionFactor"], json!(0.9));
         assert_eq!(material["extensions"]["KHR_materials_ior"]["ior"], json!(1.33));
+    }
+}
+
+#[test]
+fn a_screen_hears_how_a_material_of_a_file_treats_its_alpha() {
+    let on_screen = |script: &str, file: Vec<u8>| -> Vec<Value> {
+        let mut scene = Scene::new();
+        scene.insert_asset("in.glb", file);
+        eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+        let mut screen = Screen::default();
+        let shown = screen.show(&scene);
+        let materials = shown.nodes.iter().flat_map(|node| screen.mesh(&node.mesh).expect("a mesh on the screen").materials);
+        materials.map(|material| json!(material)).collect()
+    };
+    for (mode, level, blends, cutoff) in [("OPAQUE", None, false, None), ("BLEND", None, true, None), ("MASK", None, false, Some(0.5)), ("MASK", Some(0.25), false, Some(0.25))] {
+        for material in on_screen("load_scene(\"in.glb\")\n", with(mode, 1.0, level)) {
+            assert_eq!((&material["blends"], &material["cutoff"]), (&json!(blends), &json!(cutoff)), "{mode} {level:?}: {material}");
+        }
+    }
+    // A script says all of it with the alpha of the colour.
+    for (alpha, blends) in [(1.0, false), (0.25, true)] {
+        let own = on_screen(&format!("p = box(1, 1, 1) | mat(\"glass\", alpha={alpha})\n"), Vec::new());
+        assert_eq!((&own[0]["blends"], &own[0]["cutoff"], &own[0]["opacity"]), (&json!(blends), &Value::Null, &json!(alpha)));
     }
 }

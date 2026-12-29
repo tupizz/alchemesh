@@ -386,6 +386,7 @@ Written before the code. Each line names the test that covers it.
 | An image on one face paints the whole part, or an image on one of many copies does nothing | The chosen face gets it, copies get it from the part that they are made from, and a part that cannot have it says why | `unit/image`, `e2e/images` |
 | Undo takes the image away and leaves the part grey | The part has the material of before, with its colour | `e2e/images` |
 | Someone sends a link of a scene with an image, and the friend gets an error in place of the scene | Before the link is copied, the page says which file stays behind. Whoever opens it sees the scene, with grey where the image goes | `e2e/images` |
+| A leaf of a file is a green card, because nobody read that its image lets through what is behind it, or its holes still make a shadow | What is behind it shows as the file says, by the alpha or whole from a level on, in the view, to the model, in a video and in the file that somebody takes. A hole leaves no trace | `e2e/see-through` |
 | What is called `.png` is no picture, or is too large for a graphics card | It is refused by its name, and nothing changes | `unit/files`, `e2e/images` |
 | A table has `23,5`, or `"Rio, RJ"` with its comma, and the bars are wrong | The engine and the page read both as a spreadsheet does. A quote that never closes is refused with its row | `unit/files`, `e2e/drop` |
 | A file cannot be read, is too large, or is of a kind that no script can use | The page says which one and why, and nothing changes | `e2e/drop` |
