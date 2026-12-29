@@ -133,6 +133,15 @@ fn default_ior() -> f32 {
     1.5
 }
 
+/// How a material of a glTF file treats the alpha of its colour, of its image and of its vertices.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum AlphaRule {
+    /// The more alpha, the less of what is behind it shows.
+    Blend,
+    /// Whole from this alpha on, and not there below it.
+    Mask(f32),
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Material {
     pub name: String,
@@ -156,6 +165,9 @@ pub struct Material {
     /// Render both sides of faces (emits glTF `doubleSided: true`).
     #[serde(default)]
     pub double_sided: bool,
+    /// The rule of the file that it came from. Without one, the alpha of `color` says whether it blends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha_rule: Option<AlphaRule>,
     /// glTF `baseColorTexture`, sampled with the faces' `uvs` (`TEXCOORD_0`).
     #[serde(skip)]
     pub base_color_tex: Option<Texture>,
@@ -176,6 +188,7 @@ impl Default for Material {
             transmission: 0.0,
             ior: 1.5,
             double_sided: false,
+            alpha_rule: None,
             base_color_tex: None,
             emissive_tex: None,
         }
@@ -479,10 +492,10 @@ impl DecalAnchor {
 }
 
 impl Material {
-    /// True when the material uses alpha blending (`color[3] < 1.0`).
+    /// True when a file says that it blends, or when it says nothing and `color[3] < 1.0`.
     #[inline]
     pub fn is_alpha_blended(&self) -> bool {
-        self.color[3] < 1.0 - 1e-4
+        self.alpha_rule.map_or(self.color[3] < 1.0 - 1e-4, |rule| rule == AlphaRule::Blend)
     }
 
     /// True when any emissive channel is non-zero with positive strength.

@@ -1,6 +1,6 @@
 {
   "name": "alchemesh",
-  "version": "0.4.8-dev",
+  "version": "0.4.9-dev",
   "description": "Lightweight pure-Rust headless 3D polyhedral modeling engine built for AI agents: CLI, WASM library, and MCP server.",
   "license": "GPL-3.0-or-later",
   "author": "Tadeu Tupinambá",

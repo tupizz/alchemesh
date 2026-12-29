@@ -853,6 +853,15 @@ export class Viewer {
    * asked for waits for no slow card, and takes nothing from the ones that somebody asks for.
    */
   photograph(view: View, name: string | null, isAsked = true): Photo | null {
+    return this.#photographed((photographer) => photographer.take(view, name), isAsked);
+  }
+
+  /** The whole scene for a person, lying down, on the same terms. */
+  photographWide(): OffscreenCanvas | null {
+    return this.#photographed((photographer) => photographer.takeWide(), true);
+  }
+
+  #photographed<T>(take: (photographer: Photographer) => T, isAsked: boolean): T | null {
     if (!this.#shown.size || this.#renderer.getContext().isContextLost()) return null;
     const start = performance.now();
     if (start < this.#restsUntil || (this.#isSlowAtPhotos && !isAsked)) return null;
@@ -861,12 +870,18 @@ export class Viewer {
     if (!this.#isPosed) this.#photographer.place([...this.#shown.values()].map((shown) => this.#thing(shown)), this.#lamps);
     this.#isPosed = true;
     this.#bend(0);
-    let photo = this.#photographer.take(view, name);
-    if (this.#standsIn()) {
-      this.#bend(0);
-      photo = this.#photographer.take(view, name);
+    let photo: T;
+    try {
+      photo = take(this.#photographer);
+      if (this.#standsIn()) {
+        this.#bend(0);
+        photo = take(this.#photographer);
+      }
+    } finally {
+      // Also after a card that failed in the middle: the next drawing is for the screen.
+      this.#renderer.setRenderTarget(null);
+      this.#bend();
     }
-    this.#bend();
     const took = performance.now() - start;
     this.#isSlowAtPhotos = took > SLOW_MS && !isFirst;
     if (isAsked) {

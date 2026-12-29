@@ -1,12 +1,15 @@
-/** The keys of the script over time, as in the Dope Sheet of Blender. */
+/** The keys of the script over time, as in the Dope Sheet and the Graph Editor of Blender. */
 import { type CSSProperties, type KeyboardEvent as KeyPress, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { type Key, type KeyValue, tick, valueAt } from "../../language/keys.ts";
 import { CommandButton } from "../CommandButton.tsx";
-import { AddKey, Cross, DropKey, NextKey, Pause, Play, PreviousKey, ToEnd, ToStart } from "../icons.tsx";
+import { AddKey, Cross, Curve, DropKey, Keyframes, NextKey, Pause, Play, PreviousKey, ToEnd, ToStart } from "../icons.tsx";
 import type { KeyHand } from "../key-hand.ts";
+import { Radios } from "../Radios.tsx";
 import type { State } from "../state.ts";
 import type { Studio } from "../studio.ts";
-import { Board, lastFrame, ROW, RULER } from "./board.ts";
+import { Board, lastFrame } from "./board.ts";
+import { colorOf } from "./curves.ts";
+import { ROW, RULER } from "./drawing.ts";
 import { choice, hasAll, type Row, rowsOf, without } from "./rows.ts";
 
 /** Where the keyboard is: on the name of a row, or on one of its keys. */
@@ -15,13 +18,32 @@ interface Cursor {
   frame: number | null;
 }
 
+const EDITORS = { lanes: "Dope Sheet", curves: "Graph Editor" } as const;
+type Editor = keyof typeof EDITORS;
+const FACES = (
+  [
+    ["lanes", Keyframes],
+    ["curves", Curve],
+  ] as const
+).map(([id, Glyph]) => ({
+  id,
+  face: (
+    <>
+      <Glyph />
+      <span>{EDITORS[id]}</span>
+    </>
+  ),
+  attributes: { "aria-label": EDITORS[id] },
+}));
+
 const say = (value: KeyValue | null): string => (value === null ? "" : typeof value === "number" ? short(value) : value.map(short).join(", "));
 const short = (value: number): string => value.toFixed(Math.abs(value) < 10 ? 2 : 1);
 
 export function Sheet({ studio, state }: { studio: Studio; state: State }) {
   const hand = studio.keys;
   const { channels, chosen, active } = useSyncExternalStore(hand.subscribe, () => hand.state, () => hand.state);
-  const { by } = hand.state;
+  const { by, lift } = hand.state;
+  const [editor, setEditor] = useState<Editor>("lanes");
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [sight, setSight] = useState({ scroll: 0, height: 0 });
   const [cursor, setCursor] = useState<Cursor>({ row: "all", frame: null });
@@ -36,8 +58,8 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
   const at = Math.max(0, rows.findIndex(({ id }) => id === cursor.row));
   const row: Row | undefined = rows[at];
   /** What the listeners that live as long as the sheet need of the last picture. */
-  const now = useRef({ rows, row, cursor });
-  now.current = { rows, row, cursor };
+  const now = useRef({ at });
+  now.current = { at };
 
   useLayoutEffect(() => {
     const made = new Board(
@@ -49,11 +71,15 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
         if (!board.current) return;
         if (document.activeElement !== field.current) field.current!.value = String(Math.round(frame));
         for (const value of names.current!.querySelectorAll<HTMLElement>("[data-value]")) {
-          const channel = now.current.rows.find(({ id }) => id === value.dataset.value)?.channels[0];
+          const id = value.dataset.value;
+          const channel = hand.carried.find((one) => `channel ${one.id}` === id);
           const words = channel ? say(valueAt(channel, hand.second)) : "";
           if (value.textContent !== words) value.textContent = words;
         }
-        for (const key of keys.current!.querySelectorAll<HTMLElement>("[data-frame]")) key.style.translate = `${board.current.x(Number(key.dataset.frame) + (key.ariaSelected === "true" ? (hand.state.by ?? 0) : 0))}px`;
+        for (const key of keys.current!.querySelectorAll<HTMLElement>("[data-frame]")) {
+          const place = Number(key.dataset.frame) + (key.ariaSelected === "true" ? (hand.state.by ?? 0) : 0);
+          key.style.translate = board.current.placeOf(now.current.at, place).map((px) => `${px}px`).join(" ");
+        }
       },
     );
     board.current = made;
@@ -66,7 +92,8 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
       board.current = null;
     };
   }, [hand]);
-  useLayoutEffect(() => board.current?.show(rows, end), [rows, end, chosen, by]);
+  useLayoutEffect(() => board.current?.show(rows, end), [rows, end, chosen, by, lift, at]);
+  useLayoutEffect(() => board.current?.drawAs(editor), [editor]);
 
   useEffect(() => {
     hand.pressed = (event) => {
@@ -98,7 +125,7 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
   });
 
   const walk = (event: KeyPress) => {
-    if (hand.state.by !== null || event.metaKey || event.ctrlKey || event.altKey || !row) return;
+    if (hand.state.by !== null || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || !row) return;
     const isOnKey = cursor.frame !== null && keys.current!.contains(event.target as Node);
     const { key } = event;
     const other = key === "ArrowDown" ? rows[at + 1] : key === "ArrowUp" ? rows[at - 1] : null;
@@ -131,19 +158,23 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
     }
   }, [by, cursor]);
 
+  /** The colour of each curve, which the row of it has too. */
+  const colors = useMemo(() => new Map(rows.filter(({ kind }) => kind === "channel").map(({ id, channels: [channel] }, i) => [id, colorOf(channel, i)])), [rows]);
   const [first, last] = [Math.floor(sight.scroll / ROW), Math.ceil((sight.scroll + sight.height) / ROW)];
   const shown = rows.flatMap((one, i) => ((i >= first && i < last) || i === at ? [{ one, i }] : []));
   const chooseRow = (one: Row, adds: boolean) => {
     const picked = choice([one], -Infinity, Infinity);
     hand.choose(adds ? (hasAll(chosen, picked) ? without(chosen, picked) : merged(chosen, picked)) : picked, one.kind === "channel" ? one.channels[0].id : null);
     setCursor({ row: one.id, frame: null });
+    // Degrees and metres have no height in common, so a curve that somebody asks for gets all of it.
+    if (editor === "curves") board.current?.fit(one.kind === "all" ? null : new Set(one.channels.map(({ id }) => id)));
   };
   const fold = (id: string) => setClosed((before) => (before.has(id) ? new Set([...before].filter((one) => one !== id)) : new Set([...before, id])));
 
   return (
-    <section className="dope area" ref={section} aria-label="Dope Sheet" onKeyDown={walk} data-holds={by !== null}>
+    <section className="dope area" ref={section} aria-label={EDITORS[editor]} onKeyDown={walk} data-holds={by !== null} data-editor={editor}>
       <div className="bar">
-        <h2>Dope Sheet</h2>
+        <Radios label="Editor" className="editors" options={FACES} chosen={editor} onChoose={setEditor} />
         <div className="transport" role="group" aria-label="Playback">
           <button type="button" aria-label="First frame" data-tip onClick={() => hand.goToFrame(0)}>
             <ToStart />
@@ -205,7 +236,7 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
                     </svg>
                   </button>
                 )}
-                {one.kind === "channel" && <i data-axis={one.channels[0].axis ?? undefined} />}
+                {one.kind === "channel" && <i style={{ background: editor === "curves" || one.channels[0].axis !== null ? colors.get(one.id) : undefined }} />}
                 <button
                   type="button"
                   className="name"
@@ -226,7 +257,7 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
         </div>
         <div className="over">
           <canvas ref={canvas} />
-          <div className="keys-in-row" ref={keys} role="listbox" aria-multiselectable="true" aria-label={row ? `Keys of ${nameWith(rows, at)}` : undefined} style={{ top: RULER + at * ROW - sight.scroll }}>
+          <div className="keys-in-row" ref={keys} role="listbox" aria-multiselectable="true" aria-label={row ? `Keys of ${nameWith(rows, at)}` : undefined}>
             {own.slice(Math.max(current - 1, 0), current + 2).map((key) => {
               const place = own.indexOf(key);
               return (
@@ -273,10 +304,13 @@ function press({ key, code, altKey, metaKey, ctrlKey, shiftKey, repeat }: Keyboa
   // With Alt, a Mac writes another letter.
   const name = altKey && code === "KeyA" ? "a" : key.length === 1 ? key.toLowerCase() : key;
   const side = { ArrowLeft: -1, ArrowRight: 1 }[name];
+  const up = { ArrowDown: -1, ArrowUp: 1 }[name];
   if (isHolding) {
     if (side) board.step(side * (shiftKey ? 10 : 1));
-    else if (name === "Enter" || name === " ") board.end(true);
-    else if (name === "Escape") board.end(false);
+    else if (up) board.step(0, up * (shiftKey ? 10 : 1));
+    else if (name === "x" || name === "y") board.keepTo(name === "x" ? "time" : "value");
+    else if (name === "Enter" || name === " ") board.finish(true);
+    else if (name === "Escape") board.finish(false);
     // Whatever else it means, it is not for the scene while a key is in the hand.
     return true;
   }

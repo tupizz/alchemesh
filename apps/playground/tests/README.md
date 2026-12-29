@@ -174,7 +174,7 @@ Written before the code. Each line names the test that covers it.
 | Somebody who only dropped a file reads the engine's own words about its edges | The scene says it in plain words, and the script has the full text | `unit/plain`, `e2e/script-aside` |
 | Somebody looks for a way to add a part, and the only one is a small button far from the scene, or in another tab on a phone | A "+" on the scene opens the shapes as pictures, for a pointer, a finger and a keyboard | `e2e/shapes` |
 | A new shape has no picture | A test names the command that takes it | `unit/parts` |
-| The engine changes the words of a warning, and the page says nothing any more | A test asks the real engine for each of them | `unit/plain` |
+| The engine changes the words of a warning, and the page says nothing any more, or tells only the first one | A test asks the real engine for each of them | `unit/plain`, `e2e/drop` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
@@ -209,10 +209,22 @@ Written before the code. Each line names the test that covers it.
 | Two changes of one part do not add up, an undo takes back more than the last one, or a change by hand is lost | Each message goes with the script as it is now | `e2e/conversation` |
 | The part of before is named after something else can be meant | It gives way to a new selection, to another part in the text, to work on another part, and to a part that is gone | `unit/conversation`, `e2e/conversation` |
 | A part is taken out and another one gets its name, or another scene has one, and the model is told that it was selected before | It is only the one of before when an undo brings it back. A change by hand keeps it | `unit/conversation`, `e2e/conversation` |
-| Another account, or another company at OpenRouter, gets what the person wrote to the one before it | It gets the scene and the name of the part. The words go only to the one that the person ticks, and never the thinking, the pictures or the work | `unit/conversation`, `e2e/conversation`, `e2e/trial` |
+| Another account, or another company at OpenRouter, gets what the person wrote to the one before it | It gets the scene and the name of the part. The words go only to the one that the person ticks, and never the thinking, the pictures of the scene or the work | `unit/conversation`, `e2e/conversation`, `e2e/trial` |
 | A choice to send the messages on is still there after the dialog closed, a try failed, or somebody else was chosen | It counts for one account and company, and goes away with them | `e2e/conversation` |
 | Somebody downloads the conversation to show a problem, and their key is in the file: the one in use, one that a service repeats, or one that they wrote in a message | The page takes out every key that it had, and everything that looks like one. The codes of shared scenes and of assistants go too | `unit/record`, `e2e/export` |
 | The file misses what went wrong: a try that failed, an answer that was stopped, or what was said before the conversation started again | Every request is there with its error, and a step that never ran has the text that had arrived | `unit/record`, `e2e/export` |
+| A photo tells a company where it was taken, or is so large that the request is refused | The page draws it anew and smaller, and nothing of the camera is left in it | `e2e/chat-pictures` |
+| On the free trial the pictures of a person leave no room for the model to look at the scene | They share a part of the room that is left beside the longest text and the heaviest look | `unit/conversation` |
+| The conversation starts again and the model builds without the picture that it should follow | It is in the first message of the shorter one | `unit/conversation`, `e2e/chat-pictures` |
+| Someone wants a reference and gets a texture, or the other way round, or loses the text in the field over it | The field says what it does while the file is over it, and keeps its text | `e2e/chat-pictures` |
+| A picture is lost when the message waits for a key, fails or is stopped | It goes back into the field, or out again with the next try | `e2e/chat-pictures` |
+| Someone with a slow phone sends a message while its pictures are made ready, and nothing happens | The button shows that it waits, and the message goes out by itself. It stays when a picture is of no use or the person writes on | `e2e/chat-pictures` |
+| Ten pictures push the button to send off a phone | They are in one row that moves sideways, and the page says how many it left out | `e2e/chat-pictures` |
+| Another company gets the pictures of the messages before it | They go with the earlier messages, only when the person ticks that | `e2e/chat-pictures` |
+| The page forgets the pictures on a reload, and the model answers as if it saw them | The page and the model both read that they are gone | `unit/conversation`, `e2e/chat-pictures` |
+| An answer changes the scene and then fails, and the picture of the scene takes the place of “Try again” or of the ways to connect | The picture stands above the words about what went wrong | `e2e/chat-pictures` |
+| The picture of the scene cannot be made, and the page stays busy | The answer ends as it would without it | `e2e/chat-pictures` |
+| The picture of the scene arrives below the end of the conversation, and nobody sees it | The conversation follows it, unless the person scrolled up | `e2e/chat-pictures` |
 | The file shows a problem, and nobody can repeat it without paying | The command writes the answers, and playing them ends in the same script with the same failures | `unit/record` |
 | Another tab changes the kept key while this one reads or writes it, or a page of an earlier version does, and the key passes for the account before it | The key and its account are one value. A key alone is a new account | `unit/connection`, `e2e/conversation` |
 | Another tab disconnects or keeps another key while this one reads the old one, and the old one comes back | Reading writes nothing, so what the person decided last stays | `unit/connection`, `e2e/conversation` |
@@ -423,6 +435,7 @@ Written before the code. Each line names the test that covers it.
 | The commands for Rust stand behind a tab, and the search of the browser, or somebody without JavaScript, does not find them | The search opens the tab that has the words. Without JavaScript all of them are there | `e2e/ways` |
 | The tabs with the commands need a pointer, or copy the commands of another tab | The arrows, Home and End go through them, and the button copies what is in sight | `e2e/ways` |
 | The film of the terminal fills the screen on a computer, and nobody can read it on a phone | It stands with its commands, at most 480 pixels high, with commands in letters of at least 11 | `e2e/ways` |
+| Beside the film, a short command breaks into two or four lines at 1280 | From 390 to 1440 pixels each short command has one line, an option stays with its value, and no letter is under the button | `e2e/ways` |
 | The mark is missing, has another shape in one place, or comes with a frame that nobody wanted | The same knot stands beside the name in the editor and on the about page, with nothing behind it | `e2e/brand` |
 | The icon of the tab disappears on a light or on a dark browser | The knot has its own dark ground, and its silver stands out from it at 16 pixels | `e2e/brand` |
 | A phone, a messenger or a browser asks for an icon or a card that is not there, or that has another size than the page says | Every address in the page and in its manifest gives a picture of that size | `e2e/brand` |

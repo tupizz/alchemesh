@@ -33,7 +33,7 @@ export function Conversation({ studio, state, isOpen, leave }: { studio: Studio;
                 Remember in this browser
               </label>
               <p id="conversation-kept">
-                Keeps the last messages and answers of this project, up to {MOST_SAID.toLocaleString("en")} characters, and the parts they were about. When you come back, they go to the model with your next message. Links, shared scenes and copies never have them.
+                Keeps the last messages and answers of this project, up to {MOST_SAID.toLocaleString("en")} characters, and the parts they were about. When you come back, they go to the model with your next message. Pictures are not kept. Links, shared scenes and copies never have any of it.
               </p>
             </>
           )}
