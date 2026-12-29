@@ -267,6 +267,7 @@ test("the last look at the finished scene is not shown twice, and a picture open
   await playground.giveKey();
   await answered(playground, "A stool.");
   await expect(playground.conversation.getByRole("img")).toHaveCount(1);
+  await expect(playground.conversation.getByRole("img")).toBeInViewport({ ratio: 0.9 });
   await playground.conversation.getByRole("button", { name: "The scene after this answer, open it large" }).click();
   const large = page.getByRole("dialog", { name: "The scene after this answer" });
   await large.getByRole("button", { name: "Copy the picture" }).click();
