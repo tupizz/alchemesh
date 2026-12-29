@@ -12,7 +12,7 @@ import type { Page } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { hold, holdAt, squares } from "./dropping.ts";
 import type { FakeClaude } from "./fake-claude.ts";
-import { expect, type Playground, test } from "./playground.ts";
+import { expect, Playground, test } from "./playground.ts";
 
 const STOOL = 'units("mm")\nseat = cyl(150, 20, z0=300)\nleg = cyl(20, 300, z0=0)\n';
 const write = (script: string) => ({ blocks: [{ tool: "write_script", input: { script } }] });
@@ -279,9 +279,10 @@ test("the last look at the finished scene is not shown twice, and a picture open
 for (const [name, options] of [["1280", { viewport: { width: 1280, height: 800 } }], ["390", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }]] as const)
   test.describe(`at ${name}`, () => {
     test.use(options);
-    test("ten pictures at once leave eight in one row, the page says so, and the buttons stay in sight", async ({ playground, page, claude }) => {
+    test("ten pictures at once leave eight in one row, the page says so, and the buttons stay in sight", async ({ page, claude }) => {
+      const playground = new Playground(page);
+      await (name === "390" ? playground.openChat() : playground.open());
       claude.willAnswer(say("Hello."));
-      if (name === "390") await page.getByRole("tab", { name: "Chat" }).click();
       await playground.ask("Hi");
       await playground.giveKey();
       await answered(playground, "Hello.");
