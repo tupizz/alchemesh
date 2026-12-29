@@ -414,18 +414,18 @@ fn copies_that_are_too_much_for_a_part_stay_out_and_the_rest_comes_in() {
     let more: String = (1..220).map(|i| format!(r##"<use href="#c" x="{}" y="{}"/>"##, i % 20, i / 20)).collect();
     let many = format!(r##"<svg viewBox="0 0 20 11"><polygon id="c" points="{round}"/>{more}</svg>"##);
     let one = 500.0 * 0.4 * 0.4 * (std::f64::consts::TAU / 1_000.0).sin();
-    // The copy crosses the shape, and colors=false takes no such drawing.
-    let crossing = r##"<svg viewBox="0 0 15 10"><rect id="a" width="10" height="10"/><use href="#a" x="5"/></svg>"##;
+    // The copy crosses the hole that it copies, and colors=false takes no such drawing.
+    let crossing = r##"<svg viewBox="0 0 30 20"><rect width="30" height="20"/><rect id="a" x="2" y="2" width="10" height="10"/><use href="#a" x="5" y="3"/></svg>"##;
     for (drawing, options, area, why) in [
         (many.as_str(), "", one, "faces, and 200000 is the most"),
         (&many, ", colors=true", one, "sides, and 200000 is the most"),
-        (crossing, ", colors=false", 100.0, "cross or touch"),
+        (crossing, ", colors=false", 500.0, "cross or touch"),
     ] {
         let seen = load(drawing, options);
         assert!((seen.shape.signed_volume - area).abs() < 1e-6, "{options}: {}", seen.shape.signed_volume);
         assert!(seen.said.contains("without the copies") && seen.said.contains(why) && seen.said.contains("shapes repeated with use"), "{}", seen.said);
     }
-    assert!((load(crossing, "").shape.signed_volume - 150.0).abs() < 1e-6);
+    assert!((load(crossing, "").shape.signed_volume - 600.0).abs() < 1e-6);
 }
 
 /// Each of these ends at once, keeps the plain square, and says that something is missing.
