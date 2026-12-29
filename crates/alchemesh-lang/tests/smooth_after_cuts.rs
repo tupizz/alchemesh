@@ -191,12 +191,10 @@ fn a_symmetric_plate_stays_symmetric() {
 }
 
 /// Parts that a plate of 12 x 8 x 1 becomes, with places where nothing was cut or added.
-const OTHERS: [(&str, &str); 6] = [
+const OTHERS: [(&str, &str); 4] = [
     ("blind hole", "box(12, 8, 1) | cut(cyl(1, 1, at=(0, 0, 0.5)))"),
-    ("square hole", "box(12, 8, 1) | cut(box(2, 2, 2))"),
     ("hole near the edge", "box(12, 8, 1) | cut(cyl(1, 2, at=(0, 2.8, 0)))"),
     ("round boss", "box(12, 8, 1) | add(cyl(1, 2, at=(0, 0, 1)))"),
-    ("square boss", "box(12, 8, 1) | add(box(2, 2, 2, at=(0, 0, 1)))"),
     ("turned", "box(12, 8, 1) | rot(0, 0, 30) | cut(cyl(1, 2)) | rot(0, 0, -30)"),
 ];
 
@@ -220,7 +218,6 @@ fn tight_and_crossing_cuts_stay_closed() {
         "box(12, 8, 1) | cut(cyl(1, 2)) | subsurf(1) | subsurf(1)",
         "sphere(2) | cut(box(10, 10, 2, at=(0, 0, 1.5))) | cut(cyl(0.5, 9)) | subsurf(2)",
         "box(12, 8, 1) | cut(cyl(1, 2, at=(0, 2.99, 0))) | subsurf(2)",
-        "box(3, 2, 1) | shell(0.1) | subsurf(2)",
     ] {
         part(script).expect("a closed part without warnings");
     }
@@ -228,10 +225,10 @@ fn tight_and_crossing_cuts_stay_closed() {
 
 #[test]
 fn round_holes_stay_round_wherever_they_are() {
-    let mesh = part(&format!("{} | subsurf(2)", OTHERS[2].1)).expect("a hole near the edge");
-    assert_round(&mesh, (0.0, 2.8), 1.0, OTHERS[2].0);
-    let mesh = part(&format!("{} | subsurf(2)", OTHERS[5].1)).expect("a turned plate");
-    assert_round(&mesh, (0.0, 0.0), 1.0, OTHERS[5].0);
+    let mesh = part(&format!("{} | subsurf(2)", OTHERS[1].1)).expect("a hole near the edge");
+    assert_round(&mesh, (0.0, 2.8), 1.0, OTHERS[1].0);
+    let mesh = part(&format!("{} | subsurf(2)", OTHERS[3].1)).expect("a turned plate");
+    assert_round(&mesh, (0.0, 0.0), 1.0, OTHERS[3].0);
 }
 
 #[test]
@@ -302,6 +299,82 @@ fn parts_without_a_cut_are_smoothed_as_they_are() {
         for (levels, faces) in [(1, corners), (2, 4 * corners)] {
             let after = alchemesh_core::ops::subsurf_catmull_clark(&before, levels, 9);
             assert_eq!(after.faces.len(), faces, "{script} | subsurf({levels})");
+        }
+    }
+}
+
+/// What has no wrinkles without help is smoothed as it is: a box that `shell` made hollow, and flat
+/// faces that a cut left in pieces with four corners. Each step gives a face to each corner, and another
+/// count means that the flat faces were made again.
+#[test]
+fn square_parts_become_round_as_a_whole() {
+    for script in [
+        "box(3, 2, 1) | shell(0.02)",
+        "box(3, 2, 1) | shell(0.1)",
+        "box(3, 2, 1) | shell(0.4)",
+        "box(3, 2, 1) | shell(0.1) | rot(10, 20, 30)",
+        "box(12, 8, 1) | cut(box(2, 2, 2))",
+        "box(12, 8, 1) | cut(box(2, 2, 2, at=(3, 1, 0)))",
+        "box(12, 8, 1) | cut(box(2, 2, 1, at=(0, 0, 0.5)))",
+        "box(12, 8, 1) | add(box(2, 2, 2, at=(0, 0, 1)))",
+        "box(5, 1, 1) | add(box(1, 5, 1))",
+    ] {
+        let mut scene = Scene::new();
+        eval_script(&mut scene, Dialect::Pipe, &format!("p = {script}")).expect(script);
+        let before = (**scene.get_part("p").expect("a part")).clone();
+        let corners: usize = before.faces.iter().map(|f| f.verts.len()).sum();
+        let after = alchemesh_core::ops::subsurf_catmull_clark(&before, 2, 9);
+        assert_eq!(after.faces.len(), 4 * corners, "{script}");
+    }
+}
+
+/// `shell` leaves long thin triangles on a round cup, whatever its wall. They must not show.
+#[test]
+fn a_round_cup_stays_round() {
+    for wall in [0.03, 0.1, 0.5] {
+        let script = format!("cyl(1, 2) | shell({wall}) | subsurf(2)");
+        let mesh = part(&script).expect("a closed cup without warnings");
+        for mirror in [|p: Vec3| Vec3::new(-p.x, p.y, p.z), |p: Vec3| Vec3::new(p.x, -p.y, p.z)] {
+            let off = worst_mirror_distance(&mesh, 0.02, mirror);
+            assert!(off <= 0.02, "{script}: {off:.4} from its mirror");
+        }
+        // The outside keeps the radius of a cylinder with 64 sides, away from the rounded rims.
+        for p in mesh.verts.iter().filter(|p| p.z.abs() < 0.4 && p.x.hypot(p.y) > 1.0 - 0.4 * wall) {
+            assert!((p.x.hypot(p.y) - 1.0).abs() < 0.01, "{script}: a radius of {:.4}", p.x.hypot(p.y));
+        }
+    }
+}
+
+/// A rim as wide everywhere is not a bowl when the hole goes through, or when something stands on it.
+#[test]
+fn round_parts_with_a_hole_or_a_boss_stay_flat() {
+    for (script, places) in [
+        ("cyl(3, 1) | cut(cyl(1, 2))", [(2.0, 0.0), (0.0, 2.0), (-2.0, 0.0), (0.0, -2.0)]),
+        ("cyl(3, 1) | add(cyl(1, 2, at=(0, 0, 1)))", [(2.0, 0.0), (0.0, 2.0), (-2.0, 0.0), (0.0, -2.0)]),
+    ] {
+        let mesh = part(&format!("{script} | subsurf(2)")).expect("a closed part without warnings");
+        assert_flat(&mesh, &places, script);
+    }
+}
+
+#[test]
+fn square_holes_stay_symmetric() {
+    let mirror_x: fn(Vec3) -> Vec3 = |p| Vec3::new(-p.x, p.y, p.z);
+    let mirror_y: fn(Vec3) -> Vec3 = |p| Vec3::new(p.x, -p.y, p.z);
+    for (holes, mirrors) in [
+        (vec![(0.0, 0.0)], vec![mirror_x, mirror_y]),
+        (vec![(3.0, 0.0)], vec![mirror_y]),
+        (vec![(-3.0, 0.0), (3.0, 0.0)], vec![mirror_x, mirror_y]),
+        (vec![(-3.0, 1.0), (3.0, 1.0)], vec![mirror_x]),
+    ] {
+        let cuts: String = holes.iter().map(|(x, y)| format!(" | cut(box(2, 2, 2, at=({x}, {y}, 0)))")).collect();
+        let mut scene = Scene::new();
+        scene.strict_manifold = true;
+        eval_script(&mut scene, Dialect::Pipe, &format!("p = box(12, 8, 1){cuts} | subsurf(2)")).expect("a closed plate");
+        let mesh = (**scene.get_part("p").expect("a plate")).clone();
+        for mirror in mirrors {
+            let off = worst_mirror_distance(&mesh, 0.12, mirror);
+            assert!(off <= 0.12, "{holes:?}: {off:.4} from its mirror");
         }
     }
 }

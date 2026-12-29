@@ -50,6 +50,8 @@ struct Corner {
     is_done: bool,
     /// The next corner of the border of its side, or [`NONE`].
     peer: usize,
+    /// How far the nearest thing in front of it is, on the side of its face.
+    gap: f64,
 }
 
 const BLANK: Corner = Corner {
@@ -67,6 +69,7 @@ const BLANK: Corner = Corner {
     share: 0.0,
     is_done: false,
     peer: NONE,
+    gap: f64::INFINITY,
 };
 
 /// A point of the mesh.
@@ -222,18 +225,52 @@ impl Net<'_> {
         c
     }
 
+    /// How many edges the outline from `c` on has, and how many turns.
+    #[inline(never)]
+    fn outline(&self, start: usize) -> [usize; 2] {
+        let (mut c, mut edges, mut turns) = (start, 0, 0);
+        while edges == 0 || c != start {
+            let after = self.after(c);
+            turns += usize::from(self.inward(c).dot(self.inward(after)) < SAME_WAY);
+            edges += 1;
+            c = after;
+        }
+        [edges, turns]
+    }
+
     /// Whether a flat side has one outline with at most four turns.
     #[inline(never)]
     fn is_plain(&self, side: usize) -> bool {
-        let Side { border, edges, .. } = self.sides[side];
-        let (mut c, mut length, mut turns) = (border, 0, 0);
-        while length == 0 || c != border {
-            let after = self.after(c);
-            turns += usize::from(self.inward(c).dot(self.inward(after)) < SAME_WAY);
-            length += 1;
-            c = after;
+        let [edges, turns] = self.outline(self.sides[side].border);
+        edges == self.sides[side].edges && turns <= 4
+    }
+
+    /// Whether the part is a square bowl, as `shell` makes it of a box: the one flat side with a hole is a
+    /// rim as wide everywhere, its two outlines have four turns, and all around it goes down. It
+    /// becomes round as a whole without wrinkles.
+    #[inline(never)]
+    fn is_bowl(&self) -> bool {
+        let mut rim = NONE;
+        for side in &self.sides {
+            if side.border != NONE && self.outline(side.border)[0] != side.edges {
+                if rim != NONE {
+                    return false;
+                }
+                rim = side.border;
+            }
         }
-        length == edges && turns <= 4
+        let (mut c, mut turns) = (rim, 0);
+        while c != NONE {
+            let corner = &self.corners[c];
+            let inward = self.inward(c);
+            let wall = self.normals[self.corners[corner.mate].face];
+            if (corner.gap / self.corners[rim].gap - 1.0).abs() > 1e-3 || wall.dot(inward) >= 0.0 {
+                return false;
+            }
+            turns += usize::from(inward.dot(self.inward(self.after(c))) < SAME_WAY);
+            c = corner.peer;
+        }
+        turns > 0 && turns <= 8
     }
 
     /// Point `i` of an edge or of the inner side of its strip. The edge and how far the point is along
@@ -317,14 +354,13 @@ impl Net<'_> {
             }
         }
         // Rings and discs around a middle, as `revolve` makes them, pull evenly: one edge goes into the
-        // side at each point of an outline, and four faces meet at each point inside.
+        // side at each point of an outline, and four faces meet at each point inside. So do pieces with
+        // four corners along an outline, which are the grid that a cut leaves between square parts.
         for c in 0..self.corners.len() {
-            let Corner { faces, is_end, .. } = self.corners[c];
-            let (even, odd) = if is_end { (2, 2) } else { (4, 1) };
-            if self.fans[c] == c && faces != even {
-                let side = self.side(c);
-                self.sides[side].odd += odd;
-            }
+            let Corner { faces, is_end, .. } = self.corners[self.fans[c]];
+            let is_quad = self.mesh.faces[self.corners[c].face].verts.len() == 4;
+            let side = self.side(c);
+            self.sides[side].odd += if is_end { 2 * usize::from(faces != 2 && !is_quad) } else { usize::from(faces != 4 && self.fans[c] == c) };
         }
         for side in 0..self.sides.len() {
             if !self.sides[side].is_split || self.sides[side].border == NONE || self.is_plain(side) {
@@ -381,20 +417,31 @@ impl Net<'_> {
             if !self.corners[c].has_strip {
                 continue;
             }
-            let (edge, inward) = (self.along(c), self.inward(c));
+            let (edge, inward, start) = (self.along(c), self.inward(c), self.at(c));
             let part = edge * (1.0 / edge.len_sq());
             let shrinks = (self.moves(c) - self.moves(self.next(c))).dot(part);
             self.limit(c, 0.6 / shrinks.max(1e-9));
+            let length = edge.len();
+            let mut gap = self.corners[c].gap;
             let mut p = self.sides[self.side(c)].border;
             while p != NONE {
-                let from = self.at(p) - self.at(c);
-                let gap = (from - edge * from.dot(part).clamp(0.0, 1.0)).len();
-                if from.dot(inward) > 0.1 * gap && self.moves(p).dot(inward) <= 0.0 {
-                    self.limit(c, ROOM * gap);
-                    self.limit(p, ROOM * gap);
+                let corner = &self.corners[p];
+                let from = self.mesh.verts[corner.vert] - start;
+                // Most points are too far away to be the nearest, for the edge and for themselves.
+                let reach = length + gap.max(corner.gap);
+                if from.len_sq() < reach * reach {
+                    let far = (from - edge * from.dot(part).clamp(0.0, 1.0)).len();
+                    if from.dot(inward) > 0.1 * far && self.moves(p).dot(inward) <= 0.0 {
+                        gap = gap.min(far);
+                        self.corners[p].gap = self.corners[p].gap.min(far);
+                    }
                 }
                 p = self.corners[p].peer;
             }
+            self.corners[c].gap = self.corners[c].gap.min(gap);
+        }
+        for c in 0..self.corners.len() {
+            self.limit(c, ROOM * self.corners[c].gap);
         }
     }
 
@@ -554,6 +601,9 @@ impl Net<'_> {
         }
         self.find_moves();
         self.find_widths();
+        if self.is_bowl() {
+            return None;
+        }
         self.place();
         self.write_strips();
         let mut first_fixed = 0;
