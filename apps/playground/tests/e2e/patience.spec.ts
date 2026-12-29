@@ -51,6 +51,9 @@ class Runs {
   }
 }
 
+/** From here on time passes only where the test says so, and no limit ends by itself. */
+const stopTime = async (page: Page) => page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
+
 const linkTo = (script: string) => toLink(script, "http://localhost:4174/");
 
 test.describe("the engine", () => {
@@ -127,6 +130,50 @@ test.describe("a scene that somebody already made", () => {
     await runs.letGo();
     await playground.waiting.getByRole("button", { name: "Calculate again" }).click();
     await expect(playground.partNames).toHaveText(["plate"]);
+    await expect(playground.waiting).toBeHidden();
+  });
+});
+
+test.describe("a scene that this browser kept", () => {
+  /** Writes a script that nobody waits for, and comes back to it. */
+  const comeBackTo = async (page: Page, script: string): Promise<{ playground: Playground; runs: Runs }> => {
+    const playground = new Playground(page);
+    const runs = await Runs.of(page, true);
+    await page.clock.install();
+    await playground.appear("/");
+    await playground.replaceScript(script);
+    await page.clock.runFor(2000);
+    await page.reload();
+    await expect(playground.script).toContainText(script.slice(0, 12));
+    await page.clock.runFor(2000);
+    await expect(playground.stopCalculating).toBeVisible();
+    return { playground, runs };
+  };
+
+  test("has the limit after a reload, and goes on when the person wants it", async ({ page, claude }) => {
+    claude.willAnswer();
+    const { playground, runs } = await comeBackTo(page, HEAVY);
+    await page.clock.fastForward(20_000);
+    await expect(playground.waiting).toContainText("This takes more than 20 seconds");
+    await expect(playground.scriptError).toBeHidden();
+
+    await playground.waiting.getByRole("button", { name: "Calculate anyway" }).click();
+    await page.clock.runFor(2000);
+    await page.clock.fastForward(90_000);
+    await expect(playground.stopCalculating).toBeVisible();
+    await runs.letGo();
+    await expect(playground.partNames).toHaveText(["plate"]);
+    await expect(playground.waiting).toBeHidden();
+  });
+
+  test("gives its place at once to a new script", async ({ page, claude }) => {
+    claude.willAnswer();
+    const { playground, runs } = await comeBackTo(page, ENDLESS);
+    await runs.letGo();
+    await stopTime(page);
+    await playground.replaceScript(SMALL);
+    await page.clock.runFor(2000);
+    await expect(playground.partNames).toHaveText(["a"]);
     await expect(playground.waiting).toBeHidden();
   });
 });
@@ -217,11 +264,12 @@ test.describe("a link whose scene never ends", () => {
     await playground.ask("This never ends, make it a box");
     await playground.giveKey();
     await expect.poll(() => claude.received.length).toBe(1);
+    await stopTime(page);
     await expect(playground.script).toContainText("a = box(1, 1, 1)");
     await page.clock.runFor(1000);
-    await page.clock.fastForward(20_000);
-    await expect(playground.conversation).toContainText("A box.");
     await expect(playground.partNames).toHaveText(["a"]);
+    await page.clock.resume();
+    await expect(playground.conversation).toContainText("A box.");
   });
 
   test("does not keep the person from stopping the model, whatever it waits for", async ({ page, claude }) => {
@@ -240,9 +288,9 @@ test.describe("a link whose scene never ends", () => {
   test("gives way to the script that a person writes over it", async ({ page, claude }) => {
     claude.willAnswer();
     const playground = new Playground(page);
+    await stopTime(page);
     await playground.replaceScript(SMALL);
     await page.clock.runFor(1000);
-    await page.clock.fastForward(20_000);
     await expect(playground.partNames).toHaveText(["a"]);
     await expect(playground.waiting).toBeHidden();
   });
