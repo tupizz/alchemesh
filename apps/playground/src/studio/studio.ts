@@ -924,8 +924,11 @@ export class Studio {
     const last = await ask(true).catch(() => "broken" as const);
     if (last === "broken" || this.#disposed || this.#state.refusal !== refusal) return;
     if (!last) return length > 0 ? undefined : this.#set({ refusal: { ...refusal, words: `${refusal.words} It has to be more than 0.` } });
+    const isShort = last.length > length;
+    if (last.script === before) return this.#set({ refusal: { ...refusal, words: `${refusal.words} The ${isShort ? "least" : "most"} is ${said(last.length)}.` } });
+    // The button has the limit, so the words leave it out.
     const take = () => void this.resize(side, last.length, "keep");
-    this.#set({ refusal: { ...refusal, words: `${refusal.words} The ${last.length > length ? "least" : "most"} is ${said(last.length)}.`, instead: last.script === before ? null : { width: last.length, take } } });
+    this.#set({ refusal: { ...refusal, words: `${said(length)} is too ${isShort ? "small" : "large"}`, instead: { width: last.length, take } } });
   }
 
   /**

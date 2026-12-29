@@ -24,25 +24,27 @@ async function take(page: Page, playground: Playground, name: string): Promise<(
   return (by) => page.mouse.move(x + by, y, { steps: 10 });
 }
 
-const SHAPES: [string, string, string, string, RegExp][] = [
-  ["a tube", TUBE, "Width", "20", /^The width cannot be 20\smm\. The least is (30\.\d)\smm\./],
-  ["a cone", 'units("mm")\na = cone(10, 5, 20)\n', "Width", "8", /^The width cannot be 8\smm\. The least is (10(?:\.\d)?)\smm\./],
-  ["a ring", 'units("mm")\na = torus(20, 5)\n', "Depth", "15", /^The depth cannot be 15\smm\. The least is (20(?:\.\d)?)\smm\./],
-  ["a hollow box", 'units("mm")\na = box(60, 40, 30, z0=0) | shell(2)\n', "Depth", "3", /^The depth cannot be 3\smm\. The least is (4\.0\d)\smm\./],
-  ["a low person", "a = person()\n", "Height", "1.2", /^The height cannot be 1\.2\sm\. The least is (1\.45)\sm\./],
-  ["a tall person", "a = person()\n", "Height", "2.5", /^The height cannot be 2\.5\sm\. The most is (2\.05)\sm\./],
+const SHAPES: [string, string, string, string, RegExp, RegExp][] = [
+  ["a tube", TUBE, "Width", "20", /^20\smm is too small$/, /^Use (30\.\d)$/],
+  ["a cone", 'units("mm")\na = cone(10, 5, 20)\n', "Width", "8", /^8\smm is too small$/, /^Use (10(?:\.\d)?)$/],
+  ["a ring", 'units("mm")\na = torus(20, 5)\n', "Depth", "15", /^15\smm is too small$/, /^Use (20(?:\.\d)?)$/],
+  ["a hollow box", 'units("mm")\na = box(60, 40, 30, z0=0) | shell(2)\n', "Depth", "3", /^3\smm is too small$/, /^Use (4\.0\d)$/],
+  ["a low person", "a = person()\n", "Height", "1.2", /^1\.2\sm is too small$/, /^Use (1\.45)$/],
+  ["a tall person", "a = person()\n", "Height", "2.5", /^2\.5\sm is too large$/, /^Use (2\.05)$/],
 ];
-for (const [name, script, side, wrong, words] of SHAPES)
-  test(`${name} says that it cannot be ${wrong}, and takes the length that it says`, async ({ playground, page }) => {
+for (const [name, script, side, wrong, words, use] of SHAPES)
+  test(`${name} says that it cannot be ${wrong}, and takes the length that it offers`, async ({ playground, page }) => {
     await playground.work(script, "a");
     const before = await text(playground);
     const was = await field(playground, side).inputValue();
     await write(playground, side, wrong);
-    await expect(alert(playground)).toHaveText(words);
+    const said = alert(playground).locator("span");
+    await expect(said).toHaveText(words);
     await expect(field(playground, side)).toHaveValue(was);
     await expect(field(playground, side)).toHaveAccessibleDescription(words);
     expect(await text(playground)).toBe(before);
-    const last = words.exec((await alert(playground).textContent())!)![1];
+    const last = use.exec((await alert(playground).getByRole("button").textContent())!)![1];
+    expect(await said.evaluate((said) => said.getClientRects().length === 1 && said.clientHeight < 2 * Number.parseFloat(getComputedStyle(said).lineHeight)), "the words are on one line").toBe(true);
     await isReadable(alert(playground));
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("tab", { name: "Parts" }).click();
@@ -66,6 +68,9 @@ test("one click takes the last length", async ({ playground }) => {
   await expect(field(playground, "Width")).toHaveValue(last);
   await expect.poll(() => text(playground)).toContain(`cyl(${Number(last) / 2}, 30)`);
   await expect(alert(playground)).toBeHidden();
+  // It is as narrow as it can be, so there is nothing to offer.
+  await write(playground, "Width", "20");
+  await expect(alert(playground)).toHaveText(`The width cannot be 20 mm. The least is ${last} mm.`);
 });
 
 test("zero and less say what the least is, a word says nothing, and another part does not have the words", async ({ playground }) => {
@@ -73,7 +78,7 @@ test("zero and less say what the least is, a word says nothing, and another part
   const before = await text(playground);
   for (const none of ["0", "-5"]) {
     await write(playground, "Width", none);
-    await expect(alert(playground)).toHaveText(new RegExp(`^The width cannot be ${none}\\smm\\. The least is 30\\.\\d\\smm\\.`));
+    await expect(alert(playground)).toHaveText(new RegExp(`^${none}\\smm is too smallUse 30\\.\\d$`));
     await expect(field(playground, "Width")).toHaveValue("40");
   }
   await playground.parts.getByRole("button", { name: "b", exact: true }).click();
