@@ -694,7 +694,7 @@ part = _base | add(_front)
 /// before parsing/tessellation.
 #[test]
 fn test_issue_911_step_dedup_and_budgets() {
-    use alchemesh_cad::step_import::MAX_STEP_BYTES;
+    use alchemesh_core::limits::limits;
 
     // 1. 50,000 repeated references to one triangular ADVANCED_FACE in CLOSED_SHELL must
     //    produce 1 triangle (not 50,000) and finish in milliseconds.
@@ -753,8 +753,8 @@ END-ISO-10303-21;
         part.faces.len()
     );
 
-    // 2. Oversized payload (> MAX_STEP_BYTES) is rejected immediately before UTF-8 / parsing.
-    let huge = vec![b' '; MAX_STEP_BYTES + 1];
+    // 2. Oversized payload (> `file_bytes`) is rejected immediately before UTF-8 / parsing.
+    let huge = vec![b' '; limits().file_bytes + 1];
     let err = inspect_step_bytes(&huge).expect_err("oversized inspect must fail");
     assert!(
         err.to_string().contains("exceeds max size"),

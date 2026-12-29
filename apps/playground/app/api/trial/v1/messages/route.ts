@@ -11,7 +11,10 @@ export const maxDuration = 300;
 /** The same text that the page gives to Claude, from the same engine. */
 const reference = keepUnlessFailed(async () => {
   const wasm = await readFile(join(process.cwd(), "../../wasm/alchemesh.wasm"));
-  return new Session((await loadAlchemesh(wasm)) as never).reference();
+  const engine = await loadAlchemesh(wasm);
+  // As the page has them.
+  engine.useServerLimits();
+  return new Session(engine as never).reference();
 });
 
 export const POST = (request: Request) =>

@@ -2,7 +2,7 @@
 
 use crate::arguments;
 use alchemesh_core::Format;
-use alchemesh_lang::SPEC_PIPE;
+use alchemesh_lang::{with_limits, SPEC_PIPE};
 use serde_json::{json, Value};
 
 /// The answer to `tools/list`. `CONTRIBUTING.md` limits its size, since every agent pays for it.
@@ -10,7 +10,7 @@ pub fn schema() -> Value {
     json!([
         {
             "name": "eval",
-            "description": format!("Run Alchemesh-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n{SPEC_PIPE}"),
+            "description": format!("Run Alchemesh-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n{}", with_limits(SPEC_PIPE)),
             "inputSchema": {
                 "type": "object",
                 "properties": {

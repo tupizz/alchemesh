@@ -309,8 +309,8 @@ pub(crate) const MAX_MACRO_DEPTH: usize = limit!(macro_depth);
 const _: () = {
     assert!(MAX_PARSE_DEPTH / 2 - 1 == 63);
     assert!(MAX_JOIN_BYTES == 16 * 1024 * 1024);
-    assert!(alchemesh_core::import::DEFAULT_MAX_IMPORT_FACES == 200_000);
-    assert!(alchemesh_core::import::DEFAULT_MAX_IMPORT_BYTES == 32 * 1024 * 1024);
+    assert!(alchemesh_core::limits::USUAL.faces == 4_000_000);
+    assert!(alchemesh_core::limits::USUAL.file_bytes == 32 * 1024 * 1024);
     assert!(alchemesh_core::primitives::MAX_ICOSPHERE_SUBDIV == 5);
 };
 /// Count-like arguments must be whole non-negative integers.

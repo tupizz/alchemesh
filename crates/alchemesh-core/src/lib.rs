@@ -21,6 +21,7 @@ pub(crate) mod formats;
 pub mod fs_roots;
 pub mod import;
 pub mod instancing;
+pub mod limits;
 pub mod made;
 #[doc(hidden)]
 pub mod op_cache;

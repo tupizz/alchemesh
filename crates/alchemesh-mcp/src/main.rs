@@ -10,7 +10,7 @@ use alchemesh_app::editor_link::{EditorLink, Mode, INSTRUCTIONS};
 use alchemesh_app::{arguments, has_extension, omitted_parts, tools, unsupported_path, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
 use alchemesh_core::{RenderMode, Scene};
-use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_PIPE};
+use alchemesh_lang::{eval_script, spec_topic, with_limits, Dialect, SPEC_PIPE};
 use serde_json::{json, Value};
 use std::fmt::Display;
 use std::fs::OpenOptions;
@@ -211,13 +211,13 @@ fn resource_read(uri: &str) -> Result<Value, String> {
             "contents": [{
                 "uri": uri,
                 "mimeType": "text/plain",
-                "text": SPEC_PIPE
+                "text": with_limits(SPEC_PIPE)
             }]
         }));
     }
     if let Some(topic) = path.strip_prefix("spec/") {
         if SPEC_RESOURCE_TOPICS.iter().any(|&(t, _)| t == topic) {
-            let text = spec_topic(topic)?;
+            let text = with_limits(spec_topic(topic)?);
             return Ok(json!({
                 "contents": [{
                     "uri": uri,
@@ -489,7 +489,7 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
             let part = arguments::text(args, "part").map_err(refused)?;
             if let Some(topic) = topic {
                 spec_topic(topic)
-                    .map(ToolOk::text)
+                    .map(|text| ToolOk::text(with_limits(text)))
                     .map_err(|e| format!("ERR: {e}"))
             } else if lint {
                 let rep = scene.lint(alchemesh_core::LintOptions::default());

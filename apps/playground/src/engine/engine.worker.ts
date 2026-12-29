@@ -8,7 +8,11 @@ import type { Gift, Replies, Reply, Request } from "./types.ts";
 /** What takes long gives its turn after this, and nobody notices the wait. */
 const TURN_MS = 30;
 
-const session = persist(() => loadAlchemesh()).then((engine) => new Session(engine as never));
+const session = persist(() => loadAlchemesh()).then((engine) => {
+  // The page draws every line of a part and looks at every triangle under the pointer. With a larger one it stops for seconds.
+  engine.useServerLimits();
+  return new Session(engine as never);
+});
 session.then(
   (on) => self.postMessage({ isLoaded: true, reference: on.reference() } satisfies Reply),
   () => self.postMessage({ isLoaded: false } satisfies Reply),

@@ -35,7 +35,9 @@ mod repair;
 mod rigging;
 pub mod syntax;
 
+use alchemesh_core::limits::{limits, USUAL};
 use alchemesh_core::{Observation, Scene, SceneError};
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::LazyLock;
 #[cfg(not(target_arch = "wasm32"))]
@@ -256,7 +258,7 @@ add(b,at=) cut(b,at=) intersect(b) mirror(x|y|z) array(n,step) radial(n,r=,axis=
 bevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|seam|seam(face)|between(a,b)|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]
 move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)
 mat(name,color=(r,g,b[,a]),metallic=0,roughness=0.5,alpha=1,emissive=(r,g,b),transmission=0,double_sided=false) color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) section(part,z) features(part)
-Limits: 4096 stmts, 200k faces/part, "#, limit!(work), " work units, ", limit!(batch), " at/batch, ",
+Limits: 4096 stmts, 4M faces/part, "#, limit!(work), " work units, ", limit!(batch), " at/batch, ",
     limit!(macro_depth), r#" macro depth, 256 array (64 overlap); inst() for copies.
 Topics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/fillet2d/cut2d) uv(unwrap,tangents,decimate,vcolor) remesh(remesh,repair,bisect,load) scene(group,inst,assert,swing_clear) stdlib(cbore,heatset,snap,gusset,hinge,d_shaft,oring) person(sit,walk,wave,smile) limits"#);
 
@@ -357,13 +359,13 @@ const TOPICS: [(&str, &str); 8] = [
         ("limits", concat!(
             "Alchemesh-Pipe // Script, Geometry & Import Limits:\n\
              - Statements per eval: 4,096 default (1,024 in alchemesh-server); split across eval calls or use comprehensions/at=[]/inst()\n\
-             - Faces per part / prototype: 200,000 max (`subsurf` levels capped at 4; `icosphere` subdiv 0..5 = 20..20,480 faces)\n\
+             - Faces per part / prototype: 4,000,000 max (`subsurf` levels capped at 4; `icosphere` subdiv 0..5 = 20..20,480 faces)\n\
              - Work budget: ", limit!(work), " units per eval, 1 for each value calculated and each list item made or copied, about 5 for each face that goes in or out of an operation. Loops, macro calls, joined lists, `scatter()` and `fn=` formulas have no limit of their own\n\
              - `at=[...]` and boolean batches: ", limit!(batch), " items max per call (multi-tool boolean: `tools * placements <= ", limit!(batch), "`)\n\
              - Patterns: `array()` / `radial()` max 256 copies (64 overlapping CSG unions); use `inst(proto, at=[...])` for larger counts\n\
              - Macros & nesting: ", limit!(macro_depth), " call depth, ", limit!(parse_depth), " parser levels (~63 nested parens/brackets), 16 MiB string joins/eval\n\
              - Segment ranges: `bevel` segs 1..8 (1..32 on vertical and rim edges); `revolve`/`pipe` segs 3..128; `loft` segs 8..128; `torus` segs 3..96, rings 3..48; `sphere` rings 3..48\n\
-             - Imports (`load`/`load_scene`): 32 MB file size, 200,000 faces, 4,096 instances, 16,384 node visits; MCP frame limit 16 MiB"
+             - Imports (`load`/`load_scene`): 32 MB file size, 4,000,000 faces, 4,096 instances, 16,384 node visits; MCP frame limit 16 MiB"
         )),
 ];
 
@@ -382,6 +384,21 @@ pub fn spec_topic(topic: &str) -> Result<&'static str, String> {
         let valid = TOPICS.map(|(known, _)| known).join(", ");
         format!("unknown spec topic '{topic}' (valid: {valid})")
     })
+}
+
+/// A text about the language, with the limits of this program. The texts themselves have the usual ones.
+pub fn with_limits(text: &'static str) -> Cow<'static, str> {
+    let now = limits();
+    if now == USUAL {
+        return text.into();
+    }
+    let digits = now.faces.to_string();
+    let faces: String = digits.char_indices().flat_map(|(i, digit)| [(i > 0 && (digits.len() - i) % 3 == 0).then_some(','), Some(digit)]).flatten().collect();
+    let short = digits.strip_suffix("000").map_or(digits.clone(), |thousands| format!("{thousands}k"));
+    text.replace("4M faces/", &format!("{short} faces/"))
+        .replace("4,000,000", &faces)
+        .replace("32 MB file size", &format!("{} MB file size", now.file_bytes >> 20))
+        .into()
 }
 
 /// Concise reference and EBNF for Alchemesh-DSL (compact positional notation).
@@ -645,7 +662,7 @@ mod tests {
     fn test_documented_limits_and_actionable_limit_errors() {
         assert!(SPEC_PIPE.contains("Limits:"), "{SPEC_PIPE}");
         let lim = spec_topic("limits").expect("limits topic");
-        assert!(lim.contains("4,096") && lim.contains("200,000") && lim.contains("512"), "{lim}");
+        assert!(lim.contains("4,096") && lim.contains("4,000,000") && lim.contains("512"), "{lim}");
 
         let mut s = Scene::new();
         s.max_statements = 2;

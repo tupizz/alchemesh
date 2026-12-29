@@ -7,10 +7,10 @@
 use super::{
     ensure_outward_winding_if_closed, mat4_apply, mat4_det3,
     mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, scale_parts, unit_from_meters,
-    MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
 use super::weld::VertexWeld;
 use alchemesh_raster::inflate_zlib;
+use crate::limits::{check_file_size, limits, most_unpacked, most_verts, too_many_faces, too_many_verts};
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
@@ -151,7 +151,7 @@ fn read_bin_array_bytes<'a>(
     let arr_len = cur.u32()? as usize;
     let encoding = cur.u32()?;
     let comp_len = cur.u32()? as usize;
-    let max_bytes = MAX_IMPORT_BYTES.saturating_mul(2);
+    let max_bytes = most_unpacked();
     let expected = arr_len
         .checked_mul(elem_size)
         .filter(|&sz| sz <= max_bytes)
@@ -179,7 +179,7 @@ fn read_bin_prop(cur: &mut BinCursor<'_>, keep_arrays: bool) -> Result<FbxProp, 
         b'L' => Ok(FbxProp::I64(cur.i64()?)),
         b'S' => {
             let len = cur.u32()? as usize;
-            if len > MAX_IMPORT_BYTES {
+            if len > limits().file_bytes {
                 return Err("binary FBX string exceeds size budget".into());
             }
             let raw = cur.take(len)?;
@@ -187,7 +187,7 @@ fn read_bin_prop(cur: &mut BinCursor<'_>, keep_arrays: bool) -> Result<FbxProp, 
         }
         b'R' => {
             let len = cur.u32()? as usize;
-            if len > MAX_IMPORT_BYTES {
+            if len > limits().file_bytes {
                 return Err("binary FBX raw data exceeds size budget".into());
             }
             let _ = cur.take(len)?;
@@ -716,9 +716,7 @@ pub fn read_fbx_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
 
 /// [`read_fbx_parts`], which also says what it leaves out.
 pub(super) fn read_fbx(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, bool, super::NamedParts), String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("FBX exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("FBX", bytes)?;
     let roots =
         if bytes.len() >= FBX_BIN_MAGIC.len() && &bytes[..FBX_BIN_MAGIC.len()] == FBX_BIN_MAGIC {
             parse_fbx_binary(bytes)?
@@ -773,10 +771,8 @@ pub(super) fn read_fbx(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                         _ => None,
                     });
                 if let (Some(v), Some(idx)) = (verts, indices) {
-                    if v.len() / 3 > MAX_IMPORT_VERTS {
-                        return Err(format!(
-                            "FBX exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                        ));
+                    if v.len() / 3 > most_verts() {
+                        return Err(too_many_verts("FBX"));
                     }
                     geom_map.insert(id, (name, v, idx));
                     geom_order.push(id);
@@ -934,8 +930,8 @@ pub(super) fn read_fbx(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                     ring.push(vi);
                 }
                 if is_end {
-                    if total_faces >= MAX_IMPORT_FACES {
-                        return Err(format!("FBX exceeds max face budget ({MAX_IMPORT_FACES})"));
+                    if total_faces >= limits().faces {
+                        return Err(too_many_faces("FBX"));
                     }
                     if ring.len() >= 3 && ring.first() == ring.last() {
                         ring.pop();

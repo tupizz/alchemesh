@@ -39,8 +39,7 @@ pub use spatial::{
 };
 pub use step_import::{
     import_step_bytes, inspect_step_bytes, read_step_file_bounded, StepAssemblyNode, StepColor,
-    StepDocumentSummary, StepImportedScene, StepSolidSummary, MAX_STEP_BYTES, MAX_STEP_ENTITIES,
-    MAX_STEP_OUTPUT_FACES, MAX_STEP_OUTPUT_VERTS,
+    StepDocumentSummary, StepImportedScene, StepSolidSummary, MAX_STEP_ENTITIES,
 };
 pub use trimmed_solid::{AnalyticAudit, AnalyticFaceSummary, AnalyticSolid};
 pub use workplane::{

@@ -321,7 +321,14 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | Animations of nodes (`animations`) | Dropped, with a warning | Yes, one for the scene | [`animate(...)`](../how-to/animate-a-scene.md) moves parts, copies, joints and cameras. |
 | Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, lines and points | Dropped, with a warning | Not exported | Handled downstream in Blender for now. The [roadmap](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md#where-this-is-going) has them. |
 
-Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file size, 200,000 faces per import, 4,096 mesh instances, and 16,384 node visits.
+A part has at most 4,000,000 faces, and so has what `inst()` copies and what a file brings.
+A face is a triangle or a polygon, and a file such as STL or GLB counts its triangles.
+A cube divided 9 times has 1,572,864 faces, and 3,145,728 when it comes back from an STL.
+`ALCHEMESH_MAX_FACES` and `--max-faces` change the limit on your computer.
+`alchemesh-server`, `https://mcp.alchemesh.dev` and the online editor stop at 200,000.
+
+A file has at most 32 MB, 4,096 mesh instances and 16,384 node visits.
+What comes out of a compressed one, such as a `.3mf`, has at most twice the size of the largest file.
 
 Each evaluation of Alchemesh-Pipe has a work budget of 80,000,000 units.
 A value that is calculated costs 1, and so does each list item that is made or copied.
