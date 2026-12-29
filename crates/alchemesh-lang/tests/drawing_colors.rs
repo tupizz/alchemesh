@@ -389,7 +389,7 @@ fn a_repeated_shape_takes_the_color_of_its_place_unless_it_has_its_own() {
     assert_colors(&drawing, &[("#00ff00", 25.0), (DARK, 25.0), (RED, 50.0)]);
 }
 
-/// Masks are not read. The shape of one is the nearest thing to the image that it cuts, which is not read either.
+/// Images are not read. The shape of a mask is the nearest thing to the image that it cuts.
 #[test]
 fn a_shape_that_only_a_mask_repeats_stands_in_for_what_it_shows() {
     let drawing = |more: &str| {
@@ -397,8 +397,10 @@ fn a_shape_that_only_a_mask_repeats_stands_in_for_what_it_shows() {
     };
     assert!(assert_colors(&drawing(""), &[("#000000", 100.0)]).said.contains("clips and masks, images"));
     // A shape that a mask cuts is read, so nothing has to stand in for it.
-    let of_shape = drawing("").replace("<image", &format!(r#"<rect fill="{DARK}""#));
-    assert_colors(&of_shape, &[(DARK, 600.0)]);
+    let of_shape = drawing("").replace("<image", &format!(r#"<rect fill="{DARK}""#)).replace(r#"id="a""#, r#"id="a" fill="white""#);
+    assert_colors(&of_shape, &[(DARK, 100.0)]);
+    // Also when the drawing has an image somewhere else.
+    assert_colors(&of_shape.replace("</svg>", r#"<image width="9" height="9"/></svg>"#), &[(DARK, 100.0)]);
     // Once the drawing shows the shape itself, there is nothing to stand in for.
     assert_colors(&drawing(&format!(r##"<use href="#a" x="20" fill="{RED}"/>"##)), &[(RED, 100.0)]);
 }
