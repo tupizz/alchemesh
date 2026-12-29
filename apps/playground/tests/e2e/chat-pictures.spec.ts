@@ -105,7 +105,7 @@ test("a message can be only a picture, and Enter sends it", async ({ playground,
 });
 
 test("files that cannot be used say why, and the good ones beside them stay", async ({ playground: _, page }) => {
-  await add(page, png("good.png"), png("broken.png", squares().subarray(0, 60)), { name: "phone.heic", mimeType: "image/heic", buffer: Buffer.from("no") }, { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("no") });
+  await add(page, png("good.png"), png("broken.png", squares(400, 300).subarray(0, 200)), { name: "phone.heic", mimeType: "image/heic", buffer: Buffer.from("no") }, { name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("no") });
   await expect(problem(page)).toContainText("broken.png cannot be opened");
   await expect(problem(page)).toContainText("This browser cannot open HEIC");
   await expect(problem(page)).toContainText("notes.pdf is no picture");
@@ -320,7 +320,7 @@ test.describe("with the free messages", () => {
     );
     claude.willAnswer(say("Yours now."));
     await playground.ask("A stool");
-    await expect(playground.conversation.getByRole("alert")).toContainText("The free messages for everyone are used up for today.");
+    await expect(playground.conversation.getByRole("alert")).toContainText("The free messages for everyone are used up for today");
     await expect(playground.conversation.getByRole("img", { name: "The scene after this answer" })).toBeVisible();
     await expect(playground.conversation.getByRole("link", { name: "Continue with OpenRouter" })).toBeVisible();
     await playground.giveKey();

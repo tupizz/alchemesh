@@ -22,7 +22,7 @@ import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
 import { sidesOf } from "../files/image.ts";
-import { PICTURES, toReference } from "../files/reference.ts";
+import { isPicture, PICTURES, toReference } from "../files/reference.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
@@ -2164,8 +2164,11 @@ export class Studio {
   async attach(files: readonly File[]): Promise<void> {
     const most = this.mostPictures;
     const free = Math.max(0, most - this.#state.attached.length);
-    const added = files.slice(0, free).map((file): [File, Attached] => [file, { id: crypto.randomUUID(), url: "", reference: null }]);
-    const problems = files.length > free ? [`A message takes ${most} pictures. ${files.length - free} ${files.length - free === 1 ? "is" : "are"} not here.`] : [];
+    const pictures = files.filter(isPicture);
+    const added = pictures.slice(0, free).map((file): [File, Attached] => [file, { id: crypto.randomUUID(), url: "", reference: null }]);
+    const problems = files.filter((file) => !isPicture(file)).map(({ name }) => `${name} is no picture. Use a PNG, a JPEG or a WebP.`);
+    const over = pictures.length - added.length;
+    if (over) problems.push(`A message takes ${most} pictures. ${over} ${over === 1 ? "is" : "are"} not here.`);
     this.#set({ attached: [...this.#state.attached, ...added.map(([, one]) => one)], attachProblem: null });
     // One after the other: a phone has no memory for ten open photos.
     for (const [file, { id }] of added) {

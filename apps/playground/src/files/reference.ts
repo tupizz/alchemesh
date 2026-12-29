@@ -23,33 +23,32 @@ const TRIES = [[SIDE, 0.85], [SIDE, 0.7], [1280, 0.7], [1024, 0.7], [1024, 0.55]
 
 /** Fails in words for a person. */
 export async function toReference(file: File): Promise<Reference> {
-  if (!isPicture(file)) throw new Error(`${file.name} is no picture. Use a PNG, a JPEG or a WebP.`);
   if (file.size > MOST_BYTES) throw new Error(`${file.name} is too large. A picture can have ${MOST_BYTES / 1e6} MB.`);
   const image = await open(file);
-  if (image.naturalWidth * image.naturalHeight > MOST_POINTS) throw new Error(`${file.name} is too large: ${image.naturalWidth} × ${image.naturalHeight} points.`);
-  const lighter = await scaled(image);
-  const shares = [];
-  for (let count = 1; count <= SHARED.pictures; count++) shares.push(await lighter(SHARED.bytes / count));
-  return { full: await lighter(FULL_BYTES), shares };
+  try {
+    if (image.width * image.height > MOST_POINTS) throw new Error(`${file.name} is too large: ${image.width} × ${image.height} points.`);
+    const lighter = await scaled(image);
+    const shares = [];
+    for (let count = 1; count <= SHARED.pictures; count++) shares.push(await lighter(SHARED.bytes / count));
+    return { full: await lighter(FULL_BYTES), shares };
+  } finally {
+    image.close();
+  }
 }
 
-async function open(file: File): Promise<HTMLImageElement> {
-  const image = new Image();
-  image.src = URL.createObjectURL(file);
+/** An `<img>` would take a file that ends too early, and show half of it. */
+async function open(file: File): Promise<ImageBitmap> {
   try {
-    await image.decode();
-    return image;
+    return await createImageBitmap(file);
   } catch {
     const isHeic = file.type.startsWith("image/hei") || HEIC.test(file.name);
     throw new Error(isHeic ? `This browser cannot open HEIC. Save ${file.name} as a JPEG and add that.` : `${file.name} cannot be opened. The file may be damaged.`);
-  } finally {
-    URL.revokeObjectURL(image.src);
   }
 }
 
 /** Gives the best picture under a number of bytes. */
-async function scaled(image: HTMLImageElement): Promise<(most: number) => Promise<Picture>> {
-  const { naturalWidth: width, naturalHeight: height } = image;
+async function scaled(image: ImageBitmap): Promise<(most: number) => Promise<Picture>> {
+  const { width, height } = image;
   const made = new Map<string, Promise<Blob>>();
   // Not every browser can write WebP, and one that cannot answers with PNG.
   const type = (await new OffscreenCanvas(1, 1).convertToBlob({ type: "image/webp" }).catch(() => null))?.type === "image/webp" ? "image/webp" : "image/jpeg";
