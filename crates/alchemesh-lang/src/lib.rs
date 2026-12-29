@@ -224,6 +224,7 @@ fn eval_script_core(
         })?;
         sc.accept_boolean_nudges("eval: nested Boolean", "scene", &events)
             .map_err(|e| LangError::from_scene("eval", e))?;
+        sc.check_size().map_err(|e| LangError::from_scene("eval", e))?;
         Ok::<(), LangError>(())
     })?;
     #[cfg(not(target_arch = "wasm32"))]
@@ -359,7 +360,7 @@ const TOPICS: [(&str, &str); 8] = [
         ("limits", concat!(
             "Alchemesh-Pipe // Script, Geometry & Import Limits:\n\
              - Statements per eval: 4,096 default (1,024 in alchemesh-server); split across eval calls or use comprehensions/at=[]/inst()\n\
-             - Faces per part / prototype: 4,000,000 max (`subsurf` levels capped at 4; `icosphere` subdiv 0..5 = 20..20,480 faces)\n\
+             - Faces per part / prototype: 4,000,000 max, and 8,000,000 in all parts of a scene together (`subsurf` levels capped at 4; `icosphere` subdiv 0..5 = 20..20,480 faces)\n\
              - Work budget: ", limit!(work), " units per eval, 1 for each value calculated and each list item made or copied, about 5 for each face that goes in or out of an operation. Loops, macro calls, joined lists, `scatter()` and `fn=` formulas have no limit of their own\n\
              - `at=[...]` and boolean batches: ", limit!(batch), " items max per call (multi-tool boolean: `tools * placements <= ", limit!(batch), "`)\n\
              - Patterns: `array()` / `radial()` max 256 copies (64 overlapping CSG unions); use `inst(proto, at=[...])` for larger counts\n\
@@ -392,11 +393,15 @@ pub fn with_limits(text: &'static str) -> Cow<'static, str> {
     if now == USUAL {
         return text.into();
     }
+    let with_commas = |number: usize| -> String {
+        let digits = number.to_string();
+        digits.char_indices().flat_map(|(i, digit)| [(i > 0 && (digits.len() - i) % 3 == 0).then_some(','), Some(digit)]).flatten().collect()
+    };
     let digits = now.faces.to_string();
-    let faces: String = digits.char_indices().flat_map(|(i, digit)| [(i > 0 && (digits.len() - i) % 3 == 0).then_some(','), Some(digit)]).flatten().collect();
     let short = digits.strip_suffix("000").map_or(digits.clone(), |thousands| format!("{thousands}k"));
     text.replace("4M faces/", &format!("{short} faces/"))
-        .replace("4,000,000", &faces)
+        .replace("4,000,000", &with_commas(now.faces))
+        .replace("8,000,000", &with_commas(now.scene_faces()))
         .replace("32 MB file size", &format!("{} MB file size", now.file_bytes >> 20))
         .into()
 }

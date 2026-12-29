@@ -16,6 +16,7 @@ use crate::export::{unsupported_export_extension, write_part_bytes};
 use crate::features::{extract_features, MeshFeatures};
 use crate::formats::table::{Format, List, Loaded, PartInput, SceneInput, NO_FACES};
 use crate::import::{read_format, Folder, GlbImportWarnings};
+use crate::limits::limits;
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
@@ -441,6 +442,8 @@ pub struct Scene {
     pub allow_fs_import: bool,
     pub fs_import_root: Option<std::path::PathBuf>,
     pub max_faces_per_part: usize,
+    /// In all parts together. What `inst()` copies counts once.
+    pub max_faces: usize,
     pub max_statements: usize,
     /// The attached files, by the name that `load("name")` reads. The copies of a scene share the
     /// bytes of each one.
@@ -457,6 +460,8 @@ pub struct Scene {
 }
 
 /// No shell overlaps another, and no face crosses another.
+/// A part with fewer faces than this is cheaper to make than to count with the rest of a large scene.
+const WORTH_A_COUNT: usize = 200_000;
 const ALL_CLEAR: (Option<OverlapCheck>, Option<OverlapCheck>) = (Some(OverlapCheck::Clear), Some(OverlapCheck::Clear));
 
 impl Default for Scene {
@@ -483,7 +488,8 @@ impl Scene {
             boolean_approximate: false,
             allow_fs_import: true,
             fs_import_root: None,
-            max_faces_per_part: crate::import::max_import_faces(),
+            max_faces_per_part: limits().faces,
+            max_faces: limits().scene_faces(),
             max_statements: 4_096,
             assets: BTreeMap::new(),
             query_notes: Vec::new(),
@@ -2070,6 +2076,7 @@ impl Scene {
         // Coordinate changes preserve face counts. Open meshes must remain available for diagnostics.
         out.strict_manifold = false;
         out.max_faces_per_part = 0;
+        out.max_faces = usize::MAX;
         out.allow_fs_import = self.allow_fs_import;
         out.fs_import_root = self.fs_import_root.clone();
         out.meta.fs_import_roots = self.meta.fs_import_roots.clone();
@@ -2107,6 +2114,7 @@ impl Scene {
         out.part_order.extend_from_slice(&self.part_order);
         out.strict_manifold = self.strict_manifold;
         out.max_faces_per_part = self.max_faces_per_part;
+        out.max_faces = self.max_faces;
         out
     }
 
@@ -2711,6 +2719,35 @@ impl Scene {
         self.set_named_part(name.into(), mesh, known_certs, known_checks)
     }
 
+    /// Stops before a large part joins others that leave no room for it. [`Self::check_size`] looks at the small ones.
+    fn check_room_for(&self, name: &str, faces: usize) -> Result<(), SceneError> {
+        if faces < WORTH_A_COUNT {
+            return Ok(());
+        }
+        self.check_faces(self.faces_without(name) + faces)
+    }
+
+    /// Whether all parts together have no more faces than a scene can have.
+    pub fn check_size(&self) -> Result<(), SceneError> {
+        self.check_faces(self.faces_without(""))
+    }
+
+    fn check_faces(&self, faces: usize) -> Result<(), SceneError> {
+        if faces <= self.max_faces {
+            return Ok(());
+        }
+        Err(SceneError::OpFailed(format!(
+            "the scene would have {faces} faces, and {} is the most for all parts together. Place copies with inst(), lower subsurf levels, or decimate()",
+            self.max_faces
+        )))
+    }
+
+    fn faces_without(&self, name: &str) -> usize {
+        let parts = self.parts.iter().filter(|(part, _)| *part != name).map(|(_, part)| part.mesh.faces.len());
+        let copies = self.instances.iter().filter(|(set, _)| *set != name).filter_map(|(_, copies)| copies.first()).map(|copy| copy.mesh.faces.len());
+        parts.chain(copies).sum()
+    }
+
     /// Whether the scene takes a part with this name now.
     fn check_part_name(&self, name: &str) -> Result<(), SceneError> {
         self.require_unperturbed_session()?;
@@ -2739,6 +2776,7 @@ impl Scene {
                 self.max_faces_per_part
             )));
         }
+        self.check_room_for(&name, mesh.faces.len())?;
         let key = self.op_cache.as_ref().and_then(|_| {
             let mut key = OpKeyBuilder::default();
             key.mesh(&mesh);
@@ -3239,6 +3277,7 @@ impl Scene {
                 self.max_faces_per_part
             )));
         }
+        self.check_room_for(&name, proto.faces.len())?;
         let mut inv = MeshInvariants::compute(&proto);
         if inv.boundary_edges == 0 && inv.signed_volume < 0.0 {
             proto.flip_winding();

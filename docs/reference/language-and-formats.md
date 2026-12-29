@@ -324,6 +324,8 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 A part has at most 4,000,000 faces, and so has what `inst()` copies and what a file brings.
 A face is a triangle or a polygon, and a file such as STL or GLB counts its triangles.
 A cube divided 9 times has 1,572,864 faces, and 3,145,728 when it comes back from an STL.
+All parts of a scene together have at most 8,000,000, where a part that `inst()` copies counts once.
+A script that asks for more stops with an error that names the limit, and the scene of before stays.
 `ALCHEMESH_MAX_FACES` and `--max-faces` change the limit on your computer.
 `alchemesh-server`, `https://mcp.alchemesh.dev` and the online editor stop at 200,000.
 

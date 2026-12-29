@@ -27,7 +27,7 @@ Pure-Rust headless 3D modeling engine. Evaluates `Alchemesh-Pipe` into strict, w
 ## 3. Limits (Know Upfront)
 
 - **Statements / eval:** `4,096` (`1,024` on `alchemesh-server`)
-- **Faces / part or prototype:** `4,000,000`, and `200,000` in the online editor and on servers (`subsurf` levels ≤ 4, `icosphere` subdiv 0..5)
+- **Faces / part or prototype:** `4,000,000` (all parts of a scene: `8,000,000`), and `200,000` in the online editor and on servers (`subsurf` levels ≤ 4, `icosphere` subdiv 0..5)
 - **Work budget:** `80,000,000` units/eval: 1 for each value calculated and list item made or copied, about 5 for each face in or out of an operation. Loops, `def` calls, joined lists, `scatter()` and `fn=` formulas have no limit of their own
 - **`at=[...]` and boolean batches:** `512` items/call (`tools * placements <= 512`)
 - **Patterns:** `array()` / `radial()` max `256` copies (`64` overlapping CSG unions) — use `inst(proto, at=[...])` for large repeated counts

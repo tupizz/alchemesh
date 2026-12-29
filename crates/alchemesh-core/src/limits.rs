@@ -15,6 +15,16 @@ pub const USUAL: Limits = Limits { faces: 4_000_000, file_bytes: 32 << 20 };
 /// For a program that works for strangers, where somebody else pays for the memory and the time.
 pub const SERVER: Limits = Limits { faces: 200_000, file_bytes: 32 << 20 };
 
+/// All parts of a scene together. It leaves room in the 4 GB of the web module to write a file.
+pub const SCENE_FACES: usize = 8_000_000;
+
+impl Limits {
+    /// Two of the largest parts always fit.
+    pub fn scene_faces(&self) -> usize {
+        SCENE_FACES.max(self.faces.saturating_mul(2))
+    }
+}
+
 static FACES: AtomicUsize = AtomicUsize::new(USUAL.faces);
 static FILE_BYTES: AtomicUsize = AtomicUsize::new(USUAL.file_bytes);
 
