@@ -10,9 +10,9 @@ const CORNERS = "v 0 0 0\nv 2 0 0\nv 2 2 0\nv 0 2 0\nv 0 0 2\nv 2 0 2\nv 2 2 2\n
 const FOUR_SIDES = "f 1 4 3 2\nf 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\n";
 const TETRA = "v 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n";
 
-const warningsOf = (script: string, file = ""): string[] => {
+const warningsOf = (script: string, file = "", name = "crate.obj"): string[] => {
   const session = new Session(engine as never);
-  session.give("crate.obj", new TextEncoder().encode(file));
+  session.give(name, new TextEncoder().encode(file));
   const result = session.run(script);
   assert.ok(result.ok, "message" in result ? result.message : "");
   assert.notEqual(result.warnings.length, 0, "the engine has nothing to say about it any more");
@@ -27,10 +27,17 @@ for (const [what, script, file, words] of [
   ["a file from a program that writes Y up", 'crate = load("crate.obj")', `# Blender 5.2.1 LTS\n${TETRA}`, "A model may lie on its side. Turn on “Y up” for it"],
 ] as const)
   test(`${what} is told in words that need no code`, () => {
-    assert.deepEqual(warningsOf(script, file).map(plain), [words]);
+    assert.deepEqual(warningsOf(script, file).flatMap(plain), [words]);
   });
 
+test("what a file has and the scene does not is told, beside what else there is to say", () => {
+  const drawing = '<svg><rect width="9" height="9"/><text>Hello</text><image href="a.png"/></svg>';
+  assert.deepEqual(warningsOf('sign = load("sign.svg")', drawing, "sign.svg").flatMap(plain), ["Left out of the SVG: texts, images"]);
+  const model = `# Blender 5.2.1 LTS\n${TETRA}l 1 2\n`;
+  assert.deepEqual(warningsOf('crate = load("crate.obj")', model).flatMap(plain), ["A model may lie on its side. Turn on “Y up” for it", "Left out of the OBJ: lines and points"]);
+});
+
 test("what only matters to whoever writes the script stays with the script", () => {
-  assert.deepEqual(warningsOf("a = box(1, 1, 1) | bevel(all, 5)").map(plain), [null]);
-  assert.deepEqual(warningsOf('a = box(1, 1, 1) | mat("glass", alpha=4)').map(plain), [null]);
+  assert.deepEqual(warningsOf("a = box(1, 1, 1) | bevel(all, 5)").flatMap(plain), []);
+  assert.deepEqual(warningsOf('a = box(1, 1, 1) | mat("glass", alpha=4)').flatMap(plain), []);
 });

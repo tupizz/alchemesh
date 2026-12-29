@@ -760,6 +760,12 @@ h2 {
   text-wrap: balance;
 }
 
+.said > .told {
+  max-height: 96px;
+  overflow: auto;
+  white-space: pre-line;
+}
+
 .said[role="alert"] {
   background: var(--bad-back);
   color: var(--bad-text);
@@ -1297,6 +1303,14 @@ h2 {
 .message.warning {
   background: #35301f;
   color: var(--warn);
+}
+
+ul.message {
+  flex: none;
+  margin: 0;
+  list-style: none;
+  flex-direction: column;
+  max-height: min(40%, 180px);
 }
 
 /* Claude */

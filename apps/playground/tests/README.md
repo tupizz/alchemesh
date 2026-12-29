@@ -171,7 +171,7 @@ Written before the code. Each line names the test that covers it.
 | Somebody who only dropped a file reads the engine's own words about its edges | The scene says it in plain words, and the script has the full text | `unit/plain`, `e2e/script-aside` |
 | Somebody looks for a way to add a part, and the only one is a small button far from the scene, or in another tab on a phone | A "+" on the scene opens the shapes as pictures, for a pointer, a finger and a keyboard | `e2e/shapes` |
 | A new shape has no picture | A test names the command that takes it | `unit/parts` |
-| The engine changes the words of a warning, and the page says nothing any more | A test asks the real engine for each of them | `unit/plain` |
+| The engine changes the words of a warning, and the page says nothing any more, or tells only the first one | A test asks the real engine for each of them | `unit/plain`, `e2e/drop` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
