@@ -170,12 +170,28 @@ pub fn choose_hole_bridge(
     let sn = stitched.len();
     let hn = h_pts.len();
     let same = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-10 && (a.1 - b.1).abs() < 1e-10;
-    for strict in [true, false] {
-        let mut best: Option<(usize, f64)> = None;
-        for oi in 0..sn {
-            let op = stitched[oi];
+    let mut nearest: Vec<(usize, f64)> = stitched
+        .iter()
+        .enumerate()
+        .map(|(oi, op)| {
             let dx = op.0 - hp.0;
             let dy = op.1 - hp.1;
+            let penalty = if dx < -1e-9 { 10.0 } else { 1.0 };
+            (oi, (dx * dx + dy * dy) * penalty)
+        })
+        .collect();
+    // Seeing whether a bridge is free takes a walk over every edge, so the first free one ends the
+    // search. A score that is not a number has no place in the order, and leaves the vertices as they are.
+    if nearest.iter().all(|(_, score)| !score.is_nan()) {
+        nearest.sort_shared_by(|a, b| a.1.total_cmp(&b.1));
+    }
+    for strict in [true, false] {
+        let mut best: Option<(usize, f64)> = None;
+        for &(oi, score) in &nearest {
+            if best.is_some_and(|(_, b)| score >= b || score.is_nan() || b.is_nan()) {
+                continue;
+            }
+            let op = stitched[oi];
             let mut blocked = (0..sn).any(|ei| {
                 let en = (ei + 1) % sn;
                 ei != oi && en != oi && segs_properly_intersect(hp, op, stitched[ei], stitched[en])
@@ -215,11 +231,7 @@ pub fn choose_hole_bridge(
                 }
             }
             if !blocked {
-                let penalty = if dx < -1e-9 { 10.0 } else { 1.0 };
-                let score = (dx * dx + dy * dy) * penalty;
-                if best.is_none_or(|(_, b)| score < b) {
-                    best = Some((oi, score));
-                }
+                best = Some((oi, score));
             }
         }
         if let Some((oi, _)) = best {
