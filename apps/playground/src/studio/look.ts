@@ -2,6 +2,7 @@
 import type { Engine } from "../engine/engine.ts";
 import { toPicture } from "../engine/picture.ts";
 import type { Part, Picture, Sight, View } from "../engine/types.ts";
+import type { Photo } from "../viewer/photo.ts";
 import type { Viewer } from "../viewer/viewer.ts";
 
 export interface Stage {
@@ -27,13 +28,25 @@ export async function look({ viewer, engine, parts, isCurrent, moves }: Stage, v
   let picture: Picture;
   if (photo) {
     picture = await toPicture(photo.canvas);
-    if (part?.name.endsWith(COPIES)) words.push(`This shows all ${part.matrices.length} copies of ${part.name.slice(0, -COPIES.length)}.`);
+    if (photo.name?.endsWith(COPIES)) words.push(`This shows all ${part!.matrices.length} copies of ${baseOf(photo.name)}.`);
+    if (photo.unseenFrom.length) words.push(unseen(name, view, photo));
     if (photo.isAlone) words.push(`Other parts hide ${name} from here, so it is shown alone.`);
   } else {
     picture = await engine.look(view, part ? engineName(part, name) : "");
     words.push("The page cannot draw now, so this is a plain preview from the engine. The light and some colours are not what the person sees.");
+    if (part?.name.endsWith(COPIES)) words.push(`It shows one of the ${part.matrices.length} copies of ${baseOf(part.name)}.`);
   }
   return { picture, words: words.join(" ") };
+}
+
+const baseOf = (copies: string) => copies.slice(0, -COPIES.length);
+
+function unseen(name: string, asked: View, { view, name: shown, unseenFrom }: Photo): string {
+  const why = "(too thin or too small, or a sheet with one side)";
+  if (shown === null) return `No view shows ${name} ${why}, so this is the whole scene.`;
+  const [small, large] = asked === "quad" ? ["small ", "large "] : ["", ""];
+  const views = `${new Intl.ListFormat("en").format(unseenFrom)} view${unseenFrom.length > 1 ? "s" : ""}`;
+  return `${name} cannot be seen in the ${small}${views} ${why}${view === asked ? "" : `, so this is the ${large}${view} view`}.`;
 }
 
 /** The engine gives a name to each copy, and the page has all of them as one part. */
@@ -47,6 +60,6 @@ function find(parts: readonly Part[], name: string): Part | undefined {
 /** It can only show one of the copies. */
 function engineName({ name }: Part, asked: string): string {
   if (!name.endsWith(COPIES)) return name;
-  const base = name.slice(0, -COPIES.length);
+  const base = baseOf(name);
   return asked === base || asked === name ? `${base}_0` : asked;
 }

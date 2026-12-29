@@ -20,11 +20,12 @@ export function Said({ studio, state }: { studio: Studio | null; state: State })
       </div>
     );
   const isGrey = absent.length > 0;
-  const words = isGrey ? greyIn(state) : warnings.map(plain).find((words) => words !== null);
+  const all = [...new Set([...(isGrey ? [greyIn(state)] : []), ...warnings.flatMap(plain)])];
+  const words = all.join("\n");
   if (!words || words === closed) return null;
   return (
     <div className="waits said" role="status" aria-label="About the scene">
-      <span>{words}</span>
+      <span className="told">{words}</span>
       {isGrey && (
         <button type="button" onClick={() => studio.pickFiles()}>
           {absent.length > 1 ? "Choose files" : "Choose file"}

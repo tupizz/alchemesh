@@ -1,10 +1,12 @@
 /**
  * The messages that go to a model. They only grow, because a changed beginning is read again at full
  * price, and thinking is only valid after the words that led to it. When they get too long they start
- * again, with what still matters: what was said, the script as it is, and the last picture of it.
+ * again, with what still matters: what was said, the pictures that the person sent, the script as it
+ * is, and the last picture of it.
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import { type Said, userMessage } from "./prompt.ts";
+import { ALL_REFERENCES, type Reference, type Taken, toBlocks } from "./reference.ts";
 import { fits, type Size, sizeOf } from "./size.ts";
 
 /** A new message of the person needs room for the work that it starts. */
@@ -26,6 +28,7 @@ export interface Before {
   said?: readonly Said[];
   /** The parts that it was about. */
   about?: readonly string[];
+  references?: readonly Reference[];
 }
 
 export class Conversation {
@@ -44,6 +47,9 @@ export class Conversation {
   #seen: string | null = null;
   /** The last picture that it saw, with what was asked and said about it. */
   #sight: (Anthropic.TextBlockParam | Anthropic.ImageBlockParam)[] = [];
+  /** What the person showed. A model has them for as long as the conversation goes on. */
+  #references: readonly Reference[];
+  #taken: Taken = ALL_REFERENCES;
   /** How the last answer ended, until the model reads it. */
   #ending: string | null = null;
   /** The model used its tools for the last message of the person. */
@@ -51,8 +57,9 @@ export class Conversation {
   /** The last words of a tool since then. */
   #report: string | null = null;
 
-  constructor({ said = [], about = [] }: Before = {}) {
+  constructor({ said = [], about = [], references = [] }: Before = {}) {
     this.#said = said;
+    this.#references = references;
     this.#about = about;
   }
 
@@ -65,6 +72,10 @@ export class Conversation {
     return this.#about.filter((part) => !this.#gone.has(part));
   }
 
+  get references(): readonly Reference[] {
+    return this.#references;
+  }
+
   get messages(): Anthropic.MessageParam[] {
     return this.#messages;
   }
@@ -75,21 +86,27 @@ export class Conversation {
   }
 
   /** Returns a way to take the message back, for when nobody answers it. */
-  ask(text: string, page: Page, limits: Size): () => void {
-    const before = [this.#messages, this.#said, this.#seen, this.#about, this.#gone, this.#ending] as const;
+  ask(text: string, page: Page, limits: Size, pictures: readonly Reference[] = [], taken = ALL_REFERENCES): () => void {
+    const before = [this.#messages, this.#said, this.#seen, this.#about, this.#gone, this.#ending, this.#references] as const;
     const isFirst = !this.#messages.length;
-    this.#said = [...this.#said, { who: "person", text, ...(page.selected.length && { about: page.selected }) }];
+    this.#said = [...this.#said, { who: "person", text, ...(page.selected.length && { about: page.selected }), ...(pictures.length && { pictures: pictures.length }) }];
+    const earlier = this.#references;
+    this.#references = [...earlier, ...pictures].slice(-taken.most);
+    this.#taken = taken;
     this.#hasBegun = false;
     this.#report = null;
     this.#start = this.#scene;
     this.#isSelected = page.selected.length > 0;
     if (this.#isSelected) [this.#about, this.#gone] = [page.selected, new Map()];
     else if (this.#scene && namesAnother(text, this.#about, this.#scene.parts)) this.#about = [];
-    this.#add("user", userMessage({ text, ending: this.#ending, script: page.script === this.#seen ? null : page.script, selected: page.selected, before: isFirst ? this.about : [] }));
+    const { length } = this.#references;
+    this.#add("user", [...toBlocks(pictures.slice(-taken.most), taken, length), ...userMessage({ text, ending: this.#ending, script: page.script === this.#seen ? null : page.script, selected: page.selected, before: isFirst ? this.about : [] })]);
     this.#seen = page.script;
     this.#ending = null;
-    if ((isFirst && this.#said.length > 1) || !fits(sizeOf(this.#messages), limits, FULL)) this.startAgain(page);
-    return () => ([this.#messages, this.#said, this.#seen, this.#about, this.#gone, this.#ending] = before);
+    // More of them can mean that the ones of before get smaller, or that the first one goes.
+    const isOther = pictures.length > 0 && (earlier.length + pictures.length > length || earlier.some((one) => taken.of(one, earlier.length) !== taken.of(one, length)));
+    if (isOther || (isFirst && this.#said.length > 1) || !this.#hasRoom(limits)) this.startAgain(page);
+    return () => ([this.#messages, this.#said, this.#seen, this.#about, this.#gone, this.#ending, this.#references] = before);
   }
 
   answer(content: Anthropic.ContentBlock[]): void {
@@ -138,10 +155,20 @@ export class Conversation {
     if (!fits(sizeOf(this.#messages), limits)) this.startAgain(page);
   }
 
+  /** For the work of a new message, beside the pictures of the person, which stay whatever happens. */
+  #hasRoom(limits: Size): boolean {
+    const [all, theirs] = [sizeOf(this.#messages), sizeOf([{ role: "user", content: toBlocks(this.#references, this.#taken) }])];
+    const without = ({ text, images, bytes }: Size) => ({ text, images: images - theirs.images, bytes: bytes - theirs.bytes });
+    return fits(without(all), without(limits), FULL);
+  }
+
   startAgain({ script, selected }: Page): void {
     const asked = this.#said.findLastIndex(({ who }) => who === "person");
     const { text } = this.#said[asked];
-    const content = [...this.#sight, ...userMessage({ text, script, selected, before: this.about, said: this.#said.slice(0, asked), hasBegun: this.#hasBegun, report: this.#report })];
+    const said = this.#said.slice(0, asked);
+    const lost = this.#said.reduce((sum, { pictures = 0 }) => sum + pictures, 0) - this.#references.length;
+    if (lost > 0) said.push({ who: "page", text: `You no longer have ${lost === 1 ? "one" : lost} of the pictures.` });
+    const content = [...toBlocks(this.#references, this.#taken), ...this.#sight, ...userMessage({ text, script, selected, before: this.about, said, hasBegun: this.#hasBegun, report: this.#report })];
     this.#messages = [{ role: "user", content }];
     this.#seen = script;
   }

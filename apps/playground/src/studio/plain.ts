@@ -4,11 +4,16 @@ const ON_SIDE = "A model may lie on its side. Turn on “Y up” for it";
 const NOT_PRINT = "so it may not print in 3D";
 
 /**
- * A warning of the engine for somebody who does not write code. `null` when only the script can do
- * something about it, and there it is told in full.
+ * What a warning of the engine says to somebody who does not write code. Nothing when only the script
+ * can do something about it, and there it is told in full.
  */
-export function plain(warning: string): string | null {
-  if (warning.includes("set yup=true")) return ON_SIDE;
+export function plain(warning: string): string[] {
+  const [, format, leftOut] = /(\w+) features not kept on import: (.+)$/s.exec(warning) ?? [];
+  const ofPart = plainOfPart(warning);
+  return [...(warning.includes("set yup=true") ? [ON_SIDE] : []), ...(leftOut ? [`Left out of the ${format}: ${leftOut}`] : []), ...(ofPart ? [ofPart] : [])];
+}
+
+function plainOfPart(warning: string): string | null {
   const [, part, rest] = /^part '(.+?)'(.*)$/s.exec(warning) ?? [];
   if (!part) return null;
   if (rest.startsWith(" is empty")) return `Nothing is left of ${part}`;

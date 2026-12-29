@@ -1,12 +1,14 @@
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { PROVIDERS } from "../agent/providers.ts";
 import { takeDraft } from "../arrival.ts";
 import { Demos } from "../demo/Demos.tsx";
 import { PROMPTS } from "../demo/scenes.ts";
 import { Connect } from "./Connect.tsx";
+import { isPicture } from "../files/reference.ts";
+import { Attachments } from "./Attachments.tsx";
 import { Conversation, TakeAlong } from "./Conversation.tsx";
-import { Cross, Key, Part, Send, Stop, Talk } from "./icons.tsx";
+import { Cross, Image, Key, Part, Send, Stop, Talk } from "./icons.tsx";
 import { Log } from "./Log.tsx";
 import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State } from "./state.ts";
@@ -29,15 +31,38 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
     field.current.style.height = `${field.current.scrollHeight}px`;
   }, [draft]);
 
+  const { attached, attachProblem } = state;
+  const isWaiting = attached.some(({ reference }) => !reference);
+  /** The message goes out once its pictures are ready. It has the problem that the person knew when they sent it. */
+  const [sending, setSending] = useState<{ problem: string | null } | null>(null);
   const send = (text: string) => {
-    if (!text.trim() || state.busy || !studio) return;
+    if ((!text.trim() && !attached.length) || state.busy || !studio) return;
+    if (isWaiting) {
+      setDraft(text);
+      setSending({ problem: attachProblem });
+      return;
+    }
     setDraft("");
     void studio.ask(text.trim());
   };
+  useEffect(() => {
+    if (!sending || (isWaiting && attachProblem === sending.problem)) return;
+    setSending(null);
+    // Without a picture that turned out to be of no use, it may be another message.
+    if (attachProblem === sending.problem) send(draft);
+  });
   const enter = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     send(draft);
+  };
+
+  const paste = (event: ClipboardEvent) => {
+    const pictures = [...event.clipboardData.files].filter(isPicture);
+    if (!pictures.length || !studio) return;
+    // Text that came along goes into the field as always.
+    if (!event.clipboardData.types.includes("text/plain")) event.preventDefault();
+    void studio.attach(pictures);
   };
 
   if (state.room && !state.room.canEdit) {
@@ -68,6 +93,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
       <form
         className="composer"
         aria-label="Message"
+        data-aimed={state.isAimed || undefined}
         onSubmit={(event) => {
           event.preventDefault();
           send(draft);
@@ -91,8 +117,24 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
           </p>
         )}
         {studio && state.moves && !state.busy && <TakeAlong studio={studio} state={state} to="here" />}
-        <textarea ref={field} rows={1} value={draft} placeholder="What do you want to build?" aria-label="Message" onChange={(event) => setDraft(event.target.value)} onKeyDown={enter} />
+        {studio && <Attachments studio={studio} state={state} leave={() => field.current?.focus()} />}
+        <textarea
+          ref={field}
+          rows={1}
+          value={draft}
+          placeholder="What do you want to build?"
+          aria-label="Message"
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setSending(null);
+          }}
+          onKeyDown={enter}
+          onPaste={paste}
+        />
         <div className="controls">
+          <button type="button" className="icon" aria-label="Add a picture" data-tip disabled={!studio} onClick={() => studio?.pickPictures()}>
+            <Image />
+          </button>
           {state.connection ? (
             <>
               <select aria-label="Model" value={state.model} disabled={state.busy} onChange={(event) => studio?.chooseModel(event.target.value as ModelId)}>
@@ -123,11 +165,17 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
               <Stop />
             </button>
           ) : (
-            <button type="submit" className="send" aria-label="Send" data-tip data-keys="Enter" disabled={!draft.trim()}>
-              <Send />
+            <button type="submit" className="send" aria-label="Send" data-tip data-keys="Enter" aria-busy={!!sending || undefined} disabled={!draft.trim() && !attached.length}>
+              <span className="swap" data-icons>
+                <span data-shown={!sending}>
+                  <Send />
+                </span>
+                <span className="spinner" data-shown={!!sending} />
+              </span>
             </button>
           )}
         </div>
+        {state.isAimed && <p className="aim">Add as a reference</p>}
       </form>
       {studio && <Conversation studio={studio} state={state} isOpen={isAboutConversation} leave={() => setIsAboutConversation(false)} />}
       {studio && <Connect studio={studio} state={state} back={setDraft} />}
