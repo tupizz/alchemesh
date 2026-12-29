@@ -1806,7 +1806,7 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out:
     let copies = Copies::of(&index, &defs);
     let whole = drawing.read(&copies, left_out);
     if cutter.gave_up.get() {
-        return Err("the clips and masks of the drawing have too many parts to work out. Simplify them, or apply them to its shapes in the program that made it".into());
+        return Err("the clips and masks of the drawing have too many parts to work out. Simplify them".into());
     }
     let why = match &whole {
         _ if !copies.has_any => return whole,
@@ -1909,7 +1909,7 @@ impl Inked {
             return Err("no closed shape is left".into());
         }
         if has_too_many_pairs(&outlines) {
-            return Err("it has too many long lines side by side".into());
+            return Err("it has too many lines side by side".into());
         }
         let is_long = self.is_cut && outlines.iter().any(|line| line.len() > LONG_OUTLINE);
         let plain = if is_long { Err(String::new()) } else { extrude_2d_loops(&outlines, depth) };
@@ -1940,7 +1940,7 @@ impl Inked {
 fn nothing_in(has_shapes: bool, is_cut: bool, left_out: &GlbImportWarnings) -> String {
     let needs = "A part needs closed shapes with a fill, or lines with a width";
     if is_cut {
-        return "the clips and masks of the drawing leave nothing of its shapes. Take them off in the program that made the drawing (in Inkscape: Object > Clip > Release Clip; in Illustrator: Object > Clipping Mask > Release)".into();
+        return "the clips and masks of the drawing leave nothing of its shapes. Release them in the program that made it".into();
     }
     if has_shapes {
         return format!("the drawing has no closed shape with a fill, and no line with a width. {needs}");

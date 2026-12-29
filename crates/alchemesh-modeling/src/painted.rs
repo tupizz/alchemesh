@@ -80,8 +80,12 @@ fn arrange(shapes: &[Cover], paint: &dyn Fn(&[Shape], &[Spot]) -> Colors) -> Res
         .flat_map(|line| sides_of(line))
         .collect();
     // Points this close are one. Where a crossing is too flat to tell its sides apart, a coarser weld closes it.
-    for weld in [1e-8, 1e-7, 1e-6, 1e-5] {
-        let plan = cut(&outlines, long * weld)?;
+    // At times a side that crosses nothing is not found, and then it is when the sides come in another order.
+    for (attempt, weld) in [1e-8, 1e-7, 1e-6, 1e-5, 1e-8, 1e-7].into_iter().enumerate() {
+        let mut plan = cut(&outlines, long * weld)?;
+        if attempt > 3 {
+            plan.1.reverse();
+        }
         if let Some(pieces) = Pieces::new(plan, low, long, &shapes, paint)? {
             return Ok(Some(pieces));
         }

@@ -273,6 +273,26 @@ fn a_drawing_with_too_many_crossings_is_refused_and_not_waited_for() {
     assert!(error.contains("cross in too many places") && error.contains("Simplify"), "{error}");
 }
 
+/// Five shapes, and one side that the triangles had no place for in the order that the shapes gave.
+#[test]
+fn a_few_shapes_that_cross_always_come_in() {
+    let drawing = r##"<svg viewBox="0 0 100 100"><circle cx="35.33" cy="40.68" r="30.68" fill="#221a68"/><rect x="11.58" y="0.02" width="49.80" height="31.86" fill="#776ab8"/><polygon points="50.00,63.85 81.42,14.28 31.13,71.05 72.40,35.81" fill="#c85365"/><polygon points="28.11,67.17 7.42,72.92 81.69,64.59 51.24,42.38 12.05,81.58 88.56,9.20" fill="#f41549"/><circle cx="43.47" cy="67.78" r="28.82" fill="#f5efb8"/></svg>"##;
+    let shape = load(drawing, ", colors=true").shape;
+    assert!(shape.watertight && shape.non_manifold_verts == 0, "{shape:?}");
+    // Counted on a grid of the test: every point that is in one of the shapes.
+    let polygons = [vec![(50.0, 63.85), (81.42, 14.28), (31.13, 71.05), (72.4, 35.81)], vec![(28.11, 67.17), (7.42, 72.92), (81.69, 64.59), (51.24, 42.38), (12.05, 81.58), (88.56, 9.2)]];
+    let turns = |polygon: &[(f64, f64)], x: f64, y: f64| -> i32 {
+        let sides = polygon.iter().zip(polygon.iter().cycle().skip(1));
+        sides.filter(|(a, b)| (a.1 > y) != (b.1 > y) && x < a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0)).map(|(a, b)| if b.1 > a.1 { 1 } else { -1 }).sum()
+    };
+    let is_there = |x: f64, y: f64| {
+        (x - 35.33).hypot(y - 40.68) < 30.68 || (x - 43.47).hypot(y - 67.78) < 28.82 || (x > 11.58 && x < 61.38 && y > 0.02 && y < 31.88) || polygons.iter().any(|polygon| turns(polygon, x, y) != 0)
+    };
+    let counted = (0..250_000).filter(|i| is_there(f64::from(i % 500) * 0.2 + 0.1, f64::from(i / 500) * 0.2 + 0.1)).count() as f64 * 0.04;
+    // The circles of the reader have 32 sides.
+    assert!((shape.signed_volume / counted - 1.0).abs() < 0.01, "{} and not {counted}", shape.signed_volume);
+}
+
 #[test]
 fn a_filter_that_stays_out_is_told() {
     let blur = r#"<filter id="f"><feGaussianBlur stdDeviation="2"/></filter>"#;

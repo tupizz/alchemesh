@@ -172,6 +172,14 @@ fn a_clip_inside_another_leaves_what_both_leave() {
     assert_cut(&page(&format!(r#"{low}<clipPath id="c"><rect width="20" height="40" clip-path="url(#d)"/><rect width="5" height="40"/></clipPath>"#), &square), 175.0);
 }
 
+/// The outer clip is in the units of the page, and the one that cuts it takes half of the box of each shape.
+#[test]
+fn a_clip_that_another_one_fits_to_the_shape_is_new_for_each_shape() {
+    let defs = r#"<clipPath id="h" clipPathUnits="objectBoundingBox"><rect width=".5" height="1"/></clipPath><clipPath id="c" clip-path="url(#h)"><rect width="40" height="40"/></clipPath>"#;
+    let shapes = r#"<rect width="10" height="10" clip-path="url(#c)"/><rect x="20" y="10" width="20" height="20" clip-path="url(#c)"/>"#;
+    assert_cut(&page(defs, shapes), 50.0 + 200.0);
+}
+
 #[test]
 fn the_shapes_of_a_clip_count_as_a_browser_counts_them() {
     let shape = r#"<rect id="r" width="10" height="40"/>"#;

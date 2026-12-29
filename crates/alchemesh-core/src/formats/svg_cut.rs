@@ -27,19 +27,19 @@ const CLIP_WORK: usize = 100;
 
 /// Why a clip or a mask is not used, each with a bit of [`Cut::missing`].
 const REASONS: [(u16, &str); 13] = [
-    (GRAY, "a mask with gray or another color than black and white"),
+    (GRAY, "a mask with gray or a color"),
     (FAINT, "a mask with something half transparent"),
     (GRADIENT, "a mask with a gradient"),
-    (PATTERN, "a mask with a pattern, or with a paint that is not there"),
+    (PATTERN, "a mask with a pattern or an unknown paint"),
     (IMAGE, "a mask with an image"),
     (TEXT, "a clip or a mask with a text"),
     (EFFECT, "a mask with a filter or a blend mode"),
     (DASHES, "a mask with dashes"),
-    (LENGTH, "a clip or a mask with a length that is not known"),
+    (LENGTH, "a clip or a mask with an unknown length"),
     (ELSEWHERE, "a clip or a mask in another file"),
-    (CSS, "a clip or a mask that is written in CSS"),
-    (SIZE, "a clip or a mask that takes its size from a text or an image"),
-    (EDGE, "a mask with a drawing that goes over its edge"),
+    (CSS, "a clip or a mask in CSS"),
+    (SIZE, "a clip or a mask as large as a text or an image"),
+    (EDGE, "a mask with a drawing over its edge"),
 ];
 const GRAY: u16 = 1;
 const FAINT: u16 = 1 << 1;
@@ -221,8 +221,8 @@ impl<'a> Cutter<'a> {
     fn read(&self, value: &str, is_mask: bool, xf: SvgXf, room: [f64; 2], size: &dyn Fn() -> Result<Edge, u16>) -> Cut {
         let nothing = Cut::NONE;
         let Some(link) = value.strip_prefix("url(") else {
-            let is_none = ["none", "inherit", "initial", "unset", ""].iter().any(|none| value.eq_ignore_ascii_case(none));
-            return if is_none { nothing } else { Cut::missing(CSS) };
+            // A word alone, such as `none`, cuts nothing.
+            return if value.contains('(') { Cut::missing(CSS) } else { nothing };
         };
         let (name, more) = link.split_once(')').unwrap_or((link, ""));
         let Some(id) = name.trim().trim_matches(['"', '\'']).strip_prefix('#') else { return Cut::missing(ELSEWHERE) };
@@ -244,14 +244,17 @@ impl<'a> Cutter<'a> {
         }
         let is_box = |name: &str, usual: bool| tag.attr(name).map_or(usual, |units| units.trim() == "objectBoundingBox");
         let units = if is_mask { [is_box("maskUnits", true), is_box("maskContentUnits", false)] } else { [is_box("clipPathUnits", false); 2] };
-        let around = if units.contains(&true) { size() } else { Ok([0.0; 4]) };
+        // What cuts the clip itself can take its size from the shape too.
+        let is_cut = !is_mask && says("clip-path").is_some();
+        let around = if is_cut || units.contains(&true) { size() } else { Ok([0.0; 4]) };
         let around = match around {
             Ok(around) => Some(around),
+            Err(_) if is_cut && !units[0] => None,
             // The edge of a mask that says nothing about it is outside of the shape, so only a wide stroke would miss it.
             Err(SIZE) if is_mask && !units[1] && ["x", "y", "width", "height"].iter().all(|side| tag.attr(side).is_none()) => None,
             Err(missing) => return Cut::missing(missing),
         };
-        let is_alpha = is_mask && (more.contains("alpha") || says("mask-type").is_some_and(|kind| kind.eq_ignore_ascii_case("alpha")));
+        let is_alpha = is_mask && (more.contains("alpha") || says("mask-type") == Some("alpha"));
         let mut key = format!("{start} {is_alpha}");
         for place in xf.iter().chain(&room).chain(around.iter().flatten()) {
             _ = write!(key, " {:x}", place.to_bits());
@@ -403,7 +406,7 @@ impl<'a> Cutter<'a> {
         };
         // How much of the shape there is, and how much of it goes.
         let sizes = Cell::new((0.0, 0.0));
-        let mut parts = [(outlines, even_odd), (around, self.area(cut.area).even_odd)];
+        let parts = [(outlines, even_odd), (around, self.area(cut.area).even_odd)];
         let left = self.join(&parts, &|size, over| {
             if over.first() == Some(&0) {
                 let (all, gone) = sizes.get();
@@ -412,7 +415,8 @@ impl<'a> Cutter<'a> {
             over == [0, 1]
         })?;
         let (all, gone) = sizes.get();
-        if gone <= 1e-9 * all { Ok((std::mem::take(&mut parts[0].0), false)) } else { Ok((left, true)) }
+        let [(outlines, _), _] = parts;
+        Ok(if gone <= 1e-9 * all { (outlines, false) } else { (left, true) })
     }
 
     /// What an area leaves in a box, and its outlines there. Far away from the box only their turns count.
