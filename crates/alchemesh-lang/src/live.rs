@@ -503,17 +503,18 @@ impl Outcome {
     }
 
     fn bytes(&self) -> usize {
-        fn of(value: &Val) -> usize {
-            size_of::<Val>()
-                + match value {
-                    Val::Str(text) | Val::BareAxis(text) => text.len(),
-                    Val::List(items) => items.iter().map(of).sum(),
-                    Val::Mesh(mesh) => mesh.heap_bytes(),
-                    Val::Num(_) | Val::Bool(_) | Val::Lambda(_) => 0,
-                }
-        }
-        of(&self.value)
+        bytes_of_value(&self.value)
     }
+}
+
+pub(crate) fn bytes_of_value(value: &Val) -> usize {
+    size_of::<Val>()
+        + match value {
+            Val::Str(text) | Val::BareAxis(text) => text.len(),
+            Val::List(items) => items.iter().map(bytes_of_value).sum(),
+            Val::Mesh(mesh) => mesh.heap_bytes(),
+            Val::Num(_) | Val::Bool(_) | Val::Lambda(_) => 0,
+        }
 }
 
 fn bytes_of(copies: &Copies) -> usize {
@@ -686,7 +687,7 @@ impl Evaluator<'_> {
     }
 
     /// Whether the statement can count this much more without passing a limit.
-    fn counts_fit(&self, counts: &Counts) -> bool {
+    pub(crate) fn counts_fit(&self, counts: &Counts) -> bool {
         self.budget.fits(counts.work) && counts.join_bytes <= self.join_bytes_left
     }
 

@@ -6,14 +6,15 @@
 //! an operation on the same mesh gives back the result that it had.
 
 use crate::evaluate::{CallValues, Evaluator};
+use crate::live::{bytes_of_value, Counts};
 use crate::pipeline::{CachedChecks, PipeVal, Val};
 use crate::placement::Placement;
-use crate::syntax::tree::{ExprKind, Script, Statement, StatementKind};
+use crate::syntax::tree::{Expr, ExprKind, Script, Statement, StatementKind};
 use alchemesh_core::instancing::mat3_mul;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::rig::Motion;
 use alchemesh_core::scene::{in_order, instants, start_and, Copies, Origin, Recorder, SceneMark, MOMENTS_PER_SECOND};
-use alchemesh_core::{PlacedPart, PolyMesh, Scene};
+use alchemesh_core::{Pivot, PlacedPart, PolyMesh, Scene};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -52,6 +53,23 @@ struct Still {
     sets: Vec<(String, Copies)>,
 }
 
+/// The most bytes that the values inside the moving lines of one run take. The ones that come after it is
+/// full are calculated again at every moment, as if nobody could keep them.
+const STILL_BYTES: usize = 16 << 20;
+
+/// See [`Evaluator::besides_values`].
+type Besides = (SceneMark, [usize; 6], Option<(String, Option<Pivot>)>, Option<String>);
+
+/// Whether a value is the same for everybody who reads it. A mesh goes by the moment that made it ([`Made`]),
+/// and the names in a function can mean something else at another moment.
+fn is_plain(value: &Val) -> bool {
+    match value {
+        Val::List(items) => items.iter().all(is_plain),
+        Val::Mesh(_) | Val::Lambda(_) => false,
+        Val::Num(_) | Val::Bool(_) | Val::Str(_) | Val::BareAxis(_) => true,
+    }
+}
+
 /// How [`Evaluator::at_this_moment`] calculates an operation on a mesh.
 type Calculate<'c> = &'c dyn Fn(&mut Evaluator<'_>, Option<&Arc<PolyMesh>>) -> Result<PipeVal, String>;
 
@@ -76,8 +94,15 @@ pub(crate) struct Moments {
     statement: usize,
     /// What each statement did. `None` for one that depends on time.
     still: Vec<Option<Still>>,
+    /// The calls and loops inside the lines that depend on time, by where they start in the script: the value
+    /// that each one always has and what it counts. `None` for one that is calculated at every moment.
+    values: HashMap<usize, Option<(Val, Counts)>>,
+    /// What `values` takes
+    bytes: usize,
     /// By what made it ([`Key`]), and by the address of the mesh alone
     made: HashMap<Vec<u64>, Made>,
+    /// How many times an operation gave a mesh
+    given: usize,
     /// The line that made each part and each set of copies
     lines: Vec<(String, usize)>,
 }
@@ -186,6 +211,7 @@ impl Moments {
     }
 
     fn keep(&mut self, key: Vec<u64>, made: Made) -> PipeVal {
+        self.given += 1;
         let result = (Val::Mesh(Arc::clone(&made.mesh)), made.certs, made.checks);
         self.at_mesh(&made);
         self.made.insert(key, made);
@@ -527,6 +553,59 @@ impl Evaluator<'_> {
         Ok(())
     }
 
+    /// The value of a call or a loop inside a line that depends on time, or the one that it always has.
+    ///
+    /// It counts the same as when it is calculated. A value that would pass a limit is calculated again, so
+    /// the script stops at the same place with the same words.
+    pub(crate) fn value_in_time(
+        &mut self,
+        expr: &Expr,
+        calculate: impl FnOnce(&mut Self) -> Result<Val, String>,
+    ) -> Result<Val, String> {
+        // The names of a loop or a function are others at each turn.
+        if !self.plays() || self.macro_depth > 0 || self.loops > 0 {
+            return calculate(self);
+        }
+        let start = expr.span.start;
+        let Some(moments) = self.moments.as_deref().filter(|moments| Arc::ptr_eq(&moments.script, &self.script)) else {
+            return calculate(self);
+        };
+        match moments.values.get(&start) {
+            None => {}
+            Some(Some((value, counts))) if self.counts_fit(counts) => {
+                let value = value.clone();
+                self.budget.replay(counts.work);
+                self.join_bytes_left -= counts.join_bytes;
+                self.copies = None;
+                return Ok(value);
+            }
+            Some(_) => return calculate(self),
+        }
+        let before = self.besides_values();
+        let (spent, join_bytes) = (self.budget.spent(), self.join_bytes_left);
+        let outer = self.moments.as_deref_mut().is_some_and(|moments| std::mem::take(&mut moments.is_moving));
+        let value = calculate(self)?;
+        let only_gives_it = is_plain(&value) && self.besides_values() == before;
+        let counts = Counts { work: self.budget.spent() - spent, join_bytes: join_bytes - self.join_bytes_left };
+        let Some(moments) = self.moments.as_deref_mut() else { return Ok(value) };
+        let bytes = moments.bytes + bytes_of_value(&value);
+        let can_stay = only_gives_it && !moments.is_moving && bytes <= STILL_BYTES;
+        if can_stay {
+            moments.bytes = bytes;
+        }
+        moments.values.insert(start, can_stay.then(|| (value.clone(), counts)));
+        moments.is_moving |= outer;
+        Ok(value)
+    }
+
+    /// Everything that a calculation can change besides giving a value. A mesh is one of these: it costs its
+    /// faces at the moment that makes it, and nothing at the next ones ([`Made`]).
+    fn besides_values(&self) -> Besides {
+        let meshes = self.moments.as_deref().map_or(0, |moments| moments.given);
+        let sizes = [self.stmts, self.consumed_reads.len(), self.refined_reads.len(), self.new_sets.len(), self.name_only_mats.len(), meshes];
+        (self.scene.mark(), sizes, self.pending_group.clone(), self.copies.clone())
+    }
+
     /// Whether a statement is an `inst(...)` that nothing but `move`, `rot` and `scale` comes after.
     pub(crate) fn only_places_copies(&self, statement: &Statement) -> bool {
         let (StatementKind::Assign { value, .. } | StatementKind::Expression(value)) = &statement.kind else { return false };
@@ -542,6 +621,13 @@ impl Evaluator<'_> {
     /// Whether everything since `mark` was only a calculation.
     pub(crate) fn is_quiet(&self, mark: &SceneMark) -> bool {
         self.moments.is_some() && self.scene.traces_since(mark, 0).is_some()
+    }
+
+    /// The statement of now made `name` without saying it.
+    pub(crate) fn moves_as(&mut self, name: &str) {
+        if let Some(moments) = self.moments.as_deref_mut().filter(|moments| moments.is_moving) {
+            moments.moving.insert(name.to_string());
+        }
     }
 
     /// Writes down what a statement gave to a name. `is_quiet` when it did nothing else.
