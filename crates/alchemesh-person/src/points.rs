@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::reach;
 
-use crate::bend::{SIDES, Turn, after, around, back, between, half, lowest, mix, turn};
+use crate::bend::{SIDES, Turn, after, around, back, between, half, lowest, mix, turn, unit};
 use crate::number::sin_cos;
 use crate::{Body, Pose, Shaped, Side};
 
@@ -153,7 +153,7 @@ impl Body {
         let at = |name: &str| shaped.joints[self.joint(name)];
         let joint = self.joint(if part == Part::Head { "head" } else { part.name() });
         let from = match part {
-            Part::LeftHand | Part::RightHand => (at(&format!("{}_middle_1", part.name())) - shaped.joints[joint]) * 0.6,
+            Part::LeftHand | Part::RightHand => (at(&[part.name(), "_middle_1"].concat()) - shaped.joints[joint]) * 0.6,
             Part::LeftFoot | Part::RightFoot => Vec3::new(0.0, 0.0, lowest(&shaped.verts) - shaped.joints[joint].z),
             Part::Hips => Vec3::ZERO,
             Part::Head => Vec3::new(0.0, 0.0, at("left_eye").z - shaped.joints[joint].z),
@@ -168,8 +168,8 @@ impl Body {
         let goal = |part: Part| goals.iter().find(|(there, _)| *there == part).map(|(_, goal)| *goal);
         let before = self.gone(shaped, pose);
         let feet = [Part::LeftFoot, Part::RightFoot].map(|foot| {
-            let (joint, under) = self.held(shaped, foot);
-            (goal(foot).map(|goal| goal - under), before[joint])
+            // Where the sole is takes a look at the whole body.
+            (goal(foot).map(|goal| goal - self.held(shaped, foot).1), before[self.joint(foot.name())])
         });
         let (hips, head, start) = (goal(Part::Hips), goal(Part::Head), pose.shift);
         if let Some(hips) = hips {
@@ -321,7 +321,7 @@ impl Body {
     /// Puts the palm of a hand at a point. The hand stays as it is on its forearm.
     pub(crate) fn bring_arm(&self, shaped: &Shaped, pose: &mut Pose, side: Side, goal: Vec3) {
         let [collar, arm, elbow, hand] = self.limb(side, ["shoulder", "arm", "elbow", "hand"]);
-        let part = if side == Side::Left { Part::LeftHand } else { Part::RightHand };
+        let part = side.hand();
         let palm = shaped.joints[hand] - shaped.joints[elbow] + turn(pose.turns[hand], self.held(shaped, part).1);
         let gone = self.gone(shaped, pose);
         let chest = gone[self.joints[collar].parent.unwrap_or(0)].0;
@@ -340,7 +340,7 @@ impl Body {
         // The collar bone goes with the arm and takes the shoulder along, so the arm asks again from there.
         let (was, folded) = (after(pose.turns[collar], pose.turns[arm]), pose.turns[elbow]);
         for _ in 0..12 {
-            let from = self.gone(shaped, pose)[arm].1;
+            let from = gone[collar].1 + turn(after(chest, unit(pose.turns[collar])), shaped.joints[arm] - shaped.joints[collar]);
             let bones = ARM.bring(side, &now, turn(back(chest), goal - from), near, &clear);
             let upper = point_to((shaped.joints[elbow] - shaped.joints[arm]).normalized(), was, bones.middle, near);
             pose.arm(self, side, upper);

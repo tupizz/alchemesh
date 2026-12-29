@@ -138,6 +138,7 @@ class FakeWorker {
     }
     if (request.kind === "pull") FakeWorker.pulled.push(request.by);
     if (request.kind === "resize") FakeWorker.pulled.push(request.length);
+    if (request.kind === "instant") FakeWorker.pulled.push(request.second);
     if (request.kind !== "run") return this.#later(200, () => (this.scene === null ? this.onmessage({ data: { id, error: NO_SCENE } }) : say(this.scene)));
     const { script } = request;
     FakeWorker.sent.push(script);
@@ -753,6 +754,19 @@ for (const kind of ["pull", "resize"] as const) {
     engine.dispose();
   });
 }
+
+test("a key in the hand asks only for its newest place", async () => {
+  FakeWorker.pulled = [];
+  const engine = new Engine(() => {});
+  void engine.run("lamp 10", { isNew: true });
+  await clock.pass(LOADING_MS + 100);
+  const heard: unknown[] = [];
+  for (let second = 1; second <= 10; second++) void engine.instant("lamp 10", second, "lamp 10").then((said) => (heard[second] = said));
+  await clock.pass(1000);
+  assert.deepEqual(FakeWorker.pulled, [1, 10]);
+  assert.deepEqual(heard.slice(1), ["lamp 10", ...Array(8).fill(null), "lamp 10"]);
+  engine.dispose();
+});
 
 test("the question about the measures of a script ends when the script changes, and not when it runs again", async () => {
   FakeWorker.turns = 20;

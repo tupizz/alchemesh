@@ -1,4 +1,4 @@
-import { Fragment, type MouseEvent, useRef, useState } from "react";
+import { Fragment, memo, type MouseEvent, useRef, useState } from "react";
 import { isKeptOpen, keepOpen } from "./aside.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
@@ -17,6 +17,7 @@ import type { Studio } from "./studio.ts";
 
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
   const selected = state.parts.find(({ name }) => name === state.selected);
+  const materialsOf = ({ name, geometry }: Part) => state.dyed.get(name) ?? materials.get(geometry) ?? [];
   const chosen = new Set(state.selection);
   // A face that no number shapes leaves those of the whole part, and so does one of a person.
   const piece = !state.worn && (state.piece?.fields.length || state.piece?.rounding) ? state.piece : null;
@@ -30,7 +31,6 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
     keepOpen("numbers", !isOpen);
     if (!isOpen) requestAnimationFrame(() => numbers.current?.scrollIntoView({ block: "nearest" }));
   };
-  const choose = (event: MouseEvent, part: string) => (event.shiftKey ? studio?.selectTo(part) : studio?.select(part, true, event.ctrlKey || event.metaKey));
   return (
     <div className="parts">
       <section className="area outliner" aria-label="Parts">
@@ -40,28 +40,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
             <Plus />
           </CommandButton>
         </div>
-        <ul>
-          {state.parts.map((part) => {
-            const hidden = state.hidden.has(part.name);
-            const color = materials.get(part.geometry)?.[0];
-            return (
-              <li key={part.name} aria-selected={chosen.has(part.name)} data-last={part.name === state.selected} data-hidden={hidden}>
-                {studio && part.name === state.renaming ? (
-                  <NameField name={part.name} studio={studio} color={color} />
-                ) : (
-                  <button type="button" className="part" onClick={(event) => choose(event, part.name)} onDoubleClick={() => studio?.perform("rename")}>
-                    <span className="swatch" style={color && { background: css(color) }} />
-                    <span className="name">{part.name}</span>
-                    {part.matrices.length > 1 && <span className="count">{part.matrices.length}</span>}
-                  </button>
-                )}
-                <button type="button" className="eye" data-tip data-keys={state.selected === part.name && chosen.size === 1 ? COMMANDS.hide.keys : undefined} aria-label={hidden ? `Show ${part.name}` : `Hide ${part.name}`} aria-pressed={hidden} onClick={() => studio?.toggleHidden([part.name])}>
-                  {hidden ? <EyeOff /> : <Eye />}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <Names studio={studio} parts={state.parts} selection={state.selection} selected={state.selected} hidden={state.hidden} renaming={state.renaming} materials={materials} dyed={state.dyed} />
       </section>
       {selected && (
         <section className="area properties" aria-label="Properties">
@@ -85,7 +64,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               <Trash />
             </CommandButton>
           </div>
-          {studio && (plain || state.coat) && <Look key={`look of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} isPlain={plain} />}
+          {studio && (plain || state.coat) && <Look key={`look of ${selected.name}`} studio={studio} state={state} part={selected} materials={materialsOf(selected)} isPlain={plain} />}
           {plain && (
             <button type="button" className="all" aria-expanded={isOpen} aria-controls="numbers" onClick={open}>
               <Chevron />
@@ -94,13 +73,45 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
           )}
           <div id="numbers" ref={numbers} hidden={plain && !isOpen}>
             {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields.filter((field) => !isAbove(field))} also={piece?.also ?? state.also} rounding={piece?.rounding ?? null} refusal={state.refusal} size={Math.max(...(selected.measures?.size ?? [1]))} isYUp={piece ? null : state.isYUp} busy={state.busy || piece?.isOld === true} />}
-            <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} isPlain={plain} />
+            <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materialsOf(selected)} isPlain={plain} />
           </div>
         </section>
       )}
     </div>
   );
 }
+
+type NamesProps = Pick<State, "parts" | "dyed" | "selection" | "selected" | "hidden" | "renaming"> & { studio: Studio | null; materials: Map<string, Material[]> };
+
+/** The list of the parts. A scene can have hundreds, and most changes of the page are not about them. */
+const Names = memo(function Names({ studio, parts, selection, selected, hidden, renaming, materials, dyed }: NamesProps) {
+  const chosen = new Set(selection);
+  const choose = (event: MouseEvent, part: string) => (event.shiftKey ? studio?.selectTo(part) : studio?.select(part, true, event.ctrlKey || event.metaKey));
+  return (
+    <ul>
+      {parts.map((part) => {
+        const isHidden = hidden.has(part.name);
+        const color = (dyed.get(part.name) ?? materials.get(part.geometry))?.[0];
+        return (
+          <li key={part.name} aria-selected={chosen.has(part.name)} data-last={part.name === selected} data-hidden={isHidden}>
+            {studio && part.name === renaming ? (
+              <NameField name={part.name} studio={studio} color={color} />
+            ) : (
+              <button type="button" className="part" onClick={(event) => choose(event, part.name)} onDoubleClick={() => studio?.perform("rename")}>
+                <span className="swatch" style={color && { background: css(color) }} />
+                <span className="name">{part.name}</span>
+                {part.matrices.length > 1 && <span className="count">{part.matrices.length}</span>}
+              </button>
+            )}
+            <button type="button" className="eye" data-tip data-keys={selected === part.name && chosen.size === 1 ? COMMANDS.hide.keys : undefined} aria-label={isHidden ? `Show ${part.name}` : `Hide ${part.name}`} aria-pressed={isHidden} onClick={() => studio?.toggleHidden([part.name])}>
+              {isHidden ? <EyeOff /> : <Eye />}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+});
 
 /** Takes the place of the name in the list, until the person is done with it. */
 function NameField({ name, studio, color }: { name: string; studio: Studio; color: Material | undefined }) {

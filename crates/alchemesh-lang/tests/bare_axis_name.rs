@@ -55,3 +55,19 @@ fn a_defined_axis_letter_and_other_wrong_types_keep_their_behaviour() {
         "line 1: unknown identifier 'q'"
     );
 }
+
+#[test]
+fn a_selector_word_where_a_number_goes_is_in_the_message() {
+    for (src, want) in [
+        ("c = box(top, 1, 1)", "line 1: box(): expected number, got selector keyword 'top'"),
+        ("c = box(1, 1, 1) | move(0, bottom, 0)", "line 1: | move(): expected number, got selector keyword 'bottom'"),
+        ("v = center * 2", "line 1: arithmetic: expected number, got selector keyword 'center'"),
+        ("c = box(1, 1, 1, at=(0, all, 0))", "line 1: box(): expected number, got selector keyword 'all'"),
+    ] {
+        assert_eq!(pipe_err(src), want, "{src}");
+    }
+    // It is still a name that a script can use, and still a selector.
+    for src in ["top = 2\nc = box(top, 1, 1)", "c = box(1, 1, 1) | bevel(top, 0.05)"] {
+        eval_script(&mut Scene::new(), Dialect::Pipe, src).expect(src);
+    }
+}

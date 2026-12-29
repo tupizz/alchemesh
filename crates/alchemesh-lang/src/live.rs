@@ -10,10 +10,12 @@
 //! operation ids and leaves its warnings.
 
 use crate::evaluate::Evaluator;
-use crate::pipeline::{CachedChecks, NameOnlyMaterial, Val};
+use crate::pipeline::{eval_pipe_inner, CachedChecks, NameOnlyMaterial, Val};
 use crate::{eval_script_core, evaluate_script, Dialect, LangError};
 use crate::syntax::tree::Statement;
 use alchemesh_core::boolean::{report_tool_nudges, with_tool_nudge_report, ToolNudge};
+use alchemesh_core::instancing::Trs;
+use alchemesh_core::scene::SceneCamera;
 use alchemesh_core::sorting::SharedSort as _;
 use alchemesh_core::{Observation, Pivot, PlacedPart, PolyMesh, Scene, SceneSettings, SceneTraces};
 use std::collections::{HashMap, HashSet};
@@ -36,6 +38,13 @@ pub struct Session {
     /// The script that the scene of now comes from, unless something changed one of them since
     shown: Option<Shown>,
     memory: Memory,
+}
+
+/// A scene at one second.
+pub struct Moment {
+    /// Where the parts and copies that move go, from their place in the scene of now
+    pub goes: Vec<(String, Trs)>,
+    pub cameras: Vec<SceneCamera>,
 }
 
 struct Shown {
@@ -94,6 +103,19 @@ impl Session {
         let (scene, result) = self.evaluate(|scene, memory| eval_script_core(scene, Dialect::Pipe, src, None, &mut 0, Some(memory)));
         self.memory.fit();
         result.map(|_| (scene, std::mem::take(&mut self.memory.makers))).map_err(|error| error.to_string())
+    }
+
+    /// Where a changed script has everything at one second, from the scene of now, which stays. It calculates the
+    /// start and that second, and not the rest of the motion. It fails when that second needs something that the
+    /// scene of now does not have: another shape, part, colour, light or person.
+    pub fn at(&mut self, src: &str, second: f64) -> Result<Moment, LangError> {
+        self.memory.only = Some(second);
+        let (scene, result) = self.evaluate(|scene, memory| eval_pipe_inner(scene, src, &mut 0, Some(memory)));
+        self.memory.only = None;
+        self.memory.fit();
+        result?;
+        let goes = scene.goes_from(&self.scene).map_err(|misfit| LangError::Message(format!("'{}' {}", misfit.node, misfit.why)))?;
+        Ok(Moment { goes, cameras: scene.cameras_there() })
     }
 
     /// A new scene, with the attached files while `script` runs in it.
@@ -308,6 +330,8 @@ pub(crate) struct Memory {
     work: Work,
     /// The result that gave each variable its value, unless something else did later
     names: HashMap<String, (Id, Vec<usize>)>,
+    /// The only second of the motion that this run is for
+    pub(crate) only: Option<f64>,
     macros: HashMap<String, (Id, usize)>,
     parts: HashMap<String, (Id, PlacedPart)>,
     makers: Makers,
@@ -356,6 +380,7 @@ impl Memory {
             run: 0,
             work: Work::default(),
             names: HashMap::new(),
+            only: None,
             macros: HashMap::new(),
             parts: HashMap::new(),
             makers: Makers::default(),

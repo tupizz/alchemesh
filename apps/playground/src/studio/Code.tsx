@@ -13,7 +13,6 @@ export function Code({ studio, state }: { studio: Studio | null; state: State })
 
   const { error, warnings, absent } = state;
   const isGrey = !error && absent.length > 0;
-  const warning = error || isGrey ? null : warnings[0];
   return (
     <section className="area code" aria-label="Script" data-writing={state.busy}>
       <div className="editor" ref={container} />
@@ -30,10 +29,12 @@ export function Code({ studio, state }: { studio: Studio | null; state: State })
           </button>
         </div>
       )}
-      {warning && (
-        <p className="message warning">
-          <span>{warning}</span>
-        </p>
+      {!error && warnings.length > 0 && (
+        <ul className="message warning">
+          {[...new Set(warnings)].map((warning) => (
+            <li key={warning}>{warning}</li>
+          ))}
+        </ul>
       )}
     </section>
   );

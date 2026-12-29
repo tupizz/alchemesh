@@ -181,16 +181,21 @@ export class Bending {
 
   at(limb: Limb, at: Vec3): Bent | null {
     const others = this.#person.body.split(";").filter((asked) => !asked.startsWith(`${limb}=`));
-    const make = (own: Vec3) => {
-      const body = read(this.#people.make([...others, `${limb}=${own.join(" ")}`].join(";")));
+    const make = (own: Vec3, word = "") => {
+      const body = read(this.#people.make([...others, `${limb}=${own.join(" ")}${word}`].join(";")));
       const part = body?.parts.find(({ name }) => name === limb);
       return body && part && { ...body, part };
     };
     let own = rounded(times(inverse(this.#person.matrix), at));
-    let body = make(own);
+    // A hand that is dragged stops at the skin of the body.
+    let body = make(own, " free");
     const isFar = !!body && body.part.far > 0;
-    // The script gets the place where they stop, and that one is rounded too.
-    if (isFar) body = make((own = rounded(body!.part.at)));
+    if (isFar) {
+      // The script gets the place where they stop, and that one is rounded too. A hand at the skin is there already.
+      const { at: stops } = body!.part;
+      own = rounded(stops);
+      if (own.some((side, k) => Math.abs(side - stops[k]) > SAME)) body = make(own);
+    }
     if (!body) return null;
     const points = Object.fromEntries(body.parts.map(({ name, at }) => [name, times(this.#person.matrix, at)])) as Points;
     const bent = moved(body.points, this.#own);

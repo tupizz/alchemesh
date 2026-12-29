@@ -12,7 +12,7 @@ use crate::syntax::tree::{ExprKind, Script, Statement, StatementKind};
 use alchemesh_core::instancing::mat3_mul;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::rig::Motion;
-use alchemesh_core::scene::{in_order, instants, Copies, Origin, Recorder, SceneMark, MOMENTS_PER_SECOND};
+use alchemesh_core::scene::{in_order, instants, start_and, Copies, Origin, Recorder, SceneMark, MOMENTS_PER_SECOND};
 use alchemesh_core::{PlacedPart, PolyMesh, Scene};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -61,6 +61,8 @@ pub(crate) struct Moments {
     /// `None` while the scene itself is calculated
     moment: Option<usize>,
     now: f64,
+    /// The only second that somebody wants to see. `None` for the whole motion.
+    pub(crate) only: Option<f64>,
     /// How long the longest `animate` takes
     pub(crate) seconds: f64,
     /// When a value changes at once
@@ -165,8 +167,8 @@ fn then(place: &Motion, next: Placement) -> Motion {
 }
 
 impl Moments {
-    pub(crate) fn of(script: Arc<Script>) -> Self {
-        Self { script, ..Self::default() }
+    pub(crate) fn of(script: Arc<Script>, only: Option<f64>) -> Self {
+        Self { script, only, ..Self::default() }
     }
 
     fn origin(&self, mesh: &Arc<PolyMesh>) -> (Origin, bool) {
@@ -213,11 +215,12 @@ impl Moments {
 
     /// Runs the script at every moment. `start` is the scene before it.
     pub(crate) fn play(&mut self, start: &Scene, scene: &mut Scene, work: &mut usize) -> Result<(), String> {
-        let mut recorder = Recorder::default();
+        let mut recorder = Recorder::new(self.only);
         // The angle and the distance are others at every moment, and it is the same problem.
         let mut problems = Vec::new();
         let cuts = in_order(std::mem::take(&mut self.cuts));
-        for (moment, instant) in instants(self.seconds, &cuts).iter().enumerate() {
+        let all = self.only.map_or_else(|| instants(self.seconds, &cuts), |second| start_and(second, self.seconds, &cuts));
+        for (moment, instant) in all.iter().enumerate() {
             self.go_to(moment, instant.asked);
             let when = format!("at {} s", (self.now * 100.0).round() / 100.0);
             let mut now = start.clone();
@@ -298,17 +301,17 @@ enum Step {
     Cut,
 }
 
-/// With "hold" every step is a cut. The others are one when they take no longer than a moment, and go much
+/// With "hold" a step is a cut. The others are one when they take no longer than a moment, and go much
 /// farther than what is right before and after them goes in a moment.
-fn steps_of(keys: &[(f64, Val)], ease: &str, ctx: &str) -> Result<Vec<Step>, String> {
+fn steps_of(keys: &[TimedKey], ctx: &str) -> Result<Vec<Step>, String> {
     const MOMENT: f64 = 1.0 / MOMENTS_PER_SECOND;
-    let ways = keys.windows(2).map(|pair| Ok((pair[1].0 - pair[0].0, distance(&pair[0].1, &pair[1].1, ctx)?))).collect::<Result<Vec<_>, String>>()?;
+    let ways = keys.windows(2).map(|pair| Ok((pair[1].second - pair[0].second, distance(&pair[0].value, &pair[1].value, ctx)?))).collect::<Result<Vec<_>, String>>()?;
     let in_a_moment = |at: usize| ways.get(at).map_or(0.0, |(seconds, far)| far * (MOMENT / seconds).min(1.0));
     let step = |(at, (seconds, far)): (usize, &(f64, f64))| {
         let is_sudden = *far > JUMP * in_a_moment(at.wrapping_sub(1)).max(in_a_moment(at + 1));
         match () {
             () if *far == 0.0 => Step::Move,
-            () if ease == "hold" || is_sudden && *seconds <= MOMENT + SAME => Step::Cut,
+            () if keys[at].ease == "hold" || is_sudden && *seconds <= MOMENT + SAME => Step::Cut,
             () if is_sudden && *seconds < 3.0 * MOMENT => Step::Quick,
             () => Step::Move,
         }
@@ -316,45 +319,56 @@ fn steps_of(keys: &[(f64, Val)], ease: &str, ctx: &str) -> Result<Vec<Step>, Str
     Ok(ways.iter().enumerate().map(step).collect())
 }
 
-/// The seconds and the values of `keys=[(0, value), (1, value)]`.
-fn read_keys(keys: &Val, ctx: &str) -> Result<Vec<(f64, Val)>, String> {
+struct TimedKey {
+    second: f64,
+    value: Val,
+    /// How the value goes from here to the next key.
+    ease: String,
+}
+
+/// The keys of `keys=[(0, value), (1, value, "hold")]`. One without a word has the `ease` of all.
+fn read_keys(keys: &Val, ease: &str, ctx: &str) -> Result<Vec<TimedKey>, String> {
     let wrong = || format!("{ctx}: keys needs two or more pairs of a second and a value, such as keys=[(0, 5), (2, 8)]");
     let Val::List(items) = keys else { return Err(wrong()) };
-    let pair = |item: &Val| match item {
-        Val::List(pair) if pair.len() == 2 => Ok((pair[0].as_num(ctx)?, pair[1].clone())),
+    let key = |item: &Val| match item {
+        Val::List(key) if matches!(key.len(), 2 | 3) => {
+            let ease = key.get(2).map_or(Ok(ease), |own| own.as_str(ctx))?;
+            eased(ease, 0.0, ctx)?;
+            Ok(TimedKey { second: key[0].as_num(ctx)?, value: key[1].clone(), ease: ease.to_string() })
+        }
         _ => Err(wrong()),
     };
-    let keys = items.iter().map(pair).collect::<Result<Vec<_>, _>>()?;
+    let keys = items.iter().map(key).collect::<Result<Vec<_>, _>>()?;
     if keys.len() < 2 {
         return Err(wrong());
     }
-    if keys[0].0 < 0.0 {
+    if keys[0].second < 0.0 {
         return Err(format!("{ctx}: the first key is before 0 seconds"));
     }
-    match keys.is_sorted_by(|a, b| a.0 < b.0) {
+    match keys.is_sorted_by(|a, b| a.second < b.second) {
         true => Ok(keys),
         false => Err(format!("{ctx}: the seconds of the keys are not in order. Each one comes after the one before")),
     }
 }
 
 impl Evaluator<'_> {
-    /// `animate(from, to, seconds=, ease=)` or `animate(keys=[(second, value), ...], ease=)`
+    /// `animate(from, to, seconds=, ease=)` or `animate(keys=[(second, value, ease), ...], ease=)`
     pub(crate) fn animate(&mut self, given: &CallValues, ctx: &str) -> Result<Val, String> {
         let value = |name: &str, at: usize| given.named.get(name).or(given.positional.get(at));
         let ease = value("ease", 3).map_or(Ok("linear"), |ease| ease.as_str(ctx))?;
         let keys = match (given.named.get("keys"), value("from", 0), value("to", 1), value("seconds", 2)) {
-            (Some(keys), None, None, None) => read_keys(keys, ctx)?,
+            (Some(keys), None, None, None) => read_keys(keys, ease, ctx)?,
             (Some(_), ..) => return Err(format!("{ctx}: keys already says every value and its second. Leave the others out")),
             (None, Some(from), Some(to), Some(seconds)) => {
                 let seconds = seconds.as_num(ctx)?;
                 if seconds <= 0.0 {
                     return Err(format!("{ctx}: seconds is more than 0"));
                 }
-                vec![(0.0, from.clone()), (seconds, to.clone())]
+                [(0.0, from), (seconds, to)].map(|(second, value)| TimedKey { second, value: value.clone(), ease: ease.to_string() }).into()
             }
             _ => return Err(format!("{ctx}: say animate(from, to, seconds=2), or animate(keys=[(0, value), (2, value)])")),
         };
-        let last = keys[keys.len() - 1].0;
+        let last = keys[keys.len() - 1].second;
         if last > MAX_SECONDS {
             return Err(format!("{ctx}: a motion takes at most {MAX_SECONDS} seconds"));
         }
@@ -364,10 +378,10 @@ impl Evaluator<'_> {
             moments.now
         });
         // Every value is read, so a wrong one is not found later.
-        let mut result = mix(&keys[0].1, &keys[0].1, 0.0, ctx)?;
+        let mut result = mix(&keys[0].value, &keys[0].value, 0.0, ctx)?;
         eased(ease, 0.0, ctx)?;
-        for (pair, step) in keys.windows(2).zip(steps_of(&keys, ease, ctx)?) {
-            let [(start, from), (end, to)] = pair else { continue };
+        for (pair, step) in keys.windows(2).zip(steps_of(&keys, ctx)?) {
+            let [TimedKey { second: start, value: from, ease }, TimedKey { second: end, value: to, .. }] = pair else { continue };
             let is_cut = step == Step::Cut;
             let part = if is_cut { f64::from(now + SAME >= *end) } else { ((now - start) / (end - start)).clamp(0.0, 1.0) };
             let value = mix(from, to, eased(if is_cut { "hold" } else { ease }, part, ctx)?, ctx)?;

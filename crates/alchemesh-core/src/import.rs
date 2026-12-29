@@ -6,7 +6,7 @@ use crate::formats::table::{Format, Loaded, ReadInput};
 use crate::formats::weld::VertexWeld;
 use crate::formats::words::words;
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{FileBytes, Material, PolyMesh, Texture};
+use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::units::Unit;
 use serde_json::Value;
 use smallvec::SmallVec;
@@ -1383,6 +1383,11 @@ impl GlbImportWarnings {
         }
     }
 
+    /// Whether the file has this kind, which the part does not keep.
+    pub(crate) fn has(&self, kind: &str) -> bool {
+        self.kinds.contains(&kind)
+    }
+
     pub(crate) fn record(&mut self, kind: &'static str) {
         if !self.kinds.contains(&kind) {
             self.kinds.push(kind);
@@ -2154,10 +2159,13 @@ fn read_gltf_document(
                     let mval = mats_arr?.get(mi)?;
                     let pbr = mval.get("pbrMetallicRoughness");
                     // glTF 2.0: alpha is ignored unless alphaMode is BLEND or MASK (default OPAQUE).
-                    let uses_alpha = matches!(
-                        mval.get("alphaMode").and_then(|v| v.as_str()),
-                        Some("BLEND" | "MASK")
-                    );
+                    let alpha_rule = match mval.get("alphaMode").and_then(|v| v.as_str()) {
+                        Some("BLEND") => Some(AlphaRule::Blend),
+                        Some("MASK") => Some(AlphaRule::Mask(
+                            mval.get("alphaCutoff").and_then(|v| v.as_f64()).unwrap_or(0.5) as f32,
+                        )),
+                        _ => None,
+                    };
                     let col = pbr
                         .and_then(|p| p.get("baseColorFactor"))
                         .and_then(|v| v.as_array())
@@ -2169,7 +2177,7 @@ fn read_gltf_document(
                                 a[2].as_f64().unwrap_or(0.7) as f32,
                                 a.get(3)
                                     .and_then(|x| x.as_f64())
-                                    .filter(|_| uses_alpha)
+                                    .filter(|_| alpha_rule.is_some())
                                     .unwrap_or(1.0) as f32,
                             ])
                         })
@@ -2272,6 +2280,7 @@ fn read_gltf_document(
                         transmission,
                         ior,
                         double_sided,
+                        alpha_rule,
                         base_color_tex,
                         emissive_tex,
                     });
@@ -2873,19 +2882,24 @@ pub fn import_mesh_bytes_with_unit(
     ext: &str,
     yup: Option<bool>,
 ) -> Result<(PolyMesh, Option<Unit>), String> {
-    let loaded = read_format(bytes, ext, None, yup, false)?;
+    let loaded = read_format(bytes, ext, None, yup, false, None)?;
     let unit = loaded.unit;
     Ok((loaded.into_mesh()?, unit))
 }
 
-/// Read a file with the extension `ext`, with its parts apart when `split` asks for it.
+/// Read a file with the extension `ext`, with its parts apart when `split` asks for it, and
+/// a drawing in its colors when `colors` does.
 pub(crate) fn read_format(
     bytes: &[u8],
     ext: &str,
     folder: Option<Folder>,
     yup: Option<bool>,
     split: bool,
+    colors: Option<bool>,
 ) -> Result<Loaded, String> {
+    if colors.is_some() && !ext.trim_start_matches('.').eq_ignore_ascii_case("svg") {
+        return Err("colors= is for a drawing (.svg). A model keeps its materials without it".into());
+    }
     let input = ReadInput {
         bytes,
         folder,
@@ -2893,6 +2907,7 @@ pub(crate) fn read_format(
         split,
         yup,
         extrude_depth: 1.0,
+        colors,
     };
     if let Some(loaded) = Format::find(ext).and_then(|format| format.plugin().load(&input)) {
         return loaded;
@@ -2935,7 +2950,7 @@ pub fn import_mesh_inside(
     crate::fs_roots::check_inside_roots(roots, &path.to_string_lossy(), "input path")?;
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
     let bytes = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
-    let loaded = read_format(&bytes, ext, path.parent().map(|dir| Folder { dir, roots }), yup, false)?;
+    let loaded = read_format(&bytes, ext, path.parent().map(|dir| Folder { dir, roots }), yup, false, None)?;
     let unit = loaded.unit;
     Ok((loaded.into_mesh()?, unit))
 }

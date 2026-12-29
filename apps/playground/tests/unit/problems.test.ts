@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import Anthropic, { AnthropicError, APIError } from "@anthropic-ai/sdk";
+import { AgentError } from "../../src/agent/agent.ts";
 import { explain } from "../../src/studio/problems.ts";
 
 const refused = (type: string, seconds: number) => APIError.generate(429, { type: "error", error: { type, message: "no" } }, "no", new Headers({ "retry-after": String(seconds) }));
@@ -73,4 +74,25 @@ test("an answer that ends before its time is a lost connection, and no mistake o
     assert.deepEqual(await explain(error, false, TRIAL), { text: "The connection to Alchemesh was lost.", fix: "retry" });
   }
   assert.equal(console.mock.callCount(), 0);
+});
+
+test("one sentence says why the answer ended and what is on the page now", async () => {
+  const says = async (error: unknown, stays: "version" | "lines" | "before" | null, stopped = false) => (await explain(error, stopped, { maker: "Claude", provider: "Anthropic", stays }))?.text ?? null;
+  assert.equal(await says(new AgentError("length"), "lines"), "The answer was too long and was cut, but the parts that were finished stay. Ask for it in smaller steps.");
+  assert.equal(await says(new AgentError("steps"), "version"), "Claude stopped after 24 steps, but the last version that worked stays. Send a message to go on.");
+  assert.equal(await says(new AgentError("script"), "before"), "The last script did not run, so the scene is as it was before your message.");
+  assert.equal(await says(new AgentError("refusal"), "version"), "Claude declined this request, but the last version that worked stays.");
+  assert.equal(await says(null, "lines", true), "You stopped the answer, but the parts that were finished stay.");
+});
+
+test("an answer that wrote nothing leaves the scene out of the sentence", async () => {
+  const asked = { maker: "Claude", provider: "Anthropic", stays: null };
+  assert.equal((await explain(new AgentError("length"), false, asked))!.text, "The answer was too long and was cut. Ask for it in smaller steps.");
+  assert.equal(await explain(null, true, asked), null);
+});
+
+test("the sentence about the scene comes before the hour when the free messages come back", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-24T12:00:00Z") });
+  const { text } = (await explain(refused("trial_day_used_up", 43_200), false, { ...TRIAL, stays: "version" }, "en-GB"))!;
+  assert.match(text, /^The free messages for everyone are used up for today, but the last version that worked stays\. They come back .*\.$/);
 });

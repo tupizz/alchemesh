@@ -1,6 +1,6 @@
 # CLI reference
 
-Alchemesh ships two command-line executables backed by the same `alchemesh-lang` and `alchemesh-core` crates (`v0.4.7`):
+Alchemesh ships two command-line executables backed by the same `alchemesh-lang` and `alchemesh-core` crates (`v0.4.8`):
 
 - `alchemesh`, native: Rust binary compiled from `crates/alchemesh-cli/src/main.rs`.
 - `alchemesh` of the npm package: Node.js (`>=18.0.0`) WebAssembly wrapper at `bin/alchemesh.mjs`.
@@ -18,7 +18,7 @@ Alchemesh ships two command-line executables backed by the same `alchemesh-lang`
 | `convert` | Yes | No | Convert 3D/2D files and `.alchemesh` scripts across 21 formats with unit scaling, axis conversion, 2D↔3D extrude/section, voxelization, ASCII/binary encoding, pivot/smoothing, and multi-part preservation (use `alchemesh-cad convert` when input is `.step`/`.stp`). |
 | `spec` | Yes | Yes | Print the compiled `Alchemesh-Pipe` or `Alchemesh-DSL` specification, a progressive `--topic` spec, or the `--gbnf` grammar. |
 | `mcp` | Separate binary (`alchemesh-mcp`) | Yes (`alchemesh mcp` / `alchemesh-mcp`) | Start the stdio JSON-RPC 2.0 MCP server. |
-| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.7`). |
+| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.8`). |
 | `help` / `--help` / `-h` | Yes | Yes | Print usage summary. |
 
 Run `alchemesh help <subcommand>` or `alchemesh <subcommand> --help` (also `-h`) for focused usage.
@@ -102,12 +102,12 @@ Convert 3D/2D assets and `.alchemesh` scripts across 21 formats:
 
 ### `spec`
 
-- Both CLIs: `spec [--dialect pipe|compact] [--topic <deform|curves|uv|normals|remesh|scene|stdlib|limits>] [--gbnf]` (also accepts topic as a positional argument, e.g. `alchemesh spec stdlib`).
+- Both CLIs: `spec [--dialect pipe|compact] [--topic <deform|curves|uv|normals|remesh|scene|stdlib|person|limits>] [--gbnf]` (also accepts topic as a positional argument, e.g. `alchemesh spec stdlib`).
 - Preview render mode flag on `eval`/`render`/`lint`/`draw`: `--mode shaded|section|wire|scale` (`section` = mid-plane cutaway with hatched cap; `wire` = clay + full mesh edge overlay; `scale` = orthographic ruler ticks + scale bar); pass `--aa` for opt-in 2x supersampled antialiasing on PNG previews.
 
 ### `doctor`
 
-- `alchemesh doctor [--json]`: offline environment self-check reporting CLI version/platform, bundled `wasm/alchemesh.wasm` status, optional `node`/`npm` versions, and `ALCHEMESH_MCP_ROOT` validation (using the same root rules as `alchemesh-mcp`). Missing optional tools are informational; an invalid `ALCHEMESH_MCP_ROOT` reports an error and exits `1`.
+- Native only: `alchemesh doctor [--json]`: offline environment self-check reporting CLI version/platform, bundled `wasm/alchemesh.wasm` status, optional `node`/`npm` versions, and `ALCHEMESH_MCP_ROOT` validation (using the same root rules as `alchemesh-mcp`). Missing optional tools are informational; an invalid `ALCHEMESH_MCP_ROOT` reports an error and exits `1`.
 
 ## Exit codes
 

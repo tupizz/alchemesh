@@ -205,6 +205,14 @@ fn script_of(scene: &Scene, scripts: &[Arc<str>]) -> Result<(Shared, usize), Str
     }
 }
 
+/// `script_of` for a server, which goes on after this answer: a part that breaks the engine here costs
+/// the link and not the session. The command line ends at its first panic and has no session, so it
+/// calls `script_of`.
+fn script_of_session(scene: &Scene, scripts: &[Arc<str>]) -> Result<(Shared, usize), String> {
+    catch_unwind(AssertUnwindSafe(|| script_of(scene, scripts)))
+        .unwrap_or_else(|_| Err("the engine stopped while it built the scene again".into()))
+}
+
 /// The link of a scene that one script made, and the files to drop there.
 pub fn link_of(scene: &Scene, script: &str) -> Result<(String, Vec<String>), String> {
     let (shared, _) = script_of(scene, &[script.into()])?;
@@ -324,7 +332,7 @@ impl EditorLink {
 
     fn shortest(&self, scene: &Scene) -> Result<Shared, String> {
         let mut current = lock(&self.current);
-        let (shared, count) = script_of(scene, &current.scripts.now)?;
+        let (shared, count) = script_of_session(scene, &current.scripts.now)?;
         let unused = current.scripts.now.len() - count;
         current.scripts.now.drain(..unused);
         Ok(shared)
@@ -406,11 +414,9 @@ fn page(current: &Mutex<Current>) -> String {
         let current = lock(current);
         (current.scene.clone(), current.scripts.now.clone())
     };
-    let link = scene.ok_or_else(|| "there is no scene yet".to_owned()).and_then(|scene| {
-        // A script that breaks the engine here must not take the session with it.
-        let made = catch_unwind(AssertUnwindSafe(|| script_of(&scene, &scripts)));
-        to_link(&made.unwrap_or_else(|_| Err("the engine stopped while it built the scene again".into()))?.0.script)
-    });
+    let link = scene
+        .ok_or_else(|| "there is no scene yet".to_owned())
+        .and_then(|scene| to_link(&script_of_session(&scene, &scripts)?.0.script));
     match link {
         // A page and not a redirect: some programs refuse a header as long as a large script.
         Ok(link) => format!("<!doctype html><meta charset=\"utf-8\"><title>Alchemesh</title><script>location.replace(\"{link}\")</script>"),

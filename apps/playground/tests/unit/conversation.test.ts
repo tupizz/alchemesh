@@ -11,6 +11,7 @@ import { Agent, type AgentEvent } from "../../src/agent/agent.ts";
 import { type Before, Conversation } from "../../src/agent/conversation.ts";
 import { recent } from "../../src/agent/prompt.ts";
 import { trialLine } from "../../src/agent/providers.ts";
+import { ALL_REFERENCES, type Reference, TRIAL_REFERENCES } from "../../src/agent/reference.ts";
 import { type Answer, type Block, replay } from "../../src/agent/replay.ts";
 import { Session } from "../../src/engine/session.ts";
 import { explain } from "../../src/studio/problems.ts";
@@ -38,7 +39,7 @@ const notJson: Accident = (events) => events.map((event) => event.replace('"part
 const overloaded = (after: number): Accident => (events) => [...events.slice(0, after), 'event: error\ndata: {"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}\n\n'];
 
 /** A person at the page. The model gives the answers in order, and the first ones have the accidents. */
-function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, accidents = [] as Accident[] } = {}) {
+function visit(answers: Answer[], { most = 1e9, script = "", words = "", messagesADay = 100, accidents = [] as Accident[], sees = 12_000 } = {}) {
   const page = { selected: [] as string[], script, asked: "", statuses: [] as number[], sent: [] as Message[][], events: [] as AgentEvent[] };
   const store = new FakeStore();
   const model = replay(answers, { characters: 1e6, every: 0, pause: 0 });
@@ -84,17 +85,17 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
         const edited = replaceOnce(page.script, from, to);
         return "error" in edited ? { ok: false, report: edited.error } : run(edited.script);
       },
-      look: async () => ({ picture: { type: "image/webp", bytes: new Uint8Array(12_000).fill(page.sent.length) }, words }),
+      look: async () => ({ picture: { type: "image/webp", bytes: new Uint8Array(sees).fill(page.sent.length) }, words }),
       check: async (part) => session.check(part),
       effects: async () => session.effects([page.asked]),
     },
     (event) => page.events.push(event),
   );
-  const ask = async (text: string) => {
+  const ask = async (text: string, pictures: Reference[] = []) => {
     page.asked = page.script;
-    return agent.send({ ...(await trialLine()), client }, "claude-haiku-5-5", text, new AbortController().signal);
+    return agent.send({ ...(await trialLine()), client }, "claude-haiku-5-5", text, new AbortController().signal, pictures);
   };
-  return { page, ask };
+  return { page, ask, agent };
 }
 
 const scene = (name: string, parts: number) =>
@@ -405,4 +406,120 @@ test("the model hears once what its edits did, at the end of the answer that has
   // The same again, an error, and the same again.
   for (const [report] of heard.slice(1, 4)) assert.doesNotMatch(report, /Since the message/);
   assert.match(heard[4][0], /Since the message: changed cup\. All other parts are as they were\.$/);
+});
+
+const CUT = "The answer was too long and was cut, so the scene is as it was before your message.";
+const cut = (thinking: string): Answer => ({ blocks: [{ thinking }], stop: "max_tokens" });
+
+test("the model reads what the person asked and how the answer ended, after an answer that was cut", async () => {
+  const { page, ask, agent } = visit([cut("The walls are 8 m, so"), say("A castle.")]);
+  await assert.rejects(ask("A castle with four towers"), { reason: "length" });
+  agent.told(CUT);
+  await ask("Go on");
+  const last = words(page.sent.at(-1)!);
+  assert.ok(last.indexOf("A castle with four towers") < last.indexOf(CUT) && last.indexOf(CUT) < last.indexOf("Go on"), last);
+});
+
+test("what the page said about a cut answer is still known when the conversation starts again", async () => {
+  const { page, ask, agent } = visit([cut("s".repeat(10)), write(scene("castle", 60), 40_000), say("A castle.")]);
+  await assert.rejects(ask("A castle with four towers"), { reason: "length" });
+  agent.told(CUT);
+  await ask("Go on");
+  const again = page.sent.at(-1)!;
+  assert.equal(again.length, 1);
+  assert.ok(words(again).includes(CUT));
+});
+
+test("a message that nobody answered goes out once, whatever the page said about it", async () => {
+  const { page, ask, agent } = visit([say("Fine.")], { script: scene("city", 700) });
+  await assert.rejects(ask("Add a tree"), { status: 413 });
+  agent.told("This scene is too big for the free trial.");
+  page.script = "";
+  await ask("Add a tree");
+  assert.equal(words(page.sent.at(-1)!).split("Add a tree").length - 1, 1);
+  assert.doesNotMatch(words(page.sent.at(-1)!), /too big/);
+});
+
+test("a message that was declined is not sent along with the next one", async () => {
+  const { page, ask, agent } = visit([{ blocks: [{ text: "No." }], stop: "refusal" }, say("A stool.")]);
+  await assert.rejects(ask("Something bad"), { reason: "refusal" });
+  agent.told("Claude declined this request.");
+  await ask("A stool");
+  assert.doesNotMatch(words(page.sent.at(-1)!), /Something bad|declined/);
+});
+
+/** A picture that a person sent, as heavy as the page lets one be. Its bytes tell which one it is. */
+const picture = (mark: number): Reference => {
+  const of = (bytes: number) => ({ type: "image/webp" as const, bytes: new Uint8Array(bytes).fill(mark) });
+  return { full: of(250_000), shares: [of(45_000), of(22_500), of(15_000)] };
+};
+/** Which of the pictures of the person a request has. A picture of the scene is filled with a number below 100. */
+const shown = (messages: Message[]) =>
+  messages.flatMap(({ content }) => content.flatMap((block) => ("source" in block ? [Buffer.from((block.source as { data: string }).data.slice(0, 4), "base64")[0]] : []))).filter((mark) => mark >= 100);
+
+test("the free trial takes each request of a conversation with pictures, and the model has them in every one, also after it started again", async () => {
+  const { page, ask } = visit([...ANSWERS, look(), say("Closer.")], { sees: 45_000 });
+  await ask(FOUR[0], [picture(100)]);
+  await ask(FOUR[1], [picture(101), picture(102)]);
+  for (const message of [...FOUR.slice(2), "closer to the picture"]) await ask(message);
+  assert.deepEqual([...new Set(page.statuses)], [200]);
+  assert.ok(page.sent.filter(({ length }) => length === 1).length > 1, "it never started again");
+  const second = page.sent.findIndex((messages) => shown(messages).includes(101));
+  for (const messages of page.sent.slice(0, second)) assert.deepEqual(shown(messages), [100]);
+  for (const messages of page.sent.slice(second)) assert.deepEqual(shown(messages), [100, 101, 102]);
+});
+
+test("beside the pictures of the person and the longest script, the model still gets what it looks at", async () => {
+  const { page, ask } = visit([look(), look(), look(), say("It is close.")], { sees: 45_000, script: scene("town", 380) });
+  assert.ok(Buffer.byteLength(page.script) > 35_000);
+  await ask("Is this like the pictures?", [picture(100), picture(101), picture(102)]);
+  assert.deepEqual(page.statuses, [200, 200, 200, 200]);
+  for (const [i, messages] of page.sent.entries()) {
+    assert.deepEqual(shown(messages), [100, 101, 102]);
+    if (i) assert.ok(words(messages).includes(Buffer.alloc(300, i).toString("base64")), `request ${i} lacks the last look`);
+  }
+});
+
+test("the free trial keeps the last three pictures, and another account the last eight at full size", () => {
+  const page = { script: MUG, selected: [] };
+  for (const [line, most, bytes] of [[TRIAL_REFERENCES, 3, 15_000], [ALL_REFERENCES, 8, 250_000]] as const) {
+    const conversation = new Conversation();
+    for (let i = 0; i < 10; i++) conversation.ask("And this", page, { text: 1e7, images: 99, bytes: 1e8 }, [picture(100 + i)], line);
+    conversation.startAgain(page);
+    const all = conversation.messages as Message[];
+    assert.deepEqual(shown(all), Array.from({ length: most }, (_, i) => 110 - most + i));
+    assert.ok(words(all).length > most * bytes * 1.3 && words(all).length < most * bytes * 1.4 + 5_000);
+  }
+});
+
+test("a message that is only a picture says what to do with it, and has no text without words", async () => {
+  const { page, ask } = visit([say("A chair.")]);
+  await ask("", [picture(100)]);
+  assert.deepEqual(page.statuses, [200]);
+  assert.match(words(page.sent[0]), /proportions/);
+});
+
+test("a picture in a message that nobody answered goes away with it, and is there again with the next try", async () => {
+  const { page, ask, agent } = visit([say("Never read."), say("A chair."), say("Oak.")], { accidents: [overloaded(0)] });
+  await assert.rejects(ask("Like this", [picture(100)]));
+  assert.equal(agent.references.length, 0);
+  await ask("Like this", [picture(100)]);
+  await ask("Which wood?");
+  assert.deepEqual(page.sent.map(shown), [[100], [100], [100]]);
+});
+
+test("another company gets the pictures of before only together with the words", () => {
+  const page = { script: MUG, selected: [] };
+  const limits = { text: 1e6, images: 9, bytes: 1e7 };
+  const first = new Conversation();
+  first.ask("Like this", page, limits, [picture(100)]);
+  const sent = (before: Before) => {
+    const conversation = new Conversation(before);
+    conversation.ask("Go on", page, limits);
+    return conversation.messages as Message[];
+  };
+  assert.deepEqual(shown(sent({ said: first.said, references: first.references })), [100]);
+  assert.deepEqual(shown(sent({ about: ["handle"] })), []);
+  // A browser keeps the words and not the picture, and the model must not talk as if it saw it.
+  assert.match(words(sent({ said: first.said })), /no longer/);
 });

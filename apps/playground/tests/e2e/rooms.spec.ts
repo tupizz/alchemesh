@@ -439,6 +439,35 @@ test("what a friend writes in the middle of a drag stays when the hand of a pers
   await bo.leave();
 });
 
+test("a friend writes in the line of a key that is in the hand, and both changes stay", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  const keys = (list: string, more = "") => `units("mm")\ngo = animate(keys=${list})${more}\ntop = box(120, 80, 6) | move(go, 0, 0)\n`;
+  await ana.replaceScript(keys("[(0, 0), (2, 40), (4, 0)]"));
+  await expect(bo.script).toContainText("(2, 40)");
+  await ana.page.getByRole("button", { name: "Dope Sheet" }).click();
+  const sheet = ana.page.getByRole("region", { name: "Dope Sheet" });
+  await sheet.getByRole("listitem").getByRole("button", { name: "X Location", exact: true }).focus();
+  await ana.page.mouse.move(2, 2);
+  await ana.page.keyboard.press("ArrowRight");
+  await ana.page.keyboard.press("Home");
+  await ana.page.keyboard.press("ArrowRight");
+  await ana.page.keyboard.press("g");
+  for (let i = 0; i < 3; i++) await ana.page.keyboard.press("ArrowRight");
+  await expect(bo.script).toContainText("(2.1, 40)");
+
+  await bo.writeAtEndOf("go = animate", "  # slower");
+  await expect(ana.script).toContainText("# slower");
+  await ana.page.keyboard.press("Enter");
+  await expect(bo.script).toContainText("(2.1, 40), (4, 0)])  # slower");
+  await same(ana, bo);
+  await ana.page.keyboard.press("ControlOrMeta+z");
+  await expect(bo.script).toContainText("(2, 40), (4, 0)])  # slower");
+  await same(ana, bo);
+  await ana.leave();
+  await bo.leave();
+});
+
 test("a copy in the hand leaves alone what a friend gives the same name, and undo takes back only the copy", async ({ browser, claude }) => {
   const ana = await Guest.outside(browser);
   await ana.page.goto("/");
@@ -829,6 +858,28 @@ test("a friend watches Claude build, and can write in the meantime", async ({ br
   await ana.undo.click();
   await expect(bo.partNames).toHaveText(["leg", "top"]);
   await expect(bo.script).toContainText("move(0, 0, 9)");
+  await ana.leave();
+  await bo.leave();
+});
+
+test("what a friend writes stays when the change of the model does not run", async ({ browser, claude }) => {
+  claude.willAnswer(
+    { blocks: [{ tool: "edit_script", input: { old_text: "leg = cyl(5, 57)\n", new_text: "leg = cylinder_of_doom(5, 57)\nfoot = cyl(9, 3)\n" } }], holdAfter: "foot = cyl(9" },
+    { blocks: [{ text: "Better legs." }] },
+  );
+  const { ana, bo } = await together(browser);
+  await ana.ask("Better legs");
+  await ana.giveKey();
+  await claude.held;
+  await bo.writeAtEndOf("top = box", " | move(0, 0, 9)");
+  await expect(ana.script).toContainText("move(0, 0, 9)");
+
+  claude.resume();
+  await expect(ana.conversation).toContainText("Better legs.");
+  await expect(ana.send).toBeVisible();
+  await expect(ana.script).toContainText("move(0, 0, 9)");
+  await expect(ana.scriptError).toContainText("cylinder_of_doom");
+  await same(ana, bo);
   await ana.leave();
   await bo.leave();
 });
@@ -1292,3 +1343,60 @@ for (const [where, keys, comment] of [
   await ana.leave();
   await bo.leave();
 });
+
+/** Two people at one table, each with the top chosen. */
+async function twoAtTheTop(browser: Browser): Promise<[ana: Guest, bea: Guest]> {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.work(TABLE, "top");
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await expect(bea.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+  await bea.parts.getByRole("button", { name: "top", exact: true }).click();
+  await expect(bea.properties).toBeVisible();
+  return [ana, bea];
+}
+const topIs = (guest: Guest, color: string) => expect(guest.parts.filter({ hasText: "top" }).locator(".swatch")).toHaveCSS("background-color", color);
+const BLUE = "rgb(32, 64, 208)";
+
+test("a friend sees the colour that somebody drags, and both have the last one", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  await passOver(ana, ["#c03020", "#802080", "#2040d0"]);
+  for (const guest of [ana, bea]) await topIs(guest, BLUE);
+  // What the friend writes brings a new scene, and the drag goes on in that one.
+  await bea.writeAtEndOf("units", "\nball = sphere(4)");
+  await expect(ana.partNames).toHaveText(["ball", "leg", "top"]);
+  await topIs(ana, BLUE);
+  await passOver(ana, ["#802080", "#20c040"]);
+  for (const guest of [ana, bea]) await topIs(guest, "rgb(32, 192, 64)");
+  await letGoOf(ana);
+  const made = TABLE.replace("\n", "\nball = sphere(4)\n");
+  const painted = made.replace("60))", "60)) | color(0.125, 0.753, 0.251)");
+  for (const guest of [ana, bea]) await expect.poll(() => guest.text).toBe(painted);
+  await ana.undo.click();
+  for (const guest of [ana, bea]) await expect.poll(() => guest.text).toBe(made);
+});
+
+test("two people who drag the colour of one part at once end with one script", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  await passOver(ana, ["#c03020", "#802080"]);
+  await topIs(bea, "rgb(128, 32, 128)");
+  await passOver(bea, ["#00ff00", "#00c000"]);
+  await passOver(ana, ["#c03020", "#802080"]);
+  await letGoOf(bea);
+  await passOver(ana, ["#2040d0"]);
+  await letGoOf(ana);
+  for (const guest of [ana, bea]) await expect.poll(() => guest.text).toContain("| color(0.125, 0.251, 0.816)");
+  expect(await ana.text).toBe(await bea.text);
+});
+
+const letGoOf = (guest: Guest) => guest.properties.getByLabel("Color").evaluate((input) => void input.dispatchEvent(new Event("change", { bubbles: true })));
+/** The picker of the system is open, and the pointer goes over these colours. */
+const passOver = (guest: Guest, colors: string[]) =>
+  guest.properties.getByLabel("Color").evaluate(async (input: HTMLInputElement, all) => {
+    for (const value of all) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise(requestAnimationFrame);
+    }
+  }, colors);

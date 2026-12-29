@@ -32,6 +32,8 @@ struct WasmState {
     /// Where everything goes in the last scene that moves
     motion: Vec<f32>,
     cuts: Vec<f32>,
+    /// Where everything goes at the last second that somebody asked for
+    instant: Vec<f64>,
     /// What the people of that scene do
     performance: Vec<f32>,
     result_buf: Vec<u8>,
@@ -46,6 +48,7 @@ impl WasmState {
             mesh: ScreenMesh::default(),
             motion: Vec::new(),
             cuts: Vec::new(),
+            instant: Vec::new(),
             performance: Vec::new(),
             result_buf: Vec::new(),
             result_is_err: 0,
@@ -475,6 +478,43 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
             // The numbers do not move with the lists that hold them.
             (s.motion, s.cuts, s.performance) = (places, cuts, performance.numbers);
         }
+        s.set_ok_str(answer.to_string())
+    })
+}
+
+/// Where a changed script has everything at one second, from the scene of the last run, which stays. The
+/// result names what moves, and says where sixteen numbers for each are, column by column.
+///
+/// # Safety
+///
+/// When `code_len > 0`, `code_ptr` must be valid for reads of `code_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_at(id: u32, code_ptr: *const u8, code_len: usize, second: f64) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `code_ptr`/`code_len`.
+    let code = match unsafe { read_utf8(code_ptr, code_len) } {
+        Ok(s) => s,
+        Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
+    };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let Some(WasmSession { live, .. }) = s.sessions.get_mut(&id) else {
+            return s.set_err(format!("invalid session id {id}"));
+        };
+        let now = match live.at(&code, second) {
+            Ok(now) => now,
+            Err(e) => return s.set_err(e.to_string()),
+        };
+        let names: Vec<_> = now.goes.iter().map(|(name, _)| name.as_str()).collect();
+        let matrices: Vec<f64> = now.goes.iter().flat_map(|(_, trs)| trs.to_matrix()).collect();
+        let cameras: Vec<_> = now.cameras.iter().map(|camera| json!({
+            "name": camera.name,
+            "eye": camera.eye.to_array(),
+            "target": camera.target.to_array(),
+            "up": camera.up.to_array(),
+            "fov": camera.fov_deg,
+        })).collect();
+        let answer = json!({ "nodes": names, "matrices": [matrices.as_ptr() as usize, matrices.len()], "cameras": cameras });
+        s.instant = matrices;
         s.set_ok_str(answer.to_string())
     })
 }

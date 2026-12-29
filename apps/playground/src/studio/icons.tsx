@@ -17,6 +17,13 @@ export const Code = () => (
     <path d="M5.25 4.5 1.75 8l3.5 3.5M10.75 4.5l3.5 3.5-3.5 3.5M9.25 3l-2.5 10" />
   </Icon>
 );
+export const Image = () => (
+  <Icon>
+    <rect x="2" y="2.75" width="12" height="10.5" rx="1.25" />
+    <circle cx="5.6" cy="6.1" r="1.1" />
+    <path d="m2.5 11.5 3.4-3 2.3 2 2.6-2.9 3 3.2" />
+  </Icon>
+);
 export const Plus = () => (
   <Icon>
     <path d="M8 3v10M3 8h10" />
@@ -191,5 +198,55 @@ export const Camera = () => (
   <Icon>
     <rect x="1.75" y="4.25" width="8.5" height="7.5" rx="1.25" />
     <path d="m10.25 7 4-2.25v6.5l-4-2.25" />
+  </Icon>
+);
+/** The keys of a motion, one under the other. */
+export const Keyframes = () => (
+  <Icon>
+    <path d="m5 1.75 2.75 2.75L5 7.25 2.25 4.5ZM11 8.75l2.75 2.75L11 14.25 8.25 11.5ZM10 4.5h4M2 11.5h4" />
+  </Icon>
+);
+/** A value that goes from one key up to the next. */
+export const Curve = () => (
+  <Icon>
+    <path d="M4.5 12C9 12 7 4 11.5 4M4.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0ZM14.5 4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z" />
+  </Icon>
+);
+/** The way from a key to the next one. */
+export const Glide = ({ d }: { d: string }) => (
+  <Icon>
+    <path d={d} />
+  </Icon>
+);
+export const AddKey = () => (
+  <Icon>
+    <path d="M6.5 3.5 11 8l-4.5 4.5L2 8ZM12.5 1.75v4M10.5 3.75h4" />
+  </Icon>
+);
+export const DropKey = () => (
+  <Icon>
+    <path d="M6.5 3.5 11 8l-4.5 4.5L2 8ZM10.5 3.75h4" />
+  </Icon>
+);
+export const ToStart = () => (
+  <Icon fill="currentColor">
+    <path d="M12 4 6 8l6 4Z" />
+    <path d="M3.5 3.75v8.5" />
+  </Icon>
+);
+export const ToEnd = () => (
+  <Icon fill="currentColor">
+    <path d="m4 4 6 4-6 4Z" />
+    <path d="M12.5 3.75v8.5" />
+  </Icon>
+);
+export const PreviousKey = () => (
+  <Icon fill="currentColor" strokeWidth="1">
+    <path d="M7.5 4 1.75 8l5.75 4ZM12 5.5 14.5 8 12 10.5 9.5 8Z" />
+  </Icon>
+);
+export const NextKey = () => (
+  <Icon fill="currentColor" strokeWidth="1">
+    <path d="m8.5 4 5.75 4-5.75 4ZM4 5.5 6.5 8 4 10.5 1.5 8Z" />
   </Icon>
 );

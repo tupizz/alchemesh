@@ -45,6 +45,7 @@
   --left: 392px;
   --right: 244px;
   --chat: 320px;
+  --sheet: 264px;
   --radius: 6px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
@@ -127,7 +128,7 @@ a {
     visibility: hidden;
   }
 
-  .studio[data-script="false"] > .divider.y,
+  .studio[data-script="false"] > .divider.chat,
   .studio[data-script="true"] .said {
     display: none;
   }
@@ -551,6 +552,13 @@ h2 {
   outline-offset: -2px;
 }
 
+/* The sheet stands under the view and takes its height from it. */
+.studio[data-sheet="true"] > .viewport {
+  align-self: start;
+  width: 100%;
+  height: calc(100% - var(--sheet) - 3px);
+}
+
 .canvas {
   position: absolute;
   inset: 0;
@@ -760,6 +768,12 @@ h2 {
   text-wrap: balance;
 }
 
+.said > .told {
+  max-height: 96px;
+  overflow: auto;
+  white-space: pre-line;
+}
+
 .said[role="alert"] {
   background: var(--bad-back);
   color: var(--bad-text);
@@ -855,8 +869,289 @@ h2 {
   color: var(--text);
 }
 
+.time:has([data-command="sheet"]) {
+  padding-right: 4px;
+}
+
 .waits:has(~ .time) {
   bottom: 56px;
+}
+
+/* The keys of the script over time. The rows have the colours that Blender gives them. */
+.dope {
+  --names: 172px;
+  position: relative;
+  grid-area: view;
+  container: sheet / inline-size;
+  align-self: end;
+  display: flex;
+  flex-direction: column;
+  height: var(--sheet);
+}
+
+.dope .bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 4px 0 9px;
+}
+
+.dope .editors {
+  flex: none;
+  background: var(--field);
+}
+
+.dope .editors::before,
+.dope .editors button {
+  width: 88px;
+}
+
+.dope .editors svg {
+  display: none;
+}
+
+.dope .transport {
+  display: flex;
+  gap: 1px;
+}
+
+.dope .transport button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  background: var(--widget);
+}
+
+.dope .transport button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+
+.dope .transport button:last-child {
+  border-radius: 0 4px 4px 0;
+}
+
+.dope .frame {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--field);
+  color: var(--text-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.dope .frame:focus-within {
+  outline: 2px solid var(--select-hover);
+  outline-offset: 1px;
+}
+
+.dope .frame input {
+  width: 32px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  text-align: right;
+}
+
+.dope .edits {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* The sign of the way has the place of the word where the bar is narrow, and the list opens from it. */
+.dope .glide {
+  position: relative;
+  display: grid;
+  color: var(--text-quiet);
+}
+
+.dope .glide:has(:disabled) {
+  color: #6a6a6a;
+}
+
+.dope .glide select {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: transparent;
+  opacity: 1;
+}
+
+.dope .glide option {
+  background: var(--field);
+  color: var(--text);
+}
+
+.dope .glide svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
+}
+
+.dope .edits [aria-disabled="true"] {
+  color: #6a6a6a;
+}
+
+.tracks {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.tracks .names {
+  position: relative;
+  flex: none;
+  width: var(--names);
+  margin-top: var(--ruler);
+  border-right: 1px solid var(--gap);
+  overflow: clip;
+}
+
+/* The ruler goes on over the names. */
+.tracks::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--names);
+  height: var(--ruler);
+  border-right: 1px solid var(--gap);
+  background: #262626;
+}
+
+.tracks .row {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  height: calc(var(--row) - 1px);
+  padding-right: 8px;
+  background: #252525;
+  color: #d0d0d0;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.tracks .row[data-kind="all"] {
+  background: #7a3b2f;
+  color: #fff;
+}
+
+.tracks .row[data-kind="group"] {
+  background: #1f4f7c;
+  color: #fff;
+}
+
+.tracks .row[data-active="true"] {
+  background: #3f6e35;
+  color: #fff;
+}
+
+.tracks .fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 100%;
+}
+
+.tracks .fold svg {
+  width: 8px;
+  fill: #d8d8d8;
+}
+
+.tracks .fold[aria-expanded="false"] svg {
+  rotate: -90deg;
+}
+
+.tracks .row i {
+  flex: none;
+  width: 3px;
+  height: 9px;
+  margin: 0 6px 0 26px;
+}
+
+.tracks .name {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tracks .name:focus-visible {
+  outline-offset: -2px;
+}
+
+.tracks .row button:active {
+  scale: none;
+}
+
+.tracks [data-value] {
+  flex: none;
+  max-width: 50%;
+  margin-left: 6px;
+  overflow: hidden;
+  color: var(--text-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.tracks [data-active="true"] [data-value] {
+  color: #d5e4d2;
+}
+
+.tracks .over {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: clip;
+}
+
+.tracks canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.dope[data-holds="true"] canvas {
+  cursor: ew-resize !important;
+}
+
+.dope[data-holds="true"][data-editor="curves"] canvas {
+  cursor: move !important;
+}
+
+/* A screen reader and the keyboard go through these. The canvas under them has the picture. */
+.keys-in-row {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.keys-in-row [role="option"] {
+  position: absolute;
+  top: -7.5px;
+  left: -7.5px;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
 }
 
 /* The picture of a video, and the view around it. */
@@ -1299,6 +1594,14 @@ h2 {
   color: var(--warn);
 }
 
+ul.message {
+  flex: none;
+  margin: 0;
+  list-style: none;
+  flex-direction: column;
+  max-height: min(40%, 180px);
+}
+
 /* Claude */
 
 .chat {
@@ -1575,23 +1878,179 @@ summary.line > svg:last-child {
 }
 
 .picture {
-  display: block;
+  width: 148px;
   margin: 8px 0 0 21px;
+}
+
+.opens {
+  display: block;
+  width: 100%;
+  padding: 0;
   border-radius: 5px;
   transition: scale 0.12s var(--ease-out);
 }
 
-.picture:active {
+.opens:active {
   scale: 0.96;
 }
 
-.picture img {
+.opens img,
+.composer .shot img {
   display: block;
-  width: 148px;
+  width: 100%;
   height: auto;
   border-radius: 5px;
   outline: 1px solid rgb(255 255 255 / 0.1);
   outline-offset: -1px;
+}
+
+.result {
+  position: relative;
+  width: 100%;
+  max-width: 300px;
+}
+
+/* Each has its height before it is there: a conversation that grows later looks as if the person had scrolled up. */
+.picture img {
+  aspect-ratio: 1;
+}
+
+/* The one that the model saw is a square. */
+.result img {
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
+}
+
+.saves {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  border-radius: 6px;
+  background: var(--over);
+}
+
+.saves > * {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--text);
+}
+
+.shots {
+  display: flex;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.person .shots {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin: 3px 0 5px;
+}
+
+.shot {
+  position: relative;
+  flex: none;
+  width: 52px;
+  height: 52px;
+}
+
+.person .shot {
+  width: 84px;
+  height: 84px;
+}
+
+.shot .opens,
+.shot .opens img,
+.composer .shot img {
+  height: 100%;
+  object-fit: cover;
+}
+
+/* One row, whatever is in it, so that the field and its buttons stay where they are. */
+.composer .shots {
+  margin: 0 0 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.composer .shot[aria-busy] {
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--area);
+}
+
+.composer .shot button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.composer .shot button svg {
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--over-text);
+}
+
+@media (pointer: coarse) {
+  .composer .shot {
+    width: 64px;
+    height: 64px;
+  }
+
+  .composer .shot button {
+    place-items: start end;
+    width: 40px;
+    height: 40px;
+    padding: 3px;
+  }
+
+  .composer .shot button svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .saves > * {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.attach-problem {
+  margin: 0 4px 6px;
+  color: var(--bad-text);
+  text-wrap: pretty;
+}
+
+.composer[data-aimed] {
+  border-color: var(--select-hover);
+  box-shadow: 0 0 0 1px var(--select-hover);
+}
+
+/* What the person wrote stays in sight behind it. */
+.aim {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgb(29 29 29 / 0.72);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
 }
 
 .large {
@@ -1606,8 +2065,10 @@ summary.line > svg:last-child {
 
 .large img {
   display: block;
-  width: min(720px, 92vw, 88dvh);
+  width: min(720px, 92vw);
   height: auto;
+  max-height: 88dvh;
+  object-fit: contain;
 }
 
 .log i,
@@ -1657,6 +2118,7 @@ summary.line > svg:last-child {
 }
 
 .composer {
+  position: relative;
   flex: none;
   margin: 8px;
   padding: 8px;
@@ -1749,6 +2211,11 @@ summary.line > svg:last-child {
 
 .send:active:not(:disabled) {
   scale: 0.96;
+}
+
+.send .spinner::before {
+  border-color: rgb(255 255 255 / 0.35);
+  border-top-color: #fff;
 }
 
 .send:disabled,
@@ -2582,6 +3049,13 @@ dl .materials {
   right: calc(var(--right) + 0px);
 }
 
+.divider.sheet {
+  left: calc(var(--left) + 6px);
+  right: calc(var(--right) + 6px);
+  bottom: var(--sheet);
+  width: auto;
+}
+
 .divider.chat {
   bottom: calc(var(--chat) + 0px);
 }
@@ -3164,6 +3638,98 @@ kbd {
   }
 }
 
+/* The sheet leaves the larger part of the view to the scene, and has room for a finger. */
+@media (max-width: 820px), (max-width: 960px) and (max-height: 480px) {
+  .studio {
+    --sheet: 46%;
+  }
+}
+
+@container sheet (min-width: 700px) {
+  .dope .glide {
+    margin-right: 4px;
+    color: var(--text);
+  }
+
+  .dope .glide select {
+    width: 112px;
+    padding: 0 8px 0 30px;
+    background: var(--widget);
+    color: inherit;
+  }
+
+  .dope .glide svg {
+    inset: 0 auto 0 8px;
+  }
+}
+
+@container sheet (max-width: 480px) {
+  .dope .bar {
+    gap: 6px;
+    height: 40px;
+    padding: 0 4px;
+  }
+
+  .dope :is(.editors, .frame) > span,
+  .dope .editors button span {
+    display: none;
+  }
+
+  /* Beside the ruler, over the names, is the only room that is left. */
+  .dope .editors {
+    position: absolute;
+    top: 40px;
+    left: 0;
+    z-index: 1;
+    width: calc(var(--names) - 1px);
+    height: 24px;
+    border-radius: 0;
+    background: #262626;
+  }
+
+  .dope .editors::before,
+  .dope .editors button {
+    width: calc(50% - 2.5px);
+    height: 20px;
+  }
+
+  .dope .editors svg {
+    display: block;
+  }
+
+  .dope .transport {
+    flex: 0 1 174px;
+  }
+
+  .dope .transport button {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+  }
+
+  .dope .frame {
+    height: 32px;
+  }
+
+  .dope .edits .icon,
+  .dope .glide select {
+    width: 34px;
+    height: 34px;
+  }
+
+  .dope > * {
+    --names: 116px;
+  }
+
+  .tracks .row i {
+    margin-left: 12px;
+  }
+
+  .tracks [data-value] {
+    display: none;
+  }
+}
+
 /* On its side a phone is wide and low, so the panel stands beside the scene. */
 @media (min-width: 560px) and (max-width: 960px) and (max-height: 480px) {
   .studio {
@@ -3276,6 +3842,12 @@ kbd {
 }
 
 /* Above a keyboard the scene has little room, and whoever writes looks at it and touches nothing there. */
+@container view (max-height: 240px) {
+  .studio[data-sheet="true"] .compass {
+    display: none;
+  }
+}
+
 @container view (max-height: 220px) {
   .studio:has(:is(textarea, input:not([type]), input[type="text"], [contenteditable="true"]):focus) .viewport > :is(.add, .tools, .view-tools, .view-side) {
     display: none;

@@ -21,7 +21,8 @@ export default function Privacy() {
         </p>
 
         <h2>What you ask a model</h2>
-        <p>Each message goes out with the conversation so far, your script and pictures of the scene. Who gets it depends on how you connect. When you change the account, or the company that made the model, the next message goes with the script and the name of the part you selected last. The earlier messages only go there if you choose that for it.</p>
+        <p>Each message goes out with the conversation so far, your script and pictures of the scene. Who gets it depends on how you connect. When you change the account, or the company that made the model, the next message goes with the script and the name of the part you selected last. The earlier messages, with the pictures in them, only go there if you choose that for it.</p>
+        <p>A picture that you add to a message goes to the same company as the message, and again with the next ones. Before that your browser draws it anew and smaller, so what the camera wrote into the file, such as the place, stays with you. The picture is in this tab until you close it, and is never kept with the project.</p>
         <ul>
           <li>
             <b>Free messages</b> go through the server of this site to the AI Gateway of Vercel. The gateway gives them to a company that runs Claude: Anthropic, Amazon or Google. The server does not store or log what you wrote. Vercel says that its gateway{" "}
@@ -37,6 +38,7 @@ export default function Privacy() {
             <Out to="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training">does not train its models on them</Out>.
           </li>
         </ul>
+        <p>“Download the conversation” writes a file on your device, and sends it to nobody. It has your messages and the answers, the scripts, your pictures and those that the model saw, how each step went and the version of your browser. Your key and the links to shared scenes are left out.</p>
         <p>A message that you did not send yet stays in your tab, so that it is still there after you load the page again.</p>
 
         <h2>Your projects</h2>

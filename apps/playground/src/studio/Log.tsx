@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { ToolName } from "../agent/tools.ts";
 import { diff, shorten } from "../language/diff.ts";
 import { Ways } from "./Connect.tsx";
 import { Check, Chevron, Cross, Part } from "./icons.tsx";
+import { Picture } from "./Picture.tsx";
 import type { Entry, Scene, State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
@@ -48,11 +49,11 @@ export function Log({ studio, state }: { studio: Studio | null; state: State }) 
   );
 }
 
-const STEPS: Record<ToolName, Record<"running" | "done" | "failed", string>> = {
-  write_script: { running: "Writing the script", done: "Wrote the script", failed: "Wrote a script with an error" },
-  edit_script: { running: "Editing the script", done: "Edited the script", failed: "An edit did not work" },
-  look: { running: "Looking at", done: "Looked at", failed: "Could not see" },
-  check: { running: "Measuring", done: "Measured", failed: "Could not measure" },
+const STEPS: Record<ToolName, Record<"running" | "done" | "failed" | "unfinished", string>> = {
+  write_script: { running: "Writing the script", done: "Wrote the script", failed: "Wrote a script with an error", unfinished: "Did not finish the script" },
+  edit_script: { running: "Editing the script", done: "Edited the script", failed: "An edit did not work", unfinished: "Did not finish an edit" },
+  look: { running: "Looking at", done: "Looked at", failed: "Could not see", unfinished: "Did not look at" },
+  check: { running: "Measuring", done: "Measured", failed: "Could not measure", unfinished: "Did not measure" },
 };
 
 function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; state: State }) {
@@ -67,6 +68,14 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
               <span>{entry.about}</span>
             </p>
           )}
+          {!!entry.pictures?.length && (
+            <div className="shots">
+              {entry.pictures.map(({ id, url }) => (
+                <Picture key={id} src={url} name="Your picture" className="shot" />
+              ))}
+            </div>
+          )}
+          {!!entry.lost && <p className="anew">{entry.lost === 1 ? "1 picture" : `${entry.lost} pictures`}, not kept</p>}
           {entry.text}
         </div>
       );
@@ -77,6 +86,8 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
       return <Fold open={entry.text && <p className="thought">{entry.text}</p>}>{`Thought for ${entry.seconds} s`}</Fold>;
     case "step":
       return <Step entry={entry} />;
+    case "result":
+      return <Picture src={entry.image} name="The scene after this answer" className="result" hasTools />;
     case "notice":
       return <p className="notice">{entry.text}</p>;
     case "problem":
@@ -97,18 +108,20 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
 function Step({ entry: { tool, input, state, image, before, after } }: { entry: Extract<Entry, { kind: "step" }> }) {
   const { part = "" } = input as { part?: string };
   const about = part || (tool === "look" ? "the scene" : "");
+  // One without a result was cut or stopped.
+  const ending = state === "failed" && !after ? "unfinished" : state;
   const change = useMemo(() => (after ? compare(before, state === "failed" ? { ...after, parts: before.parts } : after) : null), [before, after, state]);
   return (
     <div className="step" data-state={state}>
       <Fold open={change && <Lines before={before.script} after={after!.script} />}>
         {state === "running" ? <i /> : state === "done" ? <Check /> : <Cross />}
         <span>
-          {STEPS[tool][state]}
+          {STEPS[tool][ending]}
           {about && ` ${about}`}
         </span>
         {change && <small>{change}</small>}
       </Fold>
-      {image && <Picture src={image} />}
+      {image && <Picture src={image} name="The scene at this step" className="picture" />}
     </div>
   );
 }
@@ -150,26 +163,6 @@ function Lines({ before, after }: { before: string; after: string }) {
         return <Line key={i}>{row.text}</Line>;
       })}
     </pre>
-  );
-}
-
-function Picture({ src }: { src: string }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [isOpen, setOpen] = useState(false);
-  useEffect(() => {
-    if (isOpen) dialog.current?.showModal();
-  }, [isOpen]);
-  return (
-    <>
-      <button type="button" className="picture" aria-label="Open the picture" data-tip onClick={() => setOpen(true)}>
-        <img src={src} alt="" width={640} height={640} />
-      </button>
-      {isOpen && (
-        <dialog ref={dialog} className="large" aria-label="The scene at this step" onClose={() => setOpen(false)} onClick={() => dialog.current?.close()}>
-          <img src={src} alt="The scene at this step" width={640} height={640} />
-        </dialog>
-      )}
-    </>
   );
 }
 

@@ -8,6 +8,7 @@ mod cad2d;
 mod fbx;
 mod off;
 mod stroke2d;
+mod svg_paint;
 pub(crate) mod table;
 mod usd;
 mod vox;

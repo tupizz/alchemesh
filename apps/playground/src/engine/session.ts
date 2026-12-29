@@ -7,7 +7,7 @@ import { IN_A_METRE } from "../files/lines.ts";
 import { another, type Field, roundAfter, steps } from "../language/change.ts";
 import { TRIAL, trials, tried } from "../language/coat.ts";
 import { only } from "../language/shape.ts";
-import { camerasIn, hasCamera, type ScriptCamera } from "./cameras.ts";
+import { camerasIn, hasCamera, looking, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
 import { isSame, partOf, wordsOf } from "./coat.ts";
@@ -18,7 +18,7 @@ import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
 import { extentOf, resized } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Limb, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Standing, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -41,7 +41,11 @@ export class Session {
   /** The images that a script names and the page does not have. */
   #grey = new Set<string>();
   /** What the scene comes from: the last script that worked, and its parts and copies. */
-  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"]; knowsCuts: boolean } = { script: "", unit: "m", nodes: [], knowsCuts: false };
+  #source: { script: string; unit: string; nodes: AlchemeshRun["nodes"]; moving: readonly string[]; knowsCuts: boolean } = { script: "", unit: "m", nodes: [], moving: [], knowsCuts: false };
+  /** What the page calls each of those parts and copies. */
+  #places: ReadonlyMap<string, Place> = new Map();
+  /** Their matrices. A scene that nobody drags a key in needs none. */
+  #matrices: { of: AlchemeshRun["nodes"]; all: Map<string, number[]> } | null = null;
   /** The scene that the last question about a change was about. */
   #earlier: { script: string; shot: Shot | null } | null = null;
   /** The geometries that the interface already has, and the triangles of each. */
@@ -69,17 +73,22 @@ export class Session {
       return { min: [min[0], back(max[2]), min[1]], max: [max[0], back(min[2]), max[1]], isYUp: true };
     }
     if (kindOf(name) !== "drawing") return box;
+    // It also knows when a drawing shows more in its colors. A stroke then reaches farther than the outline.
+    const hasColors = warnings.some((warning) => warning.includes("colors=true"));
+    // A drawing that opens only in its colors was measured in them.
+    const inOne = warnings.some((warning) => warning.includes("read in one color"));
     // Only a size on paper is another number in another unit.
     const page = pageOf(name, bytes);
     const [one, other] = ["m", "mm"].map((unit) => this.#boxOf(name, page, unit).box);
-    return { ...box, isSized: one.max[0] - one.min[0] !== other.max[0] - other.min[0] };
+    const isSized = one.max[0] - one.min[0] !== other.max[0] - other.min[0];
+    return { ...(inOne ? this.#boxOf(name, bytes, unit, ", colors=true").box : box), isSized, hasColors };
   }
 
-  #boxOf(name: string, bytes: Uint8Array, unit: string): { box: Box; warnings: string[] } {
+  #boxOf(name: string, bytes: Uint8Array, unit: string, options = ""): { box: Box; warnings: string[] } {
     const alone = this.#engine.createSession();
     try {
       alone.insertAsset(name, bytes);
-      const shape = kindOf(name) === "font" ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}")`;
+      const shape = kindOf(name) === "font" ? `text3d("Text", 1, 0.2, "${name}")` : `load("${name}"${options})`;
       // Nobody sees this one, and the engine does not look for faces that cross in a copy, which takes most of the time.
       const { nodes, warnings } = alone.run(`units("${unit}")\n_shape = ${shape}\nshape = inst(_shape, at=[(0, 0, 0)])`, { strict: false });
       const { positions } = alone.mesh(nodes[0].mesh);
@@ -104,7 +113,7 @@ export class Session {
 
   /** `asked` has the images that already got their grey one in this run. */
   #runWith(script: string, start: number, asked: Set<string>): RunResult {
-    const scene = this.#live;
+    const scene = this.#main;
     try {
       const { unit, nodes, parts: measured, warnings, text, rig, motion, lights = [] } = scene.run(script, { strict: false });
       const parts = new Map<string, Part>();
@@ -126,7 +135,9 @@ export class Session {
       for (const { id, indices } of geometries) this.#known.set(id, indices.length / 3);
       this.#known = new Map([...this.#known].filter(([id]) => used.has(id)));
       for (const part of parts.values()) part.triangles = this.#known.get(part.geometry)! * part.matrices.length;
-      this.#source = { script, unit, nodes, knowsCuts: motion?.cuts !== undefined };
+      this.#source = { script, unit, nodes, moving: motion?.nodes ?? [], knowsCuts: motion?.cuts !== undefined };
+      this.#places = places;
+      this.#hasTrial = false;
       this.#images = images;
       const byName = new Map(nodes.map((node) => [node.name, node]));
       return {
@@ -159,6 +170,34 @@ export class Session {
       }
       if (!kindOf(missing)) return { ...at, message: `This page cannot use ${missing}.` };
       return { ...at, message: `This page does not have ${missing}. Drop it, or choose it here.`, file: missing };
+    }
+  }
+
+  /**
+   * What a colour changes in the last scene that worked, when the script with a trial of it makes the same
+   * parts in the same places. The next question that needs the scene brings it back.
+   */
+  tint(tried: string): Tint | "scene" {
+    const scene = this.#main;
+    try {
+      this.#hasTrial = true;
+      const { nodes } = scene.run(tried, { strict: false });
+      const before = new Map(this.#source.nodes.map((node) => [node.name, node]));
+      const isSame = ({ name, copy_of, matrix }: (typeof nodes)[number]) => {
+        const old = before.get(name);
+        return old?.copy_of === copy_of && old.matrix.every((value, i) => value === matrix[i]);
+      };
+      if (nodes.length !== before.size || !nodes.every(isSame)) return "scene";
+      const other = nodes.filter(({ name, mesh }) => before.get(name)!.mesh !== mesh);
+      const geometries = [...new Set(other.map(({ mesh }) => mesh))].map((id) => ({ id, ...scene.mesh(id) }));
+      const known = new Set([...this.#images.values()].flat());
+      const isKnown = ({ image, glow }: Material) => [image, glow].every((one) => !one || known.has(one.id));
+      // The colour of a corner can be mixed from the one of the material.
+      if (geometries.some(({ colors, materials }) => colors || !materials.every(isKnown))) return "scene";
+      return { parts: [...new Map(other.map(({ name, copy_of, mesh }) => [copy_of === null ? name : `${copy_of} copies`, mesh]))].map(([name, geometry]) => ({ name, geometry })), geometries };
+    } catch (error) {
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      return "scene";
     }
   }
 
@@ -532,9 +571,39 @@ export class Session {
     return camerasIn(this.export("glb"), 1 / IN_A_METRE[this.#source.unit], this.#source.knowsCuts);
   }
 
+  /** Where a script that is in the hand has everything at one second, for a page that shows the scene of `shown`. */
+  instant(script: string, second: number, shown: string): Instant {
+    if (shown !== this.#source.script) throw new Error("The page shows another scene.");
+    const { nodes: names, matrices: goes, cameras } = this.#current().at(script, second);
+    const { nodes, moving } = this.#source;
+    if (this.#matrices?.of !== nodes) this.#matrices = { of: nodes, all: new Map(nodes.map(({ name, matrix }) => [name, matrix])) };
+    const { all } = this.#matrices;
+    const matrices = new Float32Array(16 * names.length);
+    names.forEach((name, i) => multiply(goes, 16 * i, all.get(name)!, matrices));
+    const isAlike = names.length === moving.length && names.every((name, i) => name === moving[i]);
+    const known = new Set(isAlike ? names : moving);
+    return {
+      second,
+      places: isAlike ? null : names.map((name) => this.#places.get(name)!),
+      matrices,
+      still: isAlike ? [] : names.filter((name) => !known.has(name)).map((name) => ({ ...this.#places.get(name)!, matrix: all.get(name)! })),
+      cameras: cameras.map(({ name, eye, target, up, fov }) => ({ name, fov, eye, turn: looking(eye, target, up) })),
+    };
+  }
+
   /** One scene for all runs: the engine calculates only what changed since the last one. */
-  get #live(): AlchemeshSession {
+  get #main(): AlchemeshSession {
     return (this.#scene ??= this.#open());
+  }
+
+  /** The trial of a colour is in the place of the last scene that worked. */
+  #hasTrial = false;
+
+  /** With the last scene that worked. */
+  get #live(): AlchemeshSession {
+    if (this.#hasTrial) this.#main.run(this.#source.script, { strict: false });
+    this.#hasTrial = false;
+    return this.#main;
   }
 
   get #workbench(): AlchemeshSession {
@@ -549,9 +618,10 @@ export class Session {
   /** A session of the engine where each script gets its people. */
   #open(): AlchemeshSession {
     const session = this.#engine.createSession();
-    const { run, edit, points } = session;
+    const { run, at, edit, points } = session;
     const during = <T>(work: () => T): T => (this.people ? this.people.during(session, work) : work());
     session.run = (...given) => during(() => run.apply(session, given));
+    session.at = (...given) => during(() => at.apply(session, given));
     session.edit = (...given) => during(() => edit.apply(session, given));
     session.points = (...given) => during(() => points.apply(session, given));
     return session;
@@ -559,7 +629,7 @@ export class Session {
 
   #current(): AlchemeshSession {
     if (!this.#scene) throw new Error("There is no scene yet.");
-    return this.#scene;
+    return this.#live;
   }
 }
 
@@ -581,6 +651,12 @@ function kept<T>(make: (step: number) => T): (step: number) => T {
     if (!known.has(step)) known.set(step, make(step));
     return known.get(step)!;
   };
+}
+
+/** Writes `a` after `b` at the same place of another list. */
+function multiply(a: Float64Array, at: number, b: readonly number[], into: Float32Array): void {
+  for (let column = 0; column < 16; column += 4)
+    for (let row = 0; row < 4; row++) into[at + column + row] = a[at + row] * b[column] + a[at + 4 + row] * b[column + 1] + a[at + 8 + row] * b[column + 2] + a[at + 12 + row] * b[column + 3];
 }
 
 /** The part where a scene has it. */

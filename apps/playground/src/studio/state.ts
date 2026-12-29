@@ -1,9 +1,10 @@
 /** What the page shows. The studio changes it and the panels read it. */
 import type { ModelId } from "../agent/models.ts";
 import type { ProviderId } from "../agent/providers.ts";
+import type { Reference } from "../agent/reference.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
-import type { Extent, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
+import type { Extent, Material, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
 import type { Worn } from "../language/person.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
@@ -20,14 +21,24 @@ export type Panel = (typeof PANELS)[number];
 
 export type Entry =
   /** `about` is the part that went along. It `startsAnew` when the model got nothing of what is above it. */
-  | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean }
+  | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean; pictures?: readonly Attached[]; /** How many an earlier visit sent. */ lost?: number }
   | { id: string; kind: "answer"; text: string }
   /** `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
   | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null }
+  /** The scene after an answer that changed it. */
+  | { id: string; kind: "result"; image: string }
   /** What the person should know, when nothing went wrong. */
   | { id: string; kind: "notice"; text: string }
   | ({ id: string; kind: "problem" } & Problem);
+
+/** A picture beside a message. */
+export interface Attached {
+  id: string;
+  url: string;
+  /** `null` until it is ready for a model. */
+  reference: Reference | null;
+}
 
 /** What a step can change. */
 export interface Scene {
@@ -85,6 +96,8 @@ export interface State {
   /** False until the first scene is on the screen. */
   ready: boolean;
   parts: Part[];
+  /** What the parts are made of while a colour for them is in the hand, by name. */
+  dyed: ReadonlyMap<string, Material[]>;
   unit: string;
   warnings: string[];
   error: ScriptError | null;
@@ -130,6 +143,10 @@ export interface State {
   canPose: boolean;
   /** `null` for a scene that stands still. The second of now changes with each frame, so it is not here. */
   time: { length: number; isPlaying: boolean } | null;
+  /** The script writes keys that a person can see. */
+  hasKeys: boolean;
+  /** The person opened the sheet with them. */
+  showsSheet: boolean;
   /** `null` when nobody makes a video. */
   video: VideoState | null;
   /** What the hand is doing in the 3D view, in words. */
@@ -149,6 +166,14 @@ export interface State {
   moves: boolean;
   /** Where the person lets those go too: to who is connected here, or to who gets connected this way. */
   along: "here" | ProviderId | null;
+  /** The pictures that go with the next message. */
+  attached: readonly Attached[];
+  /** Why one is not there. */
+  attachProblem: string | null;
+  /** How many pictures the model has that gets the next message. */
+  shown: number;
+  /** Somebody holds a file over the field of the message. */
+  isAimed: boolean;
   /** An answer is arriving. */
   busy: boolean;
   dollars: number;
@@ -215,6 +240,7 @@ export const INITIAL: State = {
   ready: false,
   opening: null,
   parts: [],
+  dyed: new Map(),
   unit: "m",
   warnings: [],
   error: null,
@@ -239,6 +265,8 @@ export const INITIAL: State = {
   tool: "move",
   canPose: false,
   time: null,
+  hasKeys: false,
+  showsSheet: false,
   video: null,
   gesture: null,
   reached: null,
@@ -250,6 +278,10 @@ export const INITIAL: State = {
   spoken: false,
   moves: false,
   along: null,
+  attached: [],
+  attachProblem: null,
+  shown: 0,
+  isAimed: false,
   busy: false,
   dollars: 0,
   model: "claude-opus-5-6",

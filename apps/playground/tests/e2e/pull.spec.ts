@@ -167,12 +167,56 @@ test("a number pulls the side, and one that is too far says so and changes nothi
   await expect(field(playground)).toHaveValue("0");
   await field(playground).fill("-40");
   await page.keyboard.press("Enter");
-  await expect(playground.properties.getByRole("alert")).toContainText("The side cannot go there.");
+  await expect(playground.properties.getByRole("alert")).toHaveText(/The side cannot go there\. It can go in by up to 14\.\d+ mm\./);
   expect(await text(playground)).toBe(high);
   await field(playground).fill("-5");
   await page.keyboard.press("Enter");
   await wanted(playground, CASE);
   await expect(playground.properties.getByRole("alert")).toBeHidden();
+});
+
+/** A drawing with a hole and round edges: no number of it is the place of its right side. */
+const PLATE = `units("mm")
+plate = extrude2d([(-30, -20), (30, -20), (30, 20), (-30, 20)], 0, 10)
+  | cut(cyl(5, 60))
+  | bevel(vertical, 6, segs=8)
+  | color(0.86, 0.45, 0.2)
+`;
+
+test("a side that no number takes out goes by a step of its own, which the next pull changes, and the hole and the rounds stay", async ({ playground, page }) => {
+  await playground.work(PLATE, "plate");
+  await playground.fit("3");
+  const { x, y, height } = await playground.middle();
+  // Beside the handles, which stand in the middle.
+  await page.mouse.click(x + height * 0.24, y);
+  await expect(field(playground)).toBeVisible();
+  await field(playground).fill("12");
+  await page.keyboard.press("Enter");
+  const step = (by: number) => PLATE.replace("segs=8)", `segs=8)\n  | pull(right, ${by}, from=10)`);
+  await wanted(playground, step(12));
+  await expect(playground.properties).toContainText("72 × 40 × 10 mm");
+  await expect(field(playground)).toHaveValue("0");
+
+  await playground.fit("1");
+  // Room for the arrow beside the part.
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, 100);
+  await playground.cameraStops();
+  await take(page).then(({ x, y }) => page.mouse.move(x - 40, y, { steps: 10 }));
+  const words = page.locator(".pulled");
+  await expect(words).toHaveText(/^-[1-9]\d*(\.\d+)? mm$/);
+  const by = Number.parseFloat((await words.textContent())!);
+  await page.mouse.up();
+  await wanted(playground, step(Number((12 + by).toPrecision(6))));
+  await page.keyboard.press("ControlOrMeta+z");
+  await wanted(playground, step(12));
+
+  // The straight part between the hole and the rounds is 19 mm long, and 12 more by now.
+  await expect(field(playground)).toHaveValue("0");
+  await field(playground).fill("-40");
+  await page.keyboard.press("Enter");
+  await expect(playground.properties.getByRole("alert")).toHaveText(/The side cannot go there\. It can go in by up to 30\.\d+ mm\./);
+  expect(await text(playground)).toBe(step(12));
 });
 
 test("a side that no number takes out alone has no arrow and no field", async ({ playground, page }) => {

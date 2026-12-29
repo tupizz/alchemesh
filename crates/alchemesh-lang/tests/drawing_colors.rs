@@ -1,0 +1,345 @@
+//! An SVG with colors comes in as it looks: each color in its place, in one closed part.
+//! The drawings are ours. The areas come from the geometry of each one, and not from the engine.
+
+use alchemesh_core::invariants::MeshInvariants;
+use alchemesh_core::Scene;
+use alchemesh_lang::{eval_script, Dialect};
+use std::collections::BTreeMap;
+
+struct Seen {
+    /// The area of the top in each color, as `#rrggbb`. A face without a material is under "".
+    areas: BTreeMap<String, f64>,
+    shape: MeshInvariants,
+    said: String,
+}
+
+fn try_load(drawing: &str, options: &str) -> Result<Seen, String> {
+    let mut scene = Scene::new();
+    scene.insert_asset("a.svg", drawing.as_bytes().to_vec());
+    let script = format!("a = load(\"a.svg\"{options})\n");
+    let said = eval_script(&mut scene, Dialect::Pipe, &script)?.warnings.join("\n");
+    let mesh = scene.get_part("a").expect("the part");
+    let mut areas = BTreeMap::new();
+    for face in &mesh.faces {
+        let at: Vec<_> = face.verts.iter().map(|&v| mesh.verts[v]).collect();
+        if at.iter().any(|p| p.z < 0.5) {
+            continue;
+        }
+        let area: f64 = (0..at.len()).map(|i| (at[i], at[(i + 1) % at.len()])).map(|(p, q)| p.x * q.y - q.x * p.y).sum::<f64>() / 2.0;
+        let color = mesh.materials.get(face.mat_id as usize).map_or(String::new(), |m| {
+            let [r, g, b, _] = m.color.map(|c| (c * 255.0).round() as u8);
+            format!("#{r:02x}{g:02x}{b:02x}")
+        });
+        *areas.entry(color).or_default() += area;
+    }
+    Ok(Seen { areas, shape: MeshInvariants::compute(mesh), said })
+}
+
+fn load(drawing: &str, options: &str) -> Seen {
+    try_load(drawing, options).unwrap_or_else(|error| panic!("{error}\n{drawing}"))
+}
+
+/// The drawing has these colors and nothing else, and is one closed solid of thickness 1.
+#[track_caller]
+fn assert_colors(drawing: &str, expected: &[(&str, f64)]) -> Seen {
+    let seen = load(drawing, ", colors=true");
+    let names: Vec<&str> = seen.areas.keys().map(String::as_str).collect();
+    let mut wanted: Vec<&str> = expected.iter().map(|(name, _)| *name).collect();
+    wanted.sort_unstable();
+    assert_eq!(names, wanted, "{drawing}");
+    for (name, area) in expected {
+        assert!((seen.areas[*name] - area).abs() < 1e-3 * area.max(1.0), "{name}: {} and not {area}\n{drawing}", seen.areas[*name]);
+    }
+    let total: f64 = expected.iter().map(|(_, area)| area).sum();
+    assert!(seen.shape.watertight && seen.shape.consistent_winding && seen.shape.non_manifold_verts == 0, "{:?}\n{drawing}", seen.shape);
+    assert!((seen.shape.signed_volume - total).abs() < 1e-3 * total, "{}\n{drawing}", seen.shape.signed_volume);
+    seen
+}
+
+const DARK: &str = "#203040";
+const RED: &str = "#e03020";
+
+/// The area of the circle of 32 sides that the reader draws.
+fn disc(radius: f64) -> f64 {
+    16.0 * radius * radius * (std::f64::consts::PI / 16.0).sin()
+}
+
+#[test]
+fn a_shape_covers_what_is_under_it_and_cuts_nothing() {
+    let badge = format!(r##"<svg><rect width="20" height="20" fill="{DARK}"/><circle cx="10" cy="10" r="6" fill="#fff"/></svg>"##);
+    let seen = assert_colors(&badge, &[(DARK, 400.0 - disc(6.0)), ("#ffffff", disc(6.0))]);
+    assert_eq!((seen.shape.genus, seen.shape.components), (0, 1));
+
+    // The other way around, the square hides the disc.
+    assert_colors(&format!(r##"<svg><circle cx="10" cy="10" r="6" fill="#fff"/><rect width="20" height="20" fill="{DARK}"/></svg>"##), &[(DARK, 400.0)]);
+}
+
+#[test]
+fn shapes_that_cross_or_touch_are_one_solid() {
+    let bar = format!(r##"<rect x="0" y="0" width="20" height="10" fill="{DARK}"/>"##);
+    // One crosses the edge, one shares a whole side, one part of a side, and one the whole outline.
+    assert_colors(&format!(r##"<svg>{bar}<rect x="15" y="5" width="10" height="10" fill="{RED}"/></svg>"##), &[(DARK, 175.0), (RED, 100.0)]);
+    assert_colors(&format!(r##"<svg>{bar}<rect x="20" y="0" width="10" height="10" fill="{RED}"/></svg>"##), &[(DARK, 200.0), (RED, 100.0)]);
+    assert_colors(&format!(r##"<svg>{bar}<rect x="20" y="3" width="10" height="4" fill="{RED}"/></svg>"##), &[(DARK, 200.0), (RED, 40.0)]);
+    assert_colors(&format!(r##"<svg>{bar}<rect x="0" y="0" width="20" height="10" fill="{RED}"/></svg>"##), &[(RED, 200.0)]);
+    // Two squares that share a corner and nothing else stay closed.
+    assert_colors(&format!(r##"<svg>{bar}<rect x="20" y="10" width="5" height="5" fill="{RED}"/></svg>"##), &[(DARK, 200.0), (RED, 25.0)]);
+    // Two tiles of one color, over a third: the seam between them is in the middle of what they cover.
+    let tiles = format!(r##"<svg><rect width="10" height="10" fill="{DARK}"/><rect x="10" width="10" height="10" fill="{DARK}"/><rect y="10" width="10" height="10" fill="{RED}"/></svg>"##);
+    assert_colors(&tiles, &[(DARK, 200.0), (RED, 100.0)]);
+    // A bow tie, which is two triangles, with two points along one side. The space beside it stays empty.
+    let bow = format!(r##"<svg><path fill="{RED}" d="M36.5 67L41.333333333 59.666666667L46.166666667 52.333333333L51 45L6.5 28.5L74.5 9.5z"/></svg>"##);
+    assert_colors(&bow, &[(RED, 984.875)]);
+    // A flag: three bands, and a triangle over them.
+    let flag = r##"<svg viewBox="0 0 30 18"><path fill="#112233" d="M0 0h30v6H0z"/><path fill="#ddeeff" d="M0 6h30v6H0z"/><path fill="#aa2211" d="M0 12h30v6H0z"/><path fill="#117744" d="M0 0l9 9l-9 9z"/></svg>"##;
+    assert_colors(flag, &[("#112233", 180.0 - 18.0), ("#ddeeff", 180.0 - 45.0), ("#aa2211", 180.0 - 18.0), ("#117744", 81.0)]);
+}
+
+#[test]
+fn a_letter_keeps_its_hole_and_shows_what_is_behind() {
+    let letter = |rule: &str| format!(r##"<path {rule} fill="{RED}" d="M4 4h12v12H4z M8 8h4v4H8z"/>"##);
+    // The inner contour goes the same way, so only `evenodd` makes it a hole.
+    assert_colors(&format!("<svg>{}</svg>", letter("")), &[(RED, 144.0)]);
+    assert_eq!(assert_colors(&format!("<svg>{}</svg>", letter(r#"fill-rule="evenodd""#)), &[(RED, 128.0)]).shape.genus, 1);
+    assert_colors(&format!(r##"<svg><rect width="20" height="20" fill="{DARK}"/><g fill-rule="evenodd">{}</g></svg>"##, letter("")), &[(DARK, 272.0), (RED, 128.0)]);
+    // The other way, as fonts and most programs write it.
+    assert_colors(&format!(r##"<svg><path fill="{RED}" d="M4 4h12v12H4z M8 8v4h4V8z"/></svg>"##), &[(RED, 128.0)]);
+}
+
+#[test]
+fn many_shapes_in_one_come_in() {
+    let mut dots = String::new();
+    for i in 0..100 {
+        dots += &format!(r##"<rect x="{}" y="{}" width="1" height="1" fill="{RED}"/>"##, 1 + 2 * (i % 10), 1 + 2 * (i / 10));
+    }
+    assert_colors(&format!(r##"<svg><rect width="21" height="21" fill="{DARK}"/>{dots}</svg>"##), &[(DARK, 341.0), (RED, 100.0)]);
+}
+
+#[test]
+fn a_color_is_read_in_every_way_that_a_drawing_writes_it() {
+    for (paint, color) in [
+        (r##"fill="#E03020""##, RED),
+        (r##"fill="#f80""##, "#ff8800"),
+        (r#"fill="rgb(224, 48, 32)""#, RED),
+        (r#"fill="rgb(100% 50% 0%)""#, "#ff8000"),
+        (r#"fill="hsl(120, 100%, 25%)""#, "#008000"),
+        (r#"fill="Tomato""#, "#ff6347"),
+        (r##"fill="blue" style="fill: #e03020; stroke: none""##, RED),
+        (r##"color="#e03020" fill="currentColor""##, RED),
+        ("", "#000000"),
+        // Half over the paper, which is white.
+        (r##"fill="#000" fill-opacity="0.6""##, "#666666"),
+        (r##"fill="rgba(0, 0, 0, .6)""##, "#666666"),
+        (r##"fill="#000" opacity="60%""##, "#666666"),
+    ] {
+        assert_colors(&format!(r#"<svg><rect width="5" height="4" {paint}/></svg>"#), &[(color, 20.0)]);
+    }
+    // Half over another color, in a group.
+    assert_colors(r##"<svg><rect width="10" height="4" fill="#0000ff"/><g opacity=".6"><rect width="5" height="4" fill="#ff0000"/></g></svg>"##, &[("#0000ff", 20.0), ("#990066", 20.0)]);
+    // The classes of a style sheet, which Illustrator writes.
+    let sheet = r##"<svg><defs><style>.cls-1,.cls-2{fill:#203040} .cls-2{fill:#e03020;}</style></defs><rect class="cls-1" width="10" height="4"/><rect class="b cls-2" width="5" height="4"/></svg>"##;
+    assert_colors(sheet, &[(DARK, 20.0), (RED, 20.0)]);
+}
+
+#[test]
+fn a_gradient_is_one_color_and_says_so() {
+    let gradient = r##"<svg><defs><linearGradient id="a"><stop offset="0" stop-color="#000"/><stop offset="1" style="stop-color:#ff0000"/></linearGradient><radialGradient id="b" xlink:href="#a"/></defs><rect width="5" height="4" fill="url(#PAINT)"/></svg>"##;
+    for paint in ["a", "b"] {
+        let seen = assert_colors(&gradient.replace("PAINT", paint), &[("#800000", 20.0)]);
+        assert!(seen.said.contains("gradients"), "{}", seen.said);
+    }
+}
+
+#[test]
+fn a_stroke_is_as_wide_as_it_looks_and_lies_over_its_fill() {
+    let drawing = format!(r##"<svg><rect x="1" y="1" width="18" height="18" fill="{RED}" stroke="{DARK}" stroke-width="2"/></svg>"##);
+    let seen = assert_colors(&drawing, &[(DARK, 400.0 - 256.0), (RED, 256.0)]);
+    assert!(!seen.said.contains("stroke of filled"), "{}", seen.said);
+}
+
+#[test]
+fn a_drawing_that_already_opened_keeps_its_shape_and_offers_its_colors() {
+    let badge = format!(r##"<svg><rect width="20" height="20" fill="{DARK}"/><circle cx="10" cy="10" r="6" fill="#fff"/></svg>"##);
+    let (old, kept) = (load(&badge, ""), load(&badge, ", colors=false"));
+    for seen in [&old, &kept] {
+        assert_eq!(seen.shape.genus, 1);
+        assert!((seen.shape.volume - (400.0 - disc(6.0))).abs() < 1e-6);
+        assert_eq!(seen.areas.len(), 1);
+    }
+    assert!(old.said.contains("colors=true") && old.said.contains("colors=false"), "{}", old.said);
+    assert_eq!(kept.said, "");
+    assert_eq!(load(&badge, ", colors=true").said, "");
+}
+
+#[test]
+fn a_drawing_in_one_color_offers_it_only_when_the_shape_stays() {
+    // One shape: the color is all that changes.
+    assert!(load(r##"<svg><path fill="#e03020" d="M0 0h9v9H0z M3 3v3h3V3z"/></svg>"##, "").said.contains("colors=true"));
+    for quiet in [
+        r#"<svg><rect width="9" height="9"/></svg>"#,
+        // A plate and its hole, which many programs draw in the color of the last shape.
+        r##"<svg fill="#e03020"><rect width="9" height="9"/><circle cx="4" cy="4" r="2"/></svg>"##,
+        // Lines to cut along have the colors that the cutter asks for.
+        r##"<svg fill="none"><rect width="90" height="90" stroke="red" stroke-width=".1"/><circle cx="40" cy="40" r="20" stroke="blue" stroke-width=".1"/></svg>"##,
+    ] {
+        let said = load(quiet, "").said;
+        assert!(!said.contains("colors="), "{said}\n{quiet}");
+    }
+}
+
+#[test]
+fn a_drawing_that_was_refused_comes_in_with_its_colors() {
+    let crossing = format!(r##"<svg><rect width="20" height="10" fill="{DARK}"/><rect x="15" y="0" width="10" height="5" fill="{RED}"/></svg>"##);
+    let seen = load(&crossing, "");
+    assert!((seen.areas[DARK] - 175.0).abs() < 1e-6 && (seen.areas[RED] - 50.0).abs() < 1e-6);
+    assert!(seen.said.contains("colors=true"), "{}", seen.said);
+}
+
+#[test]
+fn what_cannot_come_in_says_what_the_drawing_has_and_what_to_do() {
+    for (drawing, has, how) in [
+        (r#"<svg><text x="1" y="9">Hello</text></svg>"#, "texts", "outlines"),
+        (r#"<svg><image href="a.png" width="9" height="9"/></svg>"#, "images", "shapes"),
+        (r#"<svg><path d="M0 0L5 5" fill="red"/></svg>"#, "no closed", "shapes"),
+        ("<svg></svg>", "no shapes", "shapes"),
+    ] {
+        for options in ["", ", colors=true", ", colors=false"] {
+            let error = try_load(drawing, options).err().unwrap_or_else(|| panic!("{drawing} came in"));
+            assert!(error.contains(has) && error.contains(how) && !error.contains("extrude"), "{error}\n{drawing}");
+        }
+    }
+    // The old reading, asked for by name.
+    let error = try_load(r##"<svg><rect width="20" height="10"/><rect x="15" width="10" height="5" fill="red"/></svg>"##, ", colors=false").err().expect("no colors");
+    assert!(error.contains("colors=true") && !error.contains("extrude") && !error.contains("hole 0"), "{error}");
+}
+
+#[test]
+fn only_a_drawing_takes_colors() {
+    let mut scene = Scene::new();
+    scene.insert_asset("a.obj", b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n".to_vec());
+    let error = eval_script(&mut scene, Dialect::Pipe, "a = load(\"a.obj\", colors=true)\n").expect_err("no colors in an OBJ");
+    assert!(error.contains("colors=") && error.contains(".svg"), "{error}");
+}
+
+/// Two plates of 40 side by side, `a` and `c`, painted by a style sheet.
+fn styled(sheet: &str) -> String {
+    format!(r#"<svg><style>{sheet}</style><rect class="a" width="10" height="4"/><rect class="c" x="10" width="10" height="4"/></svg>"#)
+}
+
+#[test]
+fn a_style_sheet_can_name_things_in_any_alphabet() {
+    let sheet = styled(&format!("é{{fill:#00f}}日本{{fill:#00f}}.é{{fill:#00f}}#é{{fill:#00f}}.a{{fill:{RED}}}.c{{fill:{DARK}}}"));
+    assert_colors(&sheet, &[(RED, 40.0), (DARK, 40.0)]);
+    assert!((load(&sheet, "").shape.signed_volume - 80.0).abs() < 1e-6);
+    assert_colors(&format!(r#"<svg><style>.é{{fill:{RED}}}</style><rect class="é" width="10" height="4"/></svg>"#), &[(RED, 40.0)]);
+}
+
+#[test]
+fn what_a_style_sheet_says_for_another_case_stays_out_and_the_rest_counts() {
+    let plain = format!(".a{{fill:{RED}}}.c{{fill:{DARK}}}");
+    let dark = "@media (prefers-color-scheme: dark){.x{fill:#fff}.y{fill:#fff}.c{fill:#fff}}";
+    for sheet in [
+        format!("{plain}{dark}"),
+        format!("{dark}{plain}"),
+        format!("@supports (fill: red){{{dark}}}{plain}"),
+        format!("@font-face{{font-family:x;src:url(y)}} {plain}"),
+        format!("@font-face{{font-family:x;src:url(data:font/woff;base64,AA}}A)}} {plain}"),
+        format!("@import url(\"x.css\"); {plain}"),
+        format!("@charset \"utf-8\";@import url(data:text/css;base64,AAAA) screen;\n{plain}"),
+        format!(".x::after{{content:\"}} .c{{fill:#fff}}\"}}{plain}"),
+        // The end of the sheet closes what is open.
+        format!(".a{{fill:{RED}}}.c{{fill:{DARK}"),
+        // A rule inside a rule is for something else.
+        format!(".a{{fill:{RED};&:hover{{stroke:none;fill:#fff}}}}.c{{fill:{DARK}}}"),
+    ] {
+        assert_colors(&styled(&sheet), &[(RED, 40.0), (DARK, 40.0)]);
+    }
+}
+
+/// Large triangles at random places, each of them over most of the others.
+fn wild(count: u32) -> String {
+    let corner = |i: f64, a: f64, b: f64| format!("{} {}", (i * a).cos() * 100.0, (i * b).sin() * 100.0);
+    let shapes = (0..count).map(|n| {
+        let i = f64::from(n);
+        format!(r##"<path fill="#{n:03x}" d="M{}L{}L{}Z"/>"##, corner(i, 1.0, 1.7), corner(i, 3.0, 5.0), corner(i, 7.0, 11.0))
+    });
+    format!("<svg>{}</svg>", shapes.collect::<String>())
+}
+
+#[test]
+fn a_drawing_with_too_many_crossings_is_refused_and_not_waited_for() {
+    assert!(load(&wild(40), ", colors=true").shape.watertight);
+    let error = try_load(&wild(600), ", colors=true").err().expect("too many crossings");
+    assert!(error.contains("cross in too many places") && error.contains("Simplify"), "{error}");
+}
+
+#[test]
+fn a_filter_that_stays_out_is_told() {
+    let blur = r#"<filter id="f"><feGaussianBlur stdDeviation="2"/></filter>"#;
+    for drawing in [
+        format!(r#"<svg>{blur}<rect width="9" height="9" filter="url(#f)"/></svg>"#),
+        format!(r#"<svg>{blur}<g style="filter:url(#f)"><rect width="9" height="9"/></g></svg>"#),
+        r#"<svg><rect width="9" height="9" style="filter: drop-shadow(1px 1px 2px black)"/></svg>"#.into(),
+    ] {
+        for options in ["", ", colors=true"] {
+            let seen = load(&drawing, options);
+            assert!(seen.said.contains("filters") && (seen.shape.signed_volume - 81.0).abs() < 1e-6, "{}\n{drawing}", seen.said);
+        }
+    }
+    // One that nothing uses, and one that is turned off.
+    let quiet = format!(r#"<svg>{blur}<rect width="9" height="9" filter="none"/></svg>"#);
+    assert_eq!(load(&quiet, ", colors=true").said, "");
+}
+
+#[test]
+fn a_drawing_inside_another_has_its_own_place_and_size() {
+    let inside = |own: &str| {
+        format!(r#"<svg viewBox="0 0 40 20"><rect width="20" height="20" fill="{DARK}"/><svg {own}><rect width="10" height="10" fill="{RED}"/></svg></svg>"#)
+    };
+    for (own, area, left, right) in [
+        (r#"x="20" width="20" height="20" viewBox="0 0 10 10""#, 400.0, 20.0, 40.0),
+        // It keeps its proportions, in the middle of its place.
+        (r#"x="20" width="20" height="10" viewBox="0 0 10 10""#, 100.0, 25.0, 35.0),
+        (r#"x="20" width="20" height="10" viewBox="0 0 10 10" preserveAspectRatio="xMinYMid""#, 100.0, 20.0, 30.0),
+        (r#"x="20" width="20" height="10" viewBox="0 0 10 10" preserveAspectRatio="none""#, 200.0, 20.0, 40.0),
+        (r#"x="50%" width="25%" height="10px" viewBox="0 0 10 10""#, 100.0, 20.0, 30.0),
+        // Without a view box, only its place counts.
+        (r#"x="22" width="18" height="18""#, 100.0, 22.0, 32.0),
+        // Without a size, it has all the room.
+        (r#"x="20" viewBox="0 0 10 10" preserveAspectRatio="xMinYMin""#, 400.0, 20.0, 40.0),
+    ] {
+        let seen = assert_colors(&inside(own), &[(DARK, 400.0), (RED, area)]);
+        assert_eq!(seen.said, "", "{own}");
+        // The dark one is left out, to see where the other one is.
+        let alone = inside(own).replace(&format!(r#"<rect width="20" height="20" fill="{DARK}"/>"#), "");
+        let mut scene = Scene::new();
+        scene.insert_asset("a.svg", alone.into_bytes());
+        eval_script(&mut scene, Dialect::Pipe, "a = load(\"a.svg\", colors=true)\n").expect(own);
+        let xs = scene.get_part("a").expect("the part").verts.iter().map(|p| p.x);
+        let (low, high) = xs.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), x| (low.min(x), high.max(x)));
+        assert!((low - left).abs() < 1e-9 && (high - right).abs() < 1e-9, "{low} to {high}\n{own}");
+    }
+    // What is outside of its place does not show in a browser, and the part has it.
+    assert!(load(&inside(r#"x="20" width="5" height="5""#), ", colors=true").said.contains("clips"));
+}
+
+#[test]
+fn a_length_can_have_a_unit() {
+    for (size, area) in [("width=\"100%\" height=\"50%\"", 400.0), ("width=\"10px\" height=\"4\"", 40.0), ("width=\"1in\" height=\"72pt\"", 9216.0)] {
+        assert_colors(&format!(r#"<svg viewBox="0 0 40 20"><rect {size} fill="{RED}"/></svg>"#), &[(RED, area)]);
+    }
+    let unknown = format!(r#"<svg viewBox="0 0 40 20"><rect width="9" height="9" fill="{RED}"/><rect width="calc(1px + 2px)" height="9"/></svg>"#);
+    assert!(load(&unknown, ", colors=true").said.contains("lengths"));
+}
+
+#[test]
+fn many_long_lines_that_never_cross_are_refused_at_once() {
+    let hatch: String = (0..49_000).map(|i| format!(r#"<path fill="{RED}" d="M0 {i}H100000V{i}.5H0Z"/>"#)).collect();
+    // The page reads a drawing without the option first.
+    for options in ["", ", colors=true", ", colors=false"] {
+        let start = std::time::Instant::now();
+        let error = try_load(&format!("<svg>{hatch}</svg>"), options).err().expect("too many lines side by side");
+        assert!(error.contains("side by side") && error.contains("fewer"), "{error}");
+        assert!(start.elapsed().as_secs() < 20, "{options}: {:?}", start.elapsed());
+    }
+}

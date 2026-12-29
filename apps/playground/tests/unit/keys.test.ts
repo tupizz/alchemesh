@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { Session } from "../../src/engine/session.ts";
-import { type Channel, channels, insertKeys, moveKeys, type Picked, removeKeys, valueAt } from "../../src/language/keys.ts";
+import { type Channel, channels, easeKeys, insertKeys, moveKeys, type Picked, removeKeys, valueAt } from "../../src/language/keys.ts";
 
 const ARM = `units("mm")
 # The arm turns, and waits a little
@@ -175,8 +175,9 @@ test("the last key that is left is the value, with its words", async () => {
 });
 
 test("a value on the way is the one of the engine, for each way to go there", async () => {
-  for (const ease of ["linear", "in", "out", "in_out", "hold"]) {
-    const script = `a = box(1, 1, 1) | move(animate(keys=[(0.2, 1), (1, 9), (2.5, -3), (3, -3)], ease="${ease}"), 0, 0)`;
+  const same = (ease: string) => `(0.2, 1), (1, 9), (2.5, -3), (3, -3)], ease="${ease}"`;
+  for (const ease of [...["linear", "in", "out", "in_out", "hold"].map(same), '(0.2, 1, "hold"), (1, 9), (2.5, -3, "out"), (3, -3)], ease="in"']) {
+    const script = `a = box(1, 1, 1) | move(animate(keys=[${ease}), 0, 0)`;
     const { moving } = await runs(script);
     const { Movement } = await import("../../src/engine/movement.ts");
     const movement = new Movement(moving!);
@@ -273,4 +274,114 @@ test("a comment after several keys is about their line, and one never hides a ke
     assert.equal(change!.script, expected);
     await runs(expected);
   }
+});
+
+test("a key goes up in its value, and only that number changes in the text", async () => {
+  const up = moveKeys(ARM, pick(ARM, "Z Rotation", 36), 0, { by: 5 })!;
+  assert.deepEqual(differing(ARM, up.script), ['turn = animate(keys=[(0, 0), (1.2, 75), (2.1, 70), (3.4, -35), (5, 0)], ease="in_out")  # degrees']);
+  assert.deepEqual(up.picked, pick(ARM, "Z Rotation", 36));
+  const both = moveKeys(ARM, pick(ARM, "Z Rotation", 36, 102), 3, { by: -10 })!;
+  assert.deepEqual(differing(ARM, both.script), ['turn = animate(keys=[(0, 0), (1.3, 60), (2.1, 70), (3.5, -45), (5, 0)], ease="in_out")  # degrees']);
+  await runs(both.script);
+});
+
+test("a key that passes another one, or lands on it, brings its own new value", () => {
+  assert.match(moveKeys(ARM, pick(ARM, "Z Rotation", 63), -45, { by: 1 })!.script, /\(0, 0\), \(0\.6, 71\), \(1\.2, 70\), \(3\.4, -35\)/);
+  assert.match(moveKeys(ARM, pick(ARM, "Z Rotation", 36), 27, { by: 1 })!.script, /\(0, 0\), \(2\.1, 71\), \(3\.4, -35\)/);
+});
+
+test("a value has no noise of the calculation", () => {
+  const script = "a = box(1, 1, 1) | move(animate(keys=[(0, 0.1), (1, 0.2)]), 0, 0)";
+  assert.match(moveKeys(script, pick(script, "X Location", 0, 30), 0, { by: 0.2 })!.script, /\(0, 0\.3\), \(1, 0\.4\)/);
+});
+
+test("a value that is a name or a formula stays, and the change says which, while its time goes along", () => {
+  const script = "up = 150\na = box(1, 1, 1) | move(0, 0, animate(keys=[(0, 0), (1, up), (3, up / 2)]))";
+  const moved = moveKeys(script, pick(script, "Z Location", 0, 30, 90), 6, { by: 4 })!;
+  assert.match(moved.script, /keys=\[\(0\.2, 4\), \(1\.2, up\), \(3\.2, up \/ 2\)\]/);
+  assert.deepEqual(moved.held, ["up", "up / 2"]);
+  assert.deepEqual(moveKeys(script, pick(script, "Z Location", 30), 6)!.held, []);
+  assert.deepEqual(only(script).keys!.map(({ fixed }) => fixed), [[null], ["up"], ["up / 2"]]);
+});
+
+test("a key with a time from a name can still go up", () => {
+  const script = "end = 6\na = box(1, 1, 1) | move(animate(keys=[(0, 0), (end, 4)]), 0, 0)";
+  const moved = moveKeys(script, pick(script, "X Location", 180), 9, { by: 2 })!;
+  assert.match(moved.script, /\(end, 6\)/);
+  assert.deepEqual([moved.by, moved.held], [0, ["end"]]);
+});
+
+test("of a point only the number of the curve in the hand changes, or all three", () => {
+  const eye = "far = 9\neye = animate(keys=[(0, (0, -2, 1)), (2, ( 1, far, 2 ))])  # from the door\ncamera(eye=eye, target=(0, 0, 0))";
+  const { id } = only(eye);
+  const at = (second: number) => [{ channel: id, second }];
+  assert.match(moveKeys(eye, at(0), 0, { by: 0.5, only: 2 })!.script, /\(0, \(0, -2, 1\.5\)\), \(2, \( 1, far, 2 \)\)\]\) {2}# from the door/);
+  assert.match(moveKeys(eye, at(2), 0, { by: 0.5 })!.script, /\(2, \( 1\.5, far, 2\.5 \)\)/);
+  assert.deepEqual(moveKeys(eye, at(2), 0, { by: 0.5 })!.held, ["far"]);
+  assert.deepEqual(moveKeys(eye, at(2), 0, { by: 0.5, only: 0 })!.held, []);
+});
+
+test("the short form keeps its words when only a value changes", () => {
+  const script = 'full = 360\nturn = animate(0, full, seconds=2, ease="in")\na = box(1, 1, 1) | rot(0, 0, turn)';
+  assert.match(moveKeys(script, pick(script, "Z Rotation", 0), 0, { by: 15 })!.script, /turn = animate\(15, full, seconds=2, ease="in"\)/);
+  assert.match(moveKeys(script, pick(script, "Z Rotation", 0), 30, { by: 15 })!.script, /turn = animate\(keys=\[\(1, 15\), \(2, full\)\], ease="in"\)/);
+});
+
+// The way from a key to the next one
+
+const ONE = (keys: string, more = "") => `a = box(1, 1, 1) | move(animate(keys=[${keys}]${more}), 0, 0)`;
+const eased = (keys: string, frames: number[], ease: "in" | "out" | "in_out" | "linear" | "hold", more = "") => {
+  const script = ONE(keys, more);
+  return easeKeys(script, pick(script, "X Location", ...frames), ease)?.script;
+};
+
+test("a key has its own way to the next one, or the one of all", () => {
+  const { keys } = only(ONE('(0, 1, "hold"), (1, 9), (2, 5, "in"), (3, 0)', ', ease="out"'));
+  assert.deepEqual(keys!.map(({ ease }) => ease), ["hold", "out", "in", "out"]);
+});
+
+test("a value on the way goes as its key says", () => {
+  const channel = only(ONE('(0, 1, "hold"), (1, 9), (2, 5, "in"), (3, 1)'));
+  assert.deepEqual([0.5, 1, 1.5, 2.5].map((second) => valueAt(channel, second)), [1, 9, 7, 4]);
+});
+
+test("a key that moves takes its own way along", () => {
+  const script = ONE('(0, 1), (1, 9, "hold"), (2, 5)');
+  assert.equal(moveKeys(script, pick(script, "X Location", 30), 45, { by: 1 })!.script, ONE('(0, 1), (2, 5), (2.5, 10, "hold")'));
+});
+
+test("a new key between two goes on in the way that was there", () => {
+  const script = ONE('(0, 1, "hold"), (2, 9)');
+  const { script: more } = insertKeys(script, ["a.X Location"], 1)!;
+  assert.equal(more, ONE('(0, 1, "hold"), (1, 1, "hold"), (2, 9)'));
+  assert.equal(valueAt(only(more), 1.9), 1);
+});
+
+test("another way is one word in the key, and goes away when it is the one of all", () => {
+  assert.equal(eased("(0, 1), (1, 9), (2, 5)", [30], "hold"), ONE('(0, 1), (1, 9, "hold"), (2, 5)'));
+  assert.equal(eased('(0, 1), (1, 9, "hold"), (2, 5)', [30], "in"), ONE('(0, 1), (1, 9, "in"), (2, 5)'));
+  assert.equal(eased('(0, 1), (1, 9, "hold"), (2, 5)', [30], "linear"), ONE("(0, 1), (1, 9), (2, 5)"));
+  assert.equal(eased("(0, 1), (1, 9), (2, 5)", [0], "linear", ', ease="in"'), ONE('(0, 1, "linear"), (1, 9), (2, 5)', ', ease="in"'));
+});
+
+test("the same way for every key is the one word of the call", () => {
+  assert.equal(eased('(0, 1), (1, 9, "in"), (2, 5)', [0, 30, 60], "hold"), ONE("(0, 1), (1, 9), (2, 5)", ', ease="hold"'));
+  assert.equal(eased('(0, 1), (1, 9, "in"), (2, 5)', [0, 30], "out", ', ease="in"'), ONE("(0, 1), (1, 9), (2, 5)", ', ease="out"'));
+  assert.equal(eased("(0, 1), (1, 9), (2, 5)", [0, 30], "linear", ', ease="in"'), ONE("(0, 1), (1, 9), (2, 5)", ', ease="linear"'));
+});
+
+test("the short form stays short with another way", () => {
+  const script = "a = box(1, 1, 1) | rot(0, 0, animate(0, 90, seconds=2))";
+  const inOut = easeKeys(script, pick(script, "Z Rotation", 0), "in_out")!.script;
+  assert.equal(inOut, 'a = box(1, 1, 1) | rot(0, 0, animate(0, 90, seconds=2, ease="in_out"))');
+  assert.equal(easeKeys(inOut, pick(inOut, "Z Rotation", 0, 60), "hold")!.script, script.replace("seconds=2", 'seconds=2, ease="hold"'));
+});
+
+test("nothing comes after the last key, so its way changes nothing", () => {
+  assert.equal(eased("(0, 1), (1, 9), (2, 5)", [60], "hold"), ONE("(0, 1), (1, 9), (2, 5)"));
+});
+
+test("another way leaves comments and formulas as they are", () => {
+  const script = "far = 9\na = box(1, 1, 1) | move(animate(keys=[\n  (0, 1),  # rest\n  (1, far + 1),  # there, and back\n  (2, 1),\n]), 0, 0)";
+  assert.deepEqual(differing(script, easeKeys(script, pick(script, "X Location", 30), "hold")!.script), ['  (1, far + 1, "hold"),  # there, and back']);
 });

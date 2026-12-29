@@ -74,6 +74,8 @@ export interface Measured extends Box {
   isSized?: boolean;
   /** An OBJ of a program that usually puts Y up. This is what it fills when it stands. */
   isYUp?: boolean;
+  /** A drawing that is more than its outline: its colors come in, each in its place. */
+  hasColors?: boolean;
 }
 
 export interface Measures {
@@ -114,6 +116,26 @@ export interface Moving {
   nodes: AlchemeshNode[];
   /** What each of them is in the scene. */
   places: Place[];
+}
+
+/** A camera of the script at one second. It looks along -Z with Y up. */
+export interface CameraPose {
+  name: string;
+  fov: number;
+  eye: Vec3;
+  turn: [x: number, y: number, z: number, w: number];
+}
+
+/** Where a script that changes has everything at one second, while the scene stays the one of before. */
+export interface Instant {
+  second: number;
+  /** What each of the matrices is for. `null` when they are the ones of `Moving`, in the same order. */
+  places: Place[] | null;
+  /** Sixteen numbers for each of them, column by column */
+  matrices: Float32Array<ArrayBuffer>;
+  /** Where the scene has those of them that stand still in it. */
+  still: (Place & { matrix: number[] })[];
+  cameras: CameraPose[];
 }
 
 export interface Scene {
@@ -215,6 +237,7 @@ export type Format = (typeof FORMATS)[number];
 
 export type Request =
   | { kind: "run"; script: string }
+  | { kind: "tint"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string | undefined; expected: readonly string[]; before: readonly string[] }
   | { kind: "effects"; before: readonly string[] }
@@ -234,6 +257,7 @@ export type Request =
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
+  | { kind: "instant"; script: string; second: number; shown: string }
   | { kind: "cameras" }
   | { kind: "export"; format: Format };
 
@@ -281,8 +305,16 @@ export interface Aimed {
   far?: true;
 }
 
+/** The parts that a colour changes, with the meshes that they have in a trial of it. */
+export interface Tint {
+  parts: { name: string; geometry: string }[];
+  geometries: Geometry[];
+}
+
 export interface Replies {
   run: RunResult;
+  /** "scene" when only a new scene can show the colour. */
+  tint: Tint | "scene";
   look: Picture;
   check: string;
   effects: string;
@@ -305,6 +337,7 @@ export interface Replies {
   shares: string[];
   measure: Measured;
   give: true;
+  instant: Instant;
   cameras: ScriptCamera[];
   export: Uint8Array<ArrayBuffer>;
 }

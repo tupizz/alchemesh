@@ -140,14 +140,25 @@ export class TurntableCamera {
     const box = solids.reduce((all, one) => all.union(one.box), new Box3());
     const goal = this.#goal();
     const target = box.getCenter(new Vector3());
-    const { right, up, back } = axes(goal.yaw, goal.pitch);
+    this.#radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-6);
+    this.#go({ ...goal, target, distance: Math.max(this.#room(solids, { ...goal, target }), this.#radius * 0.1), fov: FOV }, animate);
+  }
+
+  /** Whether the shapes have their place in the view, or will have it at the end of the movement. */
+  holds(solids: Solid[]): boolean {
+    const goal = this.#goal();
+    // The same shapes give the same number, up to what is lost in a sum.
+    return !solids.length || this.#room(solids, goal) <= goal.distance * (1 + 1e-6);
+  }
+
+  /** How far from the target the camera has to be, so that the shapes fill the view and no more. */
+  #room(solids: Solid[], { yaw, pitch, target }: Pick<Place, "yaw" | "pitch" | "target">): number {
+    const { right, up, back } = axes(yaw, pitch);
     const tanV = Math.tan((FOV * Math.PI) / 360);
     // One direction for each edge of the view: whatever is further out needs a camera further back.
     // So does what is nearer, but only in perspective.
     const edges = [right.multiplyScalar(1 / (tanV * this.#aspect)), up.multiplyScalar(1 / tanV)].flatMap((edge) => [edge, edge.clone().negate()]);
-    const distance = Math.max(...edges.map((edge) => (this.isOrthographic ? edge : edge.add(back))).map((edge) => reach(solids, edge) - target.dot(edge)));
-    this.#radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-6);
-    this.#go({ ...goal, target, distance: Math.max(distance * MARGIN, this.#radius * 0.1), fov: FOV }, animate);
+    return MARGIN * Math.max(...edges.map((edge) => (this.isOrthographic ? edge : edge.add(back))).map((edge) => reach(solids, edge) - target.dot(edge)));
   }
 
   /** How high the eye is, or will be at the end of the movement. */

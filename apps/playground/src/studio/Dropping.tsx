@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { ON, type Studio } from "./studio.ts";
 
+/** There a picture goes with the message, and says what to make. Everywhere else it becomes a part of the scene. */
+const isOverMessage = ({ target }: DragEvent) => target instanceof Element && target.closest(".composer") !== null;
+
 /** Takes the files that a person drops anywhere on the page. Without this, the browser would leave the page to show them. */
 export function Dropping({ studio }: { studio: Studio }) {
   const [words, setWords] = useState("");
@@ -9,6 +12,13 @@ export function Dropping({ studio }: { studio: Studio }) {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
       event.stopPropagation();
+      const isAimed = isOverMessage(event);
+      studio.aim(isAimed);
+      if (isAimed) {
+        event.dataTransfer.dropEffect = "copy";
+        studio.viewer?.mark(null);
+        return setWords("");
+      }
       const why = studio.takesNoFiles;
       event.dataTransfer.dropEffect = why ? "none" : "copy";
       const items = [...event.dataTransfer.items];
@@ -17,17 +27,20 @@ export function Dropping({ studio }: { studio: Studio }) {
     };
     const left = (event: DragEvent) => {
       if (event.relatedTarget) return;
+      studio.aim(false);
       setWords("");
       studio.viewer?.mark(null);
     };
     const drop = (event: DragEvent) => {
+      studio.aim(false);
       setWords("");
       studio.viewer?.mark(null);
       const files = [...(event.dataTransfer?.files ?? [])];
       if (!files.length) return;
       event.preventDefault();
       event.stopPropagation();
-      if (!studio.takesNoFiles) void studio.take(files, studio.spotAt(event.clientX, event.clientY));
+      if (isOverMessage(event)) void studio.attach(files);
+      else if (!studio.takesNoFiles) void studio.take(files, studio.spotAt(event.clientX, event.clientY));
     };
     // Before the script, which would write a dropped text file in the middle of a line.
     const options = { capture: true };

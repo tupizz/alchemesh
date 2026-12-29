@@ -8,7 +8,7 @@ Alchemesh exposes a stdio JSON-RPC 2.0 MCP server (`protocolVersion: "2024-11-05
 
 ### Paste one of these
 
-You need Node.js 18 or newer, except for the chat in the browser.
+You need Node.js 18 or newer, except for the two lines without Node and for the chat in the browser.
 `alchemesh setup` shows the change in the settings of your assistant and asks before it makes it.
 When it works, start with "Make a mug, 90 mm tall, and show me it in the online editor."
 
@@ -23,11 +23,20 @@ claude plugin install alchemesh --marketplace tupizz/alchemesh
 In a terminal.
 It works when `claude mcp list` shows alchemesh as connected, in a folder that you trust.
 
+##### Claude Code without Node
+
+```bash
+claude mcp add --transport http --scope user alchemesh https://mcp.alchemesh.dev
+```
+
+In a terminal.
+This line needs no Node, but only the one before it opens and saves files on your computer.
+It works when `claude mcp list` shows alchemesh as connected.
+
 #### Claude Desktop
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup claude-desktop
+npx -y alchemesh setup claude-desktop
 ```
 
 In a terminal.
@@ -37,19 +46,27 @@ It works when + > Connectors > Manage connectors shows alchemesh, with four tool
 #### ChatGPT and Codex
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup codex
+npx -y alchemesh setup codex
 ```
 
 In a terminal.
 Then open the ChatGPT desktop app or Codex again.
 It works when `/mcp` in Codex shows alchemesh.
 
+##### Codex without Node
+
+```bash
+codex mcp add alchemesh --url https://mcp.alchemesh.dev
+```
+
+In a terminal.
+This line needs no Node, but only the one before it opens and saves files on your computer.
+It works when `codex mcp list` shows alchemesh as enabled.
+
 #### Cursor
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup cursor
+npx -y alchemesh setup cursor
 ```
 
 In a terminal.
@@ -58,8 +75,7 @@ It works when the MCP servers in the settings of Cursor include alchemesh, with 
 #### VS Code with Copilot
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup vscode
+npx -y alchemesh setup vscode
 ```
 
 In a terminal.
@@ -68,8 +84,7 @@ It works when Chat: Open Customizations > MCP Servers shows alchemesh.
 #### Antigravity
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup antigravity
+npx -y alchemesh setup antigravity
 ```
 
 In a terminal.
@@ -78,8 +93,7 @@ It works when `/mcp` shows alchemesh as connected.
 #### Grok Build
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup grok
+npx -y alchemesh setup grok
 ```
 
 In a terminal.
@@ -88,8 +102,7 @@ It works when `grok mcp doctor alchemesh` finds four tools.
 #### Gemini CLI
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup gemini
+npx -y alchemesh setup gemini
 ```
 
 In a terminal.
@@ -98,8 +111,7 @@ It works when `gemini mcp list` shows alchemesh as connected, in a folder that y
 #### OpenCode
 
 ```bash
-npm install -g https://github.com/tupizz/alchemesh/archive/main.tar.gz
-alchemesh setup opencode
+npx -y alchemesh setup opencode
 ```
 
 In a terminal.
@@ -133,12 +145,12 @@ It works when the mug is in the 3D view.
 
 <!-- end of assistants -->
 
+The lines without Node send each script to `https://mcp.alchemesh.dev`, which makes the scene, answers with a link to it and [keeps neither](https://github.com/tupizz/alchemesh/blob/main/apps/mcp/README.md).
 A chat in the browser cannot start a program on your computer, so there the script goes to the editor by hand.
 Without `--root`, the server keeps to the folder that the assistant started it in.
 When that is a whole disk or your home folder, it uses `alchemesh-workspace` in your home folder.
 
 The setups below run from a clone of this repository.
-Do not install `alchemesh` from npm: the project has not published a package there, so one with that name comes from someone else.
 
 ### WebAssembly setup, without a Rust compiler (`bin/alchemesh-mcp.mjs`)
 
@@ -210,7 +222,7 @@ The servers choose it themselves over SSH and in a container.
 1. **Batch complete parts or assemblies into 1–2 `eval` calls** with `{"code": "...", "strict": true}`. Scalar variables persist across MCP `eval` calls (and roll back with `tx`), `def name(p1, p2=default) = expr` and `[expr for i in range(n)]` avoid repetitive code, `_`-prefixed mesh variables (`_tmp = ...`) stay local without polluting `scene.parts`, and `del("name")` removes obsolete parts. If any statement fails or violates watertightness (`WT!=ok`, `NM>0`, `NaN`, or degenerate volume), Alchemesh automatically rolls back both geometry and scalars.
 2. **Use checkpoints selectively.** Because `eval` already auto-rolls back on error, only call `tx` with `{"action": "checkpoint", "tag": "base"}` before genuinely exploratory edits you may want to discard even if they succeed. Revert with `{"action": "rollback", "tag": "base"}` or step back one evaluation with `{"action": "undo"}`.
 3. **Load specialized operators on demand** without bloating the base system prompt by calling `inspect` with a `topic` argument:
-   - `{"topic": "deform"}`: `solidify`, `deform("bend"|"twist"|"taper"|"curve"|"lattice")`.
+   - `{"topic": "deform"}`: `solidify`, `pull(side, by, from=)`, `deform("bend"|"twist"|"taper"|"curve"|"lattice")`.
    - `{"topic": "curves"}`: `bezier`, `nurbs`, `extrude2d(..., holes=...)`, `sweep`.
    - `{"topic": "uv"}` (alias `"normals"`): `smooth`, `flat`, `unwrap`, `decimate`.
    - `{"topic": "remesh"}`: `remesh`, `bisect`, `load`.
@@ -228,7 +240,7 @@ Agents with terminal access (Claude Code, Codex, `boat.dev`, E2B, Modal, Daytona
 ## Option C: Air-gapped / no-network sandboxes (ChatGPT VM & Custom GPTs)
 
 In offline containers without outbound internet (such as ChatGPT Code Interpreter), upload `alchemesh-sandbox-linux-x86_64.zip`.
-There is no release to download it from yet, so [make it in your clone](deploy-http-server.md#option-c-static-linux-binaries--offline-sandboxes-aws-lambda-chatgpt-vm).
+[Make it in your clone](deploy-http-server.md#option-c-static-linux-binaries--offline-sandboxes-aws-lambda-chatgpt-vm).
 It has a static `alchemesh`, the zero-dependency [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py), and `SKILL.md`:
 
 ```python
