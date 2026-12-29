@@ -2,6 +2,7 @@
 import { type Page } from "@playwright/test";
 import { hold, isHeld, letGo, passOne, withGate } from "./held-engine.ts";
 import { expect, type Playground, test } from "./playground.ts";
+import { isReadable } from "./readable.ts";
 
 const CASE = `units("mm")
 case = box(60, 40, 10, z0=0) | cut(cyl(5, 60)) | color(0.86, 0.45, 0.2) | color(1, 1, 1, faces="max_z")
@@ -169,6 +170,11 @@ test("a number pulls the side, and one that is too far says so and changes nothi
   await page.keyboard.press("Enter");
   await expect(playground.properties.getByRole("alert")).toHaveText(/The side cannot go there\. It can go in by up to 14\.\d+ mm\./);
   expect(await text(playground)).toBe(high);
+  await isReadable(playground.properties.getByRole("alert"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "Parts" }).click();
+  await isReadable(playground.properties.getByRole("alert"));
+  await page.setViewportSize({ width: 1280, height: 800 });
   await field(playground).fill("-5");
   await page.keyboard.press("Enter");
   await wanted(playground, CASE);
@@ -218,6 +224,35 @@ test("a side that no number takes out goes by a step of its own, which the next 
   await expect(playground.properties.getByRole("alert")).toHaveText(/The side cannot go there\. It can go in by up to 30\.\d+ mm\./);
   expect(await text(playground)).toBe(step(12));
 });
+
+for (const [by, name, after] of [[5, "goes on from where it is now", 17], [-40, "says how far it can go", null]] as const)
+  test(`a side that is pulled right after an undo, before its scene is there, ${name}`, async ({ playground, page }) => {
+    const step = (by: number) => PLATE.replace("segs=8)", `segs=8)\n  | pull(right, ${by}, from=10)`);
+    await withGate(page);
+    await playground.open();
+    await playground.work(step(12), "plate");
+    await playground.fit("3");
+    const { x, y, height } = await playground.middle();
+    await page.mouse.click(x + height * 0.24, y);
+    // Further in than the rounds are wide, so the old place of the side is not on the plate of before.
+    await field(playground).fill("-7");
+    await page.keyboard.press("Enter");
+    await wanted(playground, step(5));
+    await expect(playground.properties).toContainText("65 × 40 × 10 mm");
+    await expect(field(playground)).toBeEnabled();
+
+    await hold(page, "run");
+    await page.keyboard.press("ControlOrMeta+z");
+    await wanted(playground, step(12));
+    await field(playground).fill(String(by));
+    await page.keyboard.press("Enter");
+    await isHeld(page);
+    await letGo(page);
+    const alert = playground.properties.getByRole("alert");
+    if (after === null) await expect(alert).toHaveText(/^The side cannot go there\. It can go in by up to 30\.\d+ mm\.$/);
+    await wanted(playground, step(after ?? 12));
+    if (after !== null) await expect(alert).toBeHidden();
+  });
 
 test("a side that no number takes out alone has no arrow and no field", async ({ playground, page }) => {
   await playground.work('units("mm")\nball = sphere(20)\n', "ball");
