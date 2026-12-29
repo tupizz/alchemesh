@@ -274,3 +274,54 @@ test("a comment after several keys is about their line, and one never hides a ke
     await runs(expected);
   }
 });
+
+test("a key goes up in its value, and only that number changes in the text", async () => {
+  const up = moveKeys(ARM, pick(ARM, "Z Rotation", 36), 0, { by: 5 })!;
+  assert.deepEqual(differing(ARM, up.script), ['turn = animate(keys=[(0, 0), (1.2, 75), (2.1, 70), (3.4, -35), (5, 0)], ease="in_out")  # degrees']);
+  assert.deepEqual(up.picked, pick(ARM, "Z Rotation", 36));
+  const both = moveKeys(ARM, pick(ARM, "Z Rotation", 36, 102), 3, { by: -10 })!;
+  assert.deepEqual(differing(ARM, both.script), ['turn = animate(keys=[(0, 0), (1.3, 60), (2.1, 70), (3.5, -45), (5, 0)], ease="in_out")  # degrees']);
+  await runs(both.script);
+});
+
+test("a key that passes another one, or lands on it, brings its own new value", () => {
+  assert.match(moveKeys(ARM, pick(ARM, "Z Rotation", 63), -45, { by: 1 })!.script, /\(0, 0\), \(0\.6, 71\), \(1\.2, 70\), \(3\.4, -35\)/);
+  assert.match(moveKeys(ARM, pick(ARM, "Z Rotation", 36), 27, { by: 1 })!.script, /\(0, 0\), \(2\.1, 71\), \(3\.4, -35\)/);
+});
+
+test("a value has no noise of the calculation", () => {
+  const script = "a = box(1, 1, 1) | move(animate(keys=[(0, 0.1), (1, 0.2)]), 0, 0)";
+  assert.match(moveKeys(script, pick(script, "X Location", 0, 30), 0, { by: 0.2 })!.script, /\(0, 0\.3\), \(1, 0\.4\)/);
+});
+
+test("a value that is a name or a formula stays, and the change says which, while its time goes along", () => {
+  const script = "up = 150\na = box(1, 1, 1) | move(0, 0, animate(keys=[(0, 0), (1, up), (3, up / 2)]))";
+  const moved = moveKeys(script, pick(script, "Z Location", 0, 30, 90), 6, { by: 4 })!;
+  assert.match(moved.script, /keys=\[\(0\.2, 4\), \(1\.2, up\), \(3\.2, up \/ 2\)\]/);
+  assert.deepEqual(moved.held, ["up", "up / 2"]);
+  assert.deepEqual(moveKeys(script, pick(script, "Z Location", 30), 6)!.held, []);
+  assert.deepEqual(only(script).keys!.map(({ fixed }) => fixed), [[null], ["up"], ["up / 2"]]);
+});
+
+test("a key with a time from a name can still go up", () => {
+  const script = "end = 6\na = box(1, 1, 1) | move(animate(keys=[(0, 0), (end, 4)]), 0, 0)";
+  const moved = moveKeys(script, pick(script, "X Location", 180), 9, { by: 2 })!;
+  assert.match(moved.script, /\(end, 6\)/);
+  assert.deepEqual([moved.by, moved.held], [0, ["end"]]);
+});
+
+test("of a point only the number of the curve in the hand changes, or all three", () => {
+  const eye = "far = 9\neye = animate(keys=[(0, (0, -2, 1)), (2, ( 1, far, 2 ))])  # from the door\ncamera(eye=eye, target=(0, 0, 0))";
+  const { id } = only(eye);
+  const at = (second: number) => [{ channel: id, second }];
+  assert.match(moveKeys(eye, at(0), 0, { by: 0.5, only: 2 })!.script, /\(0, \(0, -2, 1\.5\)\), \(2, \( 1, far, 2 \)\)\]\) {2}# from the door/);
+  assert.match(moveKeys(eye, at(2), 0, { by: 0.5 })!.script, /\(2, \( 1\.5, far, 2\.5 \)\)/);
+  assert.deepEqual(moveKeys(eye, at(2), 0, { by: 0.5 })!.held, ["far"]);
+  assert.deepEqual(moveKeys(eye, at(2), 0, { by: 0.5, only: 0 })!.held, []);
+});
+
+test("the short form keeps its words when only a value changes", () => {
+  const script = 'full = 360\nturn = animate(0, full, seconds=2, ease="in")\na = box(1, 1, 1) | rot(0, 0, turn)';
+  assert.match(moveKeys(script, pick(script, "Z Rotation", 0), 0, { by: 15 })!.script, /turn = animate\(15, full, seconds=2, ease="in"\)/);
+  assert.match(moveKeys(script, pick(script, "Z Rotation", 0), 30, { by: 15 })!.script, /turn = animate\(keys=\[\(1, 15\), \(2, full\)\], ease="in"\)/);
+});
