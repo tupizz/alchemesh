@@ -76,7 +76,7 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
           const id = value.dataset.value;
           const channel = hand.carried.find((one) => `channel ${one.id}` === id);
           const words = channel ? say(valueAt(channel, hand.second)) : "";
-          if (value.textContent !== words) value.textContent = words;
+          if (value.textContent !== words) value.textContent = value.title = words;
         }
         for (const key of keys.current!.querySelectorAll<HTMLElement>("[data-frame]")) {
           const place = Number(key.dataset.frame) + (key.ariaSelected === "true" ? (hand.state.by ?? 0) : 0);

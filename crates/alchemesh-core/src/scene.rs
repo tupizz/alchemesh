@@ -728,6 +728,40 @@ impl Scene {
         loaded.into_mesh()
     }
 
+    /// Load a shape as `load()` does, with the text about what the file has and the shape does not. A session
+    /// keeps the result of an attached file by its bytes, so other bytes under the same name are read.
+    pub fn load_shape(&self, path_or_key: &str, yup: Option<bool>, colors: Option<bool>) -> Result<(PolyMesh, Option<String>), String> {
+        let key = self.file_key(path_or_key, yup, colors);
+        if let Some(hit) = key.as_ref().and_then(|key| self.lock_op_cache()?.get(key)) {
+            return Ok((hit.mesh, hit.notes.into_iter().next()));
+        }
+        let mut warnings = GlbImportWarnings::default();
+        let mesh = self.load_drawing_mesh_with_warnings(path_or_key, yup, colors, &mut warnings)?;
+        let said = warnings.message();
+        if let Some((key, mut cache)) = key.zip(self.lock_op_cache()) {
+            cache.put(key, (&mesh, None, (None, None)), said.as_slice(), 0);
+        }
+        Ok((mesh, said))
+    }
+
+    /// All that the shape of an attached file depends on. A file from the disk has no key, because it can
+    /// change and nobody says so.
+    fn file_key(&self, name: &str, yup: Option<bool>, colors: Option<bool>) -> Option<OpKey> {
+        self.op_cache.as_ref()?;
+        let bytes = self.attached(name)?;
+        let mut key = OpKeyBuilder::default();
+        key.text("load");
+        key.bytes(Path::new(name).extension().map_or(&b"glb"[..], |ext| ext.as_encoded_bytes()));
+        let said = |choice: Option<bool>| choice.map_or(2, u64::from);
+        for word in [said(yup), said(colors), self.unit as u64] {
+            key.word(word);
+        }
+        key.bytes(bytes);
+        // The reader numbers its own pieces from one, whatever this scene did before. Zero is no operation.
+        key.op_id(0);
+        key.finish(0)
+    }
+
     /// Load the parts of an attached asset or a file, in the active scene unit. A `.blend` file goes
     /// through a local Blender, which `load()` never starts.
     pub fn load_asset_parts(
