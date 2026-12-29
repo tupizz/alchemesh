@@ -11,6 +11,7 @@ import { Board, lastFrame } from "./board.ts";
 import { colorOf } from "./curves.ts";
 import { ROW, RULER } from "./drawing.ts";
 import { choice, hasAll, type Row, rowsOf, without } from "./rows.ts";
+import { type Opener, Way } from "./Way.tsx";
 
 /** Where the keyboard is: on the name of a row, or on one of its keys. */
 interface Cursor {
@@ -52,6 +53,7 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
   const names = useRef<HTMLDivElement>(null);
   const keys = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const way = useRef<Opener>(null);
   const board = useRef<Board | null>(null);
   const rows = useMemo(() => rowsOf(channels, closed), [channels, closed]);
   const end = lastFrame(state.time?.length ?? 0);
@@ -103,7 +105,7 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
       const isHere = sheet.matches(":hover") || (sheet.contains(document.activeElement) && !view?.matches(":hover"));
       // What the view has in its hand keeps the keys.
       if (!isHolding && (!isHere || studio.state.gesture !== null)) return false;
-      return press(event, hand, board.current!);
+      return press(event, hand, board.current!, way.current!);
     };
     return () => void (hand.pressed = null);
   }, [hand, studio]);
@@ -213,6 +215,7 @@ export function Sheet({ studio, state }: { studio: Studio; state: State }) {
           <span className="end">/ {end}</span>
         </label>
         <div className="edits">
+          <Way hand={hand} ref={way} />
           <button type="button" className="icon" aria-label="Insert key" data-tip data-keys="I" onClick={() => hand.insert()}>
             <AddKey />
           </button>
@@ -298,7 +301,7 @@ function keysOf({ kind, channels }: Row): Pick<Key, "frame" | "value" | "held">[
 const merged = (a: KeyHand["state"]["chosen"], b: KeyHand["state"]["chosen"]) => new Map([...a, ...[...b].map(([id, ticks]) => [id, new Set([...(a.get(id) ?? []), ...ticks])] as const)]);
 
 /** Does what a key means on the sheet. Returns false for one that means there what it means everywhere. */
-function press({ key, code, altKey, metaKey, ctrlKey, shiftKey, repeat }: KeyboardEvent, hand: KeyHand, board: Board): boolean {
+function press({ key, code, altKey, metaKey, ctrlKey, shiftKey, repeat }: KeyboardEvent, hand: KeyHand, board: Board, way: Opener): boolean {
   const isHolding = hand.state.by !== null;
   if (metaKey || ctrlKey) return false;
   // With Alt, a Mac writes another letter.
@@ -326,6 +329,7 @@ function press({ key, code, altKey, metaKey, ctrlKey, shiftKey, repeat }: Keyboa
   else if (repeat) return false;
   else if (name === "g") board.grab();
   else if (name === "i") hand.insert();
+  else if (name === "t") way.open();
   else if (name === "x" || name === "Delete" || name === "Backspace") hand.remove();
   else if (name === "Escape" && hand.state.chosen.size) hand.chooseNone();
   else return false;

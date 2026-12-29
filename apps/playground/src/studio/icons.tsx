@@ -205,6 +205,12 @@ export const Curve = () => (
     <path d="M4.5 12C9 12 7 4 11.5 4M4.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0ZM14.5 4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z" />
   </Icon>
 );
+/** The way from a key to the next one. */
+export const Glide = ({ d }: { d: string }) => (
+  <Icon>
+    <path d={d} />
+  </Icon>
+);
 export const AddKey = () => (
   <Icon>
     <path d="M6.5 3.5 11 8l-4.5 4.5L2 8ZM12.5 1.75v4M10.5 3.75h4" />

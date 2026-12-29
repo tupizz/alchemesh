@@ -956,8 +956,44 @@ h2 {
 
 .dope .edits {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
+  align-items: center;
   justify-content: flex-end;
+}
+
+/* The sign of the way has the place of the word where the bar is narrow, and the list opens from it. */
+.dope .glide {
+  position: relative;
+  display: grid;
+  color: var(--text-quiet);
+}
+
+.dope .glide:has(:disabled) {
+  color: #6a6a6a;
+}
+
+.dope .glide select {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: transparent;
+  opacity: 1;
+}
+
+.dope .glide option {
+  background: var(--field);
+  color: var(--text);
+}
+
+.dope .glide svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
 }
 
 .dope .edits [aria-disabled="true"] {
@@ -3431,6 +3467,24 @@ kbd {
   }
 }
 
+@container sheet (min-width: 700px) {
+  .dope .glide {
+    margin-right: 4px;
+    color: var(--text);
+  }
+
+  .dope .glide select {
+    width: 112px;
+    padding: 0 8px 0 30px;
+    background: var(--widget);
+    color: inherit;
+  }
+
+  .dope .glide svg {
+    inset: 0 auto 0 8px;
+  }
+}
+
 @container sheet (max-width: 480px) {
   .dope .bar {
     gap: 6px;
@@ -3465,8 +3519,13 @@ kbd {
     display: block;
   }
 
+  .dope .transport {
+    flex: 0 1 174px;
+  }
+
   .dope .transport button {
-    width: 34px;
+    flex: 1;
+    min-width: 0;
     height: 32px;
   }
 
@@ -3474,7 +3533,8 @@ kbd {
     height: 32px;
   }
 
-  .dope .edits .icon {
+  .dope .edits .icon,
+  .dope .glide select {
     width: 34px;
     height: 34px;
   }

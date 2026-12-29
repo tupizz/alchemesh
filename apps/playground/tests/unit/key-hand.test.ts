@@ -214,3 +214,36 @@ test("a value that stays is not said to go anywhere", () => {
   assert.equal(at.settled, script);
   assert.ok(!heard.includes("write"));
 });
+
+test("the chosen keys go to the next one in another way, as one step, and stay chosen", () => {
+  const { hand, at, heard } = page();
+  hand.choose(chosen(1, 2));
+  assert.deepEqual([...hand.eases], ["linear"]);
+  hand.ease("hold");
+  assert.equal(at.settled, SCRIPT.replace("(1, 70), (hold, 0)", '(1, 70, "hold"), (hold, 0, "hold")'));
+  assert.deepEqual(heard, ["write"]);
+  assert.deepEqual(chosenIn(hand), [tick(1), tick(2)]);
+  hand.choose(chosen(0, 1));
+  assert.deepEqual([...hand.eases], ["linear", "hold"]);
+});
+
+test("the last key has no way to go, and the same way again writes nothing", () => {
+  const { hand, heard } = page();
+  hand.choose(chosen(4));
+  assert.equal(hand.eases.size, 0);
+  hand.choose(chosen(1));
+  hand.ease("linear");
+  assert.deepEqual(heard, []);
+});
+
+test("nobody changes the way of a key while the script is closed, or while the hand has it", () => {
+  const { hand, at, heard } = page();
+  hand.choose(chosen(1));
+  hand.take();
+  hand.ease("hold");
+  hand.letGo(false);
+  at.why = "Wait for the answer";
+  hand.ease("hold");
+  assert.equal(at.settled, SCRIPT);
+  assert.ok(heard.includes("refuse Wait for the answer") && !heard.includes("write"));
+});
