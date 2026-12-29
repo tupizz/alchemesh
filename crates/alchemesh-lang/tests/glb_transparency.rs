@@ -5,21 +5,21 @@ use alchemesh_lang::{eval_script, Dialect};
 use serde_json::{json, Value};
 
 fn parts_of(glb: &[u8]) -> (Value, &[u8]) {
-    let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
-    (serde_json::from_slice(&glb[20..20 + len]).unwrap(), &glb[20 + len..])
+    let len = u32::from_le_bytes(glb[12..16].try_into().expect("a length")) as usize;
+    (serde_json::from_slice(&glb[20..20 + len]).expect("the JSON of a GLB"), &glb[20 + len..])
 }
 
 /// Two cubes with one material each, which `change` edits in the file.
 fn file(change: impl Fn(usize, &mut Value)) -> Vec<u8> {
     let mut scene = Scene::new();
     let script = "a = box(1, 1, 1) | mat(\"leaf\", color=(1, 1, 1))\nb = box(1, 1, 1) | move(3, 0, 0) | mat(\"film\", color=(1, 1, 1))\n";
-    eval_script(&mut scene, Dialect::Pipe, script).unwrap();
-    let glb = scene.export_scene_glb_bytes(true).unwrap();
+    eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    let glb = scene.export_scene_glb_bytes(true).expect("a GLB");
     let (mut doc, rest) = parts_of(&glb);
-    for (i, material) in doc["materials"].as_array_mut().unwrap().iter_mut().enumerate() {
+    for (i, material) in doc["materials"].as_array_mut().expect("materials").iter_mut().enumerate() {
         change(i, material);
     }
-    let mut text = serde_json::to_vec(&doc).unwrap();
+    let mut text = serde_json::to_vec(&doc).expect("JSON");
     text.resize(text.len().next_multiple_of(4), b' ');
     let mut out = [b"glTF".as_slice(), &2u32.to_le_bytes(), &((20 + text.len() + rest.len()) as u32).to_le_bytes()].concat();
     out.extend((text.len() as u32).to_le_bytes());
@@ -34,13 +34,13 @@ fn after(script: &str, file: &[u8]) -> Vec<(String, Option<f64>, f64)> {
     let mut scene = Scene::new();
     scene.insert_asset("in.glb", file.to_vec());
     eval_script(&mut scene, Dialect::Pipe, script).expect(script);
-    let glb = scene.export_scene_glb_bytes(true).unwrap();
+    let glb = scene.export_scene_glb_bytes(true).expect("a GLB");
     let read = |m: &Value| {
         let mode = m["alphaMode"].as_str().unwrap_or("OPAQUE").to_string();
         let alpha = m["pbrMetallicRoughness"]["baseColorFactor"][3].as_f64().unwrap_or(1.0);
         (mode, m["alphaCutoff"].as_f64().map(|level| (level * 1e4).round() / 1e4), alpha)
     };
-    parts_of(&glb).0["materials"].as_array().unwrap().iter().map(read).collect()
+    parts_of(&glb).0["materials"].as_array().expect("materials").iter().map(read).collect()
 }
 
 fn with(mode: &str, alpha: f64, level: Option<f64>) -> Vec<u8> {
