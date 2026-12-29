@@ -4302,8 +4302,9 @@ impl Evaluator<'_> {
                         (None, false)
                     };
                 let eff_lv = lv.min(4);
+                let plan = alchemesh_core::ops::Subdivision::new(&mesh, lv, crease_deg, crease_seams);
                 if self.scene.max_faces_per_part > 0 && eff_lv > 0 {
-                    let corners: usize = mesh.faces.iter().map(|f| f.verts.len()).sum();
+                    let corners: usize = plan.mesh().faces.iter().map(|f| f.verts.len()).sum();
                     let est_faces =
                         corners.saturating_mul(4usize.saturating_pow((eff_lv - 1) as u32));
                     if est_faces > self.scene.max_faces_per_part {
@@ -4315,23 +4316,20 @@ impl Evaluator<'_> {
                     }
                 }
                 let before_sharp = if eff_lv > 0 && crease_deg.is_none() {
-                    Some(alchemesh_core::ops::count_sharp_dihedral_edges(&mesh, 15.0))
+                    Some(alchemesh_core::ops::count_sharp_dihedral_edges(plan.mesh(), 15.0))
                 } else {
                     None
                 };
-                let out = alchemesh_core::ops::subsurf_catmull_clark_with_seam_creases(
-                    &mesh,
-                    lv,
-                    crease_deg,
-                    crease_seams,
-                    op_id,
-                );
+                // Flat faces that were made again round each of their corners evenly. The steps share
+                // a corner between 2^levels lines of 2^levels edges, and none of those is a wrinkle.
+                let lines = if plan.is_evened() { 4usize.saturating_pow(eff_lv as u32) } else { 2 };
+                let out = plan.run(op_id);
                 if let Some((conv_before, conc_before)) = before_sharp {
                     if conc_before >= 4 {
                         let (conv_after, _) =
                             alchemesh_core::ops::count_sharp_dihedral_edges(&out, 15.0);
                         if conv_after >= conv_before + 12
-                            && conv_after > conv_before.saturating_mul(2)
+                            && conv_after > conv_before.saturating_mul(lines)
                         {
                             let new_spikes = conv_after - conv_before;
                             let msg = format!(

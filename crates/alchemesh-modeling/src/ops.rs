@@ -13,7 +13,7 @@ pub use crate::bevel_pro::{
 pub use alchemesh_surface::decimate::decimate_mesh;
 pub use alchemesh_surface::subdivide::{
     count_sharp_dihedral_edges, subsurf_catmull_clark, subsurf_catmull_clark_creased,
-    subsurf_catmull_clark_with_seam_creases,
+    subsurf_catmull_clark_with_seam_creases, Subdivision,
 };
 use alchemesh_geometry::boolean::{
     boolean_op, BoolOp,
