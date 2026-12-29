@@ -2429,11 +2429,12 @@ export class Studio {
     const isStopped = abort.signal.aborted;
     const nobody = hasNoTrial(error);
     const problem = error && !nobody ? await explain(error, isStopped, { maker: modelOf(model).maker, provider, stays }) : null;
+    // Before the words about what went wrong: the way on stands only under the last of them.
+    if (!this.#state.scripted && this.document.settled !== before) await this.#showResult();
     if (problem && !(isStopped && this.#state.scripted)) {
       this.#log(isStopped ? { kind: "notice", text: problem.text } : { kind: "problem", ...problem });
       agent.told(problem.text);
     }
-    if (!this.#state.scripted && this.document.settled !== before) await this.#showResult();
     if (nobody) recorder.takeBack();
     else recorder.end({ how: !error ? "done" : isStopped ? "stopped" : "failed", error, words: problem?.text ?? null });
     if (this.#disposed) return false;
@@ -2462,12 +2463,18 @@ export class Studio {
     const looked = log.findLast((entry) => entry.kind === "step" && (entry.tool !== "look" || entry.state === "done"));
     const { view, part } = (looked?.kind === "step" && looked.tool === "look" ? looked.input : {}) as { view?: string; part?: string };
     const same = looked?.kind === "step" && view === "iso" && !part ? looked : null;
-    const canvas = this.#viewer?.photographWide();
-    const image = canvas ? toUrl(await toPicture(canvas)) : same?.image;
+    // The answer is there without it, so a card or a canvas that fails takes nothing else along.
+    const wide = await this.#takeWide().catch((error: unknown) => console.warn("no picture of the scene", error));
+    const image = wide ? toUrl(wide) : same?.image;
     if (!image || this.#disposed) return;
     // Twice the same picture says nothing more.
     if (same) this.#set({ log: this.#state.log.map((entry) => (entry.id === same.id ? { ...same, image: null } : entry)) });
     this.#log({ kind: "result", image });
+  }
+
+  async #takeWide(): Promise<Picture | null> {
+    const canvas = this.#viewer?.photographWide();
+    return canvas ? toPicture(canvas, Infinity) : null;
   }
 
   /** What the answer that goes on now did to the script. */

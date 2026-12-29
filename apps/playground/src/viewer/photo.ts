@@ -47,8 +47,6 @@ interface Frame {
 }
 
 const SIDE = 640;
-/** Three to two, for a person. */
-const LOW = 426;
 const QUAD = ["front", "right", "top", "iso"] as const;
 /** With less than this part of a thing in sight, the picture would be about something else. */
 const ENOUGH = 0.4;
@@ -106,13 +104,18 @@ export class Photographer {
   }
 
   /** All of the things from the corner, lying down. */
-  takeWide(): OffscreenCanvas {
+  takeWide(width: number): OffscreenCanvas {
     this.#light(null);
-    const camera = this.#aim(this.#things.map(({ solid }) => solid), { from: "iso", x: 0, y: 0, side: SIDE, height: LOW });
-    this.#lighting.draw(camera, this.#turntable.distance);
-    const canvas = new OffscreenCanvas(SIDE, LOW);
-    canvas.getContext("2d")!.putImageData(this.#film.develop(), 0, 0);
-    return canvas;
+    const height = Math.round((width * 2) / 3);
+    const film = new Film(this.#renderer, width, height);
+    try {
+      const camera = this.#aim(this.#things.map(({ solid }) => solid), { from: "iso", x: 0, y: 0, side: width, height }, film);
+      this.#lighting.draw(camera, this.#turntable.distance);
+      return toCanvas(film.develop());
+    } finally {
+      this.#renderer.setRenderTarget(null);
+      film.dispose();
+    }
   }
 
   dispose(): void {
@@ -129,7 +132,7 @@ export class Photographer {
   }
 
   /** What is drawn next falls on this square of the film. */
-  #aim(subject: Solid[], { from, x, y, side, height = side }: Frame): PerspectiveCamera | OrthographicCamera {
+  #aim(subject: Solid[], { from, x, y, side, height = side }: Frame, { target } = this.#film): PerspectiveCamera | OrthographicCamera {
     this.#turntable.resize(side / height);
     this.#turntable.isOrthographic = from !== "iso";
     this.#turntable.look(from, false);
@@ -137,8 +140,7 @@ export class Photographer {
     this.#turntable.update(0);
     const camera = this.#turntable.active;
     seeAll(camera, this.#box, this.#turntable.distance);
-    const { target } = this.#film;
-    target.viewport.set(x, SIDE - height - y, side, height);
+    target.viewport.set(x, target.height - height - y, side, height);
     target.scissor.copy(target.viewport);
     this.#renderer.setRenderTarget(target);
     return camera;

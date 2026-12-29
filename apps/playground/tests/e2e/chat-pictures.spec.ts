@@ -4,7 +4,8 @@
  * What can go wrong, and chose these tests: the file is huge, broken, of a kind that the browser does
  * not open or no picture; ten come at once; a photo says where it was taken; the picture becomes a
  * texture, or a texture goes to the model; the text in the field is lost; the picture is lost when a
- * message waits for a key, fails, or is taken back; it goes to a company that the person did not
+ * message waits for a key, fails, or is taken back; the picture of the scene hides the way on after an
+ * answer that failed halfway, or its own failure keeps the page busy; it goes to a company that the person did not
  * choose; the model loses it when the conversation starts again; the thumbnails push the button away.
  */
 import type { Page } from "@playwright/test";
@@ -57,6 +58,8 @@ test("a picture goes with the message, waits for the key, stays for the next req
   const result = playground.conversation.getByRole("img", { name: "The scene after this answer" });
   await expect(result).toBeVisible();
   expect(await result.evaluate((image: HTMLImageElement) => image.naturalWidth / image.naturalHeight)).toBeCloseTo(1.5, 1);
+  // Large enough to show to somebody.
+  expect(await result.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1280);
 
   await playground.ask("Closer to the picture");
   await answered(playground, "Closer.");
@@ -182,6 +185,31 @@ test("a refused message keeps its picture for the next try, and one that nobody 
   expect(sent(claude, 1)).toHaveLength(1);
 });
 
+test("an answer that changed the scene and then failed can be tried again, under the picture of the scene", async ({ playground, page, claude }) => {
+  claude.willAnswer(write(STOOL), { status: 529, type: "overloaded_error", message: "Overloaded" }, say("Done after all."));
+  await playground.ask("A stool");
+  await playground.giveKey();
+  await expect(playground.conversation.getByRole("alert")).toContainText("Claude is overloaded");
+  await expect(playground.conversation.getByRole("img", { name: "The scene after this answer" })).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await answered(playground, "Done after all.");
+});
+
+test("a picture of the scene that cannot be made takes nothing from the answer", async ({ playground, page, claude }) => {
+  claude.willAnswer(write(STOOL), say("A stool."), say("Oak."));
+  await page.evaluate(() => {
+    // As a browser without memory for the canvas does.
+    OffscreenCanvas.prototype.convertToBlob = () => Promise.reject(new DOMException("No memory", "EncodingError"));
+  });
+  await playground.ask("A stool");
+  await playground.giveKey();
+  await answered(playground, "A stool.");
+  await expect(playground.conversation.getByRole("img")).toHaveCount(0);
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
+  await playground.ask("Which wood?");
+  await answered(playground, "Oak.");
+});
+
 test("a stop in the middle keeps the picture for the next message, and after a reload the page says that it is gone", async ({ playground, page, claude }) => {
   claude.willAnswer({ ...write(`${STOOL}bar = box(5, 5, 5)\n`), holdAfter: "leg = cyl" }, say("Oak."));
   await add(page, png());
@@ -282,7 +310,23 @@ for (const [name, options] of [["1280", { viewport: { width: 1280, height: 800 }
   });
 
 test.describe("with the free messages", () => {
-  test.use({ baseURL: `http://localhost:${TRIAL_PORT}`, extraHTTPHeaders: { "x-real-ip": "198.52.7.1" } });
+  let people = 0;
+  test.use({ baseURL: `http://localhost:${TRIAL_PORT}`, extraHTTPHeaders: async ({}, use, info) => use({ "x-real-ip": `198.52.${info.workerIndex % 256}.${++people % 256}` }) });
+  test("the free messages end after the scene changed: the page offers a connection, and the message goes out with the key", async ({ playground, page, claude }) => {
+    let asked = 0;
+    await page.route("**/api/trial/v1/messages*", (route) =>
+      ++asked === 1 ? route.continue() : route.fulfill({ status: 429, headers: { "x-should-retry": "false" }, json: { type: "error", error: { type: "trial_day_used_up", message: "The free messages for everyone are used up for today." } } }),
+    );
+    claude.willAnswer(say("Yours now."));
+    await playground.ask("A stool");
+    await expect(playground.conversation.getByRole("alert")).toContainText("The free messages for everyone are used up for today.");
+    await expect(playground.conversation.getByRole("img", { name: "The scene after this answer" })).toBeVisible();
+    await expect(playground.conversation.getByRole("link", { name: "Continue with OpenRouter" })).toBeVisible();
+    await playground.giveKey();
+    await answered(playground, "Yours now.");
+    expect(words(claude, 0)).toContain("A stool");
+  });
+
   test("three pictures go out inside the limits, and a fourth stays out", async ({ playground, page }) => {
     const noisy = Buffer.from(await page.evaluate(async () => {
       const canvas = new OffscreenCanvas(2400, 1800);

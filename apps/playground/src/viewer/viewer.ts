@@ -791,9 +791,9 @@ export class Viewer {
     return this.#photographed((photographer) => photographer.take(view, name), isAsked);
   }
 
-  /** The whole scene for a person, lying down, on the same terms. */
+  /** The whole scene for a person, lying down, on the same terms. A slow card draws a smaller one. */
   photographWide(): OffscreenCanvas | null {
-    return this.#photographed((photographer) => photographer.takeWide(), true);
+    return this.#photographed((photographer) => photographer.takeWide(this.#isSlowAtPhotos ? 640 : 1280), true);
   }
 
   #photographed<T>(take: (photographer: Photographer) => T, isAsked: boolean): T | null {
@@ -805,12 +805,16 @@ export class Viewer {
     if (!this.#isPosed) this.#photographer.place([...this.#shown.values()].map((shown) => this.#thing(shown)), this.#lamps);
     this.#isPosed = true;
     this.#bend(0);
-    let photo = take(this.#photographer);
-    if (this.#standsIn()) {
-      this.#bend(0);
+    let photo: T;
+    try {
       photo = take(this.#photographer);
+      if (this.#standsIn()) {
+        this.#bend(0);
+        photo = take(this.#photographer);
+      }
+    } finally {
+      this.#bend();
     }
-    this.#bend();
     const took = performance.now() - start;
     this.#isSlowAtPhotos = took > SLOW_MS && !isFirst;
     if (isAsked) {
