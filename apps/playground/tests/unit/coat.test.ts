@@ -260,3 +260,15 @@ test("the question about a side comes in turns, so another click can go between 
   assert.deepEqual(answer, { faces: '"max_z"', at: 4 });
   assert.deepEqual(answer, new Session(engine).coat(script, "p", top));
 });
+
+test("the swatch of a side is found for every colour that a picker can give", () => {
+  const values = Array.from({ length: 256 }, (_, i) => Number((i / 255).toFixed(3)));
+  const script = `${values.map((value, i) => `p${i} = box(1, 1, 1) | color(${value}, 0, 0, faces=top)`).join("\n")}\n`;
+  const scene = new Session(engine).run(script);
+  assert.ok(scene.ok);
+  const lost = scene.parts.filter(({ name, geometry }) => {
+    const made = new Set(scene.geometries.find(({ id }) => id === geometry)!.materials.map((material) => material.name));
+    return ![...paintedSides(script, name).keys()].every((side) => made.has(side));
+  });
+  assert.deepEqual(lost.map(({ name }) => values[Number(name.slice(1))]), []);
+});

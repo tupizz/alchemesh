@@ -25,6 +25,7 @@ operations! {
     inset,
     mirror,
     person,
+    pull,
 }
 
 /// What an operation can ask besides its arguments. A part of the scene comes as an argument, or by its name
@@ -47,7 +48,7 @@ impl<'a> Work<'a> {
 
     /// A part of the scene as it is on this line.
     pub(crate) fn part(&self, name: &str) -> Option<&PolyMesh> {
-        self.scene.get_part(name).ok().map(|part| &**part)
+        self.scene.find_part(name).map(|part| &**part)
     }
 
     /// The names of the parts for an error, in the order of the script.

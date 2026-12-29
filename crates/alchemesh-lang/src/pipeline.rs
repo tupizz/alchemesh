@@ -4,7 +4,7 @@
 //! `evaluate.rs` walks the tree and calls this file.
 
 use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, Given};
-use crate::budget::{mesh_units, TEXT};
+use crate::budget::{mesh_units, SAME_MESH, TEXT};
 use crate::csv;
 use crate::evaluate::{CallValues, Evaluator, LambdaDef};
 use crate::faces;
@@ -24,6 +24,7 @@ use alchemesh_core::change::ShapePrint;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::mesh::Face;
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
+use alchemesh_core::room::CloseFaces;
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::sorting::SharedSort as _;
 use alchemesh_core::uv::ImageFit;
@@ -54,6 +55,18 @@ pub(crate) type CachedChecks = (
     Option<alchemesh_core::boolean::OverlapCheck>,
 );
 pub(crate) type PipeVal = (Val, Option<(bool, bool)>, CachedChecks);
+
+/// What is still known about a mesh after a step. A closed surface is about its faces, and not about places.
+pub(crate) enum Kept {
+    Nothing,
+    Closed(bool),
+    /// Free of overlaps when these faces still do not cross
+    Clear { is_closed: bool, close: Arc<CloseFaces> },
+}
+
+/// A solid with fewer faces is checked again in less time than it takes to keep anything.
+const WORTH_A_PROOF: usize = 1000;
+
 type CertifiedMesh = (PolyMesh, Option<(bool, bool)>, CachedChecks);
 
 #[derive(Debug, Clone)]
@@ -350,10 +363,19 @@ pub(crate) fn check_finite(v: f64, ctx: &str) -> Result<f64, String> {
 }
 
 /// What the meshes in a value take of the work budget.
-fn units_in(value: &Val) -> usize {
+pub(crate) fn units_in(value: &Val) -> usize {
     match value {
         Val::Mesh(mesh) => mesh_units(mesh),
         Val::List(items) => items.iter().map(units_in).sum(),
+        _ => 0,
+    }
+}
+
+/// What the meshes in a value take when they are handed over and nobody reads them.
+fn units_of_same(value: &Val) -> usize {
+    match value {
+        Val::Mesh(_) => SAME_MESH,
+        Val::List(items) => items.iter().map(units_of_same).sum(),
         _ => 0,
     }
 }
@@ -1206,12 +1228,14 @@ impl Evaluator<'_> {
         arg_names: &ArgNames,
         line: usize,
     ) -> Result<Val, String> {
-        self.budget.spend(pos.iter().chain(kw.values()).map(units_in).sum(), line)?;
+        // A function of the script only hands meshes over. The steps in it pay for what they read and make.
+        let units = if self.macros.contains_key(name) { units_of_same } else { units_in };
+        self.budget.spend(pos.iter().chain(kw.values()).map(units).sum(), line)?;
         let lines = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         let value = self
             .eval_call_inner(name, pos, kw, arg_names, line)
             .map_err(|err| if self.macros.contains_key(name) { err } else { attach_topic_usage_hint(name, err) })?;
-        self.budget.spend(units_in(&value) + value.copied_items(), line)?;
+        self.budget.spend(units(&value) + value.copied_items(), line)?;
         let lines_now = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         self.budget.spend_lines(lines_now.saturating_sub(lines), line)?;
         Ok(value)
@@ -2084,6 +2108,7 @@ impl Evaluator<'_> {
                     .map_err(|e| self.map_scene_err(&ctx, e))?;
                 self.copies = Some(inst_name.clone());
                 self.new_sets.push(inst_name);
+                self.placings += 1;
                 return Ok(Val::Num(added as f64));
             }
             "between" | "seam" => {
@@ -2218,11 +2243,11 @@ impl Evaluator<'_> {
                 check_scene_default(name, pos.len(), &kw, &ctx)?;
                 let part_opt = kw.get("part").map(|v| v.as_str(&ctx)).transpose()?;
                 let target_mesh = match part_opt {
-                    Some(p) => self.scene.get_part(p).ok(),
+                    Some(p) => self.scene.find_part(p),
                     None => self
                         .scene
                         .last_part_name()
-                        .and_then(|p| self.scene.get_part(p).ok()),
+                        .and_then(|p| self.scene.find_part(p)),
                 };
                 let anchor = parse_decal_anchor_val(
                     &pos,
@@ -3419,7 +3444,7 @@ impl Evaluator<'_> {
                 let names = self.scene.part_names();
                 let meshes: Vec<(String, Arc<PolyMesh>)> = names
                     .into_iter()
-                    .filter_map(|n| self.scene.get_part(&n).ok().map(|m| (n, Arc::clone(m))))
+                    .filter_map(|n| self.scene.find_part(&n).map(|m| (n, Arc::clone(m))))
                     .collect();
                 let refs: Vec<(&str, &PolyMesh)> =
                     meshes.iter().map(|(n, m)| (n.as_str(), m.as_ref())).collect();
@@ -3844,33 +3869,7 @@ impl Evaluator<'_> {
             return Ok(hit);
         }
         let mark = self.scene.op_mark();
-        // Carry cached overlap/self-intersection verdicts (and manifold cert) across similarity
-        // transforms (`move`, `rot`, positive uniform `scale`) unless a huge translation could
-        // lose enough f64 mantissa bits to collapse a tiny gap (#830).
-        let can_preserve = (known_checks.0.is_some()
-            || known_checks.1.is_some()
-            || known_certs.is_some())
-            && Placement::is_one(op_name);
-        let preserved = if can_preserve {
-            let preserve_checks = Placement::read(op_name, &pos, "").is_ok_and(|placement| placement.keeps_gaps(&mesh));
-            if preserve_checks {
-                let mf = known_certs.is_some_and(|(_, m)| m);
-                let si = known_certs.is_some_and(|(s, _)| s)
-                    || known_checks.1 == Some(alchemesh_core::boolean::OverlapCheck::Clear);
-                let checks = (
-                    known_checks.0,
-                    known_checks.1.or_else(|| {
-                        si.then_some(alchemesh_core::boolean::OverlapCheck::Clear)
-                    }),
-                );
-                let certs = (si || mf).then_some((si, mf));
-                (certs, checks)
-            } else {
-                (None, (None, None))
-            }
-        } else {
-            (None, (None, None))
-        };
+        let placed = self.kept_when_placed(&mesh, known_certs, known_checks, op_name, &pos);
 
         let if_unchanged = operations::advice_if_unchanged(op_name).map(|advice| (advice, ShapePrint::of(&mesh)));
         let (res, events) = alchemesh_core::boolean::with_tool_nudge_report(|| {
@@ -3879,7 +3878,10 @@ impl Evaluator<'_> {
                     .map(|(m, certs)| (m, Some(certs), (None, None)))
             } else {
                 self.apply_pipe_op_inner(Arc::unwrap_or_clone(mesh), op_name, pos, kw, line)
-                    .map(|m| (m, preserved.0, preserved.1))
+                    .map(|m| {
+                        let (certs, checks) = self.known_after(&placed, &m);
+                        (m, certs, checks)
+                    })
             }
         })
         .map_err(|err| attach_topic_usage_hint(op_name, err))?;
@@ -3907,6 +3909,44 @@ impl Evaluator<'_> {
             self.scene.store_op(key, &mark, &res);
         }
         Ok(res)
+    }
+
+    /// What a step that only takes another place keeps of what is known about a mesh. A large solid is proved
+    /// before it goes anywhere, because the proof is good for the next place too.
+    pub(crate) fn kept_when_placed(
+        &self,
+        mesh: &PolyMesh,
+        certs: Option<(bool, bool)>,
+        checks: CachedChecks,
+        name: &str,
+        values: &[Val],
+    ) -> Kept {
+        let keeps_shape = Placement::is_one(name)
+            && Placement::read(name, values, "").is_ok_and(|placement| placement.keeps_shape(mesh));
+        if !keeps_shape {
+            return Kept::Nothing;
+        }
+        let is_checked = !self.current_target.as_deref().is_some_and(|target| target.starts_with('_'));
+        let is_proved = certs.is_some_and(|(is_clear, _)| is_clear);
+        let is_worth_it = checks != (None, None)
+            || self.scene.strict_manifold && (is_proved || is_checked && mesh.faces.len() >= WORTH_A_PROOF);
+        let is_closed = certs.is_some_and(|(_, is_closed)| is_closed);
+        match is_worth_it.then(|| self.scene.close_faces(mesh)).flatten() {
+            Some(close) => Kept::Clear { is_closed, close },
+            None => Kept::Closed(is_closed),
+        }
+    }
+
+    /// What is known about a mesh that was placed.
+    pub(crate) fn known_after(&self, kept: &Kept, mesh: &PolyMesh) -> (Option<(bool, bool)>, CachedChecks) {
+        let clear = Some(alchemesh_core::boolean::OverlapCheck::Clear);
+        match kept {
+            Kept::Clear { is_closed, close } if self.scene.is_clear_elsewhere(mesh, close) => {
+                (Some((true, *is_closed)), (clear, clear))
+            }
+            Kept::Clear { is_closed: true, .. } | Kept::Closed(true) => (Some((false, true)), (None, None)),
+            _ => (None, (None, None)),
+        }
     }
 
     /// Cache key of a pipe operation, when it is costly and its result depends only on its

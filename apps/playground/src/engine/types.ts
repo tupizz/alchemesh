@@ -237,6 +237,7 @@ export type Format = (typeof FORMATS)[number];
 
 export type Request =
   | { kind: "run"; script: string }
+  | { kind: "tint"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string | undefined; expected: readonly string[]; before: readonly string[] }
   | { kind: "effects"; before: readonly string[] }
@@ -252,7 +253,7 @@ export type Request =
   | { kind: "extent"; script: string; part: string; fields: readonly Field[] }
   | { kind: "canPull"; script: string; part: string; fields: readonly Field[]; spot: Spot }
   | { kind: "pull"; script: string; part: string; fields: readonly Field[]; spot: Spot; by: number; isOnWay: boolean }
-  | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number }
+  | { kind: "resize"; script: string; part: string; fields: readonly Field[]; side: Side; length: number; isOnWay: boolean }
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
@@ -275,6 +276,8 @@ export interface Extent extends Box {
   can: [boolean | null, boolean | null, boolean | null];
   /** The other parts that change with each of them. */
   also: [string[], string[], string[]];
+  /** Where its width, its depth and its height go in the scene. `null` for a part that nobody turned, and for one where that is not known. */
+  ways: [Vec3, Vec3, Vec3] | null;
 }
 
 /** The body of a person with a part at another point, for the mesh that the scene has. */
@@ -295,6 +298,14 @@ export interface Pulled {
   by: number;
 }
 
+/** The script where one side of a part has another length, and that length. */
+export interface Sized {
+  script: string;
+  length: number;
+  /** How wide, deep and high the part is then. A round one is as deep as it is wide. */
+  size: Vec3;
+}
+
 /** The script with another target. */
 export interface Aimed {
   script: string;
@@ -304,8 +315,16 @@ export interface Aimed {
   far?: true;
 }
 
+/** The parts that a colour changes, with the meshes that they have in a trial of it. */
+export interface Tint {
+  parts: { name: string; geometry: string }[];
+  geometries: Geometry[];
+}
+
 export interface Replies {
   run: RunResult;
+  /** "scene" when only a new scene can show the colour. */
+  tint: Tint | "scene";
   look: Picture;
   check: string;
   effects: string;
@@ -322,7 +341,7 @@ export interface Replies {
   /** "later" is the same here. */
   canPull: boolean | "later";
   pull: Pulled | null;
-  resize: string | null;
+  resize: Sized | null;
   width: WidthAnswer;
   /** The other parts that change with a number. */
   shares: string[];

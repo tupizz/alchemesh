@@ -2,7 +2,7 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
-import type { Aimed, Bent, Coated, EdgePlace, Extent, Format, Instant, Limb, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Standing, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Coated, EdgePlace, Extent, Format, Instant, Limb, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -36,6 +36,7 @@ interface Job {
 
 type RunJob = Job & { request: Extract<Request, { kind: "run" }> };
 const isRun = (job: Job | null): job is RunJob => job?.request?.kind === "run";
+const isTint = ({ request }: Job) => request?.kind === "tint";
 
 /**
  * The engine, in a worker. Requests run one at a time, in order. Only the newest script matters: a
@@ -112,7 +113,7 @@ export class Engine {
     if (this.#measuring?.script !== script) this.#measuring = null;
     if (this.#coating?.script !== script) this.#coating = null;
     if (!isNew) this.#refused = null;
-    this.#drop(isRun);
+    this.#drop((job) => isRun(job) || isTint(job));
     if (isRun(this.#active) && !this.#isRestoring) {
       const { script: before } = this.#active.request;
       // It goes on when the new script starts from it: from the last good scene, or, without a limit, from a part of itself.
@@ -124,6 +125,12 @@ export class Engine {
       }
     }
     return this.#ask({ kind: "run", script }, isNew, isPiece);
+  }
+
+  /** What a colour changes in the last scene, from the script with a trial of it. `null` when a new scene or another trial comes first. */
+  tint(script: string): Promise<Tint | "scene" | null> {
+    this.#drop(isTint);
+    return this.#ask({ kind: "tint", script }, true);
   }
 
   /** Whether a script still has a line of the newest one with a limit, and that line has not worked. A comment does not count. */
@@ -247,8 +254,8 @@ export class Engine {
   }
 
   /** The script where this side of the part is that long. `null` as for `pull`. */
-  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number, isPassing: boolean): Promise<string | null> {
-    return this.#askInHand({ kind: "resize", script, part, fields, side, length }, isPassing);
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number, isOnWay: boolean, isPassing: boolean): Promise<Sized | null> {
+    return this.#askInHand({ kind: "resize", script, part, fields, side, length, isOnWay }, isPassing);
   }
 
   /** Whether the step can give an edge this width. The scene stays as it is. */

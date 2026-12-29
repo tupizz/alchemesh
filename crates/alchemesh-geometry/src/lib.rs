@@ -30,6 +30,8 @@ pub mod op_key;
 pub mod plane_cut;
 #[doc(hidden)]
 pub mod polygon2d;
+#[doc(hidden)]
+pub mod room;
 pub mod selector;
 #[doc(hidden)]
 pub mod simd;

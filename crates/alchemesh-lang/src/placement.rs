@@ -61,9 +61,9 @@ impl Placement {
         Some(placed).filter(Trs::is_finite).ok_or("would be at a place that is not a finite number. Give smaller numbers")
     }
 
-    /// Whether a part that is free of overlaps stays so. A place that is far away for the size of the part
-    /// can lose the digits that keep a tiny gap open (#830).
-    pub(crate) fn keeps_gaps(self, mesh: &PolyMesh) -> bool {
+    /// Whether the shape is the same after this, near enough to keep its digits: a place that is far away for
+    /// the size of the part loses the ones that keep a gap open (#830).
+    pub(crate) fn keeps_shape(self, mesh: &PolyMesh) -> bool {
         let bounds = mesh.aabb();
         let size = bounds.size();
         let extent = size.x.max(size.y).max(size.z);
@@ -73,7 +73,7 @@ impl Placement {
         match self {
             Self::Move(by) => fits(farthest + largest(by)),
             Self::Turn(_) => fits(farthest),
-            Self::Size(Vec3 { x, y, z }) => x > 0.0 && x == y && y == z,
+            Self::Size(Vec3 { x, y, z }) => x > 0.0 && x == y && y == z && fits(farthest),
         }
     }
 }

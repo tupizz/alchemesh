@@ -12,11 +12,12 @@ import { NumberField } from "./NumberField.tsx";
 import { Radios } from "./Radios.tsx";
 import { TextField } from "./TextField.tsx";
 import { useRunning } from "./running.ts";
-import type { CoatState, Refusal, State } from "./state.ts";
+import { type CoatState, type Refusal, SIDES, type State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
 export function Parts({ studio, state, materials }: { studio: Studio | null; state: State; materials: Map<string, Material[]> }) {
   const selected = state.parts.find(({ name }) => name === state.selected);
+  const materialsOf = ({ name, geometry }: Part) => state.dyed.get(name) ?? materials.get(geometry) ?? [];
   const chosen = new Set(state.selection);
   // A face that no number shapes leaves those of the whole part, and so does one of a person.
   const piece = !state.worn && (state.piece?.fields.length || state.piece?.rounding) ? state.piece : null;
@@ -39,7 +40,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
             <Plus />
           </CommandButton>
         </div>
-        <Names studio={studio} parts={state.parts} selection={state.selection} selected={state.selected} hidden={state.hidden} renaming={state.renaming} materials={materials} />
+        <Names studio={studio} parts={state.parts} selection={state.selection} selected={state.selected} hidden={state.hidden} renaming={state.renaming} materials={materials} dyed={state.dyed} />
       </section>
       {selected && (
         <section className="area properties" aria-label="Properties">
@@ -63,7 +64,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
               <Trash />
             </CommandButton>
           </div>
-          {studio && (plain || state.coat) && <Look key={`look of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} isPlain={plain} />}
+          {studio && (plain || state.coat) && <Look key={`look of ${selected.name}`} studio={studio} state={state} part={selected} materials={materialsOf(selected)} isPlain={plain} />}
           {plain && (
             <button type="button" className="all" aria-expanded={isOpen} aria-controls="numbers" onClick={open}>
               <Chevron />
@@ -72,7 +73,7 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
           )}
           <div id="numbers" ref={numbers} hidden={plain && !isOpen}>
             {studio && state.fields && <Numbers studio={studio} key={selected.name} fields={piece?.fields ?? state.fields.filter((field) => !isAbove(field))} also={piece?.also ?? state.also} rounding={piece?.rounding ?? null} refusal={state.refusal} size={Math.max(...(selected.measures?.size ?? [1]))} isYUp={piece ? null : state.isYUp} busy={state.busy || piece?.isOld === true} />}
-            <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materials.get(selected.geometry) ?? []} isPlain={plain} />
+            <Measures key={`of ${selected.name}`} studio={studio} state={state} part={selected} materials={materialsOf(selected)} isPlain={plain} />
           </div>
         </section>
       )}
@@ -80,17 +81,17 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
   );
 }
 
-type NamesProps = Pick<State, "parts" | "selection" | "selected" | "hidden" | "renaming"> & { studio: Studio | null; materials: Map<string, Material[]> };
+type NamesProps = Pick<State, "parts" | "dyed" | "selection" | "selected" | "hidden" | "renaming"> & { studio: Studio | null; materials: Map<string, Material[]> };
 
 /** The list of the parts. A scene can have hundreds, and most changes of the page are not about them. */
-const Names = memo(function Names({ studio, parts, selection, selected, hidden, renaming, materials }: NamesProps) {
+const Names = memo(function Names({ studio, parts, selection, selected, hidden, renaming, materials, dyed }: NamesProps) {
   const chosen = new Set(selection);
   const choose = (event: MouseEvent, part: string) => (event.shiftKey ? studio?.selectTo(part) : studio?.select(part, true, event.ctrlKey || event.metaKey));
   return (
     <ul>
       {parts.map((part) => {
         const isHidden = hidden.has(part.name);
-        const color = materials.get(part.geometry)?.[0];
+        const color = (dyed.get(part.name) ?? materials.get(part.geometry))?.[0];
         return (
           <li key={part.name} aria-selected={chosen.has(part.name)} data-last={part.name === selected} data-hidden={isHidden}>
             {studio && part.name === renaming ? (
@@ -135,8 +136,6 @@ function NameField({ name, studio, color }: { name: string; studio: Studio; colo
     </span>
   );
 }
-
-const SIDES = ["Width", "Depth", "Height"];
 
 /** What a person wears, a colour in each line. */
 function WornColors({ studio, worn, materials, busy }: { studio: Studio; worn: Worn[]; materials: Material[]; busy: boolean }) {
@@ -207,13 +206,14 @@ function Look({ studio, state, part, materials, isPlain }: { studio: Studio; sta
         SIDES.map((name, side) => {
           const also = extent.also[side];
           const value = Number(extent.size[side].toPrecision(4));
+          const isRefused = state.refusal?.label === name;
           return (
             extent.can[side] !== null && (
               <div key={name}>
                 <dt>{name}</dt>
                 <dd>
                   {extent.can[side] ? (
-                    <NumberField label={name} about={also.length ? `also-${name}` : undefined} value={value} unit={unit} isLength disabled={busy || !extent.isReady} onStart={() => {}} onChange={(length, moment) => void studio.resize(side as Side, length, moment)} onCancel={() => studio.cancelChange()} />
+                    <NumberField label={name} about={isRefused ? "refusal" : also.length ? `also-${name}` : undefined} value={value} unit={unit} isLength isLive disabled={busy || !extent.isReady} onStart={() => {}} onChange={(length, moment) => void studio.resize(side as Side, length, moment)} onCancel={() => studio.cancelChange()} />
                   ) : (
                     <span className="only">
                       {value} <abbr>{unit}</abbr>
@@ -225,6 +225,7 @@ function Look({ studio, state, part, materials, isPlain }: { studio: Studio; sta
                     with {also.join(", ")}
                   </dd>
                 )}
+                {isRefused && <Refused refusal={state.refusal!} />}
               </div>
             )
           );
@@ -284,7 +285,7 @@ function ImageLine({ studio, state: { image, unit, busy } }: { studio: Studio | 
           {image.width === null ? (
             image.file
           ) : (
-            <NumberField label="Image width" value={image.width} unit={unit} isLength disabled={busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => studio?.change({ kind: "image", width }, moment)} />
+            <NumberField label="Image width" value={image.width} unit={unit} isLength disabled={busy} onStart={() => {}} onCancel={() => studio?.cancelChange()} onChange={(width, moment) => (width > 0 ? studio?.change({ kind: "image", width }, moment) : "refused")} />
           )}
         </dd>
       </div>

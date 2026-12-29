@@ -759,6 +759,7 @@ const letScenesCome = ({ page }: Guest) => page.evaluate(() => (window as never 
 for (const [what, change] of [
   ["number", (ana: Guest) => ana.properties.getByRole("textbox", { name: "radius" }).fill("12")],
   ["color", (ana: Guest) => ana.properties.getByLabel("Color").fill("#ff0000")],
+  ["color in an open picker", async (ana: Guest) => (await passOver(ana, ["#ff0000", "#00c000", "#2040d0"]), await letGoOf(ana))],
 ] as const) {
   test(`a ${what} that is changed before the scene with the part of a friend comes never goes to that part`, async ({ browser, claude }) => {
     const ana = await Guest.outside(browser);
@@ -1343,3 +1344,277 @@ for (const [where, keys, comment] of [
   await ana.leave();
   await bo.leave();
 });
+
+/** Two people at one table, each with the top chosen and the pointer over the view. */
+async function twoAtTheTop(browser: Browser, table = TABLE): Promise<[ana: Guest, bea: Guest]> {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.work(table, "top");
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await expect(bea.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+  await bea.parts.getByRole("button", { name: "top", exact: true }).click();
+  await expect(bea.properties).toBeVisible();
+  const { x, y } = await bea.middle();
+  await bea.page.mouse.move(x, y);
+  return [ana, bea];
+}
+const bothHave = async (people: Guest[], text: string) => {
+  for (const person of people) await expect.poll(() => person.text).toBe(text);
+};
+/** The picker of the system is open, and the pointer goes over these colours. */
+const passOver = (guest: Guest, colors: string[]) =>
+  guest.properties.getByLabel("Color").evaluate(async (input: HTMLInputElement, all) => {
+    for (const value of all) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise(requestAnimationFrame);
+    }
+  }, colors);
+const letGoOf = (guest: Guest) => guest.properties.getByLabel("Color").evaluate((input) => void input.dispatchEvent(new Event("change", { bubbles: true })));
+
+const topIs = (guest: Guest, color: string) => expect(guest.parts.filter({ hasText: "top" }).locator(".swatch")).toHaveCSS("background-color", color);
+const BLUE = "rgb(32, 64, 208)";
+
+test("a friend sees the colour that somebody drags, and both have the last one", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  await passOver(ana, ["#c03020", "#802080", "#2040d0"]);
+  for (const guest of [ana, bea]) await topIs(guest, BLUE);
+  // What the friend writes brings a new scene, and the drag goes on in that one.
+  await bea.writeAtEndOf("units", "\nball = sphere(4)");
+  await expect(ana.partNames).toHaveText(["ball", "leg", "top"]);
+  await topIs(ana, BLUE);
+  await passOver(ana, ["#802080", "#20c040"]);
+  for (const guest of [ana, bea]) await topIs(guest, "rgb(32, 192, 64)");
+  await letGoOf(ana);
+  const made = TABLE.replace("\n", "\nball = sphere(4)\n");
+  const painted = made.replace("60))", "60)) | color(0.125, 0.753, 0.251)");
+  for (const guest of [ana, bea]) await expect.poll(() => guest.text).toBe(painted);
+  await ana.undo.click();
+  for (const guest of [ana, bea]) await expect.poll(() => guest.text).toBe(made);
+});
+
+/** What the page says to somebody whose hand cannot take what another one has. */
+const isTold = async (guest: Guest, holder: string) => expect(guest.page.locator(".viewport").getByRole("status")).toHaveText(`${holder} is changing this`);
+const nameOf = async (seenBy: Guest) => (await seenBy.faces.getAttribute("aria-label"))!.replace("Follow ", "");
+
+for (const [what, before] of [
+  ["has a colour", " | color(0.8, 0.8, 0.8)"],
+  ["has none", ""],
+] as const) {
+  test(`two people drag the colour of one part at once, which ${what}: the first one has it until they let go, and each undo takes back their own`, async ({ browser }) => {
+    const top = (color: string) => TABLE.replace("60))", `60))${color}`);
+    const [ana, bea] = await twoAtTheTop(browser, top(before));
+    const name = await nameOf(bea);
+    await passOver(ana, ["#c03020", "#802080"]);
+    await bothHave([ana, bea], top(" | color(0.502, 0.125, 0.502)"));
+    await Promise.all([passOver(bea, ["#00ff00", "#00c000", "#f0f010"]), passOver(ana, ["#c03020", "#10c0f0", "#802080"])]);
+    await isTold(bea, name);
+    await letGoOf(bea);
+    await isTold(bea, name);
+    await passOver(ana, ["#2040d0"]);
+    await letGoOf(ana);
+    const blue = top(" | color(0.125, 0.251, 0.816)");
+    await bothHave([ana, bea], blue);
+    await expect(async () => {
+      await passOver(bea, ["#20c040"]);
+      expect(await bea.text).toBe(top(" | color(0.125, 0.753, 0.251)"));
+    }).toPass();
+    await letGoOf(bea);
+    await bothHave([ana, bea], top(" | color(0.125, 0.753, 0.251)"));
+    await bea.undo.click();
+    await bothHave([ana, bea], blue);
+    await ana.undo.click();
+    await bothHave([ana, bea], top(before));
+  });
+}
+
+test("two people click a colour for one part at the same moment: both pages have the same one", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  const click = async (guest: Guest, color: string) => (await passOver(guest, [color]), await letGoOf(guest));
+  for (const [one, two] of [["#c03020", "#20c040"], ["#2040d0", "#f0f010"], ["#802080", "#10c0f0"]]) await Promise.all([click(ana, one), click(bea, two)]);
+  await expect.poll(async () => (await ana.text) === (await bea.text)).toBe(true);
+  expect(await ana.text).toMatch(/^units\("mm"\)\ntop = box\(120, 80, 6, at=\(0, 0, 60\)\) \| color\([\d.]+, [\d.]+, [\d.]+\)\nleg = cyl\(5, 57\)\n$/);
+});
+
+test("somebody loses the connection with a colour in the hand, and the other one can take it", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  await passOver(ana, ["#c03020", "#802080"]);
+  await expect(bea.script).toContainText("color(0.502, 0.125, 0.502");
+  await passOver(bea, ["#20c040"]);
+  await expect(bea.script).toContainText("color(0.502, 0.125, 0.502");
+  await ana.cut();
+  await expect(bea.faces).toHaveCount(0);
+  await passOver(bea, ["#20c040"]);
+  await letGoOf(bea);
+  await expect(bea.script).toContainText("color(0.125, 0.753, 0.251)");
+
+  // Ana goes on alone, and comes back with it.
+  await passOver(ana, ["#2040d0"]);
+  await letGoOf(ana);
+  ana.mend();
+  await expect(bea.faces).toHaveCount(1);
+  await expect.poll(async () => (await ana.text) === (await bea.text)).toBe(true);
+  expect(await bea.text).toMatch(/60\)\) \| color\([\d.]+, [\d.]+, [\d.]+\)\nleg/);
+  await passOver(bea, ["#f0f010"]);
+  await letGoOf(bea);
+  await bothHave([ana, bea], TABLE.replace("60))", "60)) | color(0.941, 0.941, 0.063)"));
+});
+
+test("somebody closes a picker that was refused after the other one took the colour back: the part stays without one", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  const name = await nameOf(bea);
+  await passOver(ana, ["#c03020"]);
+  await expect(bea.script).toContainText("color(");
+  await passOver(bea, ["#20c040"]);
+  await isTold(bea, name);
+  await letGoOf(ana);
+  await ana.undo.click();
+  await bothHave([ana, bea], TABLE);
+  await letGoOf(bea);
+  // What Bea writes next comes after anything that the picker wrote.
+  await bea.writeAtEndOf("units", "\nball = sphere(4)");
+  await bothHave([ana, bea], TABLE.replace("\n", "\nball = sphere(4)\n"));
+});
+
+test("somebody leaves with a number in the hand, and the other one can take it", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  for (const person of [ana, bea]) await person.parts.getByRole("button", { name: "leg", exact: true }).click();
+  await scrub(ana, "radius", 21);
+  await expect(bea.script).toContainText("cyl(12, 57)");
+  await ana.leave();
+  await expect(bea.faces).toHaveCount(0);
+  await scrub(bea, "radius", 42);
+  await bea.page.mouse.up();
+  await expect.poll(() => bea.text).toMatch(/cyl\((?!12,)\d+, 57\)/);
+});
+
+/** Holds the number and takes it this many pixels to the side. */
+async function scrub(guest: Guest, label: string, across: number): Promise<(across: number) => Promise<void>> {
+  const { x, y, width, height } = (await guest.properties.getByRole("textbox", { name: label }).boundingBox())!;
+  const [left, middle] = [x + width / 2, y + height / 2];
+  await guest.page.mouse.move(left, middle);
+  await guest.page.mouse.down();
+  const to = (across: number) => guest.page.mouse.move(left + across, middle, { steps: 6 });
+  await to(across);
+  return to;
+}
+const LEG = (radius: string, height = "57") => TABLE.replace("cyl(5, 57)", `cyl(${radius}, ${height})`);
+
+test("two people drag one number at once: the first one has it until they let go, and each undo takes back their own", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  const name = await nameOf(bea);
+  for (const person of [ana, bea]) await person.parts.getByRole("button", { name: "leg", exact: true }).click();
+  const goOn = await scrub(ana, "radius", 21);
+  await expect(bea.script).toContainText("cyl(12, 57)");
+  await scrub(bea, "radius", 42);
+  await isTold(bea, name);
+  await expect(bea.properties.getByRole("textbox", { name: "radius" })).toHaveValue("12");
+  await bea.page.mouse.up();
+  await goOn(30);
+  await ana.page.mouse.up();
+  await bothHave([ana, bea], LEG("15"));
+  await expect(async () => {
+    await scrub(bea, "radius", 21);
+    await bea.page.mouse.up();
+    expect(await bea.text).not.toBe(LEG("15"));
+  }).toPass();
+  const last = await bea.text;
+  await bothHave([ana, bea], last);
+  await bea.undo.click();
+  await bothHave([ana, bea], LEG("15"));
+  await ana.undo.click();
+  await bothHave([ana, bea], TABLE);
+});
+
+for (const [where, across, width] of [["on its way", -9, /^37$/], ["at its least", -100, /^30\.\d$/]] as const)
+  test(`somebody types a width that a tube cannot have while a friend has it ${where}: they read who has it, and the limit only after that`, async ({ browser }) => {
+    const [ana, bea] = await twoAtTheTop(browser, 'units("mm")\ntop = cyl(20, 30) | cut(cyl(15, 40))\nleg = cyl(5, 57, at=(60, 0, 0))\n');
+    const name = await nameOf(bea);
+    const field = (guest: Guest) => guest.properties.getByRole("textbox", { name: "Width" });
+    const alert = bea.properties.getByRole("alert");
+    // Every refusal that the panel had, also for a moment.
+    await bea.page.evaluate(() => {
+      const said: string[] = Object.assign(window, { said: [] }).said;
+      new MutationObserver(() => {
+        const words = document.querySelector(".refused")?.textContent;
+        if (words) said.push(words);
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    for (const guest of [ana, bea]) await expect(field(guest)).toBeEnabled();
+    await scrub(ana, "Width", across);
+    await expect(field(ana)).toHaveValue(width);
+    const last = await field(ana).inputValue();
+    await expect(field(bea)).toHaveValue(last);
+    const held = await ana.text;
+    await bothHave([ana, bea], held);
+    for (const wrong of ["20", "0"]) {
+      await field(bea).fill(wrong);
+      await bea.page.keyboard.press("Enter");
+      await isTold(bea, name);
+      await expect(field(bea)).toHaveValue(last);
+      await expect(bea.page.getByText("is changing this")).toHaveCount(0);
+    }
+    expect(await bea.page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([]);
+    await scrub(bea, "Width", 30);
+    await isTold(bea, name);
+    await expect(field(bea)).toHaveValue(last);
+    await bea.page.mouse.up();
+    await bothHave([ana, bea], held);
+
+    await ana.page.mouse.up();
+    await expect(async () => {
+      await field(bea).fill("20");
+      await bea.page.keyboard.press("Enter");
+      await expect(alert).toHaveText(/^20\smm is too smallUse 30\.\d$|^The width cannot be 20\smm\. The least is 30\.\d\smm\.$/, { timeout: 2000 });
+    }).toPass();
+    await bothHave([ana, bea], held);
+  });
+
+test("two people drag two numbers of one part at once, and both stay", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  for (const person of [ana, bea]) await person.parts.getByRole("button", { name: "leg", exact: true }).click();
+  await scrub(ana, "radius", 21);
+  await scrub(bea, "cyl height", 30);
+  await expect(bea.script).toContainText("cyl(12, ");
+  const height = async () => /cyl\(12, (.*)\)/.exec(await ana.text)?.[1] ?? "57";
+  await expect.poll(height).not.toBe("57");
+  await ana.page.mouse.up();
+  await bea.page.mouse.up();
+  await same(ana, bea);
+  const taller = await height();
+  expect(Number(taller)).toBeGreaterThan(57);
+  await bothHave([ana, bea], LEG("12", taller));
+  await ana.undo.click();
+  await bothHave([ana, bea], LEG("5", taller));
+  await bea.undo.click();
+  await bothHave([ana, bea], TABLE);
+});
+
+for (const [what, before] of [
+  ["was moved before", " | move(1, 2, 3)"],
+  ["stands where it was made", ""],
+] as const) {
+  test(`two people move one part at once, which ${what}: the first one has it until they let go, and each undo takes back their own`, async ({ browser }) => {
+    const top = (move: string) => TABLE.replace("60))", `60))${move}`);
+    const [ana, bea] = await twoAtTheTop(browser, top(before));
+    const name = await nameOf(bea);
+    for (const key of ["g", "x", "2", "5"]) await ana.page.keyboard.press(key);
+    const hers = top(before ? " | move(26, 2, 3)" : " | move(25, 0, 0)");
+    await bothHave([ana, bea], hers);
+    for (const key of ["g", "y", "4"]) await bea.page.keyboard.press(key);
+    await isTold(bea, name);
+    await ana.page.keyboard.press("Enter");
+    await bothHave([ana, bea], hers);
+    const both = top(before ? " | move(26, 42, 3)" : " | move(25, 40, 0)");
+    await expect(async () => {
+      for (const key of ["g", "y", "4", "0", "Enter"]) await bea.page.keyboard.press(key);
+      expect(await bea.text).toBe(both);
+    }).toPass();
+    await bothHave([ana, bea], both);
+    await bea.undo.click();
+    await bothHave([ana, bea], hers);
+    await ana.undo.click();
+    await bothHave([ana, bea], top(before));
+  });
+}

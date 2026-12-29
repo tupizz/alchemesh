@@ -4,7 +4,7 @@ import type { ProviderId } from "../agent/providers.ts";
 import type { Reference } from "../agent/reference.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
-import type { Extent, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
+import type { Extent, Material, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
 import type { Worn } from "../language/person.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
@@ -83,12 +83,15 @@ export interface CoatState {
   isOwn: boolean;
 }
 
-/** A width that an edge cannot have. */
+/** What the panel calls the sides of a part, and the words of a refusal too. */
+export const SIDES = ["Width", "Depth", "Height"] as const;
+
+/** A number that the shape cannot have. */
 export interface Refusal {
   /** The field that the person changed. */
   label: string;
   words: string;
-  /** Gives the edge a width that the engine takes. `null` when it takes none of those near it. */
+  /** Gives it a number that the engine takes. `null` when it takes none of those near it. */
   instead: { width: number; take: () => void } | null;
 }
 
@@ -96,6 +99,8 @@ export interface State {
   /** False until the first scene is on the screen. */
   ready: boolean;
   parts: Part[];
+  /** What the parts are made of while a colour for them is in the hand, by name. */
+  dyed: ReadonlyMap<string, Material[]>;
   unit: string;
   warnings: string[];
   error: ScriptError | null;
@@ -122,7 +127,7 @@ export interface State {
   /** The colours that the selected person wears. `null` for a part with one colour. */
   worn: Worn[] | null;
   /** How wide, deep and high the selected part is. `null` when nobody can change it by hand. */
-  extent: (Pick<Extent, "size" | "can" | "also"> & { isReady: boolean }) | null;
+  extent: (Pick<Extent, "size" | "can" | "also" | "ways"> & { isReady: boolean }) | null;
   /** What else changes with a value of a list or of a function, in words. */
   also: ReadonlyMap<string, string>;
   /** The face of the selected part that the numbers are about. `null` for the whole part. */
@@ -151,8 +156,8 @@ export interface State {
   gesture: string | null;
   /** The point that the hand gives to a part of a person, as the script gets it. */
   reached: string | null;
-  /** Why the hand cannot move what it drags. It goes away by itself. */
-  stuck: string | null;
+  /** Why the hand cannot move what it drags. It goes away by itself. `who` has it, or nobody. */
+  stuck: { who?: { name: string; color: string }; why: string } | null;
   canUndo: boolean;
   canRedo: boolean;
   log: Entry[];
@@ -238,6 +243,7 @@ export const INITIAL: State = {
   ready: false,
   opening: null,
   parts: [],
+  dyed: new Map(),
   unit: "m",
   warnings: [],
   error: null,

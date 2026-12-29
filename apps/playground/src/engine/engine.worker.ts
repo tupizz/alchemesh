@@ -18,6 +18,8 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
   switch (request.kind) {
     case "run":
       return on.run(request.script);
+    case "tint":
+      return on.tint(request.script);
     case "look":
       return lighten(on.look(request.view, request.part, request.size));
     case "check":
@@ -47,7 +49,7 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
     case "pull":
       return on.pull(request.script, request.part, request.fields, request.spot, request.by, request.isOnWay);
     case "resize":
-      return on.resize(request.script, request.part, request.fields, request.side, request.length);
+      return on.resize(request.script, request.part, request.fields, request.side, request.length, request.isOnWay);
     case "width":
       return on.width(request.script, request.part, request.step, request.width);
     case "shares":
@@ -87,12 +89,13 @@ async function answerWithPeople(on: Session, { id, request }: { id: number; requ
 
 function transfers(value: Replies[keyof Replies]): Transferable[] {
   if (value instanceof Uint8Array) return [value.buffer];
-  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "faces" in value || "by" in value || "refusal" in value || "matrix" in value) return [];
+  if (typeof value !== "object" || value === null || Array.isArray(value) || "min" in value || "also" in value || "alike" in value || "step" in value || "faces" in value || "by" in value || "length" in value || "refusal" in value || "matrix" in value) return [];
   if ("second" in value) return [value.matrices.buffer];
   if ("normals" in value) return [value.positions.buffer, value.normals.buffer];
   if ("bytes" in value) return [value.bytes.buffer];
-  if (!value.ok) return [];
+  if ("ok" in value && !value.ok) return [];
   const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, uvs, follows }) => [positions, normals, indices, colors, uvs, follows]);
+  if (!("ok" in value)) return arrays.flatMap((array) => (array ? [array.buffer] : []));
   const moving = value.moving && [value.moving.data.places, ...(value.moving.data.people ?? []).map(({ numbers }) => numbers)];
   return [...arrays, ...value.images.map(({ bytes }) => bytes), ...(moving ?? [])].flatMap((array) => (array ? [array.buffer] : []));
 }

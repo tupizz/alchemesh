@@ -17,9 +17,18 @@ const ANGLES: Record<ViewName, [yaw: number, pitch: number]> = {
 };
 /** From the lower to the upper edge of the view, in degrees. A camera that took the place of another one has the lens of that one until it frames something. */
 const FOV = 32;
+/** Half of the height of the view, at a distance of one. */
+const TAN = Math.tan((FOV * Math.PI) / 360);
 const TWEEN_MS = 320;
 /** What stays free around a scene. */
 const MARGIN = 1.12;
+
+/** What a scene leaves free at the left and at the right, as parts of the width of the view. */
+export interface Free {
+  left: number;
+  right: number;
+}
+const EVEN: Free = { left: (1 - 1 / MARGIN) / 2, right: (1 - 1 / MARGIN) / 2 };
 
 /** Where someone looks from. */
 export interface Pose {
@@ -53,6 +62,7 @@ export class TurntableCamera {
   #pose: Place = { yaw: ANGLES.iso[0], pitch: ANGLES.iso[1], distance: 5, target: new Vector3(), fov: FOV };
   #tween: { from: Place; to: Place; start: number } | null = null;
   #aspect = 1;
+  #free = EVEN;
   #radius = 1;
 
   get active(): PerspectiveCamera | OrthographicCamera {
@@ -100,8 +110,10 @@ export class TurntableCamera {
     return quarter(this.#pose.yaw) && quarter(this.#pose.pitch);
   }
 
-  resize(aspect: number): void {
+  /** With more to leave free at the right than at the left, a wide scene stands beside the middle. */
+  resize(aspect: number, free = EVEN): void {
     this.#aspect = aspect;
+    this.#free = free;
   }
 
   orbit(dx: number, dy: number): void {
@@ -130,7 +142,7 @@ export class TurntableCamera {
     const near = yaw + Math.round((this.#pose.yaw - yaw) / turn) * turn;
     const { distance, fov, ...goal } = this.#goal();
     // As much of the scene as the lens of now shows.
-    const wider = Math.tan((fov * Math.PI) / 360) / Math.tan((FOV * Math.PI) / 360);
+    const wider = Math.tan((fov * Math.PI) / 360) / TAN;
     this.#go({ ...goal, yaw: near, pitch, distance: distance * wider, fov: FOV }, animate);
   }
 
@@ -140,14 +152,42 @@ export class TurntableCamera {
     const box = solids.reduce((all, one) => all.union(one.box), new Box3());
     const goal = this.#goal();
     const target = box.getCenter(new Vector3());
-    const { right, up, back } = axes(goal.yaw, goal.pitch);
-    const tanV = Math.tan((FOV * Math.PI) / 360);
+    this.#radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-6);
+    const { high, left, right } = this.#room(solids, { ...goal, target });
+    let distance = Math.max(high, left, right);
+    if (this.#free.right > this.#free.left && right > Math.max(high, left)) {
+      // Only the right end needs more, so the camera goes to that side, and back no further than both ends need then.
+      // It does not come nearer than for a scene in the middle, because there are buttons below too.
+      const [atLeft, atRight] = [margin(this.#free.left), margin(this.#free.right)];
+      distance = Math.max(...Object.values(this.#room(solids, { ...goal, target }, EVEN)), (right * atLeft + left * atRight) / (atLeft + atRight));
+      target.addScaledVector(axes(goal.yaw, goal.pitch).right, ((right - distance) / atRight) * TAN * this.#aspect);
+    }
+    this.#go({ ...goal, target, distance: Math.max(distance, this.#radius * 0.1), fov: FOV }, animate);
+  }
+
+  /** Whether the shapes have their place in the view, or will have it at the end of the movement. */
+  holds(solids: Solid[]): boolean {
+    const goal = this.#goal();
+    // The same shapes give the same number, up to what is lost in a sum.
+    return !solids.length || Math.max(...Object.values(this.#room(solids, goal))) <= goal.distance * (1 + 1e-6);
+  }
+
+  /** How far from the target the camera has to be, so that the shapes fill the view and no more: for its height, and for each side. */
+  #room(solids: Solid[], { yaw, pitch, target }: Pick<Place, "yaw" | "pitch" | "target">, free = this.#free): { high: number; left: number; right: number } {
+    const { right, up, back } = axes(yaw, pitch);
     // One direction for each edge of the view: whatever is further out needs a camera further back.
     // So does what is nearer, but only in perspective.
-    const edges = [right.multiplyScalar(1 / (tanV * this.#aspect)), up.multiplyScalar(1 / tanV)].flatMap((edge) => [edge, edge.clone().negate()]);
-    const distance = Math.max(...edges.map((edge) => (this.isOrthographic ? edge : edge.add(back))).map((edge) => reach(solids, edge) - target.dot(edge)));
-    this.#radius = Math.max(box.getSize(new Vector3()).length() / 2, 1e-6);
-    this.#go({ ...goal, target, distance: Math.max(distance * MARGIN, this.#radius * 0.1), fov: FOV }, animate);
+    const depth = this.isOrthographic ? new Vector3() : back.multiplyScalar(MARGIN);
+    const need = (edge: Vector3, scale: number) => {
+      const way = edge.clone().multiplyScalar(scale).add(depth);
+      return reach(solids, way) - target.dot(way);
+    };
+    const wide = TAN * this.#aspect;
+    return {
+      high: Math.max(need(up, MARGIN / TAN), need(up, -MARGIN / TAN)),
+      left: need(right, -margin(free.left) / wide),
+      right: need(right, margin(free.right) / wide),
+    };
   }
 
   /** How high the eye is, or will be at the end of the movement. */
@@ -215,6 +255,9 @@ export class TurntableCamera {
     this.#tween = null;
   }
 }
+
+/** How many times as wide as a scene the view is, when both sides have this much free. */
+const margin = (free: number) => 1 / (1 - 2 * free);
 
 function axes(yaw: number, pitch: number) {
   const [cy, sy, cp, sp] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];

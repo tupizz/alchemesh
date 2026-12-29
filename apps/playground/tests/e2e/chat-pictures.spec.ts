@@ -255,10 +255,12 @@ test("an answer that changed the scene and then failed can be tried again, under
 });
 
 test("a picture of the scene that cannot be made takes nothing from the answer", async ({ playground, page, claude }) => {
-  claude.willAnswer(write(STOOL), say("A stool."), say("Oak."));
+  claude.willAnswer(write(STOOL), say("A stool."), say("Oak."), write(`${STOOL}bar = box(5, 5, 5)\n`), say("With a bar."));
   await page.evaluate(() => {
+    const convert = OffscreenCanvas.prototype.convertToBlob;
     // As a browser without memory for the canvas does.
     OffscreenCanvas.prototype.convertToBlob = () => Promise.reject(new DOMException("No memory", "EncodingError"));
+    Object.assign(window, { hasMemory: () => (OffscreenCanvas.prototype.convertToBlob = convert) });
   });
   await playground.ask("A stool");
   await playground.giveKey();
@@ -267,6 +269,25 @@ test("a picture of the scene that cannot be made takes nothing from the answer",
   await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
   await playground.ask("Which wood?");
   await answered(playground, "Oak.");
+
+  // The graphics card goes away in the middle of the next one, which is then black.
+  await page.evaluate(() => {
+    (window as unknown as { hasMemory: () => void }).hasMemory();
+    const read = WebGL2RenderingContext.prototype.readPixels;
+    WebGL2RenderingContext.prototype.readPixels = function (...pixels: unknown[]) {
+      // Until an answer ends, the page takes no other picture by itself.
+      if (document.querySelector('button[aria-label="Stop"]')) {
+        this.getExtension("WEBGL_lose_context")?.loseContext();
+        document.documentElement.dataset.card = "lost";
+      }
+      return Reflect.apply(read, this, pixels);
+    };
+  });
+  await playground.ask("Add a bar");
+  await answered(playground, "With a bar.");
+  await expect(page.locator("html")).toHaveAttribute("data-card", "lost");
+  await expect(playground.conversation.getByRole("img")).toHaveCount(0);
+  await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
 });
 
 test("a stop in the middle keeps the picture for the next message, and after a reload the page says that it is gone", async ({ playground, page, claude }) => {
