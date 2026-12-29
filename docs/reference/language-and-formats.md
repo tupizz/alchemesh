@@ -321,6 +321,7 @@ Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file si
 Each evaluation of Alchemesh-Pipe has a work budget of 80,000,000 units.
 A value that is calculated costs 1, and so does each list item that is made or copied.
 A mesh that goes in or out of an operation costs 3 for each face, 4 for each vertex and 40 for itself, and a line that a call adds to the answer, such as a `section()` report, costs 1,000.
+A mesh that goes in or out of a function of the script (`def`) costs only the 40: it is the same mesh, and the operations in the function count what they read and make.
 Loops, macro calls, joined lists, `scatter()` and `fn=` formulas share this budget and have no limit of their own: 20,000 grass blades that each have their own turn and size need about 1,000,000 units.
 The count does not depend on the computer, so a script that fits runs everywhere.
 
