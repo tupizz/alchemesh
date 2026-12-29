@@ -14,6 +14,10 @@ const WHY: Record<Trouble, string> = {
   stopped: "This script takes long. The person stopped it.",
   missing: "The engine could not be downloaded.",
 };
+/** Each level of it makes four faces from one, so it is why most scripts take long. */
+export const DIVIDES = /\bsubsurf\(/;
+const FEWER = " Fewer subsurf levels make it quicker: each one makes four faces from one.";
+const why = (trouble: Trouble, script: string) => WHY[trouble] + (trouble === "slow" && DIVIDES.test(script) ? FEWER : "");
 const NOT_STARTED = "This did not start: the scene of before was on its way back, and the person stopped that. Try again.";
 
 /** What the person waits for. */
@@ -376,7 +380,7 @@ export class Engine {
     if (!job.request) return true;
     if (!isRun(job) || !job.isLimited || !this.#refused) return null;
     const { script, isPiece, trouble } = this.#refused;
-    return hasAll(job.request.script, script, isPiece && job.isPiece) ? noScene(WHY[trouble], trouble) : null;
+    return hasAll(job.request.script, script, isPiece && job.isPiece) ? noScene(why(trouble, script), trouble) : null;
   }
 
   /** A new script is quick after the scene that it changes. One without a limit has the time to go alone. */
@@ -512,7 +516,7 @@ export class Engine {
 
   /** Ends the active job, which takes too long. */
   #give(trouble: "slow" | "stopped"): void {
-    const result = noScene(WHY[trouble], trouble);
+    const result = noScene(why(trouble, isRun(this.#active) ? this.#active.request.script : ""), trouble);
     if (!this.#isRestoring) {
       if (isRun(this.#active)) this.#refused = { script: this.#active.request.script, isPiece: this.#active.isPiece, trouble };
       return this.#replace(result);

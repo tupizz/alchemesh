@@ -150,11 +150,20 @@ test.describe("a scene that this browser kept", () => {
     return { playground, runs };
   };
 
+  test("says what makes a divided part quicker, and only for one", async ({ page, claude }) => {
+    claude.willAnswer();
+    const { playground, runs } = await comeBackTo(page, `${HEAVY}round = box(1, 1, 1) | subsurf(2)\n`);
+    await page.clock.fastForward(20_000);
+    await expect(playground.waiting).toContainText("This takes more than 20 seconds. Try fewer divisions");
+    await runs.letGo();
+  });
+
   test("has the limit after a reload, and goes on when the person wants it", async ({ page, claude }) => {
     claude.willAnswer();
     const { playground, runs } = await comeBackTo(page, HEAVY);
     await page.clock.fastForward(20_000);
     await expect(playground.waiting).toContainText("This takes more than 20 seconds");
+    await expect(playground.waiting).not.toContainText("divisions");
     await expect(playground.scriptError).toBeHidden();
 
     await playground.waiting.getByRole("button", { name: "Calculate anyway" }).click();
