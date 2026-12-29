@@ -246,10 +246,13 @@ test("a message to Claude in the middle takes the tone back, and the answer stay
 });
 
 test("a scene goes on playing under the tones", async ({ playground, page }) => {
+  // Without a graphics card a picture of a scene that plays takes four seconds, and each tone a third of one.
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 900, height: 500 });
   await open(playground, `units("mm")\nt = animate(0, 1, seconds=120)\nplate = box(200, 200, 6) | ${RED}\npin = cyl(5, 30) | move(100 * t, 60, 0)\n`, "plate");
   const second = async () => Number(await page.getByRole("slider", { name: "Time" }).inputValue());
   const before = await second();
-  expect((await workOf(page, () => over(field(playground), TO_BLUE))).runs).toBe(0);
+  expect((await workOf(page, () => over(field(playground), TO_BLUE.slice(-8)))).runs).toBe(0);
   await shows(page, isBlue, ...BESIDE);
   const during = await second();
   expect(during).toBeGreaterThan(before);
