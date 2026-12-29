@@ -33,6 +33,8 @@ for (const [what, script, file, words] of [
 test("what a file has and the scene does not is told, beside what else there is to say", () => {
   const drawing = '<svg><rect width="9" height="9"/><text>Hello</text><image href="a.png"/></svg>';
   assert.deepEqual(warningsOf('sign = load("sign.svg")', drawing, "sign.svg").flatMap(plain), ["Left out of the SVG: texts, images"]);
+  const plan = `0\nSECTION\n2\nENTITIES\n${[0, 1].map((i) => `0\nCIRCLE\n8\nWalls\n60\n${i}\n10\n${9 * i}\n40\n3\n`).join("")}0\nREGION\n0\nENDSEC\n0\nEOF\n`;
+  assert.deepEqual(warningsOf('walls = load("walls.dxf")', plan, "walls.dxf").flatMap(plain), ["Hidden in the DXF, and here all the same: hidden shapes on layer \"Walls\"", "Left out of the DXF: REGION"]);
   const model = `# Blender 5.2.1 LTS\n${TETRA}l 1 2\n`;
   assert.deepEqual(warningsOf('crate = load("crate.obj")', model).flatMap(plain), ["A model may lie on its side. Turn on “Y up” for it", "Left out of the OBJ: lines and points"]);
 });
