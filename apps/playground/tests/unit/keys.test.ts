@@ -175,8 +175,9 @@ test("the last key that is left is the value, with its words", async () => {
 });
 
 test("a value on the way is the one of the engine, for each way to go there", async () => {
-  for (const ease of ["linear", "in", "out", "in_out", "hold"]) {
-    const script = `a = box(1, 1, 1) | move(animate(keys=[(0.2, 1), (1, 9), (2.5, -3), (3, -3)], ease="${ease}"), 0, 0)`;
+  const same = (ease: string) => `(0.2, 1), (1, 9), (2.5, -3), (3, -3)], ease="${ease}"`;
+  for (const ease of [...["linear", "in", "out", "in_out", "hold"].map(same), '(0.2, 1, "hold"), (1, 9), (2.5, -3, "out"), (3, -3)], ease="in"']) {
+    const script = `a = box(1, 1, 1) | move(animate(keys=[${ease}), 0, 0)`;
     const { moving } = await runs(script);
     const { Movement } = await import("../../src/engine/movement.ts");
     const movement = new Movement(moving!);
