@@ -15,6 +15,14 @@ export class Playground {
     await this.parts.first().waitFor();
   }
 
+  /** Opens the chat on a phone, where the list of the parts is behind another tab. */
+  async openChat(): Promise<void> {
+    await this.page.goto("/");
+    await this.page.getByRole("tab", { name: "Chat" }).click();
+    // It answers once the page is awake.
+    await this.page.getByRole("button", { name: "Connect Claude or GPT" }).and(this.page.locator(":enabled")).waitFor();
+  }
+
   /** Opens an address and waits for the 3D view, but not for a scene. Without a graphics card the first drawing takes seconds. */
   async appear(address: string): Promise<void> {
     await this.page.goto(address);
@@ -118,7 +126,7 @@ export class Playground {
   }
 
   async middle(): Promise<{ x: number; y: number; height: number }> {
-    const { x, y, width, height } = (await this.page.locator("canvas").boundingBox())!;
+    const { x, y, width, height } = (await this.page.locator(".viewport canvas").boundingBox())!;
     return { x: x + width / 2, y: y + height / 2, height };
   }
 

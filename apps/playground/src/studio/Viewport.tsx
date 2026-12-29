@@ -2,7 +2,7 @@ import { type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, us
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
-import { Camera, Frame, Material, Move, Pause, Perspective, Play, Plus, Pose, Rotate, Scale, Solid, Wire } from "./icons.tsx";
+import { Camera, Frame, Keyframes, Material, Move, Pause, Perspective, Play, Plus, Pose, Rotate, Scale, Solid, Wire } from "./icons.tsx";
 import { Said } from "./Said.tsx";
 import { Segments } from "./Segments.tsx";
 import { Shapes } from "./Shapes.tsx";
@@ -67,7 +67,7 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
       <div className="view-tools">
         <Segments label="Shading" studio={studio} options={[...SHADINGS]} chosen={state.shading} />
       </div>
-      {state.time && <TimeBar studio={studio} state={state} length={state.time.length} clock={clock.current} />}
+      {state.time && !(state.showsSheet && state.hasKeys) && <TimeBar studio={studio} state={state} length={state.time.length} clock={clock.current} />}
       {studio && state.video && state.video.done !== null && <VideoProgress studio={studio} done={state.video.done} />}
       <div className="view-side">
         <Compass rotation={rotation} studio={studio} isHidden={state.isThroughCamera || Boolean(state.video?.setup.camera)} />
@@ -116,6 +116,11 @@ function TimeBar({ studio, state, length, clock }: { studio: Studio | null; stat
       <output>
         <span ref={now}>0.0</span> / {Number(length.toFixed(2))} s
       </output>
+      {state.hasKeys && (
+        <CommandButton id="sheet" studio={studio} state={state}>
+          <Keyframes />
+        </CommandButton>
+      )}
     </div>
   );
 }

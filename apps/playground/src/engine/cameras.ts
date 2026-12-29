@@ -109,6 +109,25 @@ export function camerasIn(glb: Uint8Array, metres: number, knowsCuts = false): S
   });
 }
 
+/** How a camera is turned that looks at a point. */
+export function looking(eye: Vec3, target: Vec3, up: Vec3): Turn {
+  const cross = ([a, b, c]: Vec3, [x, y, z]: Vec3): Vec3 => [b * z - c * y, c * x - a * z, a * y - b * x];
+  const unit = (way: Vec3) => way.map((value) => value / Math.hypot(...way)) as Vec3;
+  // The engine has the same answer for a camera that looks at itself, or along its own up.
+  const back: Vec3 = Math.hypot(...eye.map((value, i) => value - target[i])) < 1e-6 ? [0, -1, 0] : unit(eye.map((value, i) => value - target[i]) as Vec3);
+  const isAlong = Math.hypot(...up) < 1e-6 || Math.abs(unit(up).reduce((sum, value, i) => sum + value * back[i], 0)) > 0.999;
+  const right = unit(cross(!isAlong ? up : Math.abs(back[2]) < 0.9 ? [0, 0, 1] : [0, -1, 0], back));
+  const above = cross(back, right);
+  // Of the four ways to get a quaternion from the axes, the one with the largest number loses nothing.
+  const [w, x, y, z] = [1 + right[0] + above[1] + back[2], 1 + right[0] - above[1] - back[2], 1 - right[0] + above[1] - back[2], 1 - right[0] - above[1] + back[2]];
+  const [xy, xz, yz] = [right[1] + above[0], right[2] + back[0], above[2] + back[1]];
+  const [wx, wy, wz] = [above[2] - back[1], back[0] - right[2], right[1] - above[0]];
+  const most = Math.max(w, x, y, z);
+  const turn = most === w ? [wx, wy, wz, w] : most === x ? [x, xy, xz, wx] : most === y ? [xy, y, yz, wy] : [xz, yz, z, wz];
+  const size = Math.hypot(...turn);
+  return turn.map((value) => value / size) as Turn;
+}
+
 /** The file has short numbers. What is smaller than this, as a part of the numbers, can be their rounding. */
 const ROUNDING = 1e-5;
 const cuts = new WeakMap<ScriptCamera, Int32Array | null>();

@@ -18,6 +18,7 @@ import { Palette } from "./Palette.tsx";
 import { Parts } from "./Parts.tsx";
 import { Projects } from "./Projects.tsx";
 import { INITIAL, type Panel, PANELS, type State } from "./state.ts";
+import { Sheet } from "./sheet/Sheet.tsx";
 import { Studio } from "./studio.ts";
 import { Tips } from "./Tips.tsx";
 import { TopBar } from "./TopBar.tsx";
@@ -117,10 +118,16 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
   const [wasOpen, setWasOpen] = useState(false);
   useLayoutEffect(() => setWasOpen(isKeptOpen("script")), []);
 
+  // While a model writes the script, the lines that move the scene can be missing for a moment.
+  const hadSheet = useRef(false);
+  const showsSheet = state.showsSheet && ((state.hasKeys && state.time !== null) || (state.busy && hadSheet.current));
+  hadSheet.current = showsSheet;
+
   return (
-    <div className="studio" ref={root} data-tab={tab} data-script={studio ? state.showsScript : wasOpen}>
+    <div className="studio" ref={root} data-tab={tab} data-script={studio ? state.showsScript : wasOpen} data-sheet={showsSheet}>
       <TopBar studio={studio} state={state} />
       <Viewport studio={studio} state={state} />
+      {studio && showsSheet && <Sheet studio={studio} state={state} />}
       <nav className="tabs" role="tablist" aria-label="Panels" style={{ "--at": PANELS.indexOf(tab) } as CSSProperties}>
         {PANELS.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>
@@ -140,6 +147,7 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
       <Divider root={root} name="--left" axis="x" min={280} max={640} label="Resize the chat" />
       <Divider root={root} name="--right" axis="x" min={200} max={420} flip label="Resize the parts" />
       <Divider root={root} name="--chat" axis="y" min={160} max={640} flip label="Resize the script" />
+      {showsSheet && <Divider root={root} name="--sheet" axis="y" min={124} max={640} flip label="Resize the Dope Sheet" />}
     </div>
   );
 }

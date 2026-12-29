@@ -23,7 +23,7 @@ export class Picture {
 
   /** What the graphics card drew, without the buttons that lie on it. */
   static async take(page: Page): Promise<Picture> {
-    return Picture.read(await page.locator("canvas").screenshot({ style: ".canvas ~ * { visibility: hidden }" }));
+    return Picture.read(await page.locator(".viewport canvas").screenshot({ style: ".canvas ~ * { visibility: hidden }" }));
   }
 
   /** The points of a PNG as the file has them, because a canvas would round the colour of what is half see-through. */

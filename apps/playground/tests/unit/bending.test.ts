@@ -58,7 +58,7 @@ for (const [who, script, metre] of [
   test(`${who} has the same body during a drag as after it`, () => {
     let before = run(script);
     const points = session.points(script, "ana")!.points;
-    for (const [limb, by] of [["left_hand", [0.13, -0.2, 0.3]], ["right_hand", [-0.1, -0.2, 0.31]], ["left_foot", [0.07, -0.2, 0.1]], ["hips", [0, 0.03, -0.12]], ["head", [0.05, -0.1, -0.1]], ["left_hand", [3, 0, 1]]] as [Limb, Vec3][]) {
+    for (const [limb, by] of [["left_hand", [0.13, -0.2, 0.3]], ["right_hand", [-0.1, -0.2, 0.31]], ["left_foot", [0.07, -0.2, 0.1]], ["hips", [0, 0.03, -0.12]], ["head", [0.05, -0.1, -0.1]], ["left_hand", [3, 0, 1]], ["left_hand", [-0.25, 0.05, 0.45]], ["right_hand", [0.3, 0.1, 0.3]]] as [Limb, Vec3][]) {
       before = run(script);
       const at = points[limb].map((value, side) => value + by[side] * metre) as Vec3;
       const bent = session.bend(script, "ana", limb, at);
@@ -77,6 +77,14 @@ for (const [who, script, metre] of [
     }
   });
 }
+
+test("a hand that is dragged into the chest stops before it, and says that it is not under the pointer", () => {
+  const script = 'units("m")\nana = person()';
+  run(script);
+  const { far, own } = session.bend(script, "ana", "left_hand", [0.05, -0.05, 1.3])!;
+  assert.ok(far);
+  assert.ok(own[1] < -0.12, `the hand is at ${own}`);
+});
 
 for (const [who, script] of [
   ["is cut", "ana = person() | cut(box(0.3, 1, 0.3, z0=1))"],

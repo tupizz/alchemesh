@@ -81,11 +81,19 @@ impl<'a> Reader<'a> {
     /// The way of each vertex of one half.
     fn ways(&mut self, guesses: &[[usize; 3]]) -> Result<Vec<Way>, Damage> {
         let [x, y, z] = self.steps(guesses)?;
-        Ok((0..guesses.len()).map(|at| [x[at], -z[at], y[at]].map(|whole| whole as i16)).collect())
+        let mut ways = Vec::with_capacity(guesses.len());
+        for at in 0..guesses.len() {
+            ways.push([x[at] as i16, -z[at] as i16, y[at] as i16]);
+        }
+        Ok(ways)
     }
 
     fn points(&mut self, count: usize) -> Result<Vec<Vec3>, Damage> {
-        (0..count).map(|_| self.point()).collect()
+        let mut points = Vec::with_capacity(count);
+        for _ in 0..count {
+            points.push(self.point()?);
+        }
+        Ok(points)
     }
 }
 
@@ -99,11 +107,12 @@ type Way = [i16; 3];
 /// The ways of one half, and then those of the other one, which is written as if it were this one.
 #[inline(never)]
 fn both_halves(sides: &[usize], left: &[Way], right: &[Way]) -> Vec<Way> {
-    let other = sides.iter().map(|side| {
+    let mut ways = left.to_vec();
+    for side in sides {
         let [x, y, z] = right[*side];
-        [x.wrapping_neg(), y, z]
-    });
-    left.iter().copied().chain(other).collect()
+        ways.push([x.wrapping_neg(), y, z]);
+    }
+    ways
 }
 
 fn across(p: Vec3) -> Vec3 {
@@ -129,7 +138,9 @@ fn guesses(quads: &[[u32; 4]], count: usize) -> Vec<[usize; 3]> {
             });
         }
     }
-    found.extend((found.len()..count).map(|at| [at.saturating_sub(1); 3]));
+    for at in found.len()..count {
+        found.push([at.saturating_sub(1); 3]);
+    }
     found
 }
 
@@ -191,7 +202,9 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
         twin[*side] = (count + at) as u32;
     }
     quads.extend(&left);
-    quads.extend(left.iter().map(|[a, b, c, d]| [d, c, b, a].map(|corner| twin[*corner as usize])));
+    for [a, b, c, d] in &left {
+        quads.push([d, c, b, a].map(|corner| twin[*corner as usize]));
+    }
     quads.extend(both);
     region_of.extend_from_within(..);
     region_of.extend_from_slice(crossing_regions);
@@ -280,7 +293,11 @@ fn close(quads: &mut Vec<[u32; 4]>, region_of: &mut Vec<u8>) {
     // Along the opening, against the edge of the face that is there.
     let mut open = Vec::new();
     for (quad, region) in quads.iter().zip(region_of.iter()) {
-        open.extend(edges(quad).into_iter().filter(|(a, b)| all.binary_search(&(*b, *a)).is_err()).map(|(a, b)| (b, a, *region)));
+        for (a, b) in edges(quad) {
+            if all.binary_search(&(b, a)).is_err() {
+                open.push((b, a, *region));
+            }
+        }
     }
     while let Some(&(first, _, region)) = open.iter().min() {
         let mut ring = vec![first];
