@@ -127,7 +127,8 @@ fn the_kept_files_stay_inside_the_memory_of_the_session() {
     scene.insert_asset("a.svg", files[0].1.clone());
     let loaded = scene.load_asset_mesh_with_opts("a.svg", None).expect("a drawing");
     // The lists of a mesh reserve room while they grow, and a copy has none of it.
-    let one = loaded.clone().heap_bytes();
+    let kept = loaded.clone();
+    let one = kept.heap_bytes();
     assert!(loaded.heap_bytes() > one, "the reader left no room to test with");
 
     // Half of the memory is for these results, so two and a half fit.
