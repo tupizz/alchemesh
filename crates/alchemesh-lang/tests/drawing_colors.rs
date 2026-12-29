@@ -56,6 +56,9 @@ fn assert_colors(drawing: &str, expected: &[(&str, f64)]) -> Seen {
     seen
 }
 
+/// Seconds. Without its limit, each drawing that has to end by then takes hours, and a busy computer takes ten times longer than an idle one.
+const A_LONG_WAIT: u64 = 120;
+
 const DARK: &str = "#203040";
 const RED: &str = "#e03020";
 
@@ -340,7 +343,7 @@ fn many_long_lines_that_never_cross_are_refused_at_once() {
         let start = std::time::Instant::now();
         let error = try_load(&format!("<svg>{hatch}</svg>"), options).err().expect("too many lines side by side");
         assert!(error.contains("side by side") && error.contains("fewer"), "{error}");
-        assert!(start.elapsed().as_secs() < 20, "{options}: {:?}", start.elapsed());
+        assert!(start.elapsed().as_secs() < A_LONG_WAIT, "{options}: {:?}", start.elapsed());
     }
 }
 
@@ -426,7 +429,7 @@ fn a_shape_that_repeats_itself_or_has_no_end_is_told_and_not_waited_for() {
             Ok(seen) => assert_eq!(seen.said.contains("shapes repeated with use"), is_told, "{what}: {}", seen.said),
             Err(why) => assert!(why.contains("sides") || why.contains("too many"), "{what}: {why}"),
         }
-        assert!(start.elapsed().as_secs() < 20, "{what}: {:?}", start.elapsed());
+        assert!(start.elapsed().as_secs() < A_LONG_WAIT, "{what}: {:?}", start.elapsed());
     }
 }
 

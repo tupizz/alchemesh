@@ -1,12 +1,14 @@
 //! What an SVG draws more than once: `use` puts a copy of a shape in another place.
 
 use super::cad2d::{svg_length, SVG_NOT_DRAWN};
-use super::{XmlEvent, XmlTag, MAX_IMPORT_BYTES};
+use super::{XmlEvent, XmlTag};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 /// A copy can have copies in it. Real drawings go two or three deep.
 const DEEPEST: usize = 32;
+/// How many bytes of copies a drawing can have.
+const MOST_BYTES: usize = 8 * 1024 * 1024;
 /// The bytes of an event without its attributes.
 const EVENT_BYTES: usize = 64;
 
@@ -15,7 +17,7 @@ const SHAPES: [&str; 7] = ["rect", "circle", "ellipse", "polygon", "polyline", "
 const AROUND_SHAPES: [&str; 9] = ["g", "a", "svg", "switch", "text", "tspan", "image", "use", "foreignObject"];
 
 /// The drawing with a group in the place of each `use`, and without the shapes that only wait to be repeated.
-/// A `use` that has nothing to repeat, repeats itself, or would make the drawing larger than a file can be, stays.
+/// A `use` that has nothing to repeat, repeats itself, or asks for more copies than there is room for, stays.
 ///
 /// A file can have nothing but such shapes, as a set of icons does. Then it is as it was, and the answer says so.
 pub(super) fn with_copies(events: &[XmlEvent]) -> (Vec<Cow<'_, XmlEvent>>, bool) {
@@ -85,7 +87,7 @@ impl<'a> Copier<'a> {
             }
         }
         let stands_in = if has_image { &hides - &draws } else { HashSet::new() };
-        Self { events, ids, ends, before, stands_in, bytes_left: MAX_IMPORT_BYTES, out: Vec::with_capacity(events.len()), draws: false, waits: false }
+        Self { events, ids, ends, before, stands_in, bytes_left: MOST_BYTES, out: Vec::with_capacity(events.len()), draws: false, waits: false }
     }
 
     /// Copy the events of `from..to`. `within` has the shapes that are being repeated, from the outside in.
