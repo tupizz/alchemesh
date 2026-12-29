@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Material, Vec3 } from "../engine/types.ts";
+import { toSrgb } from "./color.ts";
 
 interface Props {
   label?: string;
@@ -36,10 +37,5 @@ export function ColorField({ label = "Color", color, onChange, disabled, about }
 const toHex = (color: Vec3) => `#${color.map((value) => toSrgb(value).toString(16).padStart(2, "0")).join("")}`;
 /** Three decimals are enough to come back to the same colour. */
 const fromHex = (hex: string) => [1, 3, 5].map((at) => Number((Number.parseInt(hex.slice(at, at + 2), 16) / 255).toFixed(3))) as Vec3;
-
-function toSrgb(value: number): number {
-  const encoded = value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
-  return Math.round(255 * Math.min(1, Math.max(0, encoded)));
-}
 
 export const css = ({ color, opacity }: Material): string => `rgb(${color.map(toSrgb).join(" ")} / ${opacity})`;

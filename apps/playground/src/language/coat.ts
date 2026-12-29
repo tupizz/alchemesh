@@ -95,5 +95,13 @@ function nameOf(script: string, { name, args }: Step): string | null {
   const own = args.filter((argument) => argument.name === null || argument.name === "color");
   if (name !== "color") return own[0] && /^["']/.test(own[0].text) ? wordOf(own[0].text) : null;
   const values = (own.length === 1 ? (tuple(script, own[0]) ?? []).map(({ from, to }) => script.slice(from, to)) : own.map(({ text }) => text)).slice(0, 3);
-  return values.length === 3 && values.every((value) => NUMBER.test(value)) ? `rgb_${values.map((value) => Number(value).toFixed(2)).join("_")}` : null;
+  return values.length === 3 && values.every((value) => NUMBER.test(value)) ? nameOfColor(values.map(Number)) : null;
+}
+
+/** What the engine calls a colour without a name. It has seven digits of each value, and rounds a half to the even one. */
+export const nameOfColor = (color: readonly number[]): string => `rgb_${color.map((value) => twoDigits(Math.fround(value))).join("_")}`;
+
+function twoDigits(value: number): string {
+  const whole = Math.floor(value * 100);
+  return (value * 100 - whole === 0.5 ? (whole + (whole % 2)) / 100 : value).toFixed(2);
 }

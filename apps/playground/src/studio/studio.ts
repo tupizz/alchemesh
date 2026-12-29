@@ -1,5 +1,6 @@
 /** Joins the script, the engine, the 3D view and the conversation. The panels read its state. */
 import { wornBy } from "../language/person.ts";
+import { toLinear } from "./color.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
 import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
@@ -28,7 +29,7 @@ import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import type { Picture, Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
-import { coatOf, materialOf } from "../language/coat.ts";
+import { coatOf, materialOf, nameOfColor } from "../language/coat.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
 import { hasKeys } from "../language/keys.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
@@ -96,6 +97,26 @@ function save(file: Blob, ending: string): void {
   const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: `alchemesh.${ending}` });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+type Paint = Change & { kind: "color" | "wear"; color: Vec3 };
+/** Colours that few scenes have, and that the engine gives back as they are. */
+const TRIALS: Vec3[] = [[1, 0, 1], [0, 1, 1], [0, 1, 0], [1, 1, 0], [0, 0, 1], [1, 0, 0], [1, 1, 1]];
+
+/** A colour that a hand drags. */
+interface Brush {
+  /** What gets it. */
+  about: string;
+  /** As the script has it. */
+  color: Vec3;
+  /** The script with another colour there. */
+  write: (color: Vec3) => string | null;
+  /** The question to the engine that is still open. */
+  asked: object | null;
+  /** The materials of the parts that change with it, or "scene" when each tone needs a new scene. `null` until the engine said it. */
+  dyed: Map<string, Material[]> | "scene" | null;
+  /** What the engine painted them with. */
+  trial?: Vec3;
 }
 
 /** What a person sends. */
@@ -990,8 +1011,8 @@ export class Studio {
 
   /** The materials of the part that the panels are about. */
   get #ownMaterials(): Material[] {
-    const { parts, selected } = this.#state;
-    return this.materials.get(parts.find(({ name }) => name === selected)?.geometry ?? "") ?? [];
+    const { parts, selected, dyed } = this.#state;
+    return dyed.get(selected ?? "") ?? this.materials.get(parts.find(({ name }) => name === selected)?.geometry ?? "") ?? [];
   }
 
   /** What the colour in the panel is about. `on` is what the person wants it to be about. */
@@ -1249,7 +1270,7 @@ export class Studio {
 
   /** Writes what a hand did, as one step to undo. */
   #write(script: string, selection: readonly string[], reveal = true): Promise<RunResult | null> {
-    this.#copying = this.#early = null;
+    this.#copying = this.#early = this.#brush = null;
     this.#isUnwritten = false;
     this.document.write(script, ++this.#turn);
     this.#keep();
@@ -1279,7 +1300,8 @@ export class Studio {
     const field = isValue && find(before, selected, change.field, this.#operations, this.#tables);
     if (field === null) return this.cancelChange();
     const moving = copies?.names ?? selection.filter((part) => !hidden.has(part));
-    const script = carry(before, change.kind === "color" ? this.#painted(moving) : isShape ? [selected] : moving, field ? { ...change, field } as Change : change);
+    const parts = change.kind === "color" ? this.#painted(moving) : isShape ? [selected] : moving;
+    const script = carry(before, parts, field ? { ...change, field } as Change : change);
     if (script === null || ((change.kind === "round" || (change.kind === "color" && !change.color)) && script === before)) return this.cancelChange();
     if (change.kind === "round") this.#rounded = { script, made: { step: change.step + 1, pattern: patternOf(script, selected, change.step + 1)! } };
     if (moment === "keep") {
@@ -1292,7 +1314,68 @@ export class Studio {
     }
     this.document.preview(script);
     // The view already shows where a part goes. The engine is only asked for a new shape.
-    if (isShape) void this.#run(script);
+    if ((change.kind === "color" && change.color) || change.kind === "wear") this.#brushWith(change as Paint, parts, copies ? before : null);
+    else if (isShape) void this.#run(script);
+  }
+
+  /** The colour that a hand drags. The view paints it, and the engine runs when the hand lets go. */
+  #brush: Brush | null = null;
+  /** How many scenes are on their way. */
+  #running = 0;
+
+  /** Shows a tone. `base` is what it goes into when that is not the settled script. */
+  #brushWith(change: Paint, parts: readonly string[], base: string | null): void {
+    const about = JSON.stringify([parts, { ...change, color: null }]);
+    if (this.#brush && this.#brush.about !== about) this.#dropBrush();
+    const write = (color: Vec3) => carry(base ?? this.document.settled, parts, { ...change, color });
+    const { color } = change;
+    this.#brush = { asked: null, dyed: null, ...this.#brush, about, color, write };
+    if (this.#brush.dyed === "scene") void this.#run(this.document.text);
+    else if (this.#brush.dyed) this.#paint();
+    else void this.#mix();
+  }
+
+  /** The hand has nothing in it, and the parts have the colours of the scene. */
+  #dropBrush(): void {
+    if (!this.#brush) return;
+    this.#brush = null;
+    this.#viewer?.undye();
+    this.#set({ dyed: new Map() });
+  }
+
+  /** Asks the engine once what the colour changes in the scene that is there, with a colour that nothing in it has. */
+  async #mix(): Promise<void> {
+    const brush = this.#brush;
+    if (!brush || brush.dyed || brush.asked) return;
+    // Something else took the script, and what was in the hand is gone.
+    if (this.document.text === this.document.settled) return void (this.#brush = null);
+    if (this.#typing) return void this.#run(this.document.text);
+    // The answer is about the last scene, so it waits for one that is on its way.
+    if (this.#running) return;
+    const used = new Set([...this.materials.values()].flat().map(({ color }) => color.join()));
+    const trial = TRIALS.find((color) => !used.has(color.join()));
+    const script = trial && brush.write(trial);
+    const asked = (brush.asked = {});
+    const tint = script ? await this.#engine.tint(script).catch(() => "scene" as const) : "scene";
+    if (this.#disposed || this.#brush?.asked !== asked) return;
+    this.#brush.asked = null;
+    if (!tint) return;
+    this.#brush.dyed = (tint !== "scene" && this.#viewer?.dye(tint, trial!)) || "scene";
+    if (this.#brush.dyed === "scene") return void this.#run(this.document.text);
+    this.#brush.trial = trial;
+    this.#paint();
+  }
+
+  /** The view, the list and the panel get the tone. */
+  #paint(): void {
+    const { dyed, trial, color } = this.#brush!;
+    const tone = toLinear(color);
+    this.#viewer?.tone(tone);
+    const isPainted = (material: Material) => material.color.every((value, i) => value === trial![i]);
+    const named = (name: string) => (name.startsWith("rgb_") ? nameOfColor(color) : name);
+    this.#set({ dyed: new Map([...(dyed as Map<string, Material[]>)].map(([part, materials]) => [part, materials.map((one) => (isPainted(one) ? { ...one, name: named(one.name), color: tone } : one))])) });
+    if (this.#chosen) this.#face = { ...this.#face, color: tone };
+    this.#noteCoat();
   }
 
   /** The parts of the script that get a colour, each of them once. */
@@ -1545,6 +1628,7 @@ export class Studio {
   cancelChange(): void {
     this.keys.forget();
     this.#viewer?.holdInstant(null);
+    this.#dropBrush();
     this.#noteUnwritten(false);
     this.#pulling = null;
     if (this.#state.piece?.pulled) this.#set({ piece: { ...this.#state.piece, pulled: 0 } });
@@ -2646,6 +2730,7 @@ export class Studio {
       if (!result || this.#disposed) return;
       if (!result.ok) return this.#set({ trouble: result.trouble ?? null });
       this.#show(result, script);
+      void this.#mix();
       performance.measure("alchemesh:line-to-scene", { start });
     });
   }
@@ -2655,7 +2740,11 @@ export class Studio {
     clearTimeout(this.#typing);
     this.#typing = 0;
     this.#set({ trouble: null });
+    this.#running++;
     const result = await this.#engine.run(script, { isNew });
+    this.#running--;
+    // What the hand has now goes on in the new scene.
+    if (this.#brush) queueMicrotask(() => void this.#mix());
     if (!result || this.#disposed) return result;
     clearTimeout(this.#lateError);
     const wasWaiting = this.#isWaiting;
@@ -2795,6 +2884,7 @@ export class Studio {
     const hand = this.#state.gesture !== null && this.#underHand?.script === script ? this.#underHand.names : null;
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
+    if (this.#brush && this.#brush.dyed !== "scene") this.#brush.dyed = this.#brush.asked = null;
     this.#hold(scene.rig, script === this.#ahead);
     this.#viewer?.show(scene.parts, scene.geometries, scene.images, scene.unit, hand, scene.moving && new Movement(scene.moving), scene.lights);
     this.#noteTime();
@@ -2806,7 +2896,7 @@ export class Studio {
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
     const { selection } = this.#state;
-    this.#set({ ready: true, trouble: null, parts: scene.parts, unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
+    this.#set({ ready: true, trouble: null, parts: scene.parts, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
     this.#paintLater();
     if (!selection.length) return;
     const names = new Set(scene.parts.map(({ name }) => name));

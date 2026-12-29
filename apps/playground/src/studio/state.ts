@@ -4,7 +4,7 @@ import type { ProviderId } from "../agent/providers.ts";
 import type { Reference } from "../agent/reference.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
-import type { Extent, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
+import type { Extent, Material, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
 import type { Worn } from "../language/person.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
@@ -96,6 +96,8 @@ export interface State {
   /** False until the first scene is on the screen. */
   ready: boolean;
   parts: Part[];
+  /** What the parts are made of while a colour for them is in the hand, by name. */
+  dyed: ReadonlyMap<string, Material[]>;
   unit: string;
   warnings: string[];
   error: ScriptError | null;
@@ -238,6 +240,7 @@ export const INITIAL: State = {
   ready: false,
   opening: null,
   parts: [],
+  dyed: new Map(),
   unit: "m",
   warnings: [],
   error: null,
