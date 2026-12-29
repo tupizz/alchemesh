@@ -905,9 +905,9 @@ export class Studio {
       if (isThere) return;
       this.document.preview(answer.script);
       const scene = await this.#run(answer.script);
-      // The field says how long the part is on the screen, and that is this one only now.
+      // The fields say how large the part is on the screen, and that is this one only now.
       if (!scene?.ok || this.#disposed || this.document.text !== answer.script || this.#state.selected !== part || !this.#state.extent) return;
-      const now = withSide(this.#state.extent, side, answer.length);
+      const now = { ...this.#state.extent, size: answer.size };
       if (this.#sizing) this.#sizing.shown = now;
       return this.#set({ extent: now });
     }

@@ -137,3 +137,34 @@ test("when the engine breaks, the field says that nothing changed and names no l
   await expect(field(playground, "Width")).toHaveValue("40");
   expect(await text(playground)).toBe(before);
 });
+
+const sizes = (playground: Playground) => Promise.all(["Width", "Depth", "Height"].map(async (name) => Number(await field(playground, name).inputValue())));
+
+for (const [name, script, side] of [
+  ["a tube", 'units("mm")\na = cyl(20, 30)\n', "Width"],
+  ["a tube by its depth", 'units("mm")\na = cyl(20, 30)\n', "Depth"],
+  ["a tube that lies on its side", 'units("mm")\na = cyl(20, 30) | rot(0, 90, 0)\n', "Width"],
+] as const)
+  test(`the other measures go along while a hand has one of ${name}, and come back with it`, async ({ playground, page }) => {
+    await playground.work(script, "a");
+    await expect(field(playground, side)).toBeEnabled();
+    expect(await sizes(playground)).toEqual([40, 40, 30]);
+    const go = await take(page, playground, side);
+    await go(-40);
+    // It is round, so it is as deep as it is wide.
+    await expect(async () => {
+      const [width, depth, height] = await sizes(playground);
+      expect(width).toBeLessThan(39);
+      expect([depth, height]).toEqual([width, 30]);
+    }).toPass({ timeout: 5000 });
+    const held = await sizes(playground);
+    await go(0);
+    await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
+    await go(-40);
+    await expect.poll(() => sizes(playground)).toEqual(held);
+    await page.mouse.up();
+    await page.waitForTimeout(1000);
+    expect(await sizes(playground)).toEqual(held);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(() => sizes(playground)).toEqual([40, 40, 30]);
+  });

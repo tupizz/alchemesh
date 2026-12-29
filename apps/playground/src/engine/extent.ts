@@ -94,7 +94,7 @@ export function resized(asked: Asked, side: Side, length: number): string | null
  * The same, or the last length on the way there when the part cannot have this one. Every length that is too
  * short has the same end. `null` when that is only zero, or when nothing gives this side a length.
  */
-export function resizedTo(asked: Asked, side: Side, length: number): Sized | null {
+export function resizedTo(asked: Asked, side: Side, length: number): Omit<Sized, "size"> | null {
   const script = resized(asked, side, length);
   if (script !== null) return { script, length };
   const now = heightOf(asked.script, asked.part, asked.metre) ?? sizeOf(ownBox(asked, asked.script) ?? NOWHERE)[side];
@@ -103,6 +103,14 @@ export function resizedTo(asked: Asked, side: Side, length: number): Sized | nul
   if (length <= 0 && resized(asked, side, far) !== null) return null;
   const last = lastOnWay(now, far, (to) => resized(asked, side, to), TRIES);
   return last ? { script: last.found, length: last.to } : { script: asked.script, length: now };
+}
+
+/** How wide, deep and high the part is after that. Whoever made the script has measured it already. */
+export function sizeAfter(asked: Asked, { script, length }: Omit<Sized, "size">, side: Side): Vec3 {
+  const size = sizeOf(ownBox(asked, script) ?? NOWHERE);
+  // The one that somebody asked for has their digits, and a person has a height of their own.
+  size[side] = length;
+  return size;
 }
 
 function byScale(script: string, part: string, side: Side, by: number, world: Box): string | null {
