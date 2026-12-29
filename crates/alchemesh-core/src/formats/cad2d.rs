@@ -1780,7 +1780,7 @@ impl SvgShape {
 
     /// The box around all of its points.
     fn edge(&self) -> [f64; 4] {
-        box_of(self.lines.iter().flat_map(|(points, _)| points))
+        box_of(points_of(&self.lines).iter())
     }
 }
 
@@ -2083,10 +2083,21 @@ pub(super) struct SvgShapes {
     pub missing: u16,
 }
 
+fn points_of(lines: &[SvgLine]) -> Vec<(f64, f64)> {
+    let mut all = Vec::new();
+    for (points, _) in lines {
+        all.extend_from_slice(points);
+    }
+    all
+}
+
 /// The box of these points of the page, in the units of the place that `xf` puts there.
-fn box_in<'a>(xf: SvgXf, points: impl Iterator<Item = &'a (f64, f64)>) -> [f64; 4] {
+fn box_in(xf: SvgXf, mut points: Vec<(f64, f64)>) -> [f64; 4] {
     let by = xf[0] * xf[3] - xf[1] * xf[2];
-    let points: Vec<_> = points.map(|&(x, y)| (x - xf[4], -y - xf[5])).map(|(x, y)| ((xf[3] * x - xf[2] * y) / by, (xf[0] * y - xf[1] * x) / by)).collect();
+    for point in &mut points {
+        let (x, y) = (point.0 - xf[4], -point.1 - xf[5]);
+        *point = ((xf[3] * x - xf[2] * y) / by, (xf[0] * y - xf[1] * x) / by);
+    }
     // What has no area has no box either, and then nothing of it shows.
     if by == 0.0 || points.is_empty() { [0.0; 4] } else { box_of(points.iter()) }
 }
@@ -2173,8 +2184,8 @@ pub(super) fn svg_shapes(events: &[Cow<XmlEvent>], root: SvgFrame, how: &SvgRead
                     let inside = &events[number + 1..end_from(events, number + 1)];
                     cutter.spend(3 * inside.len())?;
                     let read = svg_shapes(inside, frame, &SvgReading { cutter: None, seek: Seek::Size, ..*how }, &mut GlbImportWarnings::default());
-                    let points = read.shapes.iter().flat_map(|shape| &shape.lines).flat_map(|(points, _)| points);
-                    if read.missing == 0 { Ok(box_in(cur_xf, points)) } else { Err(read.missing) }
+                    let lines: Vec<SvgLine> = read.shapes.into_iter().flat_map(|shape| shape.lines).collect();
+                    if read.missing == 0 { Ok(box_in(cur_xf, points_of(&lines))) } else { Err(read.missing) }
                 };
                 frame.cut = cutter.on(tag, around.cut, cur_xf, frame.room.unwrap_or_default(), seek == Seek::Clip, &size);
             }
@@ -2336,13 +2347,13 @@ pub(super) fn svg_shapes(events: &[Cow<XmlEvent>], root: SvgFrame, how: &SvgRead
         }
         if seek == Seek::Size {
             // As in a browser, the box of a group goes around the boxes of what is in it, also where they are turned.
-            let [left, top, right, bottom] = box_in(cur_xf, lines.iter().flat_map(|(points, _)| points));
+            let [left, top, right, bottom] = box_in(cur_xf, points_of(&lines));
             let corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|(x, y)| svg_xf_apply(cur_xf, x, y));
             lines = if lines.is_empty() { lines } else { vec![(corners.to_vec(), true)] };
         }
         let mut cut = around.cut;
         if let Some(cutter) = cutter {
-            let size = || Ok(box_in(cur_xf, lines.iter().flat_map(|(points, _)| points)));
+            let size = || Ok(box_in(cur_xf, points_of(&lines)));
             cut = cutter.on(tag, cut, cur_xf, around.room.unwrap_or_default(), seek == Seek::Clip, &size);
         }
         if seek == Seek::Page {
@@ -2368,13 +2379,21 @@ pub(super) fn contours(lines: Vec<SvgLine>) -> impl Iterator<Item = Vec<(f64, f6
 const THINNEST_INK: f64 = 0.015;
 
 fn thinnest_ink(shapes: &[SvgShape], cutter: &Cutter) -> f64 {
-    let drawn = |shape: &SvgShape, points: &[(f64, f64)]| if shape.is_filled() { points.len() >= 3 } else { shape.paint.strokes() };
-    let boxes = shapes.iter().map(|shape| {
-        let lines = shape.lines.iter().filter(|(points, _)| drawn(shape, points));
-        cutter.edge(shape.cut, box_of(lines.flat_map(|(points, _)| points)))
-    });
-    // What a clip hides whole has no box.
-    let corners: Vec<(f64, f64)> = boxes.filter(|b| b[0] <= b[2] && b[1] <= b[3]).flat_map(|b| [(b[0], b[1]), (b[2], b[3])]).collect();
+    let mut corners = Vec::new();
+    for shape in shapes {
+        let mut drawn = Vec::new();
+        for (points, _) in &shape.lines {
+            let is_drawn = if shape.is_filled() { points.len() >= 3 } else { shape.paint.strokes() };
+            if is_drawn {
+                drawn.extend_from_slice(points);
+            }
+        }
+        let [left, bottom, right, top] = cutter.edge(shape.cut, box_of(drawn.iter()));
+        // What a clip hides whole has no box.
+        if left <= right && bottom <= top {
+            corners.extend([(left, bottom), (right, top)]);
+        }
+    }
     let [left, bottom, right, top] = box_of(corners.iter());
     (right - left).max(top - bottom) * THINNEST_INK
 }

@@ -428,7 +428,7 @@ impl<'a> Cutter<'a> {
             return Ok(if area.covers(((left + right) / 2.0, (bottom + top) / 2.0)) { Left::All } else { Left::Nothing });
         }
         let room = [left - wide * 0.05 - slack, bottom - high * 0.05 - slack, right + wide * 0.05 + slack, top + high * 0.05 + slack];
-        Ok(Left::Part(area.outlines.iter().map(|line| within(line, room)).filter(|line| line.len() > 2).collect()))
+        Ok(Left::Part(area.outlines.iter().map(|line| within(line, room)).collect()))
     }
 
     /// The box of a shape, and what is left of it.

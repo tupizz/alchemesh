@@ -196,19 +196,32 @@ pub fn nest(outlines: &[Vec<Pt2>]) -> Result<(Flat, bool), String> {
 /// Whether a side of one outline meets a side of another one.
 #[must_use]
 pub fn do_meet(outlines: &[Vec<Pt2>]) -> bool {
-    let mut sides: Vec<(Pt2, Pt2, usize)> = outlines.iter().enumerate().flat_map(|(number, line)| sides_of(line).map(move |(a, b)| (a, b, number))).collect();
-    let far = sides.iter().fold(0.0_f64, |far, (a, _, _)| far.max(a.0.abs()).max(a.1.abs()));
+    let mut sides: Vec<(Pt2, Pt2, usize)> = Vec::new();
+    let mut far = 0.0_f64;
+    for (number, line) in outlines.iter().enumerate() {
+        for (a, b) in sides_of(line) {
+            far = far.max(a.0.abs()).max(a.1.abs());
+            sides.push((a, b, number));
+        }
+    }
     let near = far * 1e-9;
     sides.sort_shared_by(|a, b| a.0 .0.min(a.1 .0).total_cmp(&b.0 .0.min(b.1 .0)));
-    sides.iter().enumerate().any(|(n, &(a, b, number))| {
+    let is_on = |p: Pt2, from: Pt2, to: Pt2| (p.0 - from.0).hypot(p.1 - from.1) <= near || project_pt_on_seg_param(p, from, to, near).is_some();
+    for (n, &(a, b, number)) in sides.iter().enumerate() {
         let (right, low, high) = (a.0.max(b.0) + near, a.1.min(b.1) - near, a.1.max(b.1) + near);
-        let reached = sides[n + 1..].iter().take_while(|(c, d, _)| c.0.min(d.0) <= right);
-        reached.filter(|(c, d, other)| *other != number && c.1.max(d.1) >= low && c.1.min(d.1) <= high).any(|&(c, d, _)| {
-            seg_intersection_params(a, b, c, d).is_some() || [(c, a, b), (d, a, b), (a, c, d), (b, c, d)].into_iter().any(|(p, from, to)| {
-                (p.0 - from.0).hypot(p.1 - from.1) <= near || project_pt_on_seg_param(p, from, to, near).is_some()
-            })
-        })
-    })
+        for &(c, d, other) in &sides[n + 1..] {
+            if c.0.min(d.0) > right {
+                break;
+            }
+            if other == number || c.1.max(d.1) < low || c.1.min(d.1) > high {
+                continue;
+            }
+            if seg_intersection_params(a, b, c, d).is_some() || is_on(c, a, b) || is_on(d, a, b) || is_on(a, c, d) || is_on(b, c, d) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Whether these lines take many seconds to compare with each other, as thousands of long ones side by side do.
@@ -444,35 +457,39 @@ impl Pieces {
         Ok(Some(Self { points, triangles }))
     }
 
-    /// The triangle at the left of each side, and which of its sides it is.
-    fn across(&self) -> FastMap<Side, (usize, usize)> {
-        let sides = self.triangles.iter().enumerate().flat_map(|(t, (corners, _))| (0..3).map(move |k| ((corners[k], corners[(k + 1) % 3]), (t, k))));
-        sides.collect()
+    /// Three times the triangle at the left of each side, and which of its sides it is.
+    fn across(&self) -> FastMap<Side, usize> {
+        let mut across: FastMap<Side, usize> = FastMap::default();
+        for (t, (corners, _)) in self.triangles.iter().enumerate() {
+            for k in 0..3 {
+                across.insert((corners[k], corners[(k + 1) % 3]), t * 3 + k);
+            }
+        }
+        across
     }
 
     /// Where the triangles end, whatever their colors, with them at the left.
     fn outlines(&self) -> Vec<Vec<Pt2>> {
         let across = self.across();
-        let side = |t: usize, k: usize| (self.triangles[t].0[k % 3], self.triangles[t].0[(k + 1) % 3]);
-        let is_edge = |t: usize, k: usize| {
-            let (a, b) = side(t, k);
-            !across.contains_key(&(b, a))
-        };
-        let mut is_done = vec![[false; 3]; self.triangles.len()];
+        let side = |at: usize| (self.triangles[at / 3].0[at % 3], self.triangles[at / 3].0[(at + 1) % 3]);
+        let behind = |at: usize| across.get(&(side(at).1, side(at).0)).copied();
+        // The next side around the same triangle.
+        let next = |at: usize| at - at % 3 + (at + 1) % 3;
+        let mut is_done = vec![false; self.triangles.len() * 3];
         let mut outlines = Vec::new();
-        for start in (0..self.triangles.len()).flat_map(|t| [(t, 0), (t, 1), (t, 2)]) {
-            let (mut t, mut k) = start;
-            if is_done[t][k] || !is_edge(t, k) {
+        for start in 0..is_done.len() {
+            if is_done[start] || behind(start).is_some() {
                 continue;
             }
+            let mut at = start;
             let mut outline = Vec::new();
-            while !is_done[t][k] {
-                is_done[t][k] = true;
-                outline.push(self.points[side(t, k).0]);
+            while !is_done[at] {
+                is_done[at] = true;
+                outline.push(self.points[side(at).0]);
                 // Around the corner at the end of this side, up to the next side with nothing behind it.
-                k = (k + 1) % 3;
-                while let Some(&(other, at)) = across.get(&(side(t, k).1, side(t, k).0)) {
-                    (t, k) = (other, (at + 1) % 3);
+                at = next(at);
+                while let Some(other) = behind(at) {
+                    at = next(other);
                 }
             }
             outlines.push(outline);
@@ -495,7 +512,7 @@ impl Pieces {
         for (t, (corners, _)) in self.triangles.iter().enumerate() {
             for k in 0..3 {
                 let (a, b) = (corners[k], corners[(k + 1) % 3]);
-                let Some(&(other, _)) = across.get(&(b, a)) else {
+                let Some(other) = across.get(&(b, a)).map(|at| at / 3) else {
                     walls.push((t, k));
                     continue;
                 };
