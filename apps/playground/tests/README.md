@@ -180,6 +180,8 @@ Written before the code. Each line names the test that covers it.
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
 | Someone turns the scene to the part that they ask about, hides what is in front, and the link shows the whole scene from its usual side | The link opens from the same place, with the same parts hidden. A view that cannot be read is left out, and the scene opens | `unit/share`, `e2e/link-view` |
 | Claude builds a new scene, and its last part is cut off at the edge of the view | The camera makes room for it, also when it fits in the box around the other parts | `unit/camera`, `e2e/build` |
+| On a phone the round buttons lie over the end of a wide scene | The scene ends before them, and is as large as it was but for a few parts in a hundred | `unit/camera`, `e2e/build` |
+| On a phone the arrow that sends a message shows over the numbers of a part or over the script | Nothing of the chat shows through another tab | `e2e/panel` |
 | The camera moves by itself while a person edits, so a part that shrinks looks as if it grew | The camera moves only when the person asks, when Claude builds a new scene, or when a change by Claude ends out of sight | `e2e/editor`, `e2e/hands`, `e2e/build` |
 | The view, the swatch and the engine's own render show three different colours | The mean colour of a face lies between the other two | `e2e/colour` |
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
@@ -253,6 +255,9 @@ Written before the code. Each line names the test that covers it.
 | OpenRouter refuses the headers of the Anthropic client | They are not sent. The fake server allows what the real one allows | `e2e/connect` |
 | GPT receives the signed thinking of Claude | The thinking of another maker is left out | `e2e/connect` |
 | Two people write at the same moment, and a letter is lost or the texts drift apart | Both see the same text, with every letter | `unit/rooms`, `unit/shared-editing`, `e2e/rooms` |
+| Two people drag a color, a size or a place of one part at the same moment, and the script keeps half of each: `color(0.125, 0.251, 0.816, 0.753, 0.251)` | The first one has it until they let go, leave or lose the connection, and the other one reads who has it. When both start before the pages hear of each other, one whole value stays, the same on every page | `unit/two-hands`, `e2e/rooms` |
+| Someone undoes a value that a friend changed since, and gets both | The value of the friend stays, and undo goes on with the step before | `unit/two-hands`, `e2e/rooms` |
+| A friend moves a key of a motion, and the sheet deletes or drags another key, which has the old time now | The hand follows the key itself. The sheet keeps a key that it could not change, and a hand that gives up leaves no two keys at one time | `unit/key-hand`, `e2e/rooms` |
 | Undo takes back what someone else did, or a gesture that ends erases it | Each person only undoes their own changes | `unit/shared-editing`, `e2e/rooms` |
 | A friend gives a part the name of a copy that is still in the hand, or takes away what it is a copy of, and the hand moves the part of the friend | The copy gets the next name and only it moves, or it goes away | `e2e/rooms` |
 | A friend deletes or adds a line while the parts above and below it are in the hand, and the next step of the hand writes the old line again | Only the lines of the parts in the hand are written | `unit/diff`, `e2e/rooms` |

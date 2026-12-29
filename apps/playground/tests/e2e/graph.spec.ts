@@ -1,50 +1,8 @@
 /** The curves of the keys: they have the values of the engine, and a hand changes a value there. */
-import type { Page } from "@playwright/test";
 import { Front, isCrate } from "./arm.ts";
 import { expect, type Playground, test } from "./playground.ts";
-import { at, KEYS, scene, Sheet } from "./sheet.ts";
+import { at, Graph, KEYS, scene } from "./sheet.ts";
 
-/** The panel with the curves, which fills its height with the values from `low` to `high`. */
-class Graph {
-  readonly sheet: Sheet;
-  readonly #page: Page;
-  readonly #low: number;
-  readonly #high: number;
-  private constructor(sheet: Sheet, page: Page, low: number, high: number) {
-    [this.sheet, this.#page, this.#low, this.#high] = [sheet, page, low, high];
-  }
-
-  static async open(playground: Playground, page: Page, { low = 1, high = 9, ...given }: { low?: number; high?: number; second?: number; end?: number } = {}): Promise<Graph> {
-    const sheet = await Sheet.open(playground, page, given);
-    await sheet.region.getByRole("radio", { name: "Graph Editor" }).click();
-    await expect(page.getByRole("region", { name: "Graph Editor" })).toBeVisible();
-    return new Graph(sheet, page, low, high);
-  }
-
-  async place(frame: number, value: number): Promise<[number, number]> {
-    const { x, y, width, height } = (await this.sheet.region.locator("canvas").boundingBox())!;
-    const [top, tall] = [24 + 18, height - 24 - 36];
-    return [x + 18 + (frame * (width - 36)) / this.sheet.end, y + top + ((this.#high - value) / (this.#high - this.#low)) * tall];
-  }
-  async point(frame: number, value: number): Promise<void> {
-    await this.#page.mouse.move(...(await this.place(frame, value)), { steps: 4 });
-  }
-  async take(frame: number, value: number): Promise<void> {
-    await this.point(frame, value);
-    await this.#page.mouse.down();
-  }
-
-  /** Whether a curve of that colour goes through a place, up to one pixel beside it. */
-  async passes(frame: number, value: number, isColor: (r: number, g: number, b: number) => boolean): Promise<boolean> {
-    const [x, y] = await this.place(frame, value);
-    const points = await this.sheet.region.locator("canvas").evaluate((canvas: HTMLCanvasElement, [x, y]) => {
-      const { left, top } = canvas.getBoundingClientRect();
-      const ratio = canvas.width / canvas.clientWidth;
-      return [...canvas.getContext("2d")!.getImageData(Math.round((x - left - 1.5) * ratio), Math.round((y - top - 1.5) * ratio), Math.ceil(3 * ratio), Math.ceil(3 * ratio)).data];
-    }, [x, y]);
-    return points.some((_, i) => i % 4 === 0 && isColor(points[i], points[i + 1], points[i + 2]));
-  }
-}
 const isX = (r: number, g: number, b: number) => r > 180 && g < 90 && b < 120;
 
 /** Where a crate of `scene` is at the second of now is the value of its curve. */

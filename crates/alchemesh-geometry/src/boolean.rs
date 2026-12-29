@@ -28,6 +28,7 @@ use crate::bvh4::Bvh4;
 use crate::fasthash::{FastMap, FastSet};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{Face, LineageId, PolyMesh, Tag, PERSON};
+use crate::room::{ClosePair, Cuts};
 use smallvec::SmallVec;
 use std::f64::consts::PI;
 
@@ -7667,7 +7668,7 @@ pub enum OverlapCheck {
 }
 
 /// Candidate triangle-pair / BVH-node visits allowed for the world-axis pass.
-const OVERLAP_WORLD_BUDGET: u64 = 6_000_000;
+pub(crate) const OVERLAP_WORLD_BUDGET: u64 = 6_000_000;
 /// Candidate visits allowed for the retry in the dominant-direction frame.
 const OVERLAP_FRAME_BUDGET: u64 = 40_000_000;
 
@@ -8213,6 +8214,43 @@ pub fn check_self_intersections_with_witness(mesh: &PolyMesh, budget: u64) -> (O
         }
     }
     self_intersection_pass(mesh, Some(dom), budget)
+}
+
+/// Whether one of the close pairs crosses, at any of the angles at which the two checks can look. The checks say
+/// that two parallel faces are apart when their boxes are, which another angle does not: here it does not count.
+pub(crate) fn close_faces_cross(mesh: &PolyMesh, pairs: &[ClosePair], cuts: &Cuts, is_crowded: bool) -> bool {
+    let Some(unit) = SiFrame::new(mesh.aabb()) else { return true };
+    let mut frames = vec![None];
+    if is_crowded {
+        frames.push(Some(dominant_edge_frame(mesh)));
+        frames.extend(fallback_overlap_frames().map(Some));
+    }
+    let everywhere = Aabb { min: Vec3::splat(f64::NEG_INFINITY), max: Vec3::splat(f64::INFINITY) };
+    frames.iter().any(|frame| {
+        let triangles = |face: u32| {
+            let at = cuts.binary_search_by_key(&face, |cut| cut.0);
+            at.map_or(&[][..], |at| &cuts[at].1).iter().filter_map(|&corners| {
+                let [a, b, c] = corners.map(|corner| {
+                    let point = unit.point(mesh.verts[corner]);
+                    frame.map_or(point, |[x, y, z]: [Vec3; 3]| Vec3::new(point.dot(x), point.dot(y), point.dot(z)))
+                });
+                Some((corners, Tri { aabb: everywhere, ..Tri::from_verts_rel(a, b, c)? }))
+            })
+        };
+        pairs.iter().any(|pair| {
+            let others: SmallVec<[_; 8]> = triangles(pair.faces[1]).collect();
+            triangles(pair.faces[0]).any(|(corners, one)| {
+                others.iter().any(|(other_corners, other)| {
+                    [(corners, &one, *other_corners, other), (*other_corners, other, corners, &one)].into_iter().any(
+                        |(corners, one, other_corners, other)| match pair.is_one_shell {
+                            true => si_pair_overlaps(corners, one, other_corners, other),
+                            false => tris_overlap_3d(one, other, 1.0, true),
+                        },
+                    )
+                })
+            })
+        })
+    })
 }
 
 /// Verdict of [`certify_from_operand`].

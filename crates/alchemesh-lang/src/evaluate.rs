@@ -12,7 +12,7 @@ use crate::pipe_expr;
 use crate::pipeline::{
     apply_slice, attach_topic_usage_hint, check_finite, edit_distance, eval_comparison,
     is_bare_selector_kw, is_builtin_name, is_reserved_constant, merge_of_list, unknown_step, val_is_truthy, ArgNames,
-    CachedChecks, NameOnlyMaterial, PipeVal, Val, MAX_JOIN_BYTES, MAX_MACRO_DEPTH,
+    units_in, CachedChecks, NameOnlyMaterial, PipeVal, Val, MAX_JOIN_BYTES, MAX_MACRO_DEPTH,
 };
 use crate::placement::Placement;
 use crate::syntax::tree::{
@@ -57,6 +57,8 @@ pub(crate) struct Evaluator<'a> {
     pub(crate) placed_sets: HashSet<String>,
     /// The sets that the current statement placed.
     pub(crate) new_sets: Vec<String>,
+    /// How many times this script changed the scene by placing copies.
+    pub(crate) placings: u64,
     /// The joints that this script made, and the ones that follow a target of it.
     pub(crate) new_joints: HashSet<String>,
     pub(crate) new_aims: HashSet<String>,
@@ -162,6 +164,7 @@ impl<'a> Evaluator<'a> {
             name_only_mats: HashMap::new(),
             placed_sets: HashSet::new(),
             new_sets: Vec::new(),
+            placings: 0,
             new_joints: HashSet::new(),
             new_aims: HashSet::new(),
             copies: None,
@@ -172,7 +175,7 @@ impl<'a> Evaluator<'a> {
 
     /// Whether something is called `name`.
     pub(crate) fn has_name(&self, name: &str) -> bool {
-        self.vars.contains_key(name) || self.macros.contains_key(name) || self.scene.get_part(name).is_ok()
+        self.vars.contains_key(name) || self.macros.contains_key(name) || self.scene.find_part(name).is_some()
     }
 
     // ---------------------------------------------------------------------------------------
@@ -263,7 +266,7 @@ impl<'a> Evaluator<'a> {
                 Val::Num(number)
             }
             Val::List(items) if !is_helper && items.iter().any(Val::contains_mesh) => {
-                let existing = if self.scene.get_part(name).is_ok() {
+                let existing = if self.scene.find_part(name).is_some() {
                     format!("; the earlier part '{name}' is still in the scene and will be exported")
                 } else {
                     String::new()
@@ -326,7 +329,7 @@ impl<'a> Evaluator<'a> {
             Val::Mesh(_) => {
                 let head = match &value.kind {
                     // Reading an existing part does not create geometry.
-                    ExprKind::Name(name) if self.scene.get_part(name).is_ok() => return Ok(()),
+                    ExprKind::Name(name) if self.scene.find_part(name).is_some() => return Ok(()),
                     ExprKind::Pipe { input, operations } => input
                         .as_name()
                         .filter(|name| !name.starts_with('_'))
@@ -439,7 +442,7 @@ impl<'a> Evaluator<'a> {
                 _ => current = self.step(current, step, head, index == 0, operations.get(index + 1))?,
             }
         }
-        if let Some(name) = head.filter(|name| self.scene.get_part(name).is_ok()) {
+        if let Some(name) = head.filter(|name| self.scene.find_part(name).is_some()) {
             if operations.iter().any(|step| operations::joins(&step.name)) {
                 self.consumed_reads.push(name.to_string());
             } else if operations.iter().any(|step| operations::refines(&step.name)) {
@@ -513,6 +516,7 @@ impl<'a> Evaluator<'a> {
             "scale" => format!(", or change the part that it copies: inst(part | scale(...), at=..., name=\"{set}\")"),
             _ => String::new(),
         };
+        self.placings += 1;
         self.scene.place_copies(set, |copy| {
             placement.of_copy(&copy.trs).map_err(|why| format!("{ctx}: '{}' {why}{instead}", copy.name))
         })
@@ -539,14 +543,26 @@ impl<'a> Evaluator<'a> {
             );
         }
         let whole_list = matches!(current, Val::List(_)) && positional.is_empty() && named.is_empty();
+        // One mesh comes out of a list, and nobody else counts it.
+        let is_list = matches!(current, Val::List(_));
+        if is_list {
+            self.budget.spend(units_in(&current), line)?;
+        }
         if whole_list && name == "hull" {
             let ctx = format!("line {line}: | hull()");
-            return Ok((self.hull_of_list(&current, &ctx)?, Some((true, true)), NOTHING_KNOWN));
+            let hull = self.hull_of_list(&current, &ctx)?;
+            self.budget.spend(units_in(&hull), line)?;
+            return Ok((hull, Some((true, true)), NOTHING_KNOWN));
         }
         if whole_list && name == "merge" {
-            return plain(merge_of_list(&current, &format!("line {line}: | merge()"))?);
+            let merged = merge_of_list(&current, &format!("line {line}: | merge()"))?;
+            self.budget.spend(units_in(&merged), line)?;
+            return plain(merged);
         }
         let base = self.mesh_or_union(current, &format!("line {line}: pipe into '{name}'"))?;
+        if is_list {
+            self.budget.spend(mesh_units(&base), line)?;
+        }
         if whole_list && matches!(name, "add" | "union") {
             return plain(Val::Mesh(base));
         }
@@ -707,7 +723,7 @@ impl<'a> Evaluator<'a> {
         if operations::refines(&call.name) {
             if let Some(Some(source)) = names.pos.first() {
                 self.saw(Kind::Part, source);
-                if self.scene.get_part(source).is_ok() {
+                if self.scene.find_part(source).is_some() {
                     self.refined_reads.push(source.clone());
                 }
             }
@@ -743,7 +759,7 @@ impl<'a> Evaluator<'a> {
             _ => {}
         }
         self.read(name);
-        let part = self.scene.get_part(name).ok();
+        let part = self.scene.find_part(name);
         let found = self.vars.get(name).cloned().or_else(|| part.map(|mesh| Val::Mesh(Arc::clone(mesh))));
         if let Some(value) = found {
             self.budget.spend(value.copied_items(), line)?;
@@ -766,7 +782,7 @@ impl<'a> Evaluator<'a> {
     fn read(&mut self, name: &str) {
         self.saw(Kind::Variable, name);
         self.saw(Kind::Part, name);
-        if self.bool_read_depth > 0 && self.scene.get_part(name).is_ok() {
+        if self.bool_read_depth > 0 && self.scene.find_part(name).is_some() {
             self.consumed_reads.push(name.to_string());
         }
     }

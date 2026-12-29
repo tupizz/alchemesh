@@ -99,6 +99,91 @@ mod look_at_camera_tests {
         assert!(with_box(5.2) != control, "a flush box lost its outline");
     }
 
+    /// The middle column of a picture of a 1 mm sheet, with a block behind it or flush with it.
+    fn sheet_column(front: Option<f64>, ortho: bool) -> Vec<u8> {
+        let c = Camera {
+            eye: [0.; 3], target: [0., 100., 0.], width: 640, height: 360,
+            ortho_height: ortho.then_some(3.78),
+            fov_y_degrees: (!ortho).then_some(42.), ..camera()
+        };
+        let mut scene = PolyMesh::new();
+        let mut add = |w, d, h, x, y| {
+            let mut part = make_box(w, d, h, 0);
+            part.translate(Vec3::new(x, y, 0.));
+            scene.append_mesh(&part);
+        };
+        // Outside of the picture and across the near plane, which stretches the range of depths.
+        add(0.4, 0.4, 0.4, 30., 0.);
+        add(8., 0.1, 5., 0., 6.);
+        add(8., 0.001, 5., 0., 4.9005);
+        // Its left edge is in the middle of the picture.
+        if let Some(y) = front {
+            add(0.6, 0.08, 1.4, 0.3, y + 0.04);
+        }
+        render_camera_png_bytes(&scene, &c).expect("render the sheet");
+        RENDER_POOL.with(|pool| {
+            let fb = pool.borrow();
+            (120..240).map(|y| fb.rgb[3 * (y * fb.w + 320)]).collect()
+        })
+    }
+
+    #[test]
+    fn a_thin_sheet_hides_the_edge_of_a_block_close_behind_it() {
+        for ortho in [false, true] {
+            let wall = sheet_column(None, ortho);
+            assert!(sheet_column(Some(4.911), ortho) == wall, "an edge 10 mm behind a 1 mm sheet shows, ortho={ortho}");
+        }
+    }
+
+    #[test]
+    fn the_edge_of_a_block_that_is_flush_with_a_sheet_stays() {
+        for ortho in [false, true] {
+            let wall = sheet_column(None, ortho);
+            assert!(sheet_column(Some(4.9), ortho) != wall, "the seam is gone, ortho={ortho}");
+        }
+    }
+
+    #[test]
+    fn a_sheet_has_no_holes_where_its_two_triangles_meet() {
+        let c = Camera {
+            eye: [0.; 3], target: [0., 4.9, 0.], width: 640, height: 360,
+            ortho_height: None, fov_y_degrees: Some(42.), ..camera()
+        };
+        let mut sheet = make_box(6., 0.001, 4., 0);
+        sheet.translate(Vec3::new(0., 4.9005, 0.));
+        let mut block = make_box(0.65, 0.08, 1.42, 0);
+        block.translate(Vec3::new(0.325, 4.951, 0.));
+        let bare = render_camera_png_bytes(&sheet, &c).expect("the sheet alone");
+        sheet.append_mesh(&block);
+        let loaded = render_camera_png_bytes(&sheet, &c).expect("the sheet and what it hides");
+        assert!(bare == loaded, "the block shows between the triangles");
+    }
+
+    #[test]
+    fn a_thin_door_hides_what_is_behind_it_in_every_view() {
+        // In millimetres: a door of 1, and a module 10 behind it. The module is smaller, and no view looks past the door.
+        let door = make_box(800., 1., 1400., 0);
+        let mut both = door.clone();
+        let mut module = make_box(400., 300., 700., 0);
+        module.translate(Vec3::new(0., 160.5, 0.));
+        both.append_mesh(&module);
+        for eye in [[0., -3000., 0.], [900., -3000., 500.], [-1500., -2500., 900.]] {
+            for ortho in [false, true] {
+                let c = Camera {
+                    eye, target: [0.; 3], width: 640, height: 480,
+                    ortho_height: ortho.then_some(1700.), fov_y_degrees: (!ortho).then_some(40.), ..camera()
+                };
+                let picture = |mesh: &PolyMesh| {
+                    render_camera_png_bytes(mesh, &c).expect("render the door");
+                    RENDER_POOL.with(|pool| pool.borrow().rgb.clone())
+                };
+                // The light of the door changes a little with the size of the scene. An edge changes a point by about 60.
+                let edges = picture(&door).iter().zip(&picture(&both)).filter(|(a, b)| a.abs_diff(**b) > 20).count();
+                assert_eq!(edges, 0, "the module shows from {eye:?}, ortho={ortho}");
+            }
+        }
+    }
+
     fn camera() -> Camera {
         Camera { eye: [0., -5., 0.], target: [0.; 3], up: [0., 0., 1.],
             width: 200, height: 100, ortho_height: Some(4.), fov_y_degrees: None }
@@ -775,7 +860,9 @@ fn render_framebuffer(
                 [32, 42, 58]
             };
             for &(a, b) in &feature_edges {
-                fb.draw_line_z(proj_verts[a], proj_verts[b], edge_col, infinity_depth, vp);
+                fb.draw_line_z(proj_verts[a], proj_verts[b], edge_col, infinity_depth, vp, &|ti| {
+                    vertices(&tris[ti as usize]).map(|v| proj_verts[v])
+                });
             }
 
             // Fast branchless 3x3 depth-discontinuity silhouette & screen-space cavity AO pass

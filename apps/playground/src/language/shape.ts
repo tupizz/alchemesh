@@ -10,8 +10,8 @@ const DELICATE = /\b(?:cut|sub|diff|smooth_cut|scut|cut2d|bevel|chamfer2d|fillet
 
 const without = (script: string, pieces: Range[]): string => pieces.toSorted((a, b) => b.from - a.from).reduce((text, { from, to }) => text.slice(0, from) + text.slice(to), script);
 
-/** The script with the part as it was before somebody turned it. */
-export function straight(script: string, part: string): { script: string; isTurned: boolean } {
+/** The script with the part as it was before somebody turned it, and what turned it. */
+export function straight(script: string, part: string): { script: string; isTurned: boolean; turns: string } {
   const away: Range[] = [];
   let name: string | null = part;
   while (name) {
@@ -30,7 +30,7 @@ export function straight(script: string, part: string): { script: string; isTurn
     if (turn > 0) away.push({ from: args[turn - 1].to, to: args[turn].to });
     name = earlierOf(script, name);
   }
-  return { script: without(script, away), isTurned: away.length > 0 };
+  return { script: without(script, away), isTurned: away.length > 0, turns: away.map(({ from, to }) => script.slice(from, to)).join() };
 }
 
 /** The statements that the part is made from, its own among them, in the order of the text. */

@@ -1,3 +1,5 @@
+import type { ChangeSet } from "@codemirror/state";
+
 export interface Difference {
   from: number;
   to: number;
@@ -15,6 +17,24 @@ export function difference(before: string, after: string): Difference {
   while (end < shorter - from && before.at(-1 - end) === after.at(-1 - end)) end++;
   if (end && /[\uDC00-\uDFFF]/.test(before.at(-end)!)) end--;
   return { from, to: before.length - end, insert: after.slice(from, after.length - end) };
+}
+
+/** The text with these pieces replaced. They are in order, and count in the text as it is. */
+export function replaceAll(text: string, pieces: readonly Difference[]): string {
+  let at = 0;
+  let made = "";
+  for (const { from, to, insert } of pieces) {
+    made += text.slice(at, from) + insert;
+    at = to;
+  }
+  return made + text.slice(at);
+}
+
+/** The same as the editor says it. */
+export function piecesOf(changes: ChangeSet): Difference[] {
+  const pieces: Difference[] = [];
+  changes.iterChanges((from, to, _from, _to, insert) => void pieces.push({ from, to, insert: insert.toString() }));
+  return pieces;
 }
 
 export type Replaced = { script: string } | { error: string };

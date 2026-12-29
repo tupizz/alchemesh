@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { Material, Vec3 } from "../engine/types.ts";
 import { toSrgb } from "./color.ts";
+import type { Answer } from "./studio.ts";
 
 interface Props {
   label?: string;
   color: Vec3;
-  onChange: (color: Vec3, moment: "preview" | "keep") => void;
+  onChange: (color: Vec3, moment: "preview" | "keep") => Answer | undefined;
   disabled: boolean;
   /** The element that says why it is off. */
   about?: string;
@@ -16,18 +17,34 @@ export function ColorField({ label = "Color", color, onChange, disabled, about }
   const input = useRef<HTMLInputElement>(null);
   const listener = useRef(onChange);
   listener.current = onChange;
+  const hex = toHex(color);
+  const now = useRef(hex);
+  now.current = hex;
   useEffect(() => {
     const field = input.current!;
-    const preview = () => listener.current(fromHex(field.value), "preview");
-    const keep = () => listener.current(fromHex(field.value), "keep");
+    let answer: Answer | undefined;
+    const start = () => {
+      answer = undefined;
+    };
+    const give = (moment: "preview" | "keep") => {
+      // After a no the field has the colour of the part again, or is a new one, and nobody chose that colour.
+      const isUnchosen = moment === "keep" && answer !== "written" && field.value === now.current;
+      if (answer !== "over" && !isUnchosen) answer = listener.current(fromHex(field.value), moment);
+      if (answer === "refused" || answer === "over") field.value = now.current;
+      if (moment === "keep") start();
+    };
+    const preview = () => give("preview");
+    const keep = () => give("keep");
+    // A picker that closes with the colour that was there sends no `change`, so a new one starts here too.
+    field.addEventListener("click", start);
     field.addEventListener("input", preview);
     field.addEventListener("change", keep);
     return () => {
+      field.removeEventListener("click", start);
       field.removeEventListener("input", preview);
       field.removeEventListener("change", keep);
     };
   }, []);
-  const hex = toHex(color);
   useEffect(() => {
     input.current!.value = hex;
   }, [hex]);

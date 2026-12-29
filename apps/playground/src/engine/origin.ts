@@ -44,6 +44,17 @@ export function unmoved(now: Solid | null, made: Solid | null): (point: Vec3) =>
   return motionOf(now, made) ?? ((point) => point);
 }
 
+/** How far the points go along a way. */
+export function spanOf(positions: Solid["positions"], [x, y, z]: Vec3): number {
+  let [low, high] = [Infinity, -Infinity];
+  for (let i = 0; i < positions.length; i += 3) {
+    const far = positions[i] * x + positions[i + 1] * y + positions[i + 2] * z;
+    low = Math.min(low, far);
+    high = Math.max(high, far);
+  }
+  return high - low;
+}
+
 /** The same for a spot, which also turns. */
 export function spotThrough(move: (point: Vec3) => Vec3, { at, normal }: Spot): Spot {
   const moved = move(at);

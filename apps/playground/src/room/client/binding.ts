@@ -1,9 +1,11 @@
 /** Keeps the editor and the shared script the same. */
-import type { ChangeSet, ChangeSpec } from "@codemirror/state";
-import { createAbsolutePositionFromRelativePosition, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, type Doc, type YTextEvent } from "yjs";
-import { type Difference, difference } from "../../language/replace.ts";
+import { ChangeSet, type ChangeSpec } from "@codemirror/state";
+import { createAbsolutePositionFromRelativePosition, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, type Doc, getState, type YTextEvent } from "yjs";
+import { type Difference, difference, piecesOf } from "../../language/replace.ts";
 import type { Presence } from "../person.ts";
+import type { Person } from "./connection.ts";
 import { scriptOf } from "../script.ts";
+import { Values } from "./values.ts";
 
 /** The editor, as far as the room is concerned. */
 export interface SharedEditor {
@@ -17,6 +19,7 @@ const HERE = Symbol("here");
 export class Binding {
   readonly #doc: Doc;
   readonly #editor: SharedEditor;
+  readonly #values: Values;
   readonly #stop: () => void;
 
   /**
@@ -27,6 +30,7 @@ export class Binding {
   constructor(doc: Doc, editor: SharedEditor, received: (at: number) => void, isMaker = false) {
     this.#doc = doc;
     this.#editor = editor;
+    this.#values = new Values(doc);
     const script = scriptOf(doc);
     const text = script.toString();
     if (text !== editor.text) {
@@ -46,8 +50,12 @@ export class Binding {
         at += added.length + retain;
         if (added || removed) last = at;
       }
-      editor.receive(changes);
-      received(last);
+      const all = ChangeSet.of(changes, editor.text.length);
+      const extra = ChangeSet.of(this.#values.extra(), all.newLength);
+      if (!extra.empty) this.#send(extra);
+      // Each value that takes the place of another is one piece.
+      editor.receive(piecesOf(all.compose(extra)));
+      received(extra.mapPos(last));
     };
     script.observe(observer);
     this.#stop = () => script.unobserve(observer);
@@ -55,15 +63,21 @@ export class Binding {
 
   /** The person, their hand or their model changed the text of the editor. */
   send(changes: ChangeSet): void {
-    const script = scriptOf(this.#doc);
-    this.#doc.transact(() => {
-      let moved = 0;
-      changes.iterChanges((from, to, _from, _to, insert) => {
-        if (to > from) script.delete(from + moved, to - from);
-        if (insert.length) script.insert(from + moved, insert.toString());
-        moved += insert.length - (to - from);
-      });
-    }, HERE);
+    this.#send(changes);
+  }
+
+  /** Where the next letter of this person counts from. */
+  get next(): number {
+    return getState(this.#doc.store, this.#doc.clientID);
+  }
+
+  /** Whoever has something of these places in the hand. */
+  holder(places: readonly Difference[], people: readonly Pick<Person, "id" | "holds">[]): number | null {
+    return this.#values.holder(places, people);
+  }
+
+  #send(changes: ChangeSet): void {
+    this.#doc.transact(() => this.#values.write(changes), HERE);
   }
 
   #write({ from, to, insert }: Difference): void {

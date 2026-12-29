@@ -16,9 +16,9 @@ import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } 
 import { canPull, pulled, pulledTo } from "./pull.ts";
 import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
-import { extentOf, resized } from "./extent.ts";
+import { extentOf, resized, resizedTo, sizeAfter } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -451,9 +451,12 @@ export class Session {
     }
   }
 
-  /** The script where this side of the part is that long. `null` when no change does only that. */
-  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number): string | null {
-    return resized(this.#asked(script, part, fields), side, length);
+  /** The script where this side of the part is that long. `null` when no change does only that. `isOnWay` takes the last length before one that it cannot have. */
+  resize(script: string, part: string, fields: readonly Field[], side: Side, length: number, isOnWay: boolean): Sized | null {
+    const asked = this.#asked(script, part, fields);
+    const text = isOnWay ? null : resized(asked, side, length);
+    const found = isOnWay ? resizedTo(asked, side, length) : text === null ? null : { script: text, length };
+    return found && { ...found, size: sizeAfter(asked, found, side) };
   }
 
   /** Whether a person can pull the side with this spot. It says "later" as `extent` does. */
