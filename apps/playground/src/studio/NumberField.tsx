@@ -10,28 +10,34 @@ interface Props {
   value: number;
   /** What one step of the hand adds. Without it, the value says how much. */
   step?: number;
-  /** Called many times with "preview" while the person drags, and once with "keep". */
-  onChange: (value: number, moment: "preview" | "keep") => Answer | void;
+  /**
+   * Called many times with "preview" while the person drags, and once with "keep". `undefined` from one that asks the
+   * engine first: what became of it comes later, as another value.
+   */
+  onChange: (value: number, moment: "preview" | "keep") => Answer | undefined;
   onCancel: () => void;
   /** The field is about to change. */
   onStart: () => void;
   disabled: boolean;
   /** What it counts in, inside the field. */
   unit?: string;
-  /** Zero and less mean nothing here. */
+  /** A hand stops before zero. */
   isLength?: boolean;
+  /** The value goes along with the hand as far as it can, so the field shows that and not where the hand is. */
+  isLive?: boolean;
 }
 
 const DRAG_PX = 3;
 
 /** A number as in Blender: drag it sideways, or click it and type. */
-export function NumberField({ label, about, value, step = stepOf(value), onChange, onCancel, onStart, disabled, unit, isLength = false }: Props) {
+export function NumberField({ label, about, value, step = stepOf(value), onChange, onCancel, onStart, disabled, unit, isLength = false, isLive = false }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const [isHeld, setHeld] = useState(false);
+  const [isDragged, setDragged] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   /** The last value that this hand gave. It is already there, so it does not run to it. */
   const mine = useRef<number | null>(null);
-  const shown = useRunning(value, isHeld || draft !== null || value === mine.current);
+  const shown = useRunning(value, isHeld || isDragged || draft !== null || value === mine.current);
   const least = (next: number) => tidy(isLength ? Math.max(step, next) : next);
   const change = (next: number, moment: "preview" | "keep") => {
     mine.current = next;
@@ -51,15 +57,17 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
       if (last === null) onStart();
       const by = Math.round(travelled / 3) * step * (ctrlKey ? 10 : 1);
       last = least(value + by);
+      setDragged(true);
       const answer = change(last, "preview");
       if (answer === "over") stop();
-      else setDraft(answer === "refused" ? null : String(last));
+      else setDraft(isLive || answer === "refused" ? null : String(last));
     };
     const stop = () => {
       field.removeEventListener("pointermove", move);
       field.removeEventListener("pointerup", end);
       field.removeEventListener("pointercancel", end);
       setDraft(null);
+      setDragged(false);
     };
     const end = ({ type }: Event) => {
       stop();
@@ -79,7 +87,7 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
   const type = () => {
     const typed = draft === null ? Number.NaN : Number(draft.replace(",", "."));
     setDraft(null);
-    if (draft?.trim() && Number.isFinite(typed) && typed !== value && !(isLength && typed <= 0)) {
+    if (draft?.trim() && Number.isFinite(typed) && typed !== value) {
       onStart();
       change(typed, "keep");
     }

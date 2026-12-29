@@ -1527,6 +1527,50 @@ test("two people drag one number at once: the first one has it until they let go
   await bothHave([ana, bea], TABLE);
 });
 
+for (const [where, across, width] of [["on its way", -9, /^37$/], ["at its least", -100, /^30\.\d$/]] as const)
+  test(`somebody types a width that a tube cannot have while a friend has it ${where}: they read who has it, and the limit only after that`, async ({ browser }) => {
+    const [ana, bea] = await twoAtTheTop(browser, 'units("mm")\ntop = cyl(20, 30) | cut(cyl(15, 40))\nleg = cyl(5, 57, at=(60, 0, 0))\n');
+    const name = await nameOf(bea);
+    const field = (guest: Guest) => guest.properties.getByRole("textbox", { name: "Width" });
+    const alert = bea.properties.getByRole("alert");
+    // Every refusal that the panel had, also for a moment.
+    await bea.page.evaluate(() => {
+      const said: string[] = Object.assign(window, { said: [] }).said;
+      new MutationObserver(() => {
+        const words = document.querySelector(".refused")?.textContent;
+        if (words) said.push(words);
+      }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+    for (const guest of [ana, bea]) await expect(field(guest)).toBeEnabled();
+    await scrub(ana, "Width", across);
+    await expect(field(ana)).toHaveValue(width);
+    const last = await field(ana).inputValue();
+    await expect(field(bea)).toHaveValue(last);
+    const held = await ana.text;
+    await bothHave([ana, bea], held);
+    for (const wrong of ["20", "0"]) {
+      await field(bea).fill(wrong);
+      await bea.page.keyboard.press("Enter");
+      await isTold(bea, name);
+      await expect(field(bea)).toHaveValue(last);
+      await expect(bea.page.getByText("is changing this")).toHaveCount(0);
+    }
+    expect(await bea.page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual([]);
+    await scrub(bea, "Width", 30);
+    await isTold(bea, name);
+    await expect(field(bea)).toHaveValue(last);
+    await bea.page.mouse.up();
+    await bothHave([ana, bea], held);
+
+    await ana.page.mouse.up();
+    await expect(async () => {
+      await field(bea).fill("20");
+      await bea.page.keyboard.press("Enter");
+      await expect(alert).toHaveText(/^20\smm is too smallUse 30\.\d$|^The width cannot be 20\smm\. The least is 30\.\d\smm\.$/, { timeout: 2000 });
+    }).toPass();
+    await bothHave([ana, bea], held);
+  });
+
 test("two people drag two numbers of one part at once, and both stay", async ({ browser }) => {
   const [ana, bea] = await twoAtTheTop(browser);
   for (const person of [ana, bea]) await person.parts.getByRole("button", { name: "leg", exact: true }).click();

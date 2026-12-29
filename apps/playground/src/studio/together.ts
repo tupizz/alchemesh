@@ -122,10 +122,15 @@ export class Together {
     if (this.#binding) this.#connection.hold(isHeld ? this.#binding.next : null);
   }
 
+  /** Whether anybody else has something in the hand. */
+  get isHeld(): boolean {
+    return this.#room.isLive && this.#connection.people.some(({ holds }) => holds !== null);
+  }
+
   /** Who has something in the hand that this would change. Without a connection nobody holds anything here. */
   holder(places: () => Difference[]): Somebody | null {
+    if (!this.isHeld) return null;
     const { people } = this.#connection;
-    if (!this.#room.isLive || people.every(({ holds }) => holds === null)) return null;
     const id = this.#binding?.holder(places(), people);
     const person = people.find((one) => one.id === id);
     return person ? { id: person.id, ...toSomebody(person) } : null;

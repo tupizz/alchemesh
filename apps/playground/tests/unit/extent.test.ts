@@ -19,7 +19,8 @@ const OPERATIONS = describe(readRows(await page("operations"), await page("langu
 
 const [WIDTH, DEPTH, HEIGHT] = [0, 1, 2] as const;
 const extent = (script: string, part = "a") => session.extent(script, part, fields(script, part, OPERATIONS)) as Extent;
-const resize = (script: string, side: 0 | 1 | 2, value: number, part = "a") => session.resize(script, part, fields(script, part, OPERATIONS), side, value);
+const resize = (script: string, side: 0 | 1 | 2, value: number, part = "a") => session.resize(script, part, fields(script, part, OPERATIONS), side, value, false)?.script ?? null;
+const onWay = (script: string, side: 0 | 1 | 2, value: number, part = "a") => session.resize(script, part, fields(script, part, OPERATIONS), side, value, true);
 const near = (a: number[], b: number[], within = 1e-5) => a.forEach((value, i) => assert.ok(Math.abs(value - b[i]) < within, `${a} is not ${b}`));
 
 test("a measure that a number of the script gives changes that number, and the base stays", () => {
@@ -169,7 +170,7 @@ test("the question is about one part, so the engine never makes the rest of a la
   assert.ok(made.length > 60);
   made.length = 0;
   near((counted.extent(script, "a", numbers) as Extent).size, [2, 1, 1]);
-  assert.match(counted.resize(script, "a", numbers, HEIGHT, 3)!, /a = _base \| (?:scale|move)/);
+  assert.match(counted.resize(script, "a", numbers, HEIGHT, 3, false)!.script, /a = _base \| (?:scale|move)/);
   assert.deepEqual([...new Set(made)], ["a"]);
 });
 
@@ -188,4 +189,43 @@ test("nothing has no width, and nobody makes a part of it", () => {
 test("a number that other parts use changes them too, and the panel can say which", () => {
   assert.deepEqual(extent("w = 2\na = box(w, 1, 1)\nb = box(w, 3, 3)\n").also[WIDTH], ["b"]);
   assert.deepEqual(extent("a = box(2, 1, 1)\nb = box(2, 3, 3)\n").also[WIDTH], []);
+});
+
+/** What each shape can have: a tube is wider than its hole, and a ring than the tube of it. The numbers come from the shapes, not from the page. */
+const LIMITS: [string, string, 0 | 1 | 2, number, number][] = [
+  ["a tube", 'units("mm")\na = cyl(20, 30) | cut(cyl(15, 40))\n', WIDTH, 20, 30],
+  ["a cone", 'units("mm")\na = cone(10, 5, 20)\n', WIDTH, 8, 10],
+  ["a ring", 'units("mm")\na = torus(20, 5)\n', DEPTH, 15, 20],
+  ["a hollow box", 'units("mm")\na = box(60, 40, 30, z0=0) | shell(2)\n', DEPTH, 3, 4],
+  ["a low person", "a = person()\n", HEIGHT, 1.2, 1.45],
+  ["a tall person", "a = person()\n", HEIGHT, 250, 2.05],
+  ["a person in millimetres", 'units("mm")\na = person(height=1.9)\n', HEIGHT, 2500, 2050],
+];
+for (const [name, script, side, wrong, limit] of LIMITS)
+  test(`${name} that cannot be ${wrong} gets the last length on the way there, and a person can type that one`, () => {
+    assert.equal(resize(script, side, wrong), null);
+    const last = onWay(script, side, wrong)!;
+    assert.ok(Math.abs(last.length / limit - 1) < 0.02 && (wrong < limit ? last.length >= limit : last.length <= limit), `${last.length} is not near ${limit}`);
+    assert.equal(last.length, Number(last.length.toPrecision(3)));
+    assert.equal(resize(script, side, last.length), last.script);
+    near([extent(last.script).size[side] / last.length], [1], 1e-4);
+    // From there it goes nowhere, and stays as it is.
+    assert.deepEqual(onWay(last.script, side, wrong), last);
+    // Zero has the same end as every length that is too short.
+    if (wrong < limit) near([onWay(script, side, 0)!.length / limit], [1], 0.02);
+  });
+
+test("a length that the part can have is not another one, and a part that can be as thin as anybody wants has no least length", () => {
+  const box = 'units("mm")\na = box(60, 40, 10, z0=0)\n';
+  assert.deepEqual(onWay(box, WIDTH, 0.5), { script: box.replace("60", "0.5"), length: 0.5 });
+  for (const none of [0, -5]) assert.equal(onWay(box, WIDTH, none), null);
+});
+
+test("a thin part high up gets the length that a person asks for, and not one beside it", () => {
+  const coffee = 'units("mm")\na = cyl(31.5, 2, segs=64, at=(330, -60, 76))\n';
+  for (const height of [190, 196, 200, 1000]) {
+    const now = resize(coffee, HEIGHT, height);
+    assert.match(now ?? "", new RegExp(`cyl\\(31\\.5, ${height},`));
+    near([extent(now!).min[2]], [75], 1e-3);
+  }
 });

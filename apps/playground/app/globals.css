@@ -2824,6 +2824,7 @@ dl div:has(.refused) {
   padding: 2px 0 6px;
   white-space: normal;
   text-align: right;
+  text-wrap: balance;
   color: #ffb4a8;
 }
 
