@@ -328,6 +328,45 @@ fn square_parts_become_round_as_a_whole() {
     }
 }
 
+/// A flat ring with `n` points on each of its two outlines, in triangles, and its two walls.
+fn ring(n: usize) -> PolyMesh {
+    let mut mesh = PolyMesh::new();
+    for (radius, z) in [(2.0, 0.0), (1.0, 0.0), (2.0, 0.5), (1.0, 0.5)] {
+        for i in 0..n {
+            let (y, x) = (i as f64 / n as f64 * std::f64::consts::TAU).sin_cos();
+            mesh.add_vert(Vec3::new(radius * x, radius * y, z));
+        }
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let [low, low_in, high, high_in] = [0, n, 2 * n, 3 * n];
+        for face in [
+            [high + i, high + j, high_in + i],
+            [high + j, high_in + j, high_in + i],
+            [low + i, low_in + i, low + j],
+            [low + j, low_in + i, low_in + j],
+        ] {
+            mesh.faces.push(alchemesh_core::mesh::Face::new(&face[..], 0, 0));
+        }
+        for face in [[low + i, low + j, high + j, high + i], [low_in + j, low_in + i, high_in + i, high_in + j]] {
+            mesh.faces.push(alchemesh_core::mesh::Face::new(&face[..], 0, 0));
+        }
+    }
+    mesh
+}
+
+/// The time to even out a flat face grows with the square of its edges, and nothing else limits it: an
+/// outline of text or from a drawing can have tens of thousands. Such a part is smoothed as it is.
+#[test]
+fn a_flat_face_with_too_many_edges_is_smoothed_as_it_is() {
+    for (n, as_it_is) in [(64, false), (512, false), (2500, true), (40_000, true)] {
+        let before = ring(n);
+        let corners: usize = before.faces.iter().map(|f| f.verts.len()).sum();
+        let after = alchemesh_core::ops::subsurf_catmull_clark(&before, 1, 9);
+        assert_eq!(after.faces.len() == corners, as_it_is, "{n} points on each outline");
+    }
+}
+
 /// `shell` leaves long thin triangles on a round cup, whatever its wall. They must not show.
 #[test]
 fn a_round_cup_stays_round() {

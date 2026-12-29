@@ -58,11 +58,17 @@ pub fn smooth_within(
     // Each corner becomes a face, and then each face four.
     let faces = |half_edges: &[HalfEdge]| half_edges.len().saturating_mul(1 << (2 * (levels - 1)));
     if crease_deg.is_none() {
-        if let Some((even, first_fixed)) = even_out(mesh, &half_edges) {
+        if let Some((mut even, first_fixed)) = even_out(mesh, &half_edges) {
             let half_edges = sorted_half_edges(&even);
             if faces(&half_edges) <= max_faces {
-                let mut smooth = steps(&even, half_edges, levels, None, false, first_fixed, op_id);
-                if check_self_intersections(&smooth, SELF_INTERSECTION_BUDGET) == OverlapCheck::Clear {
+                let mut first_smooth = first_fixed;
+                let mut smooth = steps(&even, half_edges, levels, None, false, &mut first_smooth, op_id);
+                // The fixed faces are the same surface before and after they were divided, and their
+                // points kept their numbers. Whole, they take much less time to look at.
+                even.faces.drain(..first_fixed);
+                even.faces.extend_from_slice(&smooth.faces[..first_smooth]);
+                even.verts.clone_from(&smooth.verts);
+                if check_self_intersections(&even, SELF_INTERSECTION_BUDGET) == OverlapCheck::Clear {
                     smooth.add_certificates(true, false);
                     return Ok((smooth, true));
                 }
@@ -74,7 +80,8 @@ pub fn smooth_within(
         return Err(faces);
     }
     let crease_cos = crease_deg.map(|d| d.to_radians().cos());
-    Ok((steps(mesh, half_edges, levels, crease_cos, crease_seams, usize::MAX, op_id), false))
+    let mut first_fixed = usize::MAX;
+    Ok((steps(mesh, half_edges, levels, crease_cos, crease_seams, &mut first_fixed, op_id), false))
 }
 
 #[inline(never)]
@@ -84,13 +91,13 @@ fn steps(
     levels: usize,
     crease_cos: Option<f64>,
     crease_seams: bool,
-    mut first_fixed: usize,
+    first_fixed: &mut usize,
     op_id: u32,
 ) -> PolyMesh {
-    let mut smooth = catmull_clark_step(mesh, &half_edges, crease_cos, crease_seams, &mut first_fixed, op_id);
+    let mut smooth = catmull_clark_step(mesh, &half_edges, crease_cos, crease_seams, first_fixed, op_id);
     for _ in 1..levels {
         half_edges = sorted_half_edges(&smooth);
-        smooth = catmull_clark_step(&smooth, &half_edges, crease_cos, crease_seams, &mut first_fixed, op_id);
+        smooth = catmull_clark_step(&smooth, &half_edges, crease_cos, crease_seams, first_fixed, op_id);
     }
     smooth
 }

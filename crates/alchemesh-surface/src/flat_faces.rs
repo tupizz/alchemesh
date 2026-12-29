@@ -24,6 +24,13 @@ const SHARP: f64 = 1.217;
 /// How much of the way to the nearest thing in front of it a strip takes.
 const ROOM: f64 = 0.2;
 
+/// The most pairs of edges on one flat side, over all sides, that are looked at: the time for the strips
+/// and the triangles grows with them. A plate with a hundred round holes has 21 million.
+const MOST_PAIRS: f64 = 25e6;
+/// The most points that strips join. The triangles beside a longer outline, as of text or from a
+/// drawing, reach over each other so much that looking for crossings takes seconds.
+const LONGEST: usize = 2048;
+
 const NONE: usize = usize::MAX;
 
 /// A corner of a face, and the edge that starts there.
@@ -79,8 +86,10 @@ struct Spot {
     bend: Vec3,
     strips: usize,
     is_sharp: bool,
-    /// How wide the strips are that touch here. Only the first point of a group knows.
+    /// How wide the strips are that touch here, and how many points they join. Only the first point of
+    /// a group knows.
     width: f64,
+    joined: usize,
 }
 
 /// Faces of one plane that touch each other and look alike. The first face knows them.
@@ -113,6 +122,8 @@ struct Net<'a> {
     fans: Vec<usize>,
     /// The points that strips join.
     web: Vec<usize>,
+    /// The most points that strips join.
+    longest: usize,
     out: &'a mut PolyMesh,
 }
 
@@ -397,6 +408,11 @@ impl Net<'_> {
             }
         }
         settle(&mut self.web);
+        for v in 0..self.web.len() {
+            let first = &mut self.spots[self.web[v]];
+            first.joined += 1;
+            self.longest = self.longest.max(first.joined);
+        }
         for corner in &mut self.corners {
             let length = corner.moves.len_sq();
             corner.moves = if length > 0.04 { corner.moves * (2.0 / length) } else { Vec3::ZERO };
@@ -596,10 +612,17 @@ impl Net<'_> {
             self.corners[(b.2 / 2) as usize].mate = (a.2 / 2) as usize;
         }
         self.find_sides();
-        if !self.find_strips() {
+        let mut pairs = 0.0;
+        for side in &self.sides {
+            pairs += side.edges as f64 * side.edges as f64;
+        }
+        if pairs > MOST_PAIRS || !self.find_strips() {
             return None;
         }
         self.find_moves();
+        if self.longest > LONGEST {
+            return None;
+        }
         self.find_widths();
         if self.is_bowl() {
             return None;
@@ -649,11 +672,12 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(Poly
         mesh,
         normals,
         corners: Vec::new(),
-        spots: vec![Spot { bend: Vec3::ZERO, strips: 0, is_sharp: false, width: f64::INFINITY }; mesh.verts.len()],
+        spots: vec![Spot { bend: Vec3::ZERO, strips: 0, is_sharp: false, width: f64::INFINITY, joined: 0 }; mesh.verts.len()],
         sides: Vec::new(),
         side_of: Vec::new(),
         fans: Vec::new(),
         web: Vec::new(),
+        longest: 0,
         out: &mut out,
     };
     let first_fixed = net.even_out(half_edges);
