@@ -397,8 +397,11 @@ pub fn with_limits(text: &'static str) -> Cow<'static, str> {
         let digits = number.to_string();
         digits.char_indices().flat_map(|(i, digit)| [(i > 0 && (digits.len() - i) % 3 == 0).then_some(','), Some(digit)]).flatten().collect()
     };
-    let digits = now.faces.to_string();
-    let short = digits.strip_suffix("000").map_or(digits.clone(), |thousands| format!("{thousands}k"));
+    let short = match now.faces {
+        faces if faces % 1_000_000 == 0 => format!("{}M", faces / 1_000_000),
+        faces if faces % 1000 == 0 => format!("{}k", faces / 1000),
+        faces => faces.to_string(),
+    };
     text.replace("4M faces/", &format!("{short} faces/"))
         .replace("4,000,000", &with_commas(now.faces))
         .replace("8,000,000", &with_commas(now.scene_faces()))

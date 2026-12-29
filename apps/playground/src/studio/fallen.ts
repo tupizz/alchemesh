@@ -90,7 +90,7 @@ async function fallenOn(script: string): Promise<string[]> {
 
 export const hasFallen = async (script: string): Promise<boolean> => (await fallenOn(script)).length > 0;
 
-/** The person wants it, or it worked. */
+/** It worked after all, so nothing has to wait any more. */
 export async function forgive(script: string): Promise<void> {
   for (const name of await fallenOn(script)) localStorage.removeItem(name);
 }

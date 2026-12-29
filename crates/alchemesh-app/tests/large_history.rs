@@ -127,3 +127,28 @@ fn a_painted_face_takes_the_room_of_two() {
         assert!(error.contains("216") && error.contains("counts twice"), "{error}");
     }
 }
+
+#[test]
+fn an_undo_in_the_script_that_took_the_steps_says_why_there_are_none() {
+    let mut scene = session();
+    for step in 1..=3 {
+        eval(&mut scene, &part(f64::from(step))).expect("a part");
+    }
+    // The scene of before, three new parts and the steps do not fit in 400, so both steps go.
+    let script = format!("{}\nb = box(9, 1, 1) | subsurf(2)\na = box(8, 1, 1) | subsurf(2)\nundo()", part(4.0));
+    let error = eval(&mut scene, &script).expect_err("the steps are gone");
+    assert!(error.contains("forgotten"), "{error}");
+}
+
+#[test]
+fn a_new_part_beside_checkpoints_counts_what_the_scene_of_before_still_holds() {
+    let mut scene = session();
+    scene.max_session_faces = 400;
+    eval(&mut scene, &part(1.0)).expect("a part");
+    transaction(&mut scene, "checkpoint", Some("one")).expect("room for one");
+    eval(&mut scene, &format!("{}\nb = box(3, 1, 1) | subsurf(2)", part(2.0))).expect("192 faces beside 96");
+    // 96 in the checkpoint, 192 of before and 192 that come are 480. After the script there would be 288.
+    let error = eval(&mut scene, &format!("{}\nb = box(5, 1, 1) | subsurf(2)", part(4.0))).expect_err("480 of 400");
+    assert!(error.contains("checkpoints") && error.contains("480") && error.contains("400 is the most"), "{error}");
+    assert_eq!((width(&scene), scene.part_names().len()), (2.0, 2), "the scene of before stays");
+}

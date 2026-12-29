@@ -2595,8 +2595,11 @@ impl Scene {
     }
 
     pub fn undo(&mut self) -> Result<(), SceneError> {
-        let Some(snap) = self.history.undo_stack.pop().as_ref().and_then(scene_of) else {
-            return Err(if self.history.has_forgotten { SceneError::StepsForgotten } else { SceneError::NothingToUndo });
+        let snap = match self.history.undo_stack.pop() {
+            None if self.history.has_forgotten => return Err(SceneError::StepsForgotten),
+            None => return Err(SceneError::NothingToUndo),
+            // A part of this script needed its room.
+            Some(step) => scene_of(&step).ok_or(SceneError::StepsForgotten)?,
         };
         self.restore_snapshot(Arc::unwrap_or_clone(snap));
         self.revision += 1;
@@ -2863,13 +2866,14 @@ impl Scene {
         // The part that this one replaces goes, unless a checkpoint has it.
         count.known.extend(self.parts.get(name).map(|part| Arc::as_ptr(&part.mesh)));
         let all = count.add(&self.parts, &self.instances).faces + more;
-        let with_before = self.before.as_deref().map_or(all, |scene| count.add(&scene.parts, &scene.instances).faces + more);
-        if all <= self.max_session_faces && with_before <= self.most_at_work() {
+        // The scene of before has that part until the script ends.
+        let at_work = self.before.as_ref().map_or(all, |_| self.kept_faces().faces + more);
+        let (all, most) = if all > self.max_session_faces { (all, self.max_session_faces) } else { (at_work, self.most_at_work()) };
+        if all <= most {
             return Ok(());
         }
         Err(SceneError::OpFailed(format!(
-            "the checkpoints hold {held} faces, which leaves no room for this scene: with them it has {all}, and {} is the most. Save over a checkpoint that you no longer need, or reset the scene",
-            self.max_session_faces
+            "the checkpoints hold {held} faces, which leaves no room for this scene: together it takes {all}, and {most} is the most. Save over a checkpoint that you no longer need, or reset the scene"
         )))
     }
 
