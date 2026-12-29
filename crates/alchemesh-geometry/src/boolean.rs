@@ -8166,6 +8166,19 @@ pub fn has_self_intersections(mesh: &PolyMesh) -> bool {
 
 /// Candidate triangle-pair visits the strict/observe self-intersection check may spend.
 pub const SELF_INTERSECTION_BUDGET: u64 = 40_000_000;
+/// With so few faces that budget is enough, and nobody has to count the triangles.
+const FEW_FACES: usize = 200_000;
+/// A surface where each corner has six triangles needs up to 16.
+const VISITS_PER_TRIANGLE: u64 = 32;
+
+/// The visits that this mesh may take: [`SELF_INTERSECTION_BUDGET`], and more above 1.25 million triangles.
+pub fn self_intersection_budget(mesh: &PolyMesh) -> u64 {
+    if mesh.faces.len() < FEW_FACES {
+        return SELF_INTERSECTION_BUDGET;
+    }
+    let triangles: usize = mesh.faces.iter().map(|face| face.verts.len().saturating_sub(2)).sum();
+    SELF_INTERSECTION_BUDGET.max(VISITS_PER_TRIANGLE * triangles as u64)
+}
 
 /// `has_self_intersections` with a work budget (candidate triangle pairs visited). Returns
 /// `Unverified` when the budget runs out before the mesh could be cleared.
@@ -8745,11 +8758,12 @@ pub(crate) fn certify_from_operand(prev: &PolyMesh, prev_certified: bool, res: &
     }
     let bvh = TriBvh::build(&tris);
     let mut hits: Vec<u32> = Vec::with_capacity(32);
+    let budget = self_intersection_budget(res);
     let mut work: u64 = 0;
     for i in 0..tris.len() {
         bvh.query_aabb(&tris[i].aabb, SI_AABB_EPS, &mut hits);
         work = work.saturating_add(hits.len() as u64 + 1);
-        if work > SELF_INTERSECTION_BUDGET {
+        if work > budget {
             return SiVerdict::Unknown;
         }
         for &j in &hits {
@@ -8800,7 +8814,7 @@ pub(crate) fn certify_from_operand(prev: &PolyMesh, prev_certified: bool, res: &
                 continue;
             }
             work = work.saturating_add(hits.len() as u64 + 1);
-            if work > SELF_INTERSECTION_BUDGET {
+            if work > budget {
                 return SiVerdict::Unknown;
             }
             let Some(t) = Tri::from_verts_rel(xa, xb, xc) else {
@@ -8840,7 +8854,7 @@ pub(crate) fn certify_from_operand(prev: &PolyMesh, prev_certified: bool, res: &
             };
             bvh.query_aabb(&t.aabb, SI_AABB_EPS, &mut hits);
             work = work.saturating_add(hits.len() as u64 + 1);
-            if work > SELF_INTERSECTION_BUDGET {
+            if work > budget {
                 return SiVerdict::Unknown;
             }
             for &j in &hits {

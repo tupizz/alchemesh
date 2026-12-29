@@ -4,7 +4,7 @@
 
 use alchemesh_geometry::fasthash::{map_with_capacity, set_with_capacity, FastMap, FastSet};
 use alchemesh_geometry::analytic::{AnalyticSurface, SurfaceRef};
-use alchemesh_geometry::boolean::{check_self_intersections, OverlapCheck, SELF_INTERSECTION_BUDGET};
+use alchemesh_geometry::boolean::{check_self_intersections, self_intersection_budget, OverlapCheck};
 use alchemesh_geometry::invariants::MeshInvariants;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{edge_key, PolyMesh};
@@ -1896,8 +1896,8 @@ pub fn bevel_edge_pairs_profiled(
     if !MeshInvariants::compute(&out).is_valid_solid() {
         return Err("bevel_edge_pairs_profiled: resulting mesh failed solid invariants".into());
     }
-    if check_self_intersections(&out, SELF_INTERSECTION_BUDGET) == OverlapCheck::Overlap
-        && check_self_intersections(mesh, SELF_INTERSECTION_BUDGET) != OverlapCheck::Overlap
+    if check_self_intersections(&out, self_intersection_budget(&out)) == OverlapCheck::Overlap
+        && check_self_intersections(mesh, self_intersection_budget(mesh)) != OverlapCheck::Overlap
     {
         return Err("bevel_edge_pairs_profiled: self-intersection detected".into());
     }
@@ -2296,8 +2296,8 @@ pub fn bevel_vertices_profile(
     if !MeshInvariants::compute(&out).is_valid_solid() {
         return Err("bevel_vertices_profile: resulting mesh failed solid invariants".into());
     }
-    if check_self_intersections(&out, SELF_INTERSECTION_BUDGET) == OverlapCheck::Overlap
-        && check_self_intersections(mesh, SELF_INTERSECTION_BUDGET) != OverlapCheck::Overlap
+    if check_self_intersections(&out, self_intersection_budget(&out)) == OverlapCheck::Overlap
+        && check_self_intersections(mesh, self_intersection_budget(mesh)) != OverlapCheck::Overlap
     {
         return Err("bevel_vertices_profile: self-intersection detected".into());
     }

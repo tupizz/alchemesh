@@ -4,7 +4,7 @@
 //! so a gap near their tolerance can pass at one angle and fail at another (#830). Two faces with clear room
 //! between them give the same answer at every angle. The others are few, and [`CloseFaces::cross`] asks them again.
 
-use crate::boolean::{close_faces_cross, connected_face_groups, OVERLAP_WORLD_BUDGET, SELF_INTERSECTION_BUDGET};
+use crate::boolean::{close_faces_cross, connected_face_groups, self_intersection_budget, OVERLAP_WORLD_BUDGET};
 use crate::bvh4::Bvh4;
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{GeomHasher, PolyMesh};
@@ -75,6 +75,7 @@ impl CloseFaces {
             },
         );
         // Each one is a pair of faces, the lower one in the high half. A pair can come once for each pair of triangles.
+        let budget = self_intersection_budget(mesh);
         let (mut close, mut looked) = (Vec::<u64>::new(), 0u64);
         tree.for_each_self_overlap_leaf_pair(ROOM, |some, others, is_same_leaf| {
             for (at, &one) in some.iter().enumerate() {
@@ -94,10 +95,10 @@ impl CloseFaces {
                     return false;
                 }
             }
-            looked <= SELF_INTERSECTION_BUDGET
+            looked <= budget
         });
         keep_each_once(&mut close);
-        if looked > SELF_INTERSECTION_BUDGET || close.len() > MOST_CLOSE {
+        if looked > budget || close.len() > MOST_CLOSE {
             return None;
         }
         let mut shell_of = vec![0u32; if close.is_empty() { 0 } else { mesh.faces.len() }];

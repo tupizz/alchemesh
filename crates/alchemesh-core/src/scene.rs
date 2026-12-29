@@ -167,7 +167,7 @@ impl CachedPart {
             }
             crate::boolean::check_self_intersections(
                 &self.mesh,
-                crate::boolean::SELF_INTERSECTION_BUDGET,
+                crate::boolean::self_intersection_budget(&self.mesh),
             )
         })
     }
@@ -2608,7 +2608,7 @@ impl Scene {
         }
         match crate::boolean::check_self_intersections_with_witness(
             mesh,
-            crate::boolean::SELF_INTERSECTION_BUDGET,
+            crate::boolean::self_intersection_budget(mesh),
         ) {
             (OverlapCheck::Clear, _) => Ok((Some(overlap), Some(OverlapCheck::Clear))),
             (OverlapCheck::Overlap, witness) => {
@@ -4247,7 +4247,7 @@ impl Scene {
                         });
                     } else if crate::boolean::check_self_intersections(
                         &first.mesh,
-                        crate::boolean::SELF_INTERSECTION_BUDGET,
+                        crate::boolean::self_intersection_budget(&first.mesh),
                     ) == OverlapCheck::Overlap
                     {
                         findings.push(LintFinding {
