@@ -8228,7 +8228,8 @@ pub(crate) fn close_faces_cross(mesh: &PolyMesh, pairs: &[ClosePair], cuts: &Cut
     let everywhere = Aabb { min: Vec3::splat(f64::NEG_INFINITY), max: Vec3::splat(f64::INFINITY) };
     frames.iter().any(|frame| {
         let triangles = |face: u32| {
-            cuts.get(&face).into_iter().flatten().filter_map(|&corners| {
+            let at = cuts.binary_search_by_key(&face, |cut| cut.0);
+            at.map_or(&[][..], |at| &cuts[at].1).iter().filter_map(|&corners| {
                 let [a, b, c] = corners.map(|corner| {
                     let point = unit.point(mesh.verts[corner]);
                     frame.map_or(point, |[x, y, z]: [Vec3; 3]| Vec3::new(point.dot(x), point.dot(y), point.dot(z)))
@@ -8239,9 +8240,13 @@ pub(crate) fn close_faces_cross(mesh: &PolyMesh, pairs: &[ClosePair], cuts: &Cut
         pairs.iter().any(|pair| {
             let others: SmallVec<[_; 8]> = triangles(pair.faces[1]).collect();
             triangles(pair.faces[0]).any(|(corners, one)| {
-                others.iter().any(|(other_corners, other)| match pair.is_one_shell {
-                    true => si_pair_overlaps(corners, &one, *other_corners, other) || si_pair_overlaps(*other_corners, other, corners, &one),
-                    false => tris_overlap_3d(&one, other, 1.0, true) || tris_overlap_3d(other, &one, 1.0, true),
+                others.iter().any(|(other_corners, other)| {
+                    [(corners, &one, *other_corners, other), (*other_corners, other, corners, &one)].into_iter().any(
+                        |(corners, one, other_corners, other)| match pair.is_one_shell {
+                            true => si_pair_overlaps(corners, one, other_corners, other),
+                            false => tris_overlap_3d(one, other, 1.0, true),
+                        },
+                    )
                 })
             })
         })
