@@ -50,6 +50,7 @@ use xml_formats::{read_amf, read_dae, read_x3d};
 use crate::codecs::{base64_encode, read_zip_entries};
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::invariants::MeshInvariants;
+use crate::limits::{check_file_size, limits, most_unpacked, most_verts, room_for, too_many_faces, too_many_verts};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
 use crate::units::Unit;
@@ -57,9 +58,6 @@ use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
-pub(crate) const MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024;
-pub(crate) const MAX_IMPORT_FACES: usize = 200_000;
-pub(crate) const MAX_IMPORT_VERTS: usize = MAX_IMPORT_FACES * 3;
 const MAX_3MF_DEPTH: usize = 32;
 
 /// Named multi-part mesh list returned by scene-capable importers.
@@ -315,9 +313,7 @@ pub fn read_obj_parts_with_opts(
     bytes: &[u8],
     yup: Option<bool>,
 ) -> Result<Vec<(String, PolyMesh)>, String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("OBJ exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("OBJ", bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|e| format!("OBJ invalid UTF-8: {e}"))?;
     let convert_yup = yup
         .or_else(|| crate::import::detect_obj_yup_header(text))
@@ -354,10 +350,8 @@ pub fn read_obj_parts_with_opts(
         };
         match tag {
             "v" => {
-                if raw_verts.len() >= MAX_IMPORT_VERTS {
-                    return Err(format!(
-                        "OBJ exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                    ));
+                if raw_verts.len() >= most_verts() {
+                    return Err(too_many_verts("OBJ"));
                 }
                 let x: f64 = tokens
                     .next()
@@ -408,8 +402,8 @@ pub fn read_obj_parts_with_opts(
                 }
             }
             "f" => {
-                if total_faces >= MAX_IMPORT_FACES {
-                    return Err(format!("OBJ exceeds max face budget ({MAX_IMPORT_FACES})"));
+                if total_faces >= limits().faces {
+                    return Err(too_many_faces("OBJ"));
                 }
                 let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
                 for tok in tokens {
@@ -965,10 +959,8 @@ fn parse_3mf_model_xml(xml: &str, left_out: &mut GlbImportWarnings) -> Result<Th
             }
             "vertex" => {
                 if let Some((_, ref mut obj)) = active_object {
-                    if total_verts >= MAX_IMPORT_VERTS {
-                        return Err(format!(
-                            "3MF exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                        ));
+                    if total_verts >= most_verts() {
+                        return Err(too_many_verts("3MF"));
                     }
                     let x: f64 = tag
                         .attr("x")
@@ -994,8 +986,8 @@ fn parse_3mf_model_xml(xml: &str, left_out: &mut GlbImportWarnings) -> Result<Th
             }
             "triangle" => {
                 if let Some((_, ref mut obj)) = active_object {
-                    if total_tris >= MAX_IMPORT_FACES {
-                        return Err(format!("3MF exceeds max face budget ({MAX_IMPORT_FACES})"));
+                    if total_tris >= limits().faces {
+                        return Err(too_many_faces("3MF"));
                     }
                     let v1: usize = tag
                         .attr("v1")
@@ -1154,8 +1146,8 @@ impl<'a> ThreeMfEmitter<'a> {
             local_v.push(vi);
         }
         for tri in &obj.tris {
-            if self.face_count >= MAX_IMPORT_FACES {
-                return Err(format!("3MF exceeds max face budget ({MAX_IMPORT_FACES})"));
+            if self.face_count >= limits().faces {
+                return Err(too_many_faces("3MF"));
             }
             let [i0, i1, i2] = tri.verts;
             if i0 >= local_v.len() || i1 >= local_v.len() || i2 >= local_v.len() {
@@ -1252,10 +1244,8 @@ pub fn read_3mf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), S
 
 /// [`read_3mf_parts`], which also says what it leaves out.
 pub(super) fn read_3mf(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, Vec<(String, PolyMesh)>), String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("3MF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
-    let entries = read_zip_entries(bytes, MAX_IMPORT_BYTES.saturating_mul(2))?;
+    check_file_size("3MF", bytes)?;
+    let entries = read_zip_entries(bytes, most_unpacked())?;
     let primary_key = find_3mf_primary_model_path(&entries)
         .ok_or_else(|| "3MF archive does not contain a .model file".to_string())?;
 
@@ -1537,9 +1527,7 @@ fn normalize_ply_color(val: f64, ty: PlyType) -> f32 {
 ///
 /// Supports arbitrary vertex/face property layouts, n-gon faces, and optional vertex/face colors.
 pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("PLY exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("PLY", bytes)?;
     let (hdr_end, body_start) =
         find_ply_header_end(bytes).ok_or_else(|| "PLY missing 'end_header'".to_string())?;
     let header = std::str::from_utf8(&bytes[..hdr_end])
@@ -1625,18 +1613,16 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 
             for elem in &elements {
                 if elem.name == "vertex" {
-                    if elem.count > MAX_IMPORT_VERTS {
-                        return Err(format!(
-                            "PLY exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                        ));
+                    if elem.count > most_verts() {
+                        return Err(too_many_verts("PLY"));
                     }
                     let color_present = elem.props.iter().any(|p| {
                         matches!(p.name.as_str(), "red" | "r" | "green" | "g" | "blue" | "b")
                     });
                     has_vert_colors = color_present;
-                    raw_verts.reserve(elem.count);
+                    raw_verts.reserve(room_for(elem.count, bytes));
                     if color_present {
-                        vert_colors.reserve(elem.count);
+                        vert_colors.reserve(room_for(elem.count, bytes));
                     }
                     for _ in 0..elem.count {
                         let line = body_lines.next().ok_or("truncated ASCII PLY vertex data")?;
@@ -1683,13 +1669,13 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                         }
                     }
                 } else if elem.name == "face" {
-                    if elem.count > MAX_IMPORT_FACES {
-                        return Err(format!("PLY exceeds max face budget ({MAX_IMPORT_FACES})"));
+                    if elem.count > limits().faces {
+                        return Err(too_many_faces("PLY"));
                     }
                     let face_has_color = elem.props.iter().any(|p| {
                         matches!(p.name.as_str(), "red" | "r" | "green" | "g" | "blue" | "b")
                     });
-                    raw_faces.reserve(elem.count);
+                    raw_faces.reserve(room_for(elem.count, bytes));
                     for _ in 0..elem.count {
                         let line = body_lines.next().ok_or("truncated ASCII PLY face data")?;
                         let mut toks = words(line);
@@ -1757,18 +1743,16 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 
             for elem in &elements {
                 if elem.name == "vertex" {
-                    if elem.count > MAX_IMPORT_VERTS {
-                        return Err(format!(
-                            "PLY exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                        ));
+                    if elem.count > most_verts() {
+                        return Err(too_many_verts("PLY"));
                     }
                     let color_present = elem.props.iter().any(|p| {
                         matches!(p.name.as_str(), "red" | "r" | "green" | "g" | "blue" | "b")
                     });
                     has_vert_colors = color_present;
-                    raw_verts.reserve(elem.count);
+                    raw_verts.reserve(room_for(elem.count, bytes));
                     if color_present {
-                        vert_colors.reserve(elem.count);
+                        vert_colors.reserve(room_for(elem.count, bytes));
                     }
                     for _ in 0..elem.count {
                         let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
@@ -1805,13 +1789,13 @@ pub fn read_ply_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                         }
                     }
                 } else if elem.name == "face" {
-                    if elem.count > MAX_IMPORT_FACES {
-                        return Err(format!("PLY exceeds max face budget ({MAX_IMPORT_FACES})"));
+                    if elem.count > limits().faces {
+                        return Err(too_many_faces("PLY"));
                     }
                     let face_has_color = elem.props.iter().any(|p| {
                         matches!(p.name.as_str(), "red" | "r" | "green" | "g" | "blue" | "b")
                     });
-                    raw_faces.reserve(elem.count);
+                    raw_faces.reserve(room_for(elem.count, bytes));
                     for _ in 0..elem.count {
                         let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
                         let mut fcol = [1.0f32; 4];

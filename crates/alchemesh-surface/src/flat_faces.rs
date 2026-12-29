@@ -429,35 +429,47 @@ impl Net<'_> {
     /// Strips that touch are equally wide: a part of the way to the nearest thing in front of them.
     #[inline(never)]
     fn find_widths(&mut self) {
-        for c in 0..self.corners.len() {
-            if !self.corners[c].has_strip {
-                continue;
+        // The points of a side together, each with its gap: a side with a hundred holes compares ten
+        // million pairs.
+        let mut points: Vec<(Vec3, f64)> = Vec::new();
+        let mut border: Vec<usize> = Vec::new();
+        for side in 0..self.sides.len() {
+            points.clear();
+            border.clear();
+            let mut c = self.sides[side].border;
+            while c != NONE {
+                points.push((self.at(c), f64::INFINITY));
+                border.push(c);
+                c = self.corners[c].peer;
             }
-            let (edge, inward, start) = (self.along(c), self.inward(c), self.at(c));
-            let part = edge * (1.0 / edge.len_sq());
-            let shrinks = (self.moves(c) - self.moves(self.next(c))).dot(part);
-            self.limit(c, 0.6 / shrinks.max(1e-9));
-            let length = edge.len();
-            let mut gap = self.corners[c].gap;
-            let mut p = self.sides[self.side(c)].border;
-            while p != NONE {
-                let corner = &self.corners[p];
-                let from = self.mesh.verts[corner.vert] - start;
-                // Most points are too far away to be the nearest, for the edge and for themselves.
-                let reach = length + gap.max(corner.gap);
-                if from.len_sq() < reach * reach {
-                    let far = (from - edge * from.dot(part).clamp(0.0, 1.0)).len();
-                    if from.dot(inward) > 0.1 * far && self.moves(p).dot(inward) <= 0.0 {
-                        gap = gap.min(far);
-                        self.corners[p].gap = self.corners[p].gap.min(far);
+            for (at, &c) in border.iter().enumerate() {
+                if !self.corners[c].has_strip {
+                    continue;
+                }
+                let (edge, inward, start) = (self.along(c), self.inward(c), points[at].0);
+                let part = edge * (1.0 / edge.len_sq());
+                let shrinks = (self.moves(c) - self.moves(self.next(c))).dot(part);
+                self.limit(c, 0.6 / shrinks.max(1e-9));
+                let length = edge.len();
+                let mut gap = points[at].1;
+                for (&p, (point, its)) in border.iter().zip(&mut points) {
+                    let from = *point - start;
+                    // Most points are too far away to be the nearest, for the edge and for themselves.
+                    let reach = length + gap.max(*its);
+                    if from.len_sq() < reach * reach {
+                        let far = (from - edge * from.dot(part).clamp(0.0, 1.0)).len();
+                        if from.dot(inward) > 0.1 * far && self.moves(p).dot(inward) <= 0.0 {
+                            gap = gap.min(far);
+                            *its = its.min(far);
+                        }
                     }
                 }
-                p = self.corners[p].peer;
+                points[at].1 = points[at].1.min(gap);
             }
-            self.corners[c].gap = self.corners[c].gap.min(gap);
-        }
-        for c in 0..self.corners.len() {
-            self.limit(c, ROOM * self.corners[c].gap);
+            for (&c, (_, gap)) in border.iter().zip(&points) {
+                self.corners[c].gap = *gap;
+                self.limit(c, ROOM * gap);
+            }
         }
     }
 
@@ -548,10 +560,9 @@ impl Net<'_> {
     /// Write what is left of a side inside its strips: one face, or the triangles between its
     /// outlines. `None` when they do not fill it.
     #[inline(never)]
-    fn write_inside(&mut self, side: usize) -> Option<()> {
-        // A drawing of about size one, seen from above, is what the limits of the triangles are made for.
+    fn write_inside(&mut self, side: usize, scale: f64) -> Option<()> {
+        // A drawing seen from above.
         let first = self.sides[side].border;
-        let scale = 1.0 / self.mesh.aabb().size().len();
         let (u, v) = (self.along(first).normalized() * scale, self.inward(first) * scale);
         let origin = self.at(first);
         let mut points = Vec::new();
@@ -629,12 +640,14 @@ impl Net<'_> {
         }
         self.place();
         self.write_strips();
+        // About size one is what the limits of the triangles are made for.
+        let scale = 1.0 / self.mesh.aabb().size().len();
         let mut first_fixed = 0;
         for is_fixed in [false, true] {
             first_fixed = self.out.faces.len();
             for side in 0..self.sides.len() {
                 if self.sides[side].border != NONE && self.is_fixed(side) == is_fixed {
-                    self.write_inside(side)?;
+                    self.write_inside(side, scale)?;
                 }
             }
         }

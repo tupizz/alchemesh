@@ -1022,12 +1022,12 @@ pub fn bevel_edges_with_shape(
         // clean input into a self-intersecting one is rejected.
         if warning.as_deref().is_some_and(|w| w.contains("clamped to")) {
             use alchemesh_geometry::boolean::{
-                check_self_intersections_with_witness, OverlapCheck, SELF_INTERSECTION_BUDGET,
+                check_self_intersections_with_witness, self_intersection_budget, OverlapCheck,
             };
             if let (OverlapCheck::Overlap, at) =
-                check_self_intersections_with_witness(&out, SELF_INTERSECTION_BUDGET)
+                check_self_intersections_with_witness(&out, self_intersection_budget(&out))
             {
-                if check_self_intersections_with_witness(mesh, SELF_INTERSECTION_BUDGET).0
+                if check_self_intersections_with_witness(mesh, self_intersection_budget(mesh)).0
                     == OverlapCheck::Clear
                 {
                     let near = at
@@ -2952,10 +2952,10 @@ fn bevel_general_polyhedron_multi(
         let inv = MeshInvariants::compute(&cand);
         if inv.watertight && inv.non_manifold_edges == 0 {
             use alchemesh_geometry::boolean::{
-                check_self_intersections, OverlapCheck, SELF_INTERSECTION_BUDGET,
+                check_self_intersections, self_intersection_budget, OverlapCheck,
             };
-            let is_clear = check_self_intersections(&cand, SELF_INTERSECTION_BUDGET) == OverlapCheck::Clear;
-            if is_clear || check_self_intersections(mesh, SELF_INTERSECTION_BUDGET) == OverlapCheck::Overlap {
+            let is_clear = check_self_intersections(&cand, self_intersection_budget(&cand)) == OverlapCheck::Clear;
+            if is_clear || check_self_intersections(mesh, self_intersection_budget(mesh)) == OverlapCheck::Overlap {
                 // The scene makes the same check with the same budget when it keeps the part.
                 cand.add_certificates(is_clear, false);
                 return Ok((cand, clamped, false));

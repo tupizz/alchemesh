@@ -1,4 +1,5 @@
 import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { DIVIDES } from "../engine/engine.ts";
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS, untouchable } from "./commands.ts";
@@ -149,11 +150,13 @@ function Waiting({ studio, state }: { studio: Studio | null; state: State }) {
   const { work, busy } = state;
   const trouble = work || busy || !state.trouble ? null : TROUBLES[state.trouble];
   const opens = state.opening && !trouble;
+  const isDivided = trouble === TROUBLES.slow && DIVIDES.test(studio?.document.text ?? "");
   if (!work && !trouble && !opens) return null;
   return (
     <div className="waits" role="status" aria-label="Scene">
       {!trouble && <i className="spinner" />}
       {trouble?.words ?? (work ? WORK[work] : "Opening the shared scene")}
+      {isDivided && ". Try fewer divisions"}
       {work === "calculating" && (
         <CommandButton id="halt" studio={studio} state={state}>
           Stop

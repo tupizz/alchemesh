@@ -2,6 +2,7 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
+import { NO_MEMORY } from "./types.ts";
 import type { Aimed, Bent, Coated, EdgePlace, Extent, Format, Instant, Limb, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A script that needs longer than this is stopped, unless somebody let it take its time. */
@@ -14,6 +15,10 @@ const WHY: Record<Trouble, string> = {
   stopped: "This script takes long. The person stopped it.",
   missing: "The engine could not be downloaded.",
 };
+/** Each level of it makes four faces from one, so it is why most scripts take long. */
+export const DIVIDES = /\bsubsurf\(/;
+const FEWER = " Fewer subsurf levels make it quicker: each one makes four faces from one.";
+const why = (trouble: Trouble, script: string) => WHY[trouble] + (trouble === "slow" && DIVIDES.test(script) ? FEWER : "");
 const NOT_STARTED = "This did not start: the scene of before was on its way back, and the person stopped that. Try again.";
 
 /** What the person waits for. */
@@ -378,7 +383,7 @@ export class Engine {
     if (!job.request) return true;
     if (!isRun(job) || !job.isLimited || !this.#refused) return null;
     const { script, isPiece, trouble } = this.#refused;
-    return hasAll(job.request.script, script, isPiece && job.isPiece) ? noScene(WHY[trouble], trouble) : null;
+    return hasAll(job.request.script, script, isPiece && job.isPiece) ? noScene(why(trouble, script), trouble) : null;
   }
 
   /** A new script is quick after the scene that it changes. One without a limit has the time to go alone. */
@@ -433,7 +438,11 @@ export class Engine {
       // A scene that breaks the engine is not one to come back to.
       if (this.#isRestoring) this.#good = null;
       const kind = this.#active?.request?.kind;
-      this.#replace(noScene(kind === "give" || kind === "measure" ? "the engine stopped on this file. Try a simpler one." : "The engine stopped on this script. Try a simpler shape."));
+      // The error of a worker can come without words.
+      const [file, script] = event.message?.includes(NO_MEMORY)
+        ? ["this file needs more memory than the page has. Try one with fewer triangles.", "This script needs more memory than the page has. Try fewer divisions, or fewer parts."]
+        : ["the engine stopped on this file. Try a simpler one.", "The engine stopped on this script. Try a simpler shape."];
+      this.#replace(noScene(kind === "give" || kind === "measure" ? file : script));
     };
     for (const [name, bytes] of this.#files) worker.postMessage({ gift: { name, bytes } });
     return worker;
@@ -516,7 +525,7 @@ export class Engine {
 
   /** Ends the active job, which takes too long. */
   #give(trouble: "slow" | "stopped"): void {
-    const result = noScene(WHY[trouble], trouble);
+    const result = noScene(why(trouble, isRun(this.#active) ? this.#active.request.script : ""), trouble);
     if (!this.#isRestoring) {
       if (isRun(this.#active)) this.#refused = { script: this.#active.request.script, isPiece: this.#active.isPiece, trouble };
       return this.#replace(result);

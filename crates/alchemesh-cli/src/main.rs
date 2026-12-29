@@ -4,7 +4,7 @@ use alchemesh_app::{editor_link, export_file, has_extension, omitted_parts, unsu
 use alchemesh_core::fs_roots::{parse_roots_from, root_env};
 use alchemesh_core::{Format, LintOptions, LintProfile, MeshInvariants, PreviewOptions, Scene, Unit};
 use alchemesh_lang::{
-    eval_script_typed, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF,
+    eval_script_typed, spec_topic, with_limits, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF,
 };
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -351,7 +351,7 @@ fn main() {
             if let Some(t) = topic {
                 match spec_topic(&t) {
                     Ok(s) => {
-                        write_stdout_line(s);
+                        write_stdout_line(&with_limits(s));
                     }
                     Err(e) => {
                         eprintln!("ERR: {e}");
@@ -361,9 +361,9 @@ fn main() {
             } else if gbnf {
                 write_stdout_line(SPEC_PIPE_GBNF);
             } else {
-                write_stdout_line(match dialect {
-                    Dialect::Pipe => SPEC_PIPE,
-                    Dialect::Compact => SPEC_COMPACT,
+                write_stdout_line(&match dialect {
+                    Dialect::Pipe => with_limits(SPEC_PIPE),
+                    Dialect::Compact => SPEC_COMPACT.into(),
                 });
             }
             return;

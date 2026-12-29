@@ -4,7 +4,7 @@
 //! `evaluate.rs` walks the tree and calls this file.
 
 use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, Given};
-use crate::budget::{mesh_units, SAME_MESH, TEXT};
+use crate::budget::{mesh_units, WorkBudget, SAME_MESH, TEXT};
 use crate::csv;
 use crate::evaluate::{CallValues, Evaluator, LambdaDef};
 use crate::faces;
@@ -309,8 +309,9 @@ pub(crate) const MAX_MACRO_DEPTH: usize = limit!(macro_depth);
 const _: () = {
     assert!(MAX_PARSE_DEPTH / 2 - 1 == 63);
     assert!(MAX_JOIN_BYTES == 16 * 1024 * 1024);
-    assert!(alchemesh_core::import::DEFAULT_MAX_IMPORT_FACES == 200_000);
-    assert!(alchemesh_core::import::DEFAULT_MAX_IMPORT_BYTES == 32 * 1024 * 1024);
+    assert!(alchemesh_core::limits::USUAL.faces == 4_000_000);
+    assert!(alchemesh_core::limits::SCENE_FACES == 8_000_000);
+    assert!(alchemesh_core::limits::USUAL.file_bytes == 200 * 1024 * 1024);
     assert!(alchemesh_core::primitives::MAX_ICOSPHERE_SUBDIV == 5);
 };
 /// Count-like arguments must be whole non-negative integers.
@@ -1228,13 +1229,16 @@ impl Evaluator<'_> {
         line: usize,
     ) -> Result<Val, String> {
         // A function of the script only hands meshes over. The steps in it pay for what they read and make.
-        let units = if self.macros.contains_key(name) { units_of_same } else { units_in };
-        self.budget.spend(pos.iter().chain(kw.values()).map(units).sum(), line)?;
+        let is_own = self.macros.contains_key(name);
+        let units = if is_own { units_of_same } else { units_in };
+        let given = pos.iter().chain(kw.values()).map(units).sum();
+        self.budget.spend(given, line)?;
         let lines = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         let value = self
             .eval_call_inner(name, pos, kw, arg_names, line)
             .map_err(|err| if self.macros.contains_key(name) { err } else { attach_topic_usage_hint(name, err) })?;
-        self.budget.spend(units(&value) + value.copied_items(), line)?;
+        let made = units(&value);
+        self.budget.spend(if is_own { made } else { made.saturating_sub(given) } + value.copied_items(), line)?;
         let lines_now = self.scene.query_notes.len() + self.scene.eval_warnings.len();
         self.budget.spend_lines(lines_now.saturating_sub(lines), line)?;
         Ok(value)
@@ -3859,8 +3863,6 @@ impl Evaluator<'_> {
         lhs_ident: Option<&str>,
         step: Option<&Call>,
     ) -> Result<CertifiedMesh, String> {
-        let units = mesh_units(&mesh) + pos.iter().chain(kw.values()).map(units_in).sum::<usize>();
-        self.budget.spend(units, line)?;
         let key = self.op_key(&mesh, known_certs, known_checks, op_name, &pos, &kw);
         if let Some(hit) = key.as_ref().and_then(|k| self.scene.cached_op(k)) {
             return Ok(hit);
@@ -4309,9 +4311,14 @@ impl Evaluator<'_> {
                     0 => usize::MAX,
                     max => max,
                 };
+                // A face costs three units, and at least a part of a corner. What does not fit is not made.
+                let max_paid = mesh.faces.len() + self.budget.left() / 4;
                 // Flat faces that were made again have no seam to wrinkle.
                 let (out, is_evened) =
-                    alchemesh_core::ops::smooth_within(&mesh, lv, crease_deg, crease_seams, op_id, max_faces).map_err(|faces| {
+                    alchemesh_core::ops::smooth_within(&mesh, lv, crease_deg, crease_seams, op_id, max_faces.min(max_paid)).map_err(|faces| {
+                        if faces <= max_faces {
+                            return WorkBudget::refusal(line);
+                        }
                         format!(
                             "{ctx}: subsurf({lv}) would produce ~{faces} faces, exceeding max_faces_per_part ({max_faces}). \
                              Lower levels (e.g. subsurf(1)) or reduce input segs before subsurf"
