@@ -13,7 +13,7 @@ use crate::curves::make_extrude_2d_with_holes;
 use crate::import::{short_name, Counted, GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use crate::painted::{extrude_painted, has_too_many_pairs, Painted};
+use crate::painted::{do_meet, extrude_painted, has_too_many_pairs, nest, Painted};
 use crate::primitives::make_extrude_2d;
 use crate::sketch2d::cover_2d;
 use crate::units::Unit;
@@ -402,15 +402,15 @@ fn dedup_loop(pts: &[(f64, f64)]) -> Vec<(f64, f64)> {
     out
 }
 
-fn extrude_2d_loops(loops: Vec<Vec<(f64, f64)>>, depth: f64) -> Result<PolyMesh, String> {
+fn extrude_2d_loops(loops: &[Vec<(f64, f64)>], depth: f64) -> Result<PolyMesh, String> {
     if !depth.is_finite() || depth.abs() <= 1e-9 {
         return Err(format!(
             "extrude depth must be non-zero finite (got {depth})"
         ));
     }
     let clean: Vec<Vec<(f64, f64)>> = loops
-        .into_iter()
-        .map(|l| dedup_loop(&l))
+        .iter()
+        .map(|l| dedup_loop(l))
         .filter(|l| l.len() >= 3 && signed_area_2d(l).abs() > 1e-10)
         .collect();
     if clean.is_empty() {
@@ -954,7 +954,7 @@ pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarning
         left_out.note(&format!("hides these shapes, and they came in too: {}", came_too.join(", ")));
     }
     loops.extend(closed);
-    let mut mesh = extrude_2d_loops(loops, depth)?;
+    let mut mesh = extrude_2d_loops(&loops, depth)?;
     let code = pairs.windows(2).find(|pair| pair[0] == (9, "$INSUNITS")).and_then(|pair| pair[1].1.parse::<usize>().ok());
     let meters = code.and_then(|code| DXF_UNITS_IN_METERS.get(code)).filter(|meters| **meters > 0.0);
     let Some((unit, scale)) = meters.map(|meters| unit_from_meters(*meters)) else {
@@ -1808,31 +1808,57 @@ impl SvgDrawing {
             }
         }
         let (painted, page) = svg_shapes(events, has_style_sheet, Some(defs), &mut of_colors);
+        // Why the shapes cannot be a part in one color.
+        let mut why = None;
         if colors != Some(true) {
             let (shapes, _) = svg_shapes(events, has_style_sheet, None, left_out);
             let mut loops = with_strokes(shapes, left_out);
             fit_page(loops.iter_mut().flatten(), page);
-            // When it fails, the other reading says what is wrong, or that nothing is.
-            let mesh = if has_too_many_pairs(&loops) { None } else { extrude_2d_loops(loops, depth).ok() };
-            if let Some(mesh) = mesh {
-                if colors.is_none() && (shows_more_in_colors(&painted) || left_out.has(LENGTHS)) {
-                    left_out.note("was read in one color, and a shape inside another one is its hole. In load(), colors=true keeps each color in its place, and colors=false keeps the part as it is without this warning");
+            match in_one_color(&loops, depth, colors == Some(false)) {
+                Ok(mesh) => {
+                    if colors.is_none() && (shows_more_in_colors(&painted) || left_out.has(LENGTHS)) {
+                        left_out.note("was read in one color, and a shape inside another one is its hole. In load(), colors=true keeps each color in its place, and colors=false keeps the part as it is without this warning");
+                    }
+                    return Ok((page.map(|(unit, _)| unit), mesh));
                 }
-                return Ok((page.map(|(unit, _)| unit), mesh));
+                Err(error) => why = Some(error),
             }
         }
         let has_shapes = !painted.is_empty();
         let mut layers = in_colors(painted, &mut of_colors);
         fit_page(layers.iter_mut().flat_map(|layer| &mut layer.outlines).flatten(), page);
+        // When both fail, this one says what is wrong, or that nothing is.
         let mesh = extrude_painted(&layers, 0.0, depth).map_err(|why| if layers.is_empty() { nothing_in(has_shapes, &of_colors) } else { why })?;
-        if colors == Some(false) {
-            return Err("the shapes of this drawing cross or touch, and colors=false takes a shape inside another one for its hole. Use colors=true to keep each color in its place, or join the shapes in the program that made the drawing".into());
+        if let Some(why) = why.filter(|_| colors == Some(false)) {
+            return Err(format!("the drawing cannot be read in one color: {why}. Use colors=true to keep each color in its place"));
         }
         *left_out = of_colors;
         if colors.is_none() {
             left_out.note("has shapes that cross or touch, so each color was kept in its place. Write colors=true in load() to say so");
         }
         Ok((page.map(|(unit, _)| unit), mesh))
+    }
+}
+
+/// The solid of these outlines, where one inside another one is its hole and those that cross count once.
+/// Without `every_way`, an error says that the drawing is better read in its colors.
+fn in_one_color(loops: &[Vec<(f64, f64)>], depth: f64, every_way: bool) -> Result<PolyMesh, String> {
+    if loops.is_empty() {
+        return Err("no closed shape is left".into());
+    }
+    if has_too_many_pairs(loops) {
+        return Err("it has too many long lines side by side".into());
+    }
+    let plain = extrude_2d_loops(loops, depth);
+    let is_enough = if plain.is_ok() { !do_meet(loops) } else { !every_way };
+    if is_enough {
+        return plain;
+    }
+    match nest(loops) {
+        // Outlines that only touch are as they were.
+        Ok((flat, do_cross)) if do_cross || plain.is_err() => flat.extrude(0.0, depth).ok_or_else(|| "no closed shape is left".into()),
+        Err(why) => plain.map_err(|_| why),
+        Ok(_) => plain,
     }
 }
 
@@ -2194,6 +2220,11 @@ fn with_strokes(shapes: Vec<SvgShape>, left_out: &mut GlbImportWarnings) -> Vec<
         loops.extend(contours(lines));
     }
     if is_drawn && !ink.is_empty() {
+        if !has_too_many_pairs(&loops) && do_meet(&loops) {
+            if let Ok((flat, true)) = nest(&loops) {
+                loops = flat.outlines();
+            }
+        }
         return cover_2d(&loops, &ink);
     }
     loops

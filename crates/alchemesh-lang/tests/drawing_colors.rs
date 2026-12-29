@@ -211,9 +211,6 @@ fn what_cannot_come_in_says_what_the_drawing_has_and_what_to_do() {
             assert!(error.contains(has) && error.contains(how) && !error.contains("extrude"), "{error}\n{drawing}");
         }
     }
-    // The old reading, asked for by name.
-    let error = try_load(r##"<svg><rect width="20" height="10"/><rect x="15" width="10" height="5" fill="red"/></svg>"##, ", colors=false").err().expect("no colors");
-    assert!(error.contains("colors=true") && !error.contains("extrude") && !error.contains("hole 0"), "{error}");
 }
 
 #[test]
@@ -406,6 +403,52 @@ fn a_shape_that_only_a_mask_repeats_stands_in_for_what_it_shows() {
     assert_colors(&drawing(&format!(r##"<use href="#a" x="20" fill="{RED}"/>"##)), &[(RED, 100.0)]);
 }
 
+/// One closed solid of this area and of thickness 1.
+#[track_caller]
+fn assert_area(shapes: &str, options: &str, area: f64) {
+    let seen = load(&format!(r#"<svg viewBox="0 0 40 40">{shapes}</svg>"#), options);
+    assert!((seen.shape.signed_volume - area).abs() < 1e-4 * area, "{} and not {area}{options}\n{shapes}", seen.shape.signed_volume);
+    assert!(seen.shape.watertight && seen.shape.consistent_winding && seen.shape.non_manifold_verts == 0, "{:?}{options}\n{shapes}", seen.shape);
+}
+
+#[test]
+fn what_two_shapes_cover_together_counts_once() {
+    let at = |x: f64, y: f64, size: f64| format!(r#"<rect x="{x}" y="{y}" width="{size}" height="{size}"/>"#);
+    let hole = r#"<rect x="6" y="6" width="3" height="3"/>"#;
+    let two = [at(0.0, 0.0, 10.0), at(5.0, 5.0, 10.0)].concat();
+    for (drawing, area) in [
+        (two.clone(), 175.0),
+        ([at(5.0, 5.0, 10.0), at(0.0, 0.0, 10.0)].concat(), 175.0),
+        // The larger one first, and the smaller one first.
+        ([at(0.0, 0.0, 12.0), at(5.0, 5.0, 10.0)].concat(), 144.0 + 100.0 - 49.0),
+        ([at(5.0, 5.0, 11.0), at(0.0, 0.0, 10.0)].concat(), 121.0 + 100.0 - 25.0),
+        // Three in a row, and one four times.
+        ([at(0.0, 0.0, 10.0), at(5.0, 0.0, 10.0), at(10.0, 0.0, 10.0)].concat(), 200.0),
+        (at(0.0, 0.0, 10.0).repeat(4), 100.0),
+        // The two outlines of one path.
+        (r#"<path d="M0 0H10V10H0Z M5 5H15V15H5Z"/>"#.into(), 175.0),
+        // Beside them, a line with a width.
+        (format!(r#"{two}<path d="M0 30H40" stroke="black" stroke-width="2"/>"#), 175.0 + 80.0),
+    ] {
+        assert_area(&drawing, "", area);
+        assert_area(&drawing, ", colors=false", area);
+        assert_area(&drawing, ", colors=true", area);
+    }
+    // A hole is still one: in a plate that another one crosses, in both of them, and drawn twice.
+    for (drawing, area) in [
+        ([at(0.0, 0.0, 10.0), at(1.0, 1.0, 3.0), at(5.0, 5.0, 10.0)].concat(), 175.0 - 9.0),
+        (format!("{two}{hole}"), 175.0 - 9.0),
+        (format!("{two}{hole}{hole}"), 175.0 - 9.0),
+        // Two holes that cross are one.
+        ([at(0.0, 0.0, 20.0), at(2.0, 2.0, 6.0), at(5.0, 5.0, 6.0)].concat(), 400.0 - 72.0 + 9.0),
+        // And with a piece in the hole.
+        ([at(0.0, 0.0, 20.0), at(2.0, 2.0, 10.0), at(4.0, 4.0, 4.0), at(15.0, 15.0, 20.0)].concat(), 400.0 - 100.0 + 16.0 + 400.0 - 25.0),
+        (format!(r#"{two}{hole}<path d="M0 30H40" stroke="black" stroke-width="2"/>"#), 175.0 - 9.0 + 80.0),
+    ] {
+        assert_area(&drawing, ", colors=false", area);
+    }
+}
+
 /// A script that has such a drawing keeps the part that it had before the engine made copies.
 #[test]
 fn copies_that_are_too_much_for_a_part_stay_out_and_the_rest_comes_in() {
@@ -414,18 +457,18 @@ fn copies_that_are_too_much_for_a_part_stay_out_and_the_rest_comes_in() {
     let more: String = (1..220).map(|i| format!(r##"<use href="#c" x="{}" y="{}"/>"##, i % 20, i / 20)).collect();
     let many = format!(r##"<svg viewBox="0 0 20 11"><polygon id="c" points="{round}"/>{more}</svg>"##);
     let one = 500.0 * 0.4 * 0.4 * (std::f64::consts::TAU / 1_000.0).sin();
-    // The copy crosses the hole that it copies, and colors=false takes no such drawing.
+    // The copy crosses the hole that it copies, and together they are one hole.
     let crossing = r##"<svg viewBox="0 0 30 20"><rect width="30" height="20"/><rect id="a" x="2" y="2" width="10" height="10"/><use href="#a" x="5" y="3"/></svg>"##;
     for (drawing, options, area, why) in [
         (many.as_str(), "", one, "faces, and 200000 is the most"),
         (&many, ", colors=true", one, "sides, and 200000 is the most"),
-        (crossing, ", colors=false", 500.0, "cross or touch"),
     ] {
         let seen = load(drawing, options);
         assert!((seen.shape.signed_volume - area).abs() < 1e-6, "{options}: {}", seen.shape.signed_volume);
         assert!(seen.said.contains("without the copies") && seen.said.contains(why) && seen.said.contains("shapes repeated with use"), "{}", seen.said);
     }
     assert!((load(crossing, "").shape.signed_volume - 600.0).abs() < 1e-6);
+    assert!((load(crossing, ", colors=false").shape.signed_volume - (600.0 - 2.0 * 100.0 + 35.0)).abs() < 1e-6);
 }
 
 /// Each of these ends at once, keeps the plain square, and says that something is missing.
