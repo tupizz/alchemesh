@@ -2376,7 +2376,8 @@ export class Studio {
       this.#log(isStopped ? { kind: "notice", text: problem.text } : { kind: "problem", ...problem });
       agent.told(problem.text);
     }
-    recorder.end({ how: !error ? "done" : isStopped ? "stopped" : "failed", error, words: problem?.text ?? null });
+    if (nobody) recorder.takeBack();
+    else recorder.end({ how: !error ? "done" : isStopped ? "stopped" : "failed", error, words: problem?.text ?? null });
     if (this.#disposed) return false;
     this.#set({
       busy: false,
