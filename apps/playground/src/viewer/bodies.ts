@@ -19,9 +19,12 @@ export function surface({ source, mesh: geometry, skin }: { source: Geometry; me
     places.forEach((place, i) => mesh.setMatrixAt(i, place));
     mesh.computeBoundingSphere();
   } else mesh.applyMatrix4(places[0]);
-  mesh.castShadow = mesh.receiveShadow = look === "clay" || source.materials.every((material) => material.transmission === 0);
+  mesh.castShadow = mesh.receiveShadow = look === "clay" || hasShadow(source);
   return mesh;
 }
+
+/** Light goes through glass. */
+export const hasShadow = ({ materials }: Geometry): boolean => materials.every(({ transmission }) => transmission === 0);
 
 /** Moves one copy of a part. A wireframe has lines for each copy, before the surface. */
 export function put({ group, places }: Body, { copy, matrix }: Placed): void {

@@ -18,6 +18,8 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
   switch (request.kind) {
     case "run":
       return on.run(request.script);
+    case "tint":
+      return on.tint(request.script);
     case "look":
       return lighten(on.look(request.view, request.part, request.size));
     case "check":
@@ -91,8 +93,9 @@ function transfers(value: Replies[keyof Replies]): Transferable[] {
   if ("second" in value) return [value.matrices.buffer];
   if ("normals" in value) return [value.positions.buffer, value.normals.buffer];
   if ("bytes" in value) return [value.bytes.buffer];
-  if (!value.ok) return [];
+  if ("ok" in value && !value.ok) return [];
   const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, uvs, follows }) => [positions, normals, indices, colors, uvs, follows]);
+  if (!("ok" in value)) return arrays.flatMap((array) => (array ? [array.buffer] : []));
   const moving = value.moving && [value.moving.data.places, ...(value.moving.data.people ?? []).map(({ numbers }) => numbers)];
   return [...arrays, ...value.images.map(({ bytes }) => bytes), ...(moving ?? [])].flatMap((array) => (array ? [array.buffer] : []));
 }
