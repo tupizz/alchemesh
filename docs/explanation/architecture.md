@@ -99,7 +99,10 @@ A loop that shows up in a profile belongs in one of the three.
 A browser compiles a WebAssembly function twice, quickly at first and well once it proves busy, and it changes to the good version when the function is called again, never in the middle of a loop.
 So a loop that runs for long calls a function for each turn, marked `#[inline(never)]`, and `wasm-opt` gets `--one-caller-inline-max-function-size=1` so that it does not paste that function back.
 
-`[profile.cli]` is the same with `panic = "abort"`, for the `alchemesh` program alone: it does one job and ends, so it leaves out the tables that unwind the stack.
+`[profile.cli]` is the same with `panic = "abort"`, for the `alchemesh` program alone: it does one job and ends, so it does not unwind the stack.
+The compiler writes the tables for unwinding all the same, so on Linux `crates/alchemesh-cli/build.rs` asks the linker to leave them out.
+After a panic, `RUST_BACKTRACE=full` then gives one address at most instead of the whole list, which has no names in a program without symbols.
+A linker that does not take the request, such as mold, keeps the tables and the program works the same, 6% larger.
 CI measures this program and the release workflows package it.
 The MCP and HTTP servers keep unwinding, because they answer after a panic.
 
