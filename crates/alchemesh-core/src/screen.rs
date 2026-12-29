@@ -155,6 +155,8 @@ struct Prepared {
     id: String,
     /// Someone who moves, and where they are in the space of `mesh`
     person: Option<(Arc<Skin>, Trs)>,
+    /// How many others the scene shows first
+    after: usize,
 }
 
 /// The numbers of the people who move, for a player.
@@ -245,11 +247,18 @@ impl Screen {
         materials.flat_map(|material| [&material.base_color_tex, &material.emissive_tex]).flatten().find(is_it)
     }
 
-    /// The people of the last scene who move.
+    /// The people of the last scene who move, in its order.
     pub fn performance(&self) -> Performance {
         let mut all = Performance::default();
-        for Prepared { id, person, .. } in self.prepared.values() {
-            let Some((skin, place)) = person.as_ref().filter(|_| all.people.iter().all(|known| known.mesh != *id)) else { continue };
+        let mut next = 0;
+        // They are few, so to look for each one costs less than a list in order.
+        while let Some(Prepared { id, person: Some((skin, place)), after, .. }) =
+            self.prepared.values().filter(|prepared| prepared.person.is_some() && prepared.after >= next).min_by_key(|prepared| prepared.after)
+        {
+            next = after + 1;
+            if all.people.iter().any(|known| known.mesh == *id) {
+                continue;
+            }
             let start = all.numbers.len();
             skin.numbers(place, &mut all.numbers);
             all.people.push(Performer { mesh: id.clone(), bones: skin.bones.len(), numbers: [start, all.numbers.len() - start] });
@@ -267,8 +276,9 @@ impl Screen {
         let key = (Arc::as_ptr(source), is_copy);
         let settings = self.settings;
         let images = &mut self.images;
+        let after = self.prepared.len();
         Some(self.prepared.entry(key).or_insert_with(|| {
-            before.remove(&key).unwrap_or_else(|| {
+            let known = before.remove(&key).unwrap_or_else(|| {
                 // A copy keeps the origin of its part, whatever the pivot is.
                 let (mesh, pivot) = match is_copy {
                     true => (Arc::clone(source), Trs::IDENTITY),
@@ -279,8 +289,9 @@ impl Screen {
                 };
                 let materials: Vec<_> = mesh.materials.iter().map(|material| ScreenMaterial::new(material, images)).collect();
                 let person = scene.timeline().and_then(|timeline| timeline.person(&mesh)).map(|(skin, place)| (Arc::clone(skin), place));
-                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person }
-            })
+                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person, after }
+            });
+            Prepared { after, ..known }
         }))
     }
 }
