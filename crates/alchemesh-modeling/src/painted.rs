@@ -26,8 +26,10 @@ const MAX_SIDES: usize = 200_000;
 /// The same for the sides that the crossings leave. Of 2,655 real drawings, the one with the most has 218,323.
 const MAX_CUT_SIDES: usize = 250_000;
 /// Pairs of sides that reach the same X, which are looked at together. Of 2,655 real drawings, the one with the most
-/// has 79 million, and five times that takes ten seconds.
-const MAX_PAIRS: usize = 200_000_000;
+/// has 79 million, and five times that takes ten seconds. In the WebAssembly module a usize is too small for the sum.
+const MAX_PAIRS: u64 = 200_000_000;
+/// The same for the cuts of one pass, which can name a corner more than once. They fill the memory before the sides are counted.
+const MAX_CUTS: usize = 16 * MAX_CUT_SIDES;
 const TOO_MANY_CROSSINGS: &str = "the outlines of the drawing cross in too many places to tell apart. Simplify its curves";
 const TOO_MANY_PAIRS: &str = "the drawing has too many long lines side by side. Draw fewer of them, or load it in pieces";
 
@@ -70,9 +72,9 @@ pub fn has_too_many_pairs(outlines: &[Vec<Pt2>]) -> bool {
 }
 
 /// How many pairs of these spans touch. They come in the order of their left ends.
-fn pairs_in(spans: impl Iterator<Item = (f64, f64)>) -> usize {
+fn pairs_in(spans: impl Iterator<Item = (f64, f64)>) -> u64 {
     let spans: Vec<(f64, f64)> = spans.collect();
-    spans.iter().enumerate().map(|(n, (_, right))| spans.partition_point(|(left, _)| left <= right).saturating_sub(n + 1)).sum()
+    spans.iter().enumerate().map(|(n, (_, right))| spans.partition_point(|(left, _)| left <= right).saturating_sub(n + 1) as u64).sum()
 }
 
 struct Shape<'a> {
@@ -216,7 +218,7 @@ impl Corners {
         let mut cuts = Vec::new();
         for (n, &(_, right, i)) in order.iter().enumerate() {
             // A closed outline has a side for each corner.
-            if self.points.len() > MAX_CUT_SIDES {
+            if self.points.len() > MAX_CUT_SIDES || cuts.len() > MAX_CUTS {
                 return Err(TOO_MANY_CROSSINGS);
             }
             let (a, b) = sides[i];
