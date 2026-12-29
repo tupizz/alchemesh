@@ -7,7 +7,6 @@ use super::{Edited, Target};
 use crate::live::Session;
 use crate::syntax::tree::ExprKind;
 use alchemesh_core::changed_nodes;
-use alchemesh_core::math::Vec3;
 use alchemesh_core::person::Standing;
 use alchemesh_core::Scene;
 
@@ -30,7 +29,7 @@ impl Session {
     pub(super) fn edit_point(&mut self, script: &str, name: &str, part: &str, at: [f64; 3]) -> Result<Edited, String> {
         let before = self.run_what_works(script)?;
         let person = self.standing(&before.scene, name)?;
-        if person.own(part).is_none() {
+        if person.points().iter().all(|(known, _)| known != part) {
             let parts: Vec<_> = person.points().into_iter().map(|(part, _)| part).collect();
             return Err(format!("a person has no point '{part}'. There are {}", parts.join(", ")));
         }
@@ -40,23 +39,15 @@ impl Session {
             ExprKind::Call(call) if call.name == "person" => call,
             _ => return Err(format!("line {} makes '{name}' without a person(...) of its own", statement.line)),
         };
-        let with = |at: Vec3| {
-            let point = format!("({})", list(&at.to_array().map(|side| (side * IN_A_METRE).round() / IN_A_METRE)));
-            let edit = match (argument(call, part, None), call.arguments.last()) {
-                (Some(old), _) => Edit::replace(old.value.span, point),
-                (None, Some(last)) => Edit::insert(last.span.end, format!(", {part}={point}")),
-                (None, None) => Edit::insert(call.span.end - 1, format!("{part}={point}")),
-            };
-            apply(script, vec![edit])
+        let (at, is_far) = person.dragged(part, at, self.files())?;
+        let point = format!("({})", list(&at.to_array().map(|side| (side * IN_A_METRE).round() / IN_A_METRE)));
+        let edit = match (argument(call, part, None), call.arguments.last()) {
+            (Some(old), _) => Edit::replace(old.value.span, point),
+            (None, Some(last)) => Edit::insert(last.span.end, format!(", {part}={point}")),
+            (None, None) => Edit::insert(call.span.end - 1, format!("{part}={point}")),
         };
-        let mut changed = with(at)?;
-        let mut after = self.run_changed(&changed, &before, statement, name)?;
-        let reached = self.standing(&after, name)?.own(part);
-        let is_far = reached.is_some_and(|(_, is_far)| is_far);
-        if let Some((at, true)) = reached {
-            changed = with(at)?;
-            after = self.run_changed(&changed, &before, statement, name)?;
-        }
+        let changed = apply(script, vec![edit])?;
+        let after = self.run_changed(&changed, &before, statement, name)?;
         let mut also = changed_nodes(&before.scene, &after);
         also.retain(|other| other != name);
         Ok(Edited { script: changed, also, is_far })
