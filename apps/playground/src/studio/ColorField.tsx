@@ -5,7 +5,8 @@ import { toSrgb } from "./color.ts";
 interface Props {
   label?: string;
   color: Vec3;
-  onChange: (color: Vec3, moment: "preview" | "keep") => void;
+  /** Returns false when the colour stays as it is. */
+  onChange: (color: Vec3, moment: "preview" | "keep") => boolean | undefined;
   disabled: boolean;
   /** The element that says why it is off. */
   about?: string;
@@ -16,10 +17,16 @@ export function ColorField({ label = "Color", color, onChange, disabled, about }
   const input = useRef<HTMLInputElement>(null);
   const listener = useRef(onChange);
   listener.current = onChange;
+  const hex = toHex(color);
+  const now = useRef(hex);
+  now.current = hex;
   useEffect(() => {
     const field = input.current!;
-    const preview = () => listener.current(fromHex(field.value), "preview");
-    const keep = () => listener.current(fromHex(field.value), "keep");
+    const give = (moment: "preview" | "keep") => {
+      if (listener.current(fromHex(field.value), moment) === false) field.value = now.current;
+    };
+    const preview = () => give("preview");
+    const keep = () => give("keep");
     field.addEventListener("input", preview);
     field.addEventListener("change", keep);
     return () => {
@@ -27,7 +34,6 @@ export function ColorField({ label = "Color", color, onChange, disabled, about }
       field.removeEventListener("change", keep);
     };
   }, []);
-  const hex = toHex(color);
   useEffect(() => {
     input.current!.value = hex;
   }, [hex]);

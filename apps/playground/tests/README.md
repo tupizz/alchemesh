@@ -253,6 +253,8 @@ Written before the code. Each line names the test that covers it.
 | OpenRouter refuses the headers of the Anthropic client | They are not sent. The fake server allows what the real one allows | `e2e/connect` |
 | GPT receives the signed thinking of Claude | The thinking of another maker is left out | `e2e/connect` |
 | Two people write at the same moment, and a letter is lost or the texts drift apart | Both see the same text, with every letter | `unit/rooms`, `unit/shared-editing`, `e2e/rooms` |
+| Two people drag a color, a size or a place of one part at the same moment, and the script keeps half of each: `color(0.125, 0.251, 0.816, 0.753, 0.251)` | The first one has it until they let go, leave or lose the connection, and the other one reads who has it. When both start before the pages hear of each other, one whole value stays, the same on every page | `unit/two-hands`, `e2e/rooms` |
+| Someone undoes a value that a friend changed since, and gets both | The value of the friend stays, and undo goes on with the step before | `unit/two-hands`, `e2e/rooms` |
 | Undo takes back what someone else did, or a gesture that ends erases it | Each person only undoes their own changes | `unit/shared-editing`, `e2e/rooms` |
 | A friend gives a part the name of a copy that is still in the hand, or takes away what it is a copy of, and the hand moves the part of the friend | The copy gets the next name and only it moves, or it goes away | `e2e/rooms` |
 | A friend deletes or adds a line while the parts above and below it are in the hand, and the next step of the hand writes the old line again | Only the lines of the parts in the hand are written | `unit/diff`, `e2e/rooms` |
