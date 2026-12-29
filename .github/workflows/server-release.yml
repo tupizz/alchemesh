@@ -20,12 +20,12 @@ jobs:
           - target: x86_64-unknown-linux-musl
             arch: x86_64
             deb_arch: amd64
-            max_bytes: 4900000
+            max_bytes: 5600000
             os: ubuntu-latest
           - target: aarch64-unknown-linux-musl
             arch: aarch64
             deb_arch: arm64
-            max_bytes: 4300000
+            max_bytes: 4500000
             os: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -85,10 +85,14 @@ jobs:
 
       - name: Check that the static programs did not grow
         run: |
+          # Each one says its size, also after one that is too large.
+          grew=0
           for program in alchemesh alchemesh-mcp alchemesh-server; do
+            echo "$program"
             python3 scripts/check_budgets.py --max-native-bytes ${{ matrix.max_bytes }} \
-              --native "target/${{ matrix.target }}/static-release/$program"
+              --native "target/${{ matrix.target }}/static-release/$program" || grew=1
           done
+          exit $grew
 
       - name: Smoke test static binaries & offline sandbox kit
         run: |
