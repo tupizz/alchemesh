@@ -5,6 +5,8 @@ This service is that address: an MCP server over HTTP with one tool, `make`.
 It takes a whole script and answers with the size of each part, what looks wrong, and a link that opens the scene in the [online editor](https://editor.alchemesh.dev).
 Clients with [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) also show a button with that link, so a long address does not depend on the model that repeats it.
 
+It runs at `https://mcp.alchemesh.dev`, and [the guide](../../docs/how-to/connect-ai-agents.md#paste-one-of-these) has the line to add it to Claude Code or Codex.
+
 It has no accounts and keeps nothing.
 The log has the time, the size and the result of each request, and never the script or the link.
 

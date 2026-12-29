@@ -338,9 +338,21 @@ impl Standing {
         self.parts.iter().map(|(part, at, _)| (part.clone(), self.place.apply_point(*at).to_array())).collect()
     }
 
-    /// Where a part is for the person, and whether it is as near to its point as it can be and not there.
-    pub fn own(&self, part: &str) -> Option<(Vec3, bool)> {
-        self.parts.iter().find(|(name, ..)| name == part).map(|(_, at, far)| (*at, *far > 0.0))
+    /// Where a part goes that somebody drags to a point, in metres and for the person, and whether it stops before
+    /// it: out of reach, or a hand at the skin of the body.
+    ///
+    /// # Errors
+    /// Asks the host for that person, as [`crate::Scene::made`] does.
+    pub fn dragged(&self, part: &str, at: Vec3, files: &crate::Scene) -> Result<(Vec3, bool), String> {
+        let others = self.body.split(';').filter(|asked| asked.split('=').next() != Some(part));
+        let mut asked = others.collect::<Vec<_>>().join(";");
+        // As a script has it, which is what `free` asks the hand to stay out of the body for.
+        let [x, y, z] = at.to_array().map(|side| (side * 100.0).round() / 100.0);
+        asked += &format!(";{part}={x} {y} {z} free");
+        let answer = files.made(&asked)?;
+        let Head { parts, .. } = Head::read(&answer).ok_or("the body is cut short")?;
+        let stops = parts.into_iter().find(|(name, _, far)| *name == part && *far > 0.0);
+        Ok(stops.map_or((at, false), |(_, there, _)| (there, true)))
     }
 
     /// A point of the scene, for the person.
@@ -359,6 +371,11 @@ pub(crate) type Things = Vec<(String, Track)>;
 /// What was asked for the person that a mesh is, when they move.
 fn moves_of(mesh: &PolyMesh) -> Option<&String> {
     mesh.intents.iter().find(|intent| intent.starts_with(PERSON) && intent.contains(";moves="))
+}
+
+/// Whether a mesh is a person who moves.
+pub(crate) fn moves(mesh: &PolyMesh) -> bool {
+    moves_of(mesh).is_some()
 }
 
 impl Timeline {

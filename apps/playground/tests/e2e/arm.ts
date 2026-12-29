@@ -65,7 +65,7 @@ export class Front {
     // While the camera is still on its way, a part can be there, and its handles would cover it.
     await page.keyboard.press("Escape");
     await playground.fit("1");
-    return new Front(page, (await page.locator("canvas").boundingBox())!, await Picture.take(page));
+    return new Front(page, (await page.locator(".viewport canvas").boundingBox())!, await Picture.take(page));
   }
 
   #pixel([x, z]: Place): [column: number, row: number] {

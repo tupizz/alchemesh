@@ -4,16 +4,11 @@ Use this guide to evaluate `Alchemesh-Pipe` scripts, manage stateful modeling se
 
 ## Install the package
 
-Install it from a clone of this repository.
-Do not run `npm install alchemesh`: the project has not published a package on npm, so one with that name comes from someone else.
-
 ```bash
-git clone https://github.com/tupizz/alchemesh.git ~/src/alchemesh
-npm pack ~/src/alchemesh                 # writes alchemesh-<version>.tgz here
-npm install ./alchemesh-*.tgz
+npm install alchemesh
 ```
 
-The clone contains the compiled WebAssembly module, so this needs no Rust compiler.
+The package contains the compiled WebAssembly module, so this needs no Rust compiler.
 
 `alchemesh` has zero runtime dependencies and zero top-level `node:*` imports. Its `package.json` `exports` map automatically selects the right entry point per runtime:
 
@@ -55,7 +50,7 @@ await Promise.all([
 ]);
 ```
 
-Supported `exportMesh` formats are `"glb"`, `"step"`, `"stp"`, `"3mf"`, `"stl"`, `"obj"`, `"svg"`, and `"png"`.
+`exportMesh` writes every format that `engine.formats()` marks with `write`, such as `"glb"`, `"step"`, `"3mf"`, `"usdz"` and `"pdf"`.
 
 ## Cloudflare Workers (zero boilerplate)
 
@@ -217,6 +212,23 @@ session.free();
 Give each node in `motion.nodes` its 16 numbers of `motion.matrices`, which are in the same space as `nodes[].matrix`.
 A run gives a new `motion`, so open that one after each run. A scene that stands still has none.
 
+A run calculates the whole motion. While a person drags a key, `session.at()` (after 0.4.8) gives only the second that they look at:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+
+const session = (await loadAlchemesh()).createSession();
+const script = (second) => `turn = animate(keys=[(0, 0), (${second}, 90), (4, 0)])
+blade = box(3, 0.4, 0.1) | rot(0, 0, turn)`;
+session.run(script(1));
+
+const { nodes, matrices } = session.at(script(2), 1);
+console.log(nodes, matrices.length); // [ 'blade' ] 16
+session.free();
+```
+
+Put the 16 numbers of a node in front of its matrix in the last run. That scene stays until the next `run()`, which gives the motion of the new script.
+
 ## Put people in a scene
 
 The engine knows the word `person(...)` and not the body, so a page without people downloads nothing more.
@@ -232,7 +244,7 @@ const script = `bench = box(1.6, 0.4, 0.42, z0=0)
 ana = person(pose="sit", smile=0.6, at=(0, 0, 0))`;
 
 const { nodes } = people.during(session, () => session.run(script));
-console.log(nodes.map(({ name }) => name)); // [ 'bench', 'ana' ]
+console.log(nodes.map(({ name }) => name)); // [ 'ana', 'bench' ]
 session.free();
 ```
 
@@ -266,6 +278,8 @@ The matrix of the node says where the person is, as for every other part.
 
 ### Drag a hand of a person
 
+This comes after 0.4.8, so the package on npm does not have it yet.
+
 `points()` says where the hands, the feet, the hips and the head of a person are in the scene, and `{ point, at }` puts one of them somewhere else:
 
 ```js
@@ -287,7 +301,7 @@ session.free();
 ```
 
 `at` is a point of the scene, wherever the person stands. The script gets it in metres from the person, rounded to a centimetre.
-When they cannot reach it, `far` is `true` and the script has the place where the hand stops.
+When it is out of reach or in their body, `far` is `true` and the script has the place where the hand stops.
 
 ## Drag the target of a joint
 

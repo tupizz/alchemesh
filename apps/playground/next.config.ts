@@ -1,8 +1,19 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 import { EDITOR, HANDOVER, HOME, redirects, rewrites, unlisted } from "./src/addresses.ts";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
+
+/** The commit that this page is built from. The copy that a service builds may have no Git. */
+function commit(): string {
+  try {
+    return process.env.VERCEL_GIT_COMMIT_SHA || execFileSync("git", ["rev-parse", "HEAD"], { cwd: repository, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "unknown";
+  }
+}
 
 /**
  * The API key of the visitor lives in this page, so the page can only talk to the providers in
@@ -27,6 +38,8 @@ const policyFor = (around: string) => [
 ].join("; ");
 
 const config: NextConfig = {
+  // For the file of a conversation. The page and the engine come from one commit.
+  env: { PAGE_VERSION: commit(), ENGINE_VERSION: JSON.parse(readFileSync(`${repository}/package.json`, "utf8")).version },
   // The page uses the engine from this repository, which is outside this folder.
   turbopack: { root: repository },
   outputFileTracingRoot: repository,

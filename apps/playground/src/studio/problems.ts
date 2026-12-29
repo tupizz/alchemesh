@@ -2,6 +2,8 @@ import { SENTENCES, type TrialError } from "../trial/sentences.ts";
 import { AgentError } from "../agent/agent.ts";
 import { loadClient } from "../agent/providers.ts";
 import { EngineError } from "../engine/engine.ts";
+import { MAX_REQUESTS } from "../agent/request.ts";
+import type { Stays } from "./built.ts";
 
 export interface Problem {
   text: string;
@@ -9,18 +11,30 @@ export interface Problem {
   fix: "connect" | "retry" | null;
 }
 
-/** Who was asked, in the words of the person. */
+/** Who was asked, in the words of the person, and what came of it. */
 export interface Asked {
   maker: string;
   /** `null` for the free trial. */
   provider: string | null;
+  /** The script that is on the page now. `null` when there is nothing to say about it. */
+  stays?: Stays | null;
 }
+
+const SCENE: Record<Stays, string> = {
+  version: "but the last version that worked stays",
+  lines: "but the parts that were finished stay",
+  before: "so the scene is as it was before your message",
+};
+
+/** The first sentence says why the answer ended, and what is on the page after it. */
+const withScene = (text: string, stays: Stays | null) => (stays ? text.replace(/\.(?=\s|$)/, `, ${SCENE[stays]}.`) : text);
 
 const agentProblem = (reason: AgentError["reason"], maker: string): Problem =>
   ({
     refusal: { text: `${maker} declined this request.`, fix: null },
     length: { text: "The answer was too long and was cut. Ask for it in smaller steps.", fix: null },
-    steps: { text: `${maker} stopped after 24 steps. Send a message to go on.`, fix: null },
+    steps: { text: `${maker} stopped after ${MAX_REQUESTS} steps. Send a message to go on.`, fix: null },
+    script: { text: "The last script did not run.", fix: null },
     input: { text: `${maker} sent a change that could not be read.`, fix: "retry" as const },
   })[reason];
 
@@ -59,9 +73,15 @@ function comesBack(seconds: number, locale?: string): string {
   return ` They come back ${day}at ${then.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}.`;
 }
 
-/** Turns an error from the API into words. `null` means that the person stopped it. */
-export async function explain(error: unknown, stopped: boolean, { maker, provider }: Asked, locale?: string): Promise<Problem | null> {
-  if (stopped) return null;
+/** Says how an answer ended. `null` means that the person stopped it, and that there is nothing to say about the scene. */
+export async function explain(error: unknown, stopped: boolean, asked: Asked, locale?: string): Promise<Problem | null> {
+  const { stays = null } = asked;
+  if (stopped) return stays && { text: withScene("You stopped the answer.", stays), fix: null };
+  const { text, fix } = await reason(error, asked, locale);
+  return { text: withScene(text, stays), fix };
+}
+
+async function reason(error: unknown, { maker, provider }: Asked, locale?: string): Promise<Problem> {
   if (error instanceof AgentError) return agentProblem(error.reason, maker);
   if (error instanceof EngineError) return { text: error.message, fix: "retry" };
   // The client itself may be what did not arrive.

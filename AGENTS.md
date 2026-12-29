@@ -13,7 +13,7 @@ Build the binary once:
 cargo build --release
 ```
 
-Add to your MCP client config (Claude Code, Cursor, Codex, Antigravity, etc.) — pointing at the binary you just built. Do not install `alchemesh` from npm: the project has not published a package there, so one with that name comes from someone else.
+Add to your MCP client config (Claude Code, Cursor, Codex, Antigravity, etc.) — pointing at the binary you just built.
 ```json
 {
   "mcpServers": {
@@ -44,7 +44,7 @@ After every change, the answer ends with `editor: <address>`. Give the person th
 If your agent already has a shell tool, you don't even need MCP—pipe scripts directly into `alchemesh`:
 
 ```bash
-# 1. Read the compact zero-shot language spec (~485 o200k tokens) and optional topics
+# 1. Read the compact zero-shot language spec (~800 o200k tokens) and optional topics
 alchemesh spec
 alchemesh spec --topic deform   # also: curves, uv, remesh, scene
 
@@ -65,10 +65,10 @@ alchemesh lint --json script.alchemesh
 Example compact diagnostic returned to the agent (~85 tokens):
 ```text
 OK [6.92ms] parts=1
-- flange: V=265 F=546 WT=ok NM=0 B=0 g=5 vol=2.576 bbox=[-2.00,-1.00,-0.20]..[2.00,1.00,0.20] size=[4.00,2.00,0.40]
-  tags: back(2) bottom(196) front(2) left(2) right(2) side(146) top(196)
+- flange: V=328 F=672 WT=ok NM=0 B=0 g=5 vol=2.576 bbox=[-2.00,-1.00,-0.20]..[2.00,1.00,0.20] size=[4.00,2.00,0.40]
+  tags: back(2) bottom(172) front(2) left(2) right(2) side(320) top(172)
 diff: +flange (vol=2.576)
-query: section(part, z=0.000): loops=6 area=6.4393 perim=21.4096 xy=[-2.000,-1.000]..[2.000,1.000] size=[4.000,2.000]
+query: section(flange, z=0.000): loops=6 area=6.4393 perim=21.4096 xy=[-2.000,-1.000]..[2.000,1.000] size=[4.000,2.000]
 ```
 
 ### Move one object in a GLB that already exists

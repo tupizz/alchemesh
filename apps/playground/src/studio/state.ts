@@ -130,6 +130,10 @@ export interface State {
   canPose: boolean;
   /** `null` for a scene that stands still. The second of now changes with each frame, so it is not here. */
   time: { length: number; isPlaying: boolean } | null;
+  /** The script writes keys that a person can see. */
+  hasKeys: boolean;
+  /** The person opened the sheet with them. */
+  showsSheet: boolean;
   /** `null` when nobody makes a video. */
   video: VideoState | null;
   /** What the hand is doing in the 3D view, in words. */
@@ -239,6 +243,8 @@ export const INITIAL: State = {
   tool: "move",
   canPose: false,
   time: null,
+  hasKeys: false,
+  showsSheet: false,
   video: null,
   gesture: null,
   reached: null,

@@ -36,9 +36,9 @@ export class Stage {
     for (const { group } of actors) this.#scene.add(group);
   }
 
-  /** Puts everything where it is at a second. */
-  goTo(second: number): void {
-    if (second === this.#second) return;
+  /** Puts everything where it is at a second. It `isOther` when that second is not what it was. */
+  goTo(second: number, isOther = false): void {
+    if (second === this.#second && !isOther) return;
     this.#second = second;
     for (const placed of this.#movement?.at(second) ?? []) {
       const actor = this.#actors.get(placed.part);
