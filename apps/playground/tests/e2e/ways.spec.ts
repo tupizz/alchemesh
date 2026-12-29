@@ -46,7 +46,7 @@ test("without JavaScript all commands are there, each under its name", async ({ 
   await page.close();
 });
 
-for (const width of [1440, 1024, 390])
+for (const width of [1440, 1366, 1280, 1180, 1024, 390])
   test(`the film of the terminal stands with its commands at ${width}, and is never higher than half a page`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/about");
@@ -58,9 +58,30 @@ for (const width of [1440, 1024, 390])
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     // The commands in it are 28 of 800 points high, and are never shown at less than 11. What it prints is 24.
     expect((box.width * 28) / 800).toBeGreaterThanOrEqual(11);
-    if (width === 1440) expect(box.x).toBeGreaterThan(above.x + above.width);
+    if (width >= 1180) expect(box.x).toBeGreaterThan(above.x + above.width);
     else expect(box.y).toBeGreaterThan(above.y + above.height);
     expect(await page.getByRole("main").evaluate((main) => main.scrollWidth - main.clientWidth)).toBe(0);
+    // The short commands need one line each, an option stays with its value, and no letter is under the button.
+    const button = (await part(page).getByRole("button", { name: "Copy" }).boundingBox())!;
+    const [lines, texts] = await commands(page, "Terminal").evaluate((all) => {
+      const range = document.createRange();
+      const letters: { letter: string; box: DOMRect }[] = [];
+      const walk = document.createTreeWalker(all, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode())
+        for (let i = 0; i < walk.currentNode.textContent!.length; i++) {
+          range.setStart(walk.currentNode, i);
+          range.setEnd(walk.currentNode, i + 1);
+          letters.push({ letter: walk.currentNode.textContent![i], box: range.getBoundingClientRect() });
+        }
+      const linesOf = (words: string) => {
+        const from = letters.map(({ letter }) => letter).join("").indexOf(words);
+        return from < 0 ? 0 : new Set(letters.slice(from, from + words.length).map(({ box }) => Math.round(box.y))).size;
+      };
+      const seen = letters.filter(({ letter }) => letter.trim()).map(({ box: { x, y, width, height } }) => ({ x, y, width, height }));
+      return [["npm install alchemesh", "npx alchemesh eval cup.alchemesh", "--unit mm", "--out cup.glb"].map(linesOf), seen] as const;
+    });
+    expect(lines).toEqual([1, 1, 1, 1]);
+    expect(texts.filter(({ x, y, width: wide, height }) => x + wide > button.x && x < button.x + button.width && y + height > button.y && y < button.y + button.height)).toEqual([]);
     // Every line of every tab is whole, and no word is cut in two at its dashes.
     for (const name of NAMES) {
       await part(page).getByRole("tab", { name }).click();

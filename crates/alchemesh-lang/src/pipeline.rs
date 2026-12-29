@@ -106,6 +106,9 @@ impl Val {
             Val::BareAxis(s) => Err(format!(
                 "{ctx}: expected number, got axis name '{s}' (assign a number to '{s}' before use)"
             )),
+            Val::Str(s) if is_bare_selector_kw(s) && !matches!(s.as_str(), "x" | "y" | "z") => {
+                Err(format!("{ctx}: expected number, got selector keyword '{s}'"))
+            }
             _ => Err(format!("{ctx}: expected number")),
         }
     }
@@ -4440,6 +4443,7 @@ impl Evaluator<'_> {
                     transmission: transmission.clamp(0.0, 1.0),
                     ior: ior.clamp(1.0, 3.0),
                     double_sided,
+                    alpha_rule: None,
                     base_color_tex,
                     emissive_tex,
                 };

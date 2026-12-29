@@ -5,7 +5,7 @@ use crate::analytic::ortho_ref_dir;
 use crate::fasthash::FastMap;
 use crate::formats::table::{write_glb_part, Format, List, PartInput};
 use crate::math::Vec3;
-use crate::mesh::{Material, PolyMesh, TangentMode, Texture};
+use crate::mesh::{AlphaRule, Material, PolyMesh, TangentMode, Texture};
 use crate::units::Unit;
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
@@ -78,7 +78,7 @@ fn build_vcolor_blend_material() -> serde_json::Value {
 
 /// Build a spec-compliant glTF 2.0 material JSON object from an Alchemesh `Material`.
 /// Converts sRGB `color[0..3]` and `emissive[0..3]` to linear RGB per glTF 2.0,
-/// emits `alphaMode: "BLEND"` whenever `color[3] < 1.0`, and records any used KHR
+/// keeps the alpha rule of an imported material, emits `alphaMode: "BLEND"` for others with `color[3] < 1.0`, and records any used KHR
 /// material extensions (`KHR_materials_transmission`, `KHR_materials_ior`,
 /// `KHR_materials_emissive_strength`) in `used_extensions`.
 fn build_gltf_material(
@@ -96,6 +96,9 @@ fn build_gltf_material(
     });
     if mat.is_alpha_blended() {
         obj["alphaMode"] = serde_json::json!("BLEND");
+    } else if let Some(AlphaRule::Mask(cutoff)) = mat.alpha_rule {
+        obj["alphaMode"] = serde_json::json!("MASK");
+        obj["alphaCutoff"] = serde_json::json!(cutoff);
     }
     if mat.double_sided {
         obj["doubleSided"] = serde_json::json!(true);
@@ -1753,9 +1756,10 @@ pub(crate) fn write_grouped_scene_glb(
                 textures.attach(&mut obj, mat, !p.uvs.is_empty());
                 // Same factors but different alpha mode or images (or none) must stay separate materials.
                 let key = format!(
-                    "{}:{}:{}:{}",
+                    "{}:{}:{}:{}:{}",
                     gltf_material_dedup_key(mat),
                     obj["alphaMode"],
+                    obj["alphaCutoff"],
                     obj["pbrMetallicRoughness"]["baseColorTexture"],
                     obj["emissiveTexture"]
                 );
