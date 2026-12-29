@@ -26,8 +26,11 @@ pub(crate) const COPY: usize = 10;
 /// What a mesh takes to read or to make. A face is worth about three numbers and a vertex four, and a
 /// list of tiny meshes still fills the memory, so each one costs something before its first face.
 pub(crate) fn mesh_units(mesh: &PolyMesh) -> usize {
-    40 + 3 * mesh.faces.len() + 4 * mesh.verts.len()
+    SAME_MESH + 3 * mesh.faces.len() + 4 * mesh.verts.len()
 }
+
+/// A mesh that goes in or out of a function of the script. It is the same one, and who made it paid for it.
+pub(crate) const SAME_MESH: usize = 40;
 
 /// What an evaluation has spent.
 #[derive(Default)]

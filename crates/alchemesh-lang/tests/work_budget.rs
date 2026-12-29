@@ -184,3 +184,53 @@ fn an_answer_does_not_grow_without_end() {
     // 32,768 loop steps used to be the only thing that kept these reports short.
     assert_stops("p = box(1, 1, 1)\nx = [section(p, 0) for i in range(1000000)]", 2);
 }
+
+// A mesh that goes through a function is the same mesh
+
+const FUNCTIONS: &str = "def same(p) = p\n\
+    def painted(p) = p | mat(\"brass\", color=(0.9, 0.7, 0.3))\n\
+    def stood(p, turn) = p | rot(0, 0, turn) | move(0, 0, 2)\n";
+
+fn assert_lasts(scene: &Scene, seconds: usize) {
+    let motion = scene.motion_text().unwrap_or_default();
+    assert!(motion.contains(&format!("motion: {seconds} s")), "{motion}");
+}
+
+#[test]
+fn a_clock_of_30_seconds_plays() {
+    let clock = include_str!("../../../apps/playground/src/about/objects/clock.alchemesh");
+    let longer = clock.replacen("seconds = 5\n", "seconds = 30\n", 1);
+    assert_ne!(clock, longer, "the clock says how many seconds it takes");
+    assert_lasts(&run(&longer), 30);
+}
+
+#[test]
+fn wheels_that_go_through_two_functions_turn_for_30_seconds() {
+    let scene = run(&format!(
+        "{FUNCTIONS}turn = animate(0, 360, seconds=30)\n\
+         a = stood(painted(icosphere(1, 4)), turn)\nb = stood(painted(icosphere(2, 4)), -turn)"
+    ));
+    assert_lasts(&scene, 30);
+}
+
+#[test]
+fn a_function_that_makes_a_mesh_pays_for_it() {
+    let ball = "def ball(i) = icosphere(1, 5)\n_x = [ball(i) for i in range(1000000)]";
+    let merged = "_l = [icosphere(1, 5), icosphere(1, 5)]\ndef merged(l) = l | merge()\n_x = [merged(_l) for i in range(1000000)]";
+    for script in [ball, merged] {
+        let error = refusal(script);
+        assert!(error.contains("work budget"), "{error}\n{script}");
+    }
+}
+
+#[test]
+fn a_function_that_is_called_a_million_times_with_a_mesh_stops() {
+    assert_stops(&format!("{FUNCTIONS}_b = box(1, 1, 1)\n_x = [same(_b) for i in range(1000000)]"), 5);
+}
+
+#[test]
+fn a_list_of_meshes_is_not_copied_for_free_by_a_function() {
+    assert_stops(&format!("{FUNCTIONS}_l = [box(1, 1, 1) for i in range(1000)]\n_x = [same(_l) for i in range(1000000)]"), 5);
+    let error = refusal(&format!("def twice(l) = [l, l]\nx = [box(1, 1, 1)]\n{}", "x = twice(x)\n".repeat(60)));
+    assert!(error.contains("work budget"), "{error}");
+}

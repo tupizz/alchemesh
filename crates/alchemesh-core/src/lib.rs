@@ -24,6 +24,7 @@ pub mod instancing;
 pub mod made;
 #[doc(hidden)]
 pub mod op_cache;
+mod proofs;
 pub mod person;
 pub mod render;
 pub mod scene;
@@ -38,6 +39,8 @@ pub use alchemesh_geometry::{
     analytic, boolean, influence, invariants, math, mesh, selector, spatial, units,
 };
 use alchemesh_geometry::fasthash;
+#[doc(hidden)]
+pub use alchemesh_geometry::room;
 #[doc(hidden)]
 pub use alchemesh_geometry::sorting;
 pub use alchemesh_modeling::{

@@ -25,7 +25,7 @@ pub(crate) fn mark_provenance(
             scene.mark_consumed_operand(&src_name);
         }
     }
-    let dst_bb = scene.get_part(dst).ok().map(|p| p.aabb());
+    let dst_bb = scene.find_part(dst).map(|p| p.aabb());
     for ref_name in refined {
         if ref_name != dst {
             if let (Some(dbb), Ok(src)) = (dst_bb, scene.get_part(&ref_name)) {

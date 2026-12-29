@@ -424,7 +424,9 @@ impl Evaluator<'_> {
             return Ok(moments.keep(key.words, made));
         }
         let origin = base.map(|base| moments.origin(base));
-        let known = base.and_then(|base| moments.made.get(&[address(base)][..])).map_or((None, (None, None)), |made| (made.certs, made.checks));
+        let known = base.and_then(|base| moments.made.get(&[address(base)][..])).and_then(|made| made.certs);
+        // The part of a mesh is checked at the first moment, and used again at the others.
+        let is_checked = origin.as_ref().is_some_and(|((source, _), _)| moments.made.get(&[address(source)][..]).is_some_and(|made| made.part.is_some()));
         let inputs: Arc<[_]> = key.meshes.into();
         let mut made = Made { mesh: Arc::default(), certs: None, checks: (None, None), origin: (Arc::default(), Motion::REST), is_rigid: true, _inputs: inputs, moment, part: None };
         match origin {
@@ -432,18 +434,22 @@ impl Evaluator<'_> {
             Some(((source, place), true)) if takes_a_place(name) && !(paints(name) && base.is_some_and(|base| Arc::ptr_eq(base, &source))) => {
                 if paints(name) {
                     // A part has the same colours and the same smooth edges wherever it is.
-                    let (value, certs, checks) = self.at_this_moment(name, Some(&source), given, false, calculate)?;
-                    let Val::Mesh(source) = value else { return Ok((value, certs, checks)) };
-                    (made.origin, made.certs, made.checks) = ((source, place), certs, checks);
+                    let (value, certs, _) = self.at_this_moment(name, Some(&source), given, false, calculate)?;
+                    let Val::Mesh(source) = value else { return Ok((value, certs, (None, None))) };
+                    (made.origin, made.certs) = ((source, place), certs.map(|(_, is_closed)| (false, is_closed)));
                 } else {
                     made.origin = (source, then(&place, Placement::read(name, &given.positional, "")?));
-                    (made.certs, made.checks) = known;
+                    made.certs = known.map(|(_, is_closed)| (false, is_closed));
                 }
                 if !is_passed_on {
                     let (source, place) = &made.origin;
                     let mut mesh = PolyMesh::clone(source);
                     mesh.turn(&place.turn);
                     mesh.translate(Vec3::from_array(place.shift));
+                    if !is_checked {
+                        let kept = self.kept_when_placed(source, made.certs, (None, None), "move", &place.shift.map(Val::Num));
+                        (made.certs, made.checks) = self.known_after(&kept, &mesh);
+                    }
                     made.mesh = Arc::new(mesh);
                 }
             }
