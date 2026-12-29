@@ -1,6 +1,7 @@
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { loadPeople, personIn } from "../../../../lib/person.mjs";
 import { persist } from "../arrival.ts";
+import { LARGEST_FILE } from "../files/files.ts";
 import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
 import type { Gift, Replies, Reply, Request } from "./types.ts";
@@ -9,8 +10,7 @@ import type { Gift, Replies, Reply, Request } from "./types.ts";
 const TURN_MS = 30;
 
 const session = persist(() => loadAlchemesh()).then((engine) => {
-  // The page draws every line of a part and looks at every triangle under the pointer. With a larger one it stops for seconds.
-  engine.useServerLimits();
+  engine.setImportLimits({ maxBytes: LARGEST_FILE });
   return new Session(engine as never);
 });
 session.then(

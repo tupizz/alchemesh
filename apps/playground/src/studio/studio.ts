@@ -26,7 +26,8 @@ import { isPicture, PICTURES, toReference } from "../files/reference.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Picture, Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
+import { hasSides } from "../engine/sides.ts";
+import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { coatOf, materialOf, nameOfColor } from "../language/coat.ts";
 import { differences } from "../language/diff.ts";
@@ -853,7 +854,13 @@ export class Studio {
     }
     const isSame = this.#measured?.part === part;
     const measured = (this.#measured = { part, script });
-    const size = this.#state.parts.find(({ name }) => name === part)?.measures?.size;
+    const shown = this.#state.parts.find(({ name }) => name === part);
+    const size = shown?.measures?.size;
+    if (shown && !hasSides(shown)) {
+      // The engine would make the part many times to know which numbers change its size.
+      const extent = size && { size, can: [false, false, false] as Extent["can"], also: [[], [], []] as Extent["also"], ways: null, isReady: true };
+      return this.#set({ extent: extent ?? null });
+    }
     if (!isSame && size) {
       const height = heightOf(script, part, IN_A_METRE[this.#state.unit]);
       const [width, depth, tall] = size;
@@ -1053,6 +1060,8 @@ export class Studio {
     const script = this.document.text;
     // While a value is in the hand, the words stay as they are.
     if (script !== this.document.settled || !this.#isCurrent) return;
+    // To know it, the engine makes the part once for each of them.
+    if (this.#state.parts.some((one) => one.name === part && !hasSides(one))) return;
     const far = this.#state.fields!.filter(({ variable, value, file }) => variable && !file && (typeof value === "string" || !isName(variable)));
     const also = await this.#goesWith(part, far, () => !this.#disposed && this.#state.selected === part && this.document.text === script);
     if (also && (also.size || this.#state.also.size)) this.#set({ also });

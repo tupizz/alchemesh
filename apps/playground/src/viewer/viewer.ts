@@ -32,6 +32,7 @@ import type { Joints, Placed } from "../engine/joints.ts";
 import type { Edge } from "../engine/faces.ts";
 import type { Movement } from "../engine/movement.ts";
 import { spanOf } from "../engine/origin.ts";
+import { hasSides } from "../engine/sides.ts";
 import type { Bent, Box, Geometry, Image, Instant, Material, Part, Tint, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { Ball } from "./ball.ts";
@@ -1704,11 +1705,12 @@ export class Viewer {
   /** The part whose faces a click finds: the only selected one, when a person can change it. The faces of someone who moves are not where they were. */
   get #opened(): string | null {
     const [shown, other] = this.#handled;
-    return shown && !other && this.#selection.length === 1 && shown.places.length === 1 && !this.#shapes.get(shown.part.geometry)!.skin ? shown.part.name : null;
+    return shown && !other && this.#selection.length === 1 && shown.places.length === 1 && !this.#shapes.get(shown.part.geometry)!.skin && hasSides(shown.part) ? shown.part.name : null;
   }
 
   #piecesOf(part: string): Pieces | null {
-    const shape = this.#shapes.get(this.#shown.get(part)?.part.geometry ?? "");
+    const shown = this.#shown.get(part)?.part;
+    const shape = shown && hasSides(shown) ? this.#shapes.get(shown.geometry) : undefined;
     return shape ? (shape.pieces ??= new Pieces(shape.source)) : null;
   }
 

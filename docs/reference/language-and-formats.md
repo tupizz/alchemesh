@@ -336,7 +336,8 @@ In an MCP session, the scene, its checkpoints and the steps that `undo` can take
 The oldest steps make room for a new part, and the answer of `undo` says so. A checkpoint is never forgotten: the scene that has no room beside it is refused.
 With these limits full, the web module takes up to 3.3 GB of the 4 GB that it can have.
 `ALCHEMESH_MAX_FACES` and `--max-faces` change the limit on your computer.
-`alchemesh-server`, `https://mcp.alchemesh.dev` and the online editor stop at 200,000.
+`alchemesh-server` and `https://mcp.alchemesh.dev` stop at 200,000.
+In the online editor a click chooses a side of a part of up to 400,000 triangles, and all of a larger one.
 
 A file has at most 200 MB, 4,096 mesh instances and 16,384 node visits.
 What comes out of a compressed one, such as a `.3mf` or an `.fbx`, has at most 400 MB.

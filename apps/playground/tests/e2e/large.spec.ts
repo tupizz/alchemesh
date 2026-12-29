@@ -49,3 +49,40 @@ test("the lines of a large part come while the page goes on, and a click finds t
   await view.click();
   await expect(playground.properties).toContainText("drum");
 });
+
+/** 60 corners and seven divisions make 245,760 squares, or 491,520 triangles. With eight sides there are 393,216. */
+const drum = (sides: number) => `drum = cyl(1, 2, segs=${sides}) | subsurf(4) | subsurf(3)\n`;
+
+test("a click on a part above 400,000 triangles is about all of it, and the panel has only what works there", async ({ page }) => {
+  test.setTimeout(120_000);
+  const playground = new Playground(page);
+  await playground.open();
+  const heading = playground.properties.getByRole("heading");
+  const width = playground.properties.getByLabel("Width", { exact: true });
+  const { x, y } = await playground.middle();
+
+  await playground.work(drum(8), "drum");
+  await expect(width).toBeEnabled({ timeout: 60_000 });
+  await page.mouse.click(x, y);
+  // The step that made the side.
+  await expect(heading).toHaveText("drum subsurf");
+
+  await page.keyboard.press("Escape");
+  await playground.work(drum(10), "drum");
+  await expect(page.getByRole("region", { name: "3D view" })).toContainText("491,520 triangles");
+  await expect(heading).toHaveText("drum");
+  // The measure is there to read.
+  await expect(playground.properties).toContainText("Width");
+  await expect(width).toHaveCount(0);
+  await page.mouse.click(x, y);
+  await page.keyboard.press("f");
+  await page.keyboard.press("e");
+  await expect(heading).toHaveText("drum");
+  await expect(playground.properties.locator("[disabled]")).toHaveCount(0);
+
+  // What works on a whole part: its colour.
+  await playground.properties.getByRole("textbox", { name: "Color" }).fill("#c02020");
+  await page.keyboard.press("Enter");
+  await expect(playground.script).toContainText("color(");
+  await expect(playground.scriptError).toBeHidden();
+});
