@@ -482,3 +482,26 @@ fn lint_of_an_empty_scene_says_nothing_was_checked() {
         assert_eq!(report.full_text(), "OK lint: 0 findings", "{code}");
     }
 }
+
+#[test]
+fn a_thin_wall_says_how_thick_it_is_and_how_thick_it_should_be() {
+    let message = |code: &str| {
+        let report = eval_clean_scene(code).lint(LintOptions::default());
+        let thin: Vec<String> = report.findings.iter().filter(|f| f.code == "THIN_WALL").map(|f| f.message.clone()).collect();
+        assert_eq!(thin.len(), 1, "{code}: {thin:?}");
+        thin[0].clone()
+    };
+    // A plate of 1600 by 1000 by 1: twice its volume over its area is 3200000 / 3205200, and 0.5% of its
+    // diagonal of 1886.8 is 9.434.
+    for (code, want) in [
+        ("units(\"mm\")\nr = box(1600, 1000, 1)", "paper-thin: mean wall 0.9984 < 9.4340 (0.5% of the diagonal)"),
+        ("r = box(1.6, 1, 0.001)", "paper-thin: mean wall 9.98e-4 < 0.00943 (0.5% of the diagonal)"),
+        ("units(\"mm\")\nr = box(1600, 1000, 1) | intent(\"sheet\")", "paper-thin: mean wall 0.9984 < 9.4340 (0.5% of the diagonal; intended: sheet)"),
+    ] {
+        assert_eq!(message(code), want, "{code}");
+    }
+    // Just under the limit, the two numbers are not the same text.
+    let near = message("units(\"mm\")\nr = box(1600, 1000, 9.58)");
+    let (wall, limit) = near.trim_start_matches("paper-thin: mean wall ").split_once(" (").unwrap().0.split_once(" < ").unwrap();
+    assert!(wall.parse::<f64>().unwrap() < limit.parse::<f64>().unwrap(), "{near}");
+}

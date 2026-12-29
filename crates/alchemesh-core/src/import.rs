@@ -6,7 +6,7 @@ use crate::formats::table::{Format, Loaded, ReadInput};
 use crate::formats::weld::VertexWeld;
 use crate::formats::words::words;
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{FileBytes, Material, PolyMesh, Texture};
+use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::units::Unit;
 use serde_json::Value;
 use smallvec::SmallVec;
@@ -2159,10 +2159,13 @@ fn read_gltf_document(
                     let mval = mats_arr?.get(mi)?;
                     let pbr = mval.get("pbrMetallicRoughness");
                     // glTF 2.0: alpha is ignored unless alphaMode is BLEND or MASK (default OPAQUE).
-                    let uses_alpha = matches!(
-                        mval.get("alphaMode").and_then(|v| v.as_str()),
-                        Some("BLEND" | "MASK")
-                    );
+                    let alpha_rule = match mval.get("alphaMode").and_then(|v| v.as_str()) {
+                        Some("BLEND") => Some(AlphaRule::Blend),
+                        Some("MASK") => Some(AlphaRule::Mask(
+                            mval.get("alphaCutoff").and_then(|v| v.as_f64()).unwrap_or(0.5) as f32,
+                        )),
+                        _ => None,
+                    };
                     let col = pbr
                         .and_then(|p| p.get("baseColorFactor"))
                         .and_then(|v| v.as_array())
@@ -2174,7 +2177,7 @@ fn read_gltf_document(
                                 a[2].as_f64().unwrap_or(0.7) as f32,
                                 a.get(3)
                                     .and_then(|x| x.as_f64())
-                                    .filter(|_| uses_alpha)
+                                    .filter(|_| alpha_rule.is_some())
                                     .unwrap_or(1.0) as f32,
                             ])
                         })
@@ -2277,6 +2280,7 @@ fn read_gltf_document(
                         transmission,
                         ior,
                         double_sided,
+                        alpha_rule,
                         base_color_tex,
                         emissive_tex,
                     });
