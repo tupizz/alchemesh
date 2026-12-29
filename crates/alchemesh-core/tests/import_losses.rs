@@ -361,11 +361,8 @@ fn an_off_keeps_a_color_and_says_when_it_has_only_the_number_of_one() {
 
 /// A circle on each of these layers. The first one is the plain part.
 fn layers(table: &str, entities: &[(&str, &str)]) -> Vec<u8> {
-    let mut file = format!("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n{table}0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
-    for (i, (layer, more)) in entities.iter().enumerate() {
-        file += &format!("0\nCIRCLE\n8\n{layer}\n{more}10\n{}\n20\n0\n40\n5\n", 20 * i);
-    }
-    (file + "0\nENDSEC\n0\nEOF\n").into_bytes()
+    let circles: Vec<String> = entities.iter().enumerate().map(|(i, (layer, more))| format!("0\nCIRCLE\n8\n{layer}\n{more}10\n{}\n20\n0\n40\n5\n", 20 * i)).collect();
+    format!("0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n{table}0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n{}0\nENDSEC\n0\nEOF\n", circles.concat()).into_bytes()
 }
 
 #[test]
@@ -379,8 +376,15 @@ fn what_a_dxf_hides_comes_in_and_the_message_names_its_layer() {
         said(&[("walls", ""), ("Old walls", ""), ("OLD WALLS", ""), ("notes", ""), ("walls", "60\n1\n")]).as_deref(),
         Some("DXF hides these shapes, and they came in too: layer \"Old walls\" (2), layer \"notes\", hidden shapes on layer \"walls\"")
     );
+    // Old programs write a name in the letters of their country. Nothing tells which of two such layers is hidden.
+    let table = format!("{}0\nLAYER\n2\nP@tio\n70\n0\n62\n7\n", table.replace("Old walls", "T@rreo"));
+    let old = |file: Vec<u8>| left_out("dxf", &file.into_iter().map(|c| if c == b'@' { 0xe9 } else { c }).collect::<Vec<_>>());
+    assert_eq!(old(layers(&table, &[("walls", ""), ("P@tio", ""), ("P@tio", ""), ("T@rreo", "")])), None);
+    assert_eq!(old(layers(&table, &[("P@tio", "60\n1\n"), ("notes", "")])).as_deref(), Some("DXF hides these shapes, and they came in too: hidden shapes, layer \"notes\""));
+
+    let table = table.replace("T@rreo", "Old walls").replace("P@tio", "Yard");
     let mut scene = Scene::new();
-    scene.insert_asset("plan.dxf", layers(table, &[("walls", ""), ("Old walls", "")]));
+    scene.insert_asset("plan.dxf", layers(&table, &[("walls", ""), ("Old walls", "")]));
     let around = scene.load_asset_mesh("plan.dxf").expect("a plan").aabb();
     assert!((around.max.x - around.min.x - 30.0).abs() < 1e-6, "both circles are there");
 }
