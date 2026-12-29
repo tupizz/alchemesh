@@ -2940,6 +2940,16 @@ pub fn import_mesh_bytes_with_unit(
     Ok((loaded.into_mesh()?, unit))
 }
 
+thread_local! {
+    static FILES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread turned the bytes of a file into a shape.
+#[doc(hidden)]
+pub fn files_read() -> usize {
+    FILES_READ.get()
+}
+
 /// Read a file with the extension `ext`, with its parts apart when `split` asks for it, and
 /// a drawing in its colors when `colors` does.
 pub(crate) fn read_format(
@@ -2950,6 +2960,7 @@ pub(crate) fn read_format(
     split: bool,
     colors: Option<bool>,
 ) -> Result<Loaded, String> {
+    FILES_READ.set(FILES_READ.get() + 1);
     if colors.is_some() && !ext.trim_start_matches('.').eq_ignore_ascii_case("svg") {
         return Err("colors= is for a drawing (.svg). A model keeps its materials without it".into());
     }
