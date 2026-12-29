@@ -2303,10 +2303,12 @@ export class Studio {
   }
 
   async #askForVideo(): Promise<void> {
-    const setup = this.#videoSetup;
-    const isPossible = await canWrite(...sizeOf(setup.shape, setup.lines), setup.rate);
+    const { shape, lines, rate } = this.#videoSetup;
+    const isPossible = await canWrite(...sizeOf(shape, lines), rate);
     const { video } = this.#state;
-    if (video && this.#videoSetup === setup) this.#set({ video: { ...video, isPossible } });
+    // The look and the camera can be others by now, and the answer is not about them.
+    const now = this.#videoSetup;
+    if (video && now.shape === shape && now.lines === lines && now.rate === rate) this.#set({ video: { ...video, isPossible } });
   }
 
   /** Gives up a scene that takes too long. The script stays, and so does the last scene. */
