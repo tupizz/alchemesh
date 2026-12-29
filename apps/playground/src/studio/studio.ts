@@ -315,6 +315,8 @@ export class Studio {
   #isTaught = false;
   /** How whoever made the link saw the scene, until the first one is there. */
   #seen: Seen | null = null;
+  /** The first scene came with a link. */
+  #isLinked: boolean;
   #videoSetup: VideoSetup = { shape: "16:9", lines: 720, rate: 24, look: "shown", camera: null };
   /** The cameras of the scene, while somebody looks through one or makes a video. */
   #cameras: ScriptCamera[] = [];
@@ -324,9 +326,10 @@ export class Studio {
   #disposed = false;
 
   /** `go` opens another project, in another studio, which goes on with the account and the model of `before`. */
-  constructor({ script, problem, seen, invited, project, shelf, isLate, notKept, demo }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
+  constructor({ script, problem, seen, invited, project, shelf, isLate, notKept, demo, isLinked = false }: Start, rows: Row[], go: (wanted: Wanted) => void, before: Studio | null) {
     this.#invited = invited;
     this.#seen = seen;
+    this.#isLinked = isLinked;
     this.shelf = shelf;
     this.#wasLate = isLate;
     this.kept = before?.kept ?? new KeptFiles();
@@ -479,7 +482,7 @@ export class Studio {
       },
     });
     if (this.#invited) void this.#open(this.#invited);
-    else void this.#run(this.document.text, false);
+    else this.#runFirst();
     if (this.#demo) void this.#play(this.#demo);
   }
 
@@ -608,7 +611,7 @@ export class Studio {
       this.#bringFiles(project);
       for (const [name, bytes] of files) await this.#engine.give(name, bytes).catch(() => {});
       if (!isOpen()) return;
-      if (!this.#state.busy && !this.#state.gesture) void this.#run(this.document.text, false);
+      if (!this.#state.busy && !this.#state.gesture) this.#runFirst();
     };
     project.parted = (name) => {
       this.disconnectMcp();
@@ -1963,7 +1966,8 @@ export class Studio {
     this.#alone(takesPlace ? undefined : location.href);
     this.#set({ opening: null });
     this.document.write(script, 0);
-    void this.#run(this.document.text, false);
+    this.#isLinked = false;
+    this.#runFirst();
   }
 
   #alone(address = location.pathname): void {
@@ -2866,13 +2870,18 @@ export class Studio {
     });
   }
 
-  async #run(script: string, isNew = true): Promise<RunResult | null> {
+  /** Runs a scene that this browser kept, which can be too slow for it. The computer of whoever made a link may be faster. */
+  #runFirst(): void {
+    void this.#run(this.document.text, false, !this.#isLinked);
+  }
+
+  async #run(script: string, isNew = true, isLimited = isNew): Promise<RunResult | null> {
     this.#lastLive = "";
     clearTimeout(this.#typing);
     this.#typing = 0;
     this.#set({ trouble: null });
     this.#running++;
-    const result = await this.#engine.run(script, { isNew });
+    const result = await this.#engine.run(script, { isNew, isLimited });
     this.#running--;
     // What the hand has now goes on in the new scene.
     if (this.#brush) queueMicrotask(() => void this.#mix());

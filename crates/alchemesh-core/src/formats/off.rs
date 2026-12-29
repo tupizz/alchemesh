@@ -7,6 +7,7 @@ use super::{
 };
 use super::weld::VertexWeld;
 use super::words::words;
+use crate::import::GlbImportWarnings;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use smallvec::SmallVec;
@@ -14,7 +15,11 @@ use std::io::Write;
 
 pub(super) const PLUGIN: FormatPlugin = FormatPlugin {
     names: &["off"],
-    read: Some(|input| Ok(Loaded::one(input, read_off_bytes(input.bytes)?))),
+    read: Some(|input| {
+        let mut left_out = GlbImportWarnings::of("OFF");
+        let mesh = read_off(input.bytes, &mut left_out)?;
+        Ok(Loaded::one(input, mesh).without(left_out))
+    }),
     write_part: Some(|input| write_off_bytes(input.mesh)),
     write_scene: Some(|input| write_merged(&input.turned(), write_off_bytes)),
     ..NOTHING
@@ -22,6 +27,11 @@ pub(super) const PLUGIN: FormatPlugin = FormatPlugin {
 
 /// Import a Geomview `.off` mesh (`OFF`, `COFF`, `NOFF`, `CNOFF`, `STOFF`, `4OFF`).
 pub fn read_off_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
+    read_off(bytes, &mut GlbImportWarnings::default())
+}
+
+/// [`read_off_bytes`], which also says what it leaves out.
+fn read_off(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
     if bytes.len() > MAX_IMPORT_BYTES {
         return Err(format!("OFF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
     }
@@ -43,6 +53,9 @@ pub fn read_off_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
         has_colors = prefix.contains('C');
         has_normals = prefix.contains('N');
         is_4d = prefix.contains('4');
+        if prefix.contains("ST") {
+            left_out.record("UV coordinates");
+        }
         let rest: Vec<&str> = first_tokens.collect();
         if rest.len() >= 2 {
             rest
@@ -126,6 +139,10 @@ pub fn read_off_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
             .map_err(|e| format!("OFF face vertex count: {e}"))?;
         if toks.len() < 1 + k {
             return Err("OFF face line missing vertex indices".into());
+        }
+        // One number is the place of a color in a list that the file does not have.
+        if toks.len() == 2 + k {
+            left_out.record("colors from a palette");
         }
         let fcol = if toks.len() >= 1 + k + 3 {
             parse_off_color(&toks[1 + k..])

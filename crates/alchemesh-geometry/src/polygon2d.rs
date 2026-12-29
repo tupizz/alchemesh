@@ -1,6 +1,8 @@
 //! Flat polygons: area, containment, and triangles of an outline with holes.
 
 use crate::sorting::SharedSort as _;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 pub fn poly_area_2d(pts: &[(f64, f64)]) -> f64 {
     let n = pts.len();
@@ -33,71 +35,139 @@ pub fn segs_properly_intersect(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (
         && ((d3 > 1e-11 && d4 < -1e-11) || (d3 < -1e-11 && d4 > 1e-11))
 }
 
-pub fn ear_clip_2d(poly: &[(f64, f64)], indices: &[usize]) -> Vec<[usize; 3]> {
-    let mut rem: Vec<usize> = (0..poly.len()).collect();
-    let mut tris = Vec::with_capacity(poly.len().saturating_sub(2));
-    let mut guard = poly.len() * poly.len() + 16;
-    while rem.len() > 3 && guard > 0 {
-        guard -= 1;
-        let m = rem.len();
-        let mut clipped = false;
-        for i in 0..m {
-            let ip = rem[(i + m - 1) % m];
-            let ic = rem[i];
-            let inx = rem[(i + 1) % m];
-            let a = poly[ip];
-            let b = poly[ic];
-            let c = poly[inx];
-            if cross2d(a, b, c) <= 1e-11 {
-                continue;
-            }
-            let mut has_inside = false;
-            for &k in &rem {
-                if k == ip || k == ic || k == inx { continue; }
-                let pk = poly[k];
-                // Ignore bridge duplicate coordinates
-                if (pk.0 - a.0).abs() < 1e-10 && (pk.1 - a.1).abs() < 1e-10 { continue; }
-                if (pk.0 - b.0).abs() < 1e-10 && (pk.1 - b.1).abs() < 1e-10 { continue; }
-                if (pk.0 - c.0).abs() < 1e-10 && (pk.1 - c.1).abs() < 1e-10 { continue; }
-                if pt_in_tri_2d(pk, a, b, c) {
-                    has_inside = true;
-                    break;
-                }
-            }
-            if !has_inside {
-                if indices[ip] != indices[ic] && indices[ic] != indices[inx] && indices[inx] != indices[ip] {
-                    tris.push([indices[ip], indices[ic], indices[inx]]);
-                }
-                rem.remove(i);
-                clipped = true;
-                break;
-            }
+/// The vertices of an outline that are not cut yet, in square cells, to look only at those near a corner.
+struct CornerGrid<'a> {
+    poly: &'a [(f64, f64)],
+    min: (f64, f64),
+    cell: (f64, f64),
+    side: usize,
+    cells: Vec<Vec<usize>>,
+    /// How far below zero [`cross2d`] can be for a point that [`pt_in_tri_2d`] takes, with its rounding.
+    slack: f64,
+}
+
+impl<'a> CornerGrid<'a> {
+    fn new(poly: &'a [(f64, f64)]) -> Self {
+        let mut min = (f64::INFINITY, f64::INFINITY);
+        let mut max = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for p in poly {
+            min = (min.0.min(p.0), min.1.min(p.1));
+            max = (max.0.max(p.0), max.1.max(p.1));
         }
-        if !clipped {
-            // Degenerate/collinear fallback: clip best positive-area corner
-            let mut best_i = 0usize;
-            let mut best_a = -1e30;
-            for i in 0..m {
-                let a = cross2d(poly[rem[(i + m - 1) % m]], poly[rem[i]], poly[rem[(i + 1) % m]]);
-                if a > best_a {
-                    best_a = a;
-                    best_i = i;
-                }
-            }
-            let ip = rem[(best_i + m - 1) % m];
-            let ic = rem[best_i];
-            let inx = rem[(best_i + 1) % m];
-            if indices[ip] != indices[ic] && indices[ic] != indices[inx] && indices[inx] != indices[ip] {
-                tris.push([indices[ip], indices[ic], indices[inx]]);
-            }
-            rem.remove(best_i);
+        let size = (max.0 - min.0, max.1 - min.1);
+        let slack = 1e-11 + 16.0 * f64::EPSILON * (size.0 + size.1).powi(2);
+        // An outline without an end has one cell, and each corner looks at every vertex.
+        let side = if slack.is_finite() { (poly.len() as f64).sqrt() as usize } else { 1 };
+        let cell = (size.0 / side as f64, size.1 / side as f64);
+        let mut grid = Self { poly, min, cell, side, cells: vec![Vec::new(); side * side], slack };
+        for (i, &p) in poly.iter().enumerate() {
+            let at = grid.cell_of(p);
+            grid.cells[at].push(i);
         }
+        grid
     }
-    if rem.len() == 3 {
-        let (a, b, c) = (indices[rem[0]], indices[rem[1]], indices[rem[2]]);
+
+    fn column(&self, x: f64) -> usize {
+        (((x - self.min.0) / self.cell.0) as usize).min(self.side - 1)
+    }
+
+    fn row(&self, y: f64) -> usize {
+        (((y - self.min.1) / self.cell.1) as usize).min(self.side - 1)
+    }
+
+    fn cell_of(&self, p: (f64, f64)) -> usize {
+        self.row(p.1) * self.side + self.column(p.0)
+    }
+
+    fn remove(&mut self, i: usize) {
+        let at = self.cell_of(self.poly[i]);
+        self.cells[at].retain(|&k| k != i);
+    }
+
+    /// A vertex inside the triangle of a corner, which keeps the corner from being cut.
+    fn vertex_inside(&self, corner: [usize; 3]) -> Option<usize> {
+        let [a, b, c] = corner.map(|i| self.poly[i]);
+        let min = (a.0.min(b.0).min(c.0), a.1.min(b.1).min(c.1));
+        let max = (a.0.max(b.0).max(c.0), a.1.max(b.1).max(c.1));
+        // The slack makes the triangle larger, by more when its area is small.
+        let grow = 4.0 * self.slack / (cross2d(a, b, c) - self.slack).max(0.0);
+        let (columns, rows) = if grow.is_finite() {
+            let (dx, dy) = ((max.0 - min.0) * grow, (max.1 - min.1) * grow);
+            (self.column(min.0 - dx)..=self.column(max.0 + dx), self.row(min.1 - dy)..=self.row(max.1 + dy))
+        } else {
+            (0..=self.side - 1, 0..=self.side - 1)
+        };
+        // Ignore bridge duplicate coordinates
+        let same = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).abs() < 1e-10 && (p.1 - q.1).abs() < 1e-10;
+        rows.flat_map(|row| columns.clone().map(move |column| row * self.side + column))
+            .flat_map(|at| &self.cells[at])
+            .copied()
+            .find(|k| {
+                let p = self.poly[*k];
+                !corner.contains(k) && pt_in_tri_2d(p, a, b, c) && !same(p, a) && !same(p, b) && !same(p, c)
+            })
+    }
+}
+
+/// Triangles of an outline: cuts the first corner without another vertex in it, again and again.
+///
+/// Cutting a corner changes only the two beside it and the ones that its vertex kept from being cut,
+/// so only those are looked at again.
+pub fn ear_clip_2d(poly: &[(f64, f64)], indices: &[usize]) -> Vec<[usize; 3]> {
+    let n = poly.len();
+    let mut tris = Vec::with_capacity(n.saturating_sub(2));
+    if n < 3 {
+        return tris;
+    }
+    let mut push = |corner: [usize; 3]| {
+        let [a, b, c] = corner.map(|i| indices[i]);
         if a != b && b != c && c != a {
             tris.push([a, b, c]);
         }
+    };
+    let mut grid = CornerGrid::new(poly);
+    let mut prev: Vec<usize> = (0..n).map(|i| (i + n - 1) % n).collect();
+    let mut next: Vec<usize> = (0..n).map(|i| (i + 1) % n).collect();
+    let mut cut = vec![false; n];
+    // The corners to look at, first in the outline first, and the ones that wait for a vertex to go.
+    let mut open: BinaryHeap<Reverse<usize>> = (0..n).map(Reverse).collect();
+    let mut waiting: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for _ in 3..n {
+        let mut ear = None;
+        while let Some(Reverse(i)) = open.pop() {
+            let corner = [prev[i], i, next[i]];
+            if cut[i] || cross2d(poly[corner[0]], poly[i], poly[corner[2]]) <= 1e-11 {
+                continue;
+            }
+            match grid.vertex_inside(corner) {
+                Some(k) => waiting[k].push(i),
+                None => {
+                    ear = Some(i);
+                    break;
+                }
+            }
+        }
+        let i = ear.unwrap_or_else(|| {
+            // Degenerate/collinear fallback: clip best positive-area corner
+            let mut best = (cut.iter().position(|&gone| !gone).unwrap_or(0), -1e30);
+            for i in (0..n).filter(|&i| !cut[i]) {
+                let area = cross2d(poly[prev[i]], poly[i], poly[next[i]]);
+                if area > best.1 {
+                    best = (i, area);
+                }
+            }
+            best.0
+        });
+        let (before, after) = (prev[i], next[i]);
+        push([before, i, after]);
+        cut[i] = true;
+        grid.remove(i);
+        next[before] = after;
+        prev[after] = before;
+        open.extend([before, after].into_iter().chain(std::mem::take(&mut waiting[i])).map(Reverse));
+    }
+    if let Some(first) = cut.iter().position(|&gone| !gone) {
+        push([first, next[first], prev[first]]);
     }
     tris
 }
@@ -170,12 +240,28 @@ pub fn choose_hole_bridge(
     let sn = stitched.len();
     let hn = h_pts.len();
     let same = |a: (f64, f64), b: (f64, f64)| (a.0 - b.0).abs() < 1e-10 && (a.1 - b.1).abs() < 1e-10;
-    for strict in [true, false] {
-        let mut best: Option<(usize, f64)> = None;
-        for oi in 0..sn {
-            let op = stitched[oi];
+    let mut nearest: Vec<(usize, f64)> = stitched
+        .iter()
+        .enumerate()
+        .map(|(oi, op)| {
             let dx = op.0 - hp.0;
             let dy = op.1 - hp.1;
+            let penalty = if dx < -1e-9 { 10.0 } else { 1.0 };
+            (oi, (dx * dx + dy * dy) * penalty)
+        })
+        .collect();
+    // Seeing whether a bridge is free takes a walk over every edge, so the first free one ends the
+    // search. A score that is not a number has no place in the order, and leaves the vertices as they are.
+    if nearest.iter().all(|(_, score)| !score.is_nan()) {
+        nearest.sort_shared_by(|a, b| a.1.total_cmp(&b.1));
+    }
+    for strict in [true, false] {
+        let mut best: Option<(usize, f64)> = None;
+        for &(oi, score) in &nearest {
+            if best.is_some_and(|(_, b)| score >= b || score.is_nan() || b.is_nan()) {
+                continue;
+            }
+            let op = stitched[oi];
             let mut blocked = (0..sn).any(|ei| {
                 let en = (ei + 1) % sn;
                 ei != oi && en != oi && segs_properly_intersect(hp, op, stitched[ei], stitched[en])
@@ -215,11 +301,7 @@ pub fn choose_hole_bridge(
                 }
             }
             if !blocked {
-                let penalty = if dx < -1e-9 { 10.0 } else { 1.0 };
-                let score = (dx * dx + dy * dy) * penalty;
-                if best.is_none_or(|(_, b)| score < b) {
-                    best = Some((oi, score));
-                }
+                best = Some((oi, score));
             }
         }
         if let Some((oi, _)) = best {

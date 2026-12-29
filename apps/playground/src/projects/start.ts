@@ -12,6 +12,8 @@ export interface Start {
   problem: string | null;
   /** How whoever made the link saw the scene. */
   seen: Seen | null;
+  /** A link brought the script, and this browser had no project with it. */
+  isLinked?: boolean;
   /** The room to go into. Its script comes later. */
   invited: Key | null;
   /** `null` when this browser keeps nothing. */
@@ -108,7 +110,7 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, isLate: boolean, eng
       if (linked) {
         const { script, seen } = linked;
         const known = (await all()).find((project) => project.script === script);
-        return { ...((known && (await open(known))) || begin({ name: UNTITLED, script })), seen };
+        return { ...((known && (await open(known))) || { ...begin({ name: UNTITLED, script }), isLinked: true }), seen };
       }
     } catch {
       return { ...begin(LAMP), problem: "This link is damaged, so its scene cannot be opened." };

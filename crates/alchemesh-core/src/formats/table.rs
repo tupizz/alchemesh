@@ -26,7 +26,7 @@ use crate::export_opts::{
 };
 use crate::import::{
     Folder,
-    detect_obj_yup_header, obj_maker_with_y_up, read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes,
+    detect_obj_yup_header, obj_maker_with_y_up, read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes, stl_left_out,
     GlbImportWarnings,
 };
 use crate::math::Vec3;
@@ -506,7 +506,12 @@ const OBJ: FormatPlugin = FormatPlugin {
 const STL: FormatPlugin = FormatPlugin {
     names: &["stl"],
     mime: "model/stl",
-    read: Some(|input| Ok(Loaded::one(input, read_stl_bytes(input.bytes)?))),
+    read: Some(|input| {
+        let mesh = read_stl_bytes(input.bytes)?;
+        let mut left_out = GlbImportWarnings::of("STL");
+        stl_left_out(input.bytes, &mut left_out);
+        Ok(Loaded::one(input, mesh).without(left_out))
+    }),
     write_part: Some(|input| write_stl_binary_bytes(input.mesh)),
     write_scene: Some(|input| {
         let scene = input.turned();
