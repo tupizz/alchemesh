@@ -237,6 +237,7 @@ export type Format = (typeof FORMATS)[number];
 
 export type Request =
   | { kind: "run"; script: string }
+  | { kind: "tint"; script: string }
   | { kind: "look"; view: View; part: string; size: number }
   | { kind: "check"; part: string | undefined; expected: readonly string[]; before: readonly string[] }
   | { kind: "effects"; before: readonly string[] }
@@ -304,8 +305,16 @@ export interface Aimed {
   far?: true;
 }
 
+/** The parts that a colour changes, with the meshes that they have in a trial of it. */
+export interface Tint {
+  parts: { name: string; geometry: string }[];
+  geometries: Geometry[];
+}
+
 export interface Replies {
   run: RunResult;
+  /** "scene" when only a new scene can show the colour. */
+  tint: Tint | "scene";
   look: Picture;
   check: string;
   effects: string;

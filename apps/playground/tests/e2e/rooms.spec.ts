@@ -1343,3 +1343,60 @@ for (const [where, keys, comment] of [
   await ana.leave();
   await bo.leave();
 });
+
+/** Two people at one table, each with the top chosen. */
+async function twoAtTheTop(browser: Browser): Promise<[ana: Guest, bea: Guest]> {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.work(TABLE, "top");
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await expect(bea.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+  await bea.parts.getByRole("button", { name: "top", exact: true }).click();
+  await expect(bea.properties).toBeVisible();
+  return [ana, bea];
+}
+const topIs = (guest: Guest, color: string) => expect(guest.parts.filter({ hasText: "top" }).locator(".swatch")).toHaveCSS("background-color", color);
+const BLUE = "rgb(32, 64, 208)";
+
+test("a friend sees the colour that somebody drags, and both have the last one", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  await passOver(ana, ["#c03020", "#802080", "#2040d0"]);
+  for (const guest of [ana, bea]) await topIs(guest, BLUE);
+  // What the friend writes brings a new scene, and the drag goes on in that one.
+  await bea.writeAtEndOf("units", "\nball = sphere(4)");
+  await expect(ana.partNames).toHaveText(["ball", "leg", "top"]);
+  await topIs(ana, BLUE);
+  await passOver(ana, ["#802080", "#20c040"]);
+  for (const guest of [ana, bea]) await topIs(guest, "rgb(32, 192, 64)");
+  await letGoOf(ana);
+  const made = TABLE.replace("\n", "\nball = sphere(4)\n");
+  const painted = made.replace("60))", "60)) | color(0.125, 0.753, 0.251)");
+  for (const guest of [ana, bea]) await expect.poll(() => guest.text).toBe(painted);
+  await ana.undo.click();
+  for (const guest of [ana, bea]) await expect.poll(() => guest.text).toBe(made);
+});
+
+test("two people who drag the colour of one part at once end with one script", async ({ browser }) => {
+  const [ana, bea] = await twoAtTheTop(browser);
+  await passOver(ana, ["#c03020", "#802080"]);
+  await topIs(bea, "rgb(128, 32, 128)");
+  await passOver(bea, ["#00ff00", "#00c000"]);
+  await passOver(ana, ["#c03020", "#802080"]);
+  await letGoOf(bea);
+  await passOver(ana, ["#2040d0"]);
+  await letGoOf(ana);
+  for (const guest of [ana, bea]) await expect.poll(() => guest.text).toContain("| color(0.125, 0.251, 0.816)");
+  expect(await ana.text).toBe(await bea.text);
+});
+
+const letGoOf = (guest: Guest) => guest.properties.getByLabel("Color").evaluate((input) => void input.dispatchEvent(new Event("change", { bubbles: true })));
+/** The picker of the system is open, and the pointer goes over these colours. */
+const passOver = (guest: Guest, colors: string[]) =>
+  guest.properties.getByLabel("Color").evaluate(async (input: HTMLInputElement, all) => {
+    for (const value of all) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      await new Promise(requestAnimationFrame);
+    }
+  }, colors);
