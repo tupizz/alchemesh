@@ -27,6 +27,8 @@ export interface Key {
   value: KeyValue | null;
   /** The words of a time that is no number. A hand does not move such a key. */
   held: string | null;
+  /** The words of each number of the value that is no number: one for a number, and three for a point. */
+  fixed: readonly (string | null)[];
 }
 
 export interface Channel {
@@ -56,10 +58,19 @@ export interface Changed {
   script: string;
   /** How many frames later the keys are now, which can be less far than asked for. */
   by: number;
+  /** How far up their values are now. 0 when all of them stay. */
+  up: number;
   /** The same keys where they are now. */
   picked: Picked[];
-  /** The words of the times that hold some of them. */
+  /** The words of the times and values that hold some of them. */
   held: string[];
+}
+
+/** How far the values of keys go up. */
+export interface Lift {
+  by: number;
+  /** The one number of a point that goes. Without it, all of them do. */
+  only?: number | null;
 }
 
 /** A key as the text has it. */
@@ -68,6 +79,8 @@ interface Item extends Range {
   held: string | null;
   time: Range | null;
   value: Range;
+  /** The numbers of the value, and what is there in the place of one. */
+  numbers: readonly (Range & { held: string | null })[];
 }
 interface Read {
   channel: Channel;
@@ -237,14 +250,14 @@ class Reader {
         ease: ease && shift(ease),
         // Nobody asks for the places of a call that stays as it is.
         get items() {
-          return (moved ??= by ? items!.map((item) => ({ ...shift(item), time: item.time && shift(item.time), value: shift(item.value) })) : items);
+          return (moved ??= by ? items!.map((item) => ({ ...shift(item), time: item.time && shift(item.time), value: shift(item.value), numbers: item.numbers.map(shift) })) : items);
         },
       };
     }
     const args = this.#argumentsOf(at);
     const { items, list } = this.#items(args);
     const ease = args.find((argument) => argument.name === "ease") ?? (list ? undefined : args.filter((argument) => argument.name === null)[3]) ?? null;
-    const keys = items?.map(({ second, held, value }): Key => ({ second, frame: frameOf(second), held, value: this.#sums.of(value) })) ?? null;
+    const keys = items?.map(({ second, held, value, numbers }): Key => ({ second, frame: frameOf(second), held, value: this.#sums.of(value), fixed: numbers.map(({ held }) => held) })) ?? null;
     const read = { from: at.from, items, list, ease, keys };
     // With a name in it, the same words can be another motion after a change of another line.
     const words = this.#bare.slice(at.from, at.to).replace(/\banimate\b|[A-Za-z_]\w*\s*=(?!=)/g, "");
@@ -304,8 +317,8 @@ class Reader {
     const isNumber = NUMBER.test(seconds.text);
     return {
       items: [
-        { from: from.from, to: from.to, second: 0, held: null, time: null, value: from },
-        { from: to.from, to: to.to, second, held: isNumber ? null : seconds.text, time: isNumber ? seconds : null, value: to },
+        { from: from.from, to: from.to, second: 0, held: null, time: null, value: from, numbers: this.#numbersOf(from) },
+        { from: to.from, to: to.to, second, held: isNumber ? null : seconds.text, time: isNumber ? seconds : null, value: to, numbers: this.#numbersOf(to) },
       ],
       list: null,
     };
@@ -323,9 +336,18 @@ class Reader {
       if (typeof second !== "number" || (items.length && second <= items.at(-1)!.second)) return none;
       const text = this.#script.slice(pair![0].from, pair![0].to);
       const isNumber = NUMBER.test(text);
-      items.push({ ...range, second, held: isNumber ? null : text, time: isNumber ? pair![0] : null, value: pair![1] });
+      items.push({ ...range, second, held: isNumber ? null : text, time: isNumber ? pair![0] : null, value: pair![1], numbers: this.#numbersOf(pair![1]) });
     }
     return items.length > 1 ? { items, list } : none;
+  }
+
+  #numbersOf(value: Range): Item["numbers"] {
+    const isPoint = this.#bare[value.from] === "(" && close(this.#bare, value.from) === value.to - 1;
+    const inside = isPoint ? pieces(this.#bare, value.from + 1, value.to - 1) : [];
+    return (inside.length > 1 ? inside : [{ from: value.from, to: value.to }]).map(({ from, to }) => {
+      const text = this.#script.slice(from, to);
+      return { from, to, held: NUMBER.test(text) ? null : text };
+    });
   }
 }
 
@@ -464,7 +486,7 @@ interface Next {
   isPicked: boolean;
   /** The words of a new time. */
   time?: string;
-  /** The words of the value of a new key. */
+  /** The words of a new value. */
   value?: string;
 }
 interface Edit {
@@ -483,8 +505,8 @@ function writeSecond(second: number): string {
 
 const writeValue = (value: KeyValue): string => (typeof value === "number" ? write(value) : `(${value.map(write).join(", ")})`);
 
-/** The keys go `frames` later, or earlier below zero. `null` when one of them is not there any more. */
-export function moveKeys(script: string, picked: readonly Picked[], frames: number): Changed | null {
+/** The keys go `frames` later, or earlier below zero, and their values go up. `null` when one of them is not there any more. */
+export function moveKeys(script: string, picked: readonly Picked[], frames: number, lift: Lift = { by: 0 }): Changed | null {
   const chosen = choose(script, picked);
   if (!chosen) return null;
   const all = chosen.flatMap(({ read, at }) => [...at].map((i) => read.items[i]));
@@ -492,7 +514,28 @@ export function moveKeys(script: string, picked: readonly Picked[], frames: numb
   let by = seconds.length ? within(frames, seconds) : 0;
   // Two keys are the least that a motion has.
   while (by !== 0 && chosen.some((one) => after(one, by).length < 2)) by -= Math.sign(by);
-  return { ...apply(script, chosen.map((one) => ({ read: one.read, next: after(one, by) }))), by, held: [...new Set(all.flatMap(({ held }) => held ?? []))] };
+  const edits = chosen.map((one) => ({ read: one.read, next: lift.by ? lifted(script, one, after(one, by), lift) : after(one, by) }));
+  const held = all.flatMap(({ held, numbers }) => [held, ...(lift.by ? rising(numbers, lift).map(({ held }) => held) : [])]).filter((words) => words !== null);
+  const up = all.some(({ numbers }) => rising(numbers, lift).some(({ held }) => held === null)) ? lift.by : 0;
+  return { ...apply(script, edits), by, up, held: [...new Set(held)] };
+}
+
+/** The numbers of a value that a lift is for. */
+const rising = (numbers: Item["numbers"], { only }: Lift) => (typeof only === "number" && numbers.length > 1 ? numbers.slice(only, only + 1) : numbers);
+
+/** The same keys with the new words of their values. What is around the numbers stays. */
+function lifted(script: string, { read, at }: Chosen, next: Next[], lift: Lift): Next[] {
+  return next.map((one) => {
+    if (one.item === null || !at.has(one.item)) return one;
+    const { value: whole, numbers } = read.items[one.item];
+    let [value, from] = ["", whole.from];
+    for (const number of rising(numbers, lift)) {
+      if (number.held !== null) continue;
+      value += script.slice(from, number.from) + write(Number(script.slice(number.from, number.to)) + lift.by);
+      from = number.to;
+    }
+    return from === whole.from ? one : { ...one, value: value + script.slice(from, whole.to) };
+  });
 }
 
 /** As far as the first of these can go back, and the last one ahead. */
@@ -528,7 +571,7 @@ export function insertKeys(script: string, ids: readonly string[], second: numbe
     if (value === null) return [];
     return [{ read: one, next: [...next, { item: null, second: at, isPicked: true, time: writeSecond(at), value: writeValue(value) }].sort((a, b) => a.second - b.second) }];
   });
-  return edits.length ? { ...apply(script, edits), by: 0, held: [] } : null;
+  return edits.length ? { ...apply(script, edits), by: 0, up: 0, held: [] } : null;
 }
 
 /** Takes keys away. A value with one key left is that value, and without any it stays as it is at `second`. */
@@ -536,7 +579,7 @@ export function removeKeys(script: string, picked: readonly Picked[], second: nu
   const chosen = choose(script, picked);
   if (!chosen) return null;
   const edits = chosen.map(({ read, at }) => ({ read, next: read.items.flatMap(({ second }, item): Next[] => (at.has(item) ? [] : [{ item, second, isPicked: false }])) }));
-  return { ...apply(script, edits, second), by: 0, held: [] };
+  return { ...apply(script, edits, second), by: 0, up: 0, held: [] };
 }
 
 interface Chosen {
@@ -572,16 +615,24 @@ function itemAt(items: readonly { second: number }[], second: number): number {
 /** `second` says when to take the value of a channel that loses every key. */
 function apply(script: string, edits: readonly Edit[], second = 0): Pick<Changed, "script" | "picked"> {
   const pieces = edits.flatMap((edit) => rewrite(script, edit, second)).sort((a, b) => a.from - b.from);
-  let [text, at] = ["", 0];
-  for (const { from, to, insert } of pieces) {
-    text += script.slice(at, from) + insert;
-    at = to;
-  }
   const picked = edits.flatMap(({ read, next }) => next.flatMap(({ isPicked, second }) => (isPicked ? [{ channel: read.channel.id, second }] : [])));
-  return { script: text + script.slice(at), picked };
+  return { script: spliced(script, { from: 0, to: script.length }, pieces), picked };
 }
 
 type Piece = Range & { insert: string };
+
+/** The new words of a key that keeps its place in the list. */
+const changesOf = ({ time, value }: Next, item: Item): Piece[] => [...(time && item.time ? [{ ...item.time, insert: time }] : []), ...(value ? [{ ...item.value, insert: value }] : [])];
+
+/** A piece of the text with these changes, which are in order. */
+function spliced(script: string, { from, to }: Range, changes: readonly Piece[]): string {
+  let [text, at] = ["", from];
+  for (const change of changes) {
+    text += script.slice(at, change.from) + change.insert;
+    at = change.to;
+  }
+  return text + script.slice(at, to);
+}
 
 /** The smallest changes that give a call these keys. */
 function rewrite(script: string, { read, next }: Edit, second: number): Piece[] {
@@ -598,13 +649,13 @@ function rewrite(script: string, { read, next }: Edit, second: number): Piece[] 
     const [start, end] = next;
     const isShort = next.length === 2 && start.item === 0 && !start.time && end.item === 1;
     if (!isShort) return [{ ...at, insert: `animate(keys=[${next.map(pairOf).join(", ")}]${ease ? `, ease=${words(ease)}` : ""})` }];
-    return end.time ? [{ ...items[1].time!, insert: end.time }] : [];
+    return next.flatMap((one, i) => changesOf(one, items[i]));
   }
-  if (next.length === items.length && next.every(({ item }, i) => item === i)) return next.flatMap(({ time }, i) => (time ? [{ ...items[i].time!, insert: time }] : []));
+  if (next.length === items.length && next.every(({ item }, i) => item === i)) return next.flatMap((one, i) => changesOf(one, items[i]));
   const keyOf = (one: Next): string => {
     if (one.item === null) return pairOf(one);
-    const { from, to, time } = items[one.item];
-    return one.time && time ? script.slice(from, time.from) + one.time + script.slice(time.to, to) : script.slice(from, to);
+    const { from, to } = items[one.item];
+    return spliced(script, { from, to }, changesOf(one, items[one.item]));
   };
   return [{ ...list, insert: relist(script, list, items, next, keyOf) }];
 }

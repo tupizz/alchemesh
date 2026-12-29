@@ -178,6 +178,16 @@ export interface AlchemeshRun extends AlchemeshObservation {
   lights?: AlchemeshLight[];
 }
 
+/** What {@link AlchemeshSession.at} answers. */
+export interface AlchemeshInstant {
+  /** The names of the parts and copies that are not where the last `run` has them. */
+  nodes: string[];
+  /** Sixteen numbers for each of `nodes`, column by column: from its place in the last `run` to the one of this second. */
+  matrices: Float64Array;
+  /** Every `camera(...)`, as it is in this second. */
+  cameras: { name: string; eye: [number, number, number]; target: [number, number, number]; up: [number, number, number]; fov: number }[];
+}
+
 /** A light of a script, in its unit and with Z up. */
 export interface AlchemeshLight {
   /** `sun(...)` gives a `directional` one. */
@@ -422,6 +432,12 @@ export class AlchemeshSession {
    * what a new session gives, and calculates only what changed since the last run.
    */
   run(code: string, opts?: { strict?: boolean }): AlchemeshRun;
+  /**
+   * Where a changed script has everything at one second, without its whole motion. The scene of the last `run`
+   * stays, and the answer counts from it. People who move are not in it. It throws when the script is wrong, or
+   * when it makes a shape that the last `run` does not have.
+   */
+  at(code: string, second: number): AlchemeshInstant;
   /** The triangles of a mesh of the last run. Z is up, and lengths are in the unit of the script. */
   mesh(name: string): AlchemeshMesh;
   /** The PNG or the JPEG of an image that a mesh of the last `run` has. */

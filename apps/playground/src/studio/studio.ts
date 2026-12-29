@@ -2,8 +2,9 @@
 import { wornBy } from "../language/person.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
-import { Agent, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
+import { Agent, AgentError, base64, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
+import { type Asked, Recorder, toFile } from "../agent/record.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
 import { recent } from "../agent/prompt.ts";
 import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/providers.ts";
@@ -26,6 +27,7 @@ import type { Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { coatOf, materialOf } from "../language/coat.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
+import { hasKeys } from "../language/keys.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { heightOf, isPerson, straight } from "../language/shape.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
@@ -39,10 +41,12 @@ import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
 import { type Mode, nameOf, type Piece, type Shading, Viewer } from "../viewer/viewer.ts";
 import { count, startCounting } from "../visits/count.ts";
+import { Built, type Stays } from "./built.ts";
 import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
+import { type Desk, KeyHand } from "./key-hand.ts";
 import { COPIES, EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
@@ -73,6 +77,8 @@ const PICTURE_MS = 1500;
 const OUTCOME_MS = 1800;
 /** The browser draws at least one frame in it. */
 const BREATH_MS = 50;
+/** The lines that a broken answer left show by then whether they run. A slow one goes on without the person. */
+const ENDING_MS = 1000;
 /** What goes with a hand is worth showing when it comes ten times in a second. */
 const LEAD_MS = 100;
 /** A person needs more time than a joint, and nothing moves without it. */
@@ -153,6 +159,8 @@ const saidOf = (result: RunResult | null): readonly string[] => (!result ? [] : 
 
 export class Studio {
   readonly document: ScriptDocument;
+  /** The hand of the sheet with the keys. */
+  readonly keys: KeyHand;
   /** The materials of each geometry on the screen, by its id. */
   materials = new Map<string, Material[]>();
   #state: State = INITIAL;
@@ -168,6 +176,12 @@ export class Studio {
   );
   #viewer: Viewer | null = null;
   #agent: Agent;
+  /** All that happened in the conversation, for its file. */
+  #recorder = this.#newRecorder();
+  /** Every key that this page had, so that none of them gets into that file. */
+  #keys = new Set<string>();
+  /** What an earlier visit said, whose steps nobody has. */
+  #earlier: Remembered["said"] = [];
   /** The last scene that ran whole. */
   #ran: Ran | null = null;
   #abort: AbortController | null = null;
@@ -271,11 +285,16 @@ export class Studio {
     this.#go = go;
     this.#rows = rows;
     this.#connection = before ? before.#connection : keptConnection();
+    if (this.#connection) this.#keys.add(this.#connection.key);
     this.#hasTrial = before ? before.#hasTrial : true;
     this.#operations = describe(rows, "");
+    this.keys = new KeyHand(this.#desk());
     this.document = new ScriptDocument(invited ? "" : script, {
       typed: (isAll) => this.#editedByHand(isAll, true),
-      restored: (isAll) => this.#editedByHand(isAll, false),
+      restored: (isAll) => {
+        this.#editedByHand(isAll, false);
+        this.keys.hear(this.document.text);
+      },
       cursor: (at) => this.#selectAt(at),
       undoes: () => this.takeBackUnwritten(),
       changed: (changes) => {
@@ -332,7 +351,10 @@ export class Studio {
         this.#together?.show({ pose: this.#viewer?.pose ?? null });
       },
       pointed: (pointer) => this.#together?.show({ pointer }),
-      ticked,
+      ticked: (second) => {
+        ticked(second);
+        this.keys.ticked?.(second);
+      },
       steered: () => {
         if (this.#together?.following) this.#together.follow(null);
         // Whoever moves the camera wants to see what it sees.
@@ -554,7 +576,8 @@ export class Studio {
     if (!project.conversation) return;
     const { said, about, recipient } = project.conversation;
     [this.#agent, this.#spokenTo] = [this.#newAgent({ said, about }), recipient];
-    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: "answer", text });
+    this.#earlier = said;
+    for (const { who, text, about = [] } of said) this.#log(who === "person" ? { kind: "person", text, about: nameParts(about) } : { kind: who === "model" ? "answer" : "notice", text });
     this.#noteSpoken();
   }
 
@@ -1352,7 +1375,7 @@ export class Studio {
     await this.#aiming;
     const say = (far: boolean | undefined, reached: string | null) => {
       const name = nameOf(taken.limb);
-      this.#set({ gesture: far ? `${name}, out of reach` : name, reached: far ? null : reached });
+      this.#set({ gesture: far ? `${name}, as far as it goes` : name, reached: far ? null : reached });
     };
     while (this.#bending === taken && (taken.at !== taken.seen?.at || this.document.settled !== taken.seen.script) && taken.slow < 2 && !this.#state.busy && this.#canEdit) {
       // Someone else changed the script, and `#show` goes on from here with the scene of that.
@@ -1482,6 +1505,10 @@ export class Studio {
    */
   takeBackUnwritten(): boolean {
     if (this.#state.busy) return false;
+    if (this.keys.state.by !== null) {
+      this.keys.letGo(false);
+      return true;
+    }
     if (this.#viewer?.key("Escape", false)) return true;
     if (!this.#hasUnwritten) return false;
     const aim = this.#aims.at(-1);
@@ -1500,6 +1527,8 @@ export class Studio {
   }
 
   cancelChange(): void {
+    this.keys.forget();
+    this.#viewer?.holdInstant(null);
     this.#noteUnwritten(false);
     this.#pulling = null;
     if (this.#state.piece?.pulled) this.#set({ piece: { ...this.#state.piece, pulled: 0 } });
@@ -1655,6 +1684,7 @@ export class Studio {
   /** Someone else changed the script. */
   #received(at: number): void {
     this.#project?.note({ script: this.document.settled });
+    if (this.#built) this.#built.isShared = true;
     // The next piece of our own answer runs both.
     if (this.#arriving) return;
     const { text } = this.document;
@@ -2125,7 +2155,10 @@ export class Studio {
     if (!this.#connection && !this.#hasTrial) return this.askToConnect("ways", text);
     count("asked");
     // Nobody but the demo knows what the demo said.
-    if (this.#state.scripted) this.#set({ scripted: false, log: [] });
+    if (this.#state.scripted) {
+      this.#set({ scripted: false, log: [] });
+      this.#recorder = this.#newRecorder();
+    }
     const connection = this.#connection;
     const [agent, spokenTo] = [this.#agent, this.#spokenTo];
     const startsAnew = this.#state.moves && this.#state.along !== "here";
@@ -2158,9 +2191,18 @@ export class Studio {
   /** The scene stays as it is. */
   clearConversation(): void {
     this.#agent = this.#newAgent();
+    this.#recorder = this.#newRecorder();
+    this.#earlier = [];
     this.#set({ log: [], scripted: false, along: null, dollars: 0 });
     this.#noteSpoken();
     this.#rememberSaid();
+  }
+
+  /** Gives the person a file with all that happened, also in the middle of an answer. */
+  saveConversation(): void {
+    const page = { version: process.env.PAGE_VERSION!, engine: process.env.ENGINE_VERSION!, browser: navigator.userAgent, window: `${innerWidth} × ${innerHeight}` };
+    const text = toFile({ page, earlier: this.#earlier, turns: this.#recorder.turns }, this.#keys);
+    save(new Blob([text], { type: "application/json" }), "conversation.json");
   }
 
   get #conversation(): Remembered {
@@ -2228,6 +2270,7 @@ export class Studio {
 
   #connect(connection: Connection): void {
     this.#connection = connection;
+    this.#keys.add(connection.key);
     const { models } = PROVIDERS[connection.provider];
     const { model, along } = this.#state;
     this.#set({ along: along === connection.provider ? "here" : null, connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
@@ -2272,6 +2315,7 @@ export class Studio {
   async #play(listed: Listed): Promise<void> {
     this.#demo = listed;
     this.#set({ scripted: true, log: [] });
+    this.#recorder = this.#newRecorder();
     const agent = this.#newAgent();
     let demo: Demo | null = null;
     const first = async () => {
@@ -2286,8 +2330,16 @@ export class Studio {
     }
   }
 
+  #newRecorder(): Recorder {
+    return new Recorder(() => this.document.settled);
+  }
+
   #newAgent(before?: Before): Agent {
-    const agent = new Agent(this.#workspace(), (event) => this.#hear(event), before);
+    const hear = (event: AgentEvent) => {
+      this.#hear(event);
+      this.#recorder.hear(event);
+    };
+    const agent = new Agent(this.#workspace(), hear, before);
     if (this.#ran) agent.see(this.#ran);
     return agent;
   }
@@ -2299,22 +2351,33 @@ export class Studio {
     // What the person wrote last may not have its scene yet, and a change of the model can take its turn.
     this.#asked = [...new Set([this.document.text, this.#drawn ?? ""])];
     if (this.#typing) void this.#run(this.document.text);
+    const built = (this.#built = new Built(this.document.text));
     this.document.lock(true);
     this.#set({ busy: true });
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
     this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew });
-    let nobody = false;
-    let isDone = false;
+    const through: Asked["through"] = this.#state.scripted ? "demo" : (this.#connection?.provider ?? "free");
+    this.#recorder.begin({ text, about: this.#state.selection, startsAnew, model, through });
+    const recorder = this.#recorder;
+    let error: unknown = null;
     try {
       await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal);
-      isDone = true;
-    } catch (error) {
-      nobody = hasNoTrial(error);
-      const problem = nobody ? null : await explain(error, abort.signal.aborted, { maker: modelOf(model).maker, provider });
-      if (problem) this.#log({ kind: "problem", ...problem });
+    } catch (thrown) {
+      error = thrown;
     }
+    const { stays, wentBack } = await this.#leaveWhole(built);
+    if (wentBack) error ??= new AgentError("script");
+    const isStopped = abort.signal.aborted;
+    const nobody = hasNoTrial(error);
+    const problem = error && !nobody ? await explain(error, isStopped, { maker: modelOf(model).maker, provider, stays }) : null;
+    if (problem && !(isStopped && this.#state.scripted)) {
+      this.#log(isStopped ? { kind: "notice", text: problem.text } : { kind: "problem", ...problem });
+      agent.told(problem.text);
+    }
+    if (nobody) recorder.takeBack();
+    else recorder.end({ how: !error ? "done" : isStopped ? "stopped" : "failed", error, words: problem?.text ?? null });
     if (this.#disposed) return false;
     this.#set({
       busy: false,
@@ -2331,8 +2394,30 @@ export class Studio {
       this.#hasTrial = false;
       this.askToConnect("ways", this.#takeBackLast());
     }
-    return isDone;
+    return !error;
   }
+
+  /** What the answer that goes on now did to the script. */
+  #built: Built | null = null;
+
+  /** An answer can end anywhere, and leaves a script that runs. One that the person broke stays as they left it. */
+  async #leaveWhole(built: Built): Promise<{ stays: Stays | null; wentBack: boolean }> {
+    // The last lines may still have to show whether they run.
+    if (this.#ending) await Promise.race([this.#ending, new Promise((late) => setTimeout(late, ENDING_MS))]);
+    this.#ending = null;
+    this.#built = null;
+    const before = this.#disposed ? null : built.insteadOf(this.document.text);
+    if (before !== null) {
+      const played = this.#played;
+      this.document.write(before, this.#turn);
+      this.#keep(played);
+      void this.#run(this.document.text, false);
+    }
+    return { stays: built.stays(this.document.text), wentBack: before !== null };
+  }
+
+  /** The scene of the lines that a broken answer left. */
+  #ending: Promise<unknown> | null = null;
 
   #hear(event: AgentEvent): void {
     const { log } = this.#state;
@@ -2358,7 +2443,7 @@ export class Studio {
         this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene } : entry)) });
         break;
       }
-      case "cost":
+      case "answered":
         // The free trial costs the person nothing.
         if (this.#connection) this.#set({ dollars: this.#state.dollars + event.dollars });
     }
@@ -2377,7 +2462,11 @@ export class Studio {
     const settle = async (script: string) => {
       write(script);
       this.#keep();
-      const result = await this.#run(document().text);
+      const { text } = document();
+      const built = this.#built;
+      const result = await this.#run(text);
+      if (result?.ok) built?.ran(text);
+      else if (result && !result.trouble && !this.#isWaiting) built?.failed(text);
       if (!result) return { ok: false, report: "Another change took its place." };
       return result.ok ? { ok: true, report: result.report } : { ok: false, report: `${result.line ? `line ${result.line}: ` : ""}${result.message}` };
     };
@@ -2388,12 +2477,14 @@ export class Studio {
       writing: (script) => {
         if (!this.#arriving) this.#viewer?.follow("scene");
         this.#arriving = "script";
+        this.#built?.begins("script");
         document().preview(script, true);
         this.#runLive(runnablePrefix(script));
       },
       editing: (oldText, newText) => {
         if (!this.#arriving) this.#viewer?.follow("changes");
         this.#arriving = "edit";
+        this.#built?.begins("edit");
         const before = document().settled;
         const shown = replaceOnce(before, oldText, newText);
         if ("error" in shown) return;
@@ -2411,10 +2502,18 @@ export class Studio {
       },
       interrupted: () => {
         if (!this.#arriving) return;
-        write(this.#arriving === "script" ? runnablePrefix(document().text) : document().settled);
+        const built = this.#built;
+        const lines = built?.keepsLines(this.#abort?.signal.aborted ?? false) ? runnablePrefix(document().text) : null;
+        write(lines ?? document().settled);
+        const { text } = document();
+        if (lines !== null) built?.leaves(text);
         // A page that goes away stops the answer too, and never gets this far. It comes back to the scene from before.
         const played = this.#played;
-        void this.#run(document().text).then(() => this.#disposed || this.#keep(played));
+        this.#ending = this.#run(text).then((result) => {
+          const isEmpty = result?.ok && !result.parts.length;
+          if (lines !== null && result && (isEmpty || (!result.ok && !result.trouble && !this.#isWaiting))) built?.failed(text);
+          if (!this.#disposed) this.#keep(played);
+        });
       },
       look: async (view, part) => {
         // A change by hand may still be on its way.
@@ -2516,6 +2615,65 @@ export class Studio {
     if (this.#state.time?.isPlaying) this.playMotion(false);
   }
 
+  /** Opens the sheet with the keys of the script, or closes it. */
+  showSheet(isOpen = !this.#state.showsSheet): void {
+    this.keys.open(isOpen);
+    this.#set({ showsSheet: isOpen });
+  }
+
+  /** What the hand of that sheet does to the page. */
+  #desk(): Desk {
+    const studio = this;
+    /** This time that the hand has something. An answer for one that let go comes too late. */
+    let hand = { needsWhole: false };
+    return {
+      get settled() {
+        return studio.document.settled;
+      },
+      get time() {
+        return studio.#viewer?.time ?? null;
+      },
+      closed: () => closed(this.#state) ?? (this.#state.video ? "Close the video first" : null),
+      show: (script) => {
+        const { time } = this.#viewer ?? {};
+        const mine = hand;
+        this.document.preview(script);
+        this.#noteHistory();
+        if (!time || mine.needsWhole || this.#drawn === null) return void this.#run(script);
+        this.#engine.instant(script, time.second, this.#drawn).then(
+          (instant) => instant && mine === hand && !this.#disposed && this.#viewer?.holdInstant(instant),
+          // Such as another colour at the start. The whole scene has all that a script can say.
+          () => {
+            if (mine !== hand || this.#disposed) return;
+            mine.needsWhole = true;
+            void this.#run(this.document.text);
+          },
+        );
+      },
+      restore: () => {
+        hand = { needsWhole: false };
+        this.#viewer?.holdInstant(null);
+        this.document.restore();
+        this.#noteHistory();
+        // The scene in the view can be one that the hand made, or someone else changed it.
+        if (!this.#isCurrent) void this.#run(this.document.text, false);
+      },
+      write: async (script) => {
+        hand = { needsWhole: false };
+        this.#viewer?.follow("nothing");
+        await this.#write(script, this.#state.selection, false);
+      },
+      play: (isPlaying) => this.playMotion(isPlaying),
+      goTo: (second) => this.goToSecond(second),
+      say: (gesture) => this.#set({ gesture }),
+      refuse: (stuck) => {
+        clearTimeout(this.#unstuck);
+        this.#set({ stuck });
+        this.#unstuck = window.setTimeout(() => this.#set({ stuck: null }), STUCK_MS);
+      },
+    };
+  }
+
   #noteTime(): void {
     const { length, isPlaying } = this.#viewer?.time ?? { length: 0, isPlaying: false };
     const { time } = this.#state;
@@ -2552,7 +2710,8 @@ export class Studio {
     this.#hold(scene.rig, script === this.#ahead);
     this.#viewer?.show(scene.parts, scene.geometries, scene.images, scene.unit, hand, scene.moving && new Movement(scene.moving), scene.lights);
     this.#noteTime();
-    this.#set({ hasCamera: hasCamera(script) });
+    this.#set({ hasCamera: hasCamera(script), hasKeys: hasKeys(script) });
+    if (script === this.document.text || script === this.document.settled) this.keys.hear(script);
     if (!this.#state.hasCamera) this.lookThroughCamera(false);
     if (this.#state.video || this.#state.isThroughCamera) void this.#findCameras();
     const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));

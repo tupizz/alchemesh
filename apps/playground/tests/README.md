@@ -32,8 +32,11 @@ Written before the code. Each line names the test that covers it.
 | The text that an edit wants to replace is missing, or appears twice | Nothing changes and Claude is told why | `unit/edit`, `e2e/errors` |
 | The engine refuses the script after an edit, and Claude sends the same text again on top of it | The text stays in the script, Claude knows it, and corrects only what is wrong | `e2e/errors` |
 | The key is wrong, has no credit, or hits a rate limit | Words that say which one, next to the way to fix it | `e2e/errors` |
-| The connection drops in the middle of a script | Complete lines stay, the rest is removed, and the person can ask again | `e2e/errors` |
-| The person presses stop in the middle of a script | The same as above, and nothing more is requested | `e2e/errors` |
+| The connection drops in the middle of a script | The finished lines of a first scene stay, the rest is removed, and the person can ask again | `e2e/errors` |
+| An answer is cut, needs too many steps or ends with a script that does not run, and the scene is lost | The last whole script that ran stays. When there was only the start lamp, the finished lines of a new script do, and never half of an edit. One sentence says why the answer ended and what is on the page | `unit/built`, `unit/problems`, `e2e/endings` |
+| After such an answer the model does not know what was asked, or takes the script for a change by hand | It reads the message, the script and the sentence that the person read | `unit/conversation`, `e2e/endings` |
+| Going back takes away a script that waits for a file, one that the person left with an error, or what a friend wrote in the meantime | They stay | `unit/built`, `e2e/endings`, `e2e/rooms` |
+| The person presses stop in the middle of a script | They have seen the finished lines and keep them, also in place of a scene that was there. Undo brings that back, and nothing more is requested | `e2e/errors`, `e2e/endings`, `e2e/projects` |
 | A script takes too long, or the engine crashes | The page keeps answering, says so, and the next script runs | `e2e/editor` |
 | The engine arrives slowly, and the page says that the script took too long | It says that it waits for the engine. The time of a script starts when the engine is there | `e2e/patience` |
 | A bad network loses a file of the page, the engine, the client of the API or the code of the rooms | Each one is asked for again, up to three times, with longer waits. A worker without its code is replaced | `unit/engine`, `e2e/lost-files` |
@@ -208,6 +211,9 @@ Written before the code. Each line names the test that covers it.
 | A part is taken out and another one gets its name, or another scene has one, and the model is told that it was selected before | It is only the one of before when an undo brings it back. A change by hand keeps it | `unit/conversation`, `e2e/conversation` |
 | Another account, or another company at OpenRouter, gets what the person wrote to the one before it | It gets the scene and the name of the part. The words go only to the one that the person ticks, and never the thinking, the pictures or the work | `unit/conversation`, `e2e/conversation`, `e2e/trial` |
 | A choice to send the messages on is still there after the dialog closed, a try failed, or somebody else was chosen | It counts for one account and company, and goes away with them | `e2e/conversation` |
+| Somebody downloads the conversation to show a problem, and their key is in the file: the one in use, one that a service repeats, or one that they wrote in a message | The page takes out every key that it had, and everything that looks like one. The codes of shared scenes and of assistants go too | `unit/record`, `e2e/export` |
+| The file misses what went wrong: a try that failed, an answer that was stopped, or what was said before the conversation started again | Every request is there with its error, and a step that never ran has the text that had arrived | `unit/record`, `e2e/export` |
+| The file shows a problem, and nobody can repeat it without paying | The command writes the answers, and playing them ends in the same script with the same failures | `unit/record` |
 | Another tab changes the kept key while this one reads or writes it, or a page of an earlier version does, and the key passes for the account before it | The key and its account are one value. A key alone is a new account | `unit/connection`, `e2e/conversation` |
 | Another tab disconnects or keeps another key while this one reads the old one, and the old one comes back | Reading writes nothing, so what the person decided last stays | `unit/connection`, `e2e/conversation` |
 | A friend in a shared scene, or its document, gets the conversation | Only the script travels | `e2e/conversation` |
@@ -414,6 +420,9 @@ Written before the code. Each line names the test that covers it.
 | A browser without a graphics card does not say so, and the about page holds it for seconds, in which a click is lost | The page knows it by the name of the renderer, and is light from its first picture | `e2e/about` |
 | A machine of the about page stands still for good, because a busy page heard at once that it left and came back, and believed the first | It believes the last | `e2e/about` |
 | A film of the about page is downloaded by everyone, starts again after somebody stopped it, or moves for somebody who asked for less motion | It comes when it is in sight, stays stopped, and waits for its button | `e2e/about` |
+| The commands for Rust stand behind a tab, and the search of the browser, or somebody without JavaScript, does not find them | The search opens the tab that has the words. Without JavaScript all of them are there | `e2e/ways` |
+| The tabs with the commands need a pointer, or copy the commands of another tab | The arrows, Home and End go through them, and the button copies what is in sight | `e2e/ways` |
+| The film of the terminal fills the screen on a computer, and nobody can read it on a phone | It stands with its commands, at most 480 pixels high, with commands in letters of at least 11 | `e2e/ways` |
 | The mark is missing, has another shape in one place, or comes with a frame that nobody wanted | The same knot stands beside the name in the editor and on the about page, with nothing behind it | `e2e/brand` |
 | The icon of the tab disappears on a light or on a dark browser | The knot has its own dark ground, and its silver stands out from it at 16 pixels | `e2e/brand` |
 | A phone, a messenger or a browser asks for an icon or a card that is not there, or that has another size than the page says | Every address in the page and in its manifest gives a picture of that size | `e2e/brand` |

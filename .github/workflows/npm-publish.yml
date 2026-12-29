@@ -6,7 +6,43 @@ on:
   workflow_dispatch:
 
 jobs:
+  # The owner can publish a version by hand. The release then has nothing left to do here.
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      is_published: ${{ steps.npm.outputs.is_published }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - name: Require a stable version with its tag, and look for it on npm
+        id: npm
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF" != "refs/tags/v$v" ]]; then
+            echo "::error::Expected a stable version and tag v$v, got $GITHUB_REF"
+            exit 1
+          fi
+          # Before the first version, npm answers that there is no such package.
+          versions=$(npm view alchemesh versions --json) || versions='[]'
+          if ! jq -e --arg v "$v" '[.] | flatten | index($v) != null' <<< "$versions"; then
+            exit 0
+          fi
+          changes=$(npm diff --diff="alchemesh@$v" --diff=. --diff-name-only)
+          if [[ -n "$changes" ]]; then
+            echo "::error::alchemesh@$v is already on npm with other files: ${changes//$'\n'/, }"
+            exit 1
+          fi
+          echo "::notice::alchemesh@$v is already on npm with the files of this tag, so there is nothing to publish"
+          echo "is_published=true" >> "$GITHUB_OUTPUT"
+
   publish:
+    needs: check
+    if: needs.check.outputs.is_published != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -23,19 +59,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y binaryen
       - name: Build and optimize the WebAssembly modules from source
         run: npm run build:wasm && npm run build:rig && npm run build:person && ls -lh wasm/
-      - name: Require an unpublished stable version and matching Git tag
-        run: |
-          v=$(node -p "require('./package.json').version")
-          if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF" != "refs/tags/v$v" ]]; then
-            echo "::error::Expected a stable version and tag v$v, got $GITHUB_REF"
-            exit 1
-          fi
-          # Before the first version, npm answers that there is no such package.
-          versions=$(npm view alchemesh versions --json) || versions='[]'
-          if jq -e --arg v "$v" 'index($v) != null' <<< "$versions"; then
-            echo "::error::alchemesh@$v is already on npm"
-            exit 1
-          fi
       - name: Pack once and test the release tarball
         run: |
           tarball=$(npm pack --silent)

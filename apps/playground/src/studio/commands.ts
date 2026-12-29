@@ -176,6 +176,14 @@ const table = {
     blocked: ({ time }) => (time ? null : "Nothing moves in this scene"),
     run: (studio) => studio.playMotion(),
   },
+  sheet: {
+    name: "Dope Sheet",
+    words: "keys keyframes keyframe animation timeline graph edit motion frames open close",
+    about: "The keys of the motion",
+    offered: ({ hasKeys }) => hasKeys,
+    blocked: ({ hasKeys }) => (hasKeys ? null : "The script has no keys"),
+    run: (studio) => studio.showSheet(),
+  },
   "next-face": { name: "Next face", words: "hole side round surface inside part choose", keys: "F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(1) },
   "previous-face": { name: "Previous face", words: "hole side round surface inside part choose back", keys: "Shift+F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(-1) },
   "next-edge": { name: "Next edge", words: "rim corner line inside part choose round bevel chamfer", keys: "E", repeats: true, blocked: closedFaces, run: (studio) => studio.nextEdge(1) },
@@ -244,6 +252,12 @@ const table = {
     blocked: ({ parts, hidden, time }) => (!parts.length ? "The scene is empty" : !time ? "Nothing moves in this scene" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null),
     run: (studio) => studio.film(),
   },
+  "download-conversation": {
+    name: "Download the conversation",
+    words: "chat messages save export file json debug log history problem report",
+    offered: ({ log }) => log.length > 0,
+    run: (studio) => studio.saveConversation(),
+  },
   "clear-conversation": {
     name: "Clear the conversation",
     words: "chat messages forget new empty delete history",
@@ -304,8 +318,8 @@ export function commandOf({ key, code, metaKey, ctrlKey, shiftKey, altKey }: Key
   return null;
 }
 
-const SYMBOLS: Record<string, string> = { Mod: "⌘", Shift: "⇧", Ctrl: "⌃", Escape: "Esc", Numpad0: "Num 0" };
-const WORDS: Record<string, string> = { Mod: "Ctrl", Escape: "Esc", Numpad0: "Num 0" };
+const SYMBOLS: Record<string, string> = { Mod: "⌘", Shift: "⇧", Ctrl: "⌃", Escape: "Esc", Numpad0: "Num 0", ArrowUp: "↑", ArrowDown: "↓" };
+const WORDS: Record<string, string> = { Mod: "Ctrl", Escape: "Esc", Numpad0: "Num 0", ArrowUp: "↑", ArrowDown: "↓" };
 
 /** The keys as they are written on the keyboard, in the order of the system. */
 export function showKeys(keys: string, apple = onApple()): string[] {
@@ -320,6 +334,7 @@ export const ariaKeys = (keys: string) => keys.replace("Mod", onApple() ? "Meta"
 
 /** Does what the key means. Returns false when it means nothing. */
 export function press(studio: Studio, event: KeyboardEvent, writes: boolean): boolean {
+  if (!writes && studio.keys.pressed?.(event)) return true;
   if (!writes && studio.key(event.key, event.metaKey || event.ctrlKey)) return true;
   const id = commandOf(event);
   if (!id) return false;

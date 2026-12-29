@@ -21,6 +21,7 @@ const language = engine.spec({ dialect: "pipe", gbnf: false });
 
 const INSTRUCTIONS =
   "`make` builds a 3D scene from a script and keeps nothing: send the whole script each time, also for a small change. " +
+  "Every named part shows, so start the name of a part that goes into another one with `_`. " +
   "The answer ends with a line `editor: <address>`. Always give the person that address as a link, and say that it opens a copy of the scene in the online editor. " +
   "What they change there does not come back to you, so ask them to paste the script if they want you to go on from it.";
 

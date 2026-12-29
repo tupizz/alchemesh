@@ -94,7 +94,7 @@ function visit(answers: Answer[], { most = 1e9, script = "", words = "", message
     page.asked = page.script;
     return agent.send({ ...(await trialLine()), client }, "claude-haiku-5-5", text, new AbortController().signal);
   };
-  return { page, ask };
+  return { page, ask, agent };
 }
 
 const scene = (name: string, parts: number) =>
@@ -405,4 +405,44 @@ test("the model hears once what its edits did, at the end of the answer that has
   // The same again, an error, and the same again.
   for (const [report] of heard.slice(1, 4)) assert.doesNotMatch(report, /Since the message/);
   assert.match(heard[4][0], /Since the message: changed cup\. All other parts are as they were\.$/);
+});
+
+const CUT = "The answer was too long and was cut, so the scene is as it was before your message.";
+const cut = (thinking: string): Answer => ({ blocks: [{ thinking }], stop: "max_tokens" });
+
+test("the model reads what the person asked and how the answer ended, after an answer that was cut", async () => {
+  const { page, ask, agent } = visit([cut("The walls are 8 m, so"), say("A castle.")]);
+  await assert.rejects(ask("A castle with four towers"), { reason: "length" });
+  agent.told(CUT);
+  await ask("Go on");
+  const last = words(page.sent.at(-1)!);
+  assert.ok(last.indexOf("A castle with four towers") < last.indexOf(CUT) && last.indexOf(CUT) < last.indexOf("Go on"), last);
+});
+
+test("what the page said about a cut answer is still known when the conversation starts again", async () => {
+  const { page, ask, agent } = visit([cut("s".repeat(10)), write(scene("castle", 60), 40_000), say("A castle.")]);
+  await assert.rejects(ask("A castle with four towers"), { reason: "length" });
+  agent.told(CUT);
+  await ask("Go on");
+  const again = page.sent.at(-1)!;
+  assert.equal(again.length, 1);
+  assert.ok(words(again).includes(CUT));
+});
+
+test("a message that nobody answered goes out once, whatever the page said about it", async () => {
+  const { page, ask, agent } = visit([say("Fine.")], { script: scene("city", 700) });
+  await assert.rejects(ask("Add a tree"), { status: 413 });
+  agent.told("This scene is too big for the free trial.");
+  page.script = "";
+  await ask("Add a tree");
+  assert.equal(words(page.sent.at(-1)!).split("Add a tree").length - 1, 1);
+  assert.doesNotMatch(words(page.sent.at(-1)!), /too big/);
+});
+
+test("a message that was declined is not sent along with the next one", async () => {
+  const { page, ask, agent } = visit([{ blocks: [{ text: "No." }], stop: "refusal" }, say("A stool.")]);
+  await assert.rejects(ask("Something bad"), { reason: "refusal" });
+  agent.told("Claude declined this request.");
+  await ask("A stool");
+  assert.doesNotMatch(words(page.sent.at(-1)!), /Something bad|declined/);
 });

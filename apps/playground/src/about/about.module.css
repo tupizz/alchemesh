@@ -443,6 +443,21 @@
   display: none;
 }
 
+.film[data-square] {
+  margin: 0;
+  padding: 0;
+}
+
+.film[data-square] video {
+  border-radius: 18px;
+}
+
+.film[data-square] button {
+  top: auto;
+  right: 26px;
+  bottom: 26px;
+}
+
 .demos {
   max-width: 1816px;
   margin: 0 auto;
@@ -503,74 +518,12 @@
   }
 }
 
-.ways {
-  max-width: 1816px;
-  margin: 0 auto;
-  padding: 160px 48px;
-}
-
-.demos h2,
-.ways h2 {
+.demos h2 {
   font-size: clamp(36px, 4.6vw, 76px);
   font-weight: 600;
   line-height: 1.04;
   letter-spacing: -0.035em;
   text-wrap: balance;
-}
-
-.ways ul {
-  margin: 72px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.ways li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  align-items: baseline;
-  gap: 24px;
-  padding: 26px 0;
-  border-top: 1px solid #2b2927;
-}
-
-.ways h3 {
-  font-size: 22px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-}
-
-.ways li > div {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 24px;
-  min-width: 0;
-  margin: 0;
-}
-
-.ways li a {
-  color: var(--active);
-  font-weight: 600;
-  text-underline-offset: 5px;
-}
-
-.ways pre {
-  min-width: 0;
-  margin: 0;
-  color: #ddd8cf;
-  font: 15px/1.8 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  overflow-x: auto;
-}
-
-.ways button {
-  flex: none;
-  min-width: 78px;
-  height: 40px;
-  border-radius: 10px;
-  background: #1f1d1c;
-  color: #f2f0ec;
-  font-size: 14px;
-  font-weight: 600;
 }
 
 /* The dark comes over the scene, and goes away from it at the end. */
@@ -647,7 +600,6 @@
     color: #f2f0ec;
   }
 
-  .ways button:hover,
   .save button:hover {
     background: #3a3734;
   }
@@ -737,10 +689,6 @@
     padding: 0;
   }
 
-  .film[data-wide] {
-    display: none;
-  }
-
   .film video {
     border-radius: 0;
   }
@@ -766,36 +714,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
     margin-top: 32px;
-  }
-
-  .ways {
-    padding: 88px 24px 32px;
-  }
-
-  .ways ul {
-    margin-top: 40px;
-  }
-
-  .ways li {
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .ways li > div {
-    display: contents;
-  }
-
-  .ways li pre,
-  .ways li a {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-self: start;
-    max-width: 100%;
-  }
-
-  .ways pre {
-    font-size: 13px;
   }
 
   .cover {
