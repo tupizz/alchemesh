@@ -15,7 +15,7 @@ use alchemesh_geometry::mesh::PolyMesh;
 use alchemesh_geometry::spatial::closest_pt_on_tri;
 use alchemesh_geometry::units::Unit;
 use serde::{Deserialize, Serialize};
-use std::cell::LazyCell;
+use std::cell::{Cell, LazyCell};
 use std::collections::VecDeque;
 
 /// A merged coplanar face region (e.g. a flat mounting face, plate top/bottom, or flange wall).
@@ -580,6 +580,27 @@ fn detect_analytic_cylinders(
     out
 }
 
+/// How near two axes are when they are the same but for rounding.
+const SAME_AXIS: f64 = 1e-9;
+
+thread_local! {
+    static GATHERED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many faces [`extract_features`] gathered on this thread while it looked for round faces. A test
+/// of its work reads this, because a time depends on the machine.
+#[doc(hidden)]
+pub fn gathered_faces() -> u64 {
+    GATHERED.get()
+}
+
+/// A number for a set of patches, whatever their order.
+fn mark_of(patch: usize) -> u64 {
+    // The numbers are far apart, so that the sums of two sets are not the same by chance.
+    let mixed = (patch as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    (mixed ^ (mixed >> 29)).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+}
+
 fn detect_cylinders(
     mesh: &PolyMesh,
     patches: &[CoplanarPatch],
@@ -614,6 +635,10 @@ fn detect_cylinders(
     // The seed patch of the last cluster each patch, and each vertex, was found in.
     let mut cluster_of = vec![usize::MAX; np];
     let mut gathered_for = vec![usize::MAX; mesh.verts.len()];
+
+    // The axes for which a set of patches was measured. A set that became a cylinder is claimed and does
+    // not come back, so whatever is here was none.
+    let mut measured: FastMap<u64, Vec<Vec3>> = map_with_capacity(0);
 
     for p0 in 0..np {
         if claimed[p0] {
@@ -694,6 +719,15 @@ fn detect_cylinders(
             continue;
         }
 
+        // Each face around a hole can start the search, and most find the same patches again. From here on
+        // only the patches and the axis count.
+        let set = cluster.iter().fold(0_u64, |sum, &patch| sum.wrapping_add(mark_of(patch)));
+        let axes = measured.entry(set).or_default();
+        if axes.iter().any(|&known| (known - axis).len_sq() < SAME_AXIS * SAME_AXIS) {
+            continue;
+        }
+        axes.push(axis);
+
         // Orthonormal 2D basis (u, v) perpendicular to axis.
         let ref_v = if axis.z.abs() < 0.9 { Vec3::Z } else { Vec3::X };
         let u = ref_v.cross(axis).normalized();
@@ -704,6 +738,7 @@ fn detect_cylinders(
         let mut face_count = 0usize;
         for &pid in &cluster {
             face_count += patches[pid].faces.len();
+            GATHERED.set(GATHERED.get() + patches[pid].faces.len() as u64);
             for &fi in &patches[pid].faces {
                 for &vi in &mesh.faces[fi].verts {
                     if gathered_for[vi] != p0 {
