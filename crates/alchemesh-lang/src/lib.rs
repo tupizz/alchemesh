@@ -360,7 +360,7 @@ const TOPICS: [(&str, &str); 8] = [
         ("limits", concat!(
             "Alchemesh-Pipe // Script, Geometry & Import Limits:\n\
              - Statements per eval: 4,096 default (1,024 in alchemesh-server); split across eval calls or use comprehensions/at=[]/inst()\n\
-             - Faces per part / prototype: 4,000,000 max, and 8,000,000 in all parts of a scene together (`subsurf` levels capped at 4; `icosphere` subdiv 0..5 = 20..20,480 faces)\n\
+             - Faces per part / prototype: 4,000,000 max, and 8,000,000 in all parts of a scene together (`subsurf` at most 4 levels in a call: repeat it for more, as in `| subsurf(4) | subsurf(4) | subsurf(1)`; `icosphere` subdiv 0..5 = 20..20,480 faces)\n\
              - Work budget: ", limit!(work), " units per eval, 1 for each value calculated and each list item made or copied, about 7 for each face of the larger mesh that goes in or out of an operation. Loops, macro calls, joined lists, `scatter()` and `fn=` formulas have no limit of their own\n\
              - `at=[...]` and boolean batches: ", limit!(batch), " items max per call (multi-tool boolean: `tools * placements <= ", limit!(batch), "`)\n\
              - Patterns: `array()` / `radial()` max 256 copies (64 overlapping CSG unions); use `inst(proto, at=[...])` for larger counts\n\

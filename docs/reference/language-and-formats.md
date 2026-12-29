@@ -326,6 +326,7 @@ A face is a triangle or a polygon, and a file such as STL or GLB counts its tria
 A cube divided 9 times has 1,572,864 faces, and 3,145,728 when it comes back from an STL.
 All parts of a scene together have at most 8,000,000, where a part that `inst()` copies counts once and a face with its own colours or a place in an image counts twice.
 A script that asks for more stops with an error that names the limit, and the scene of before stays.
+`subsurf` divides at most 4 times in a call. Repeat it for more: `| subsurf(4) | subsurf(4) | subsurf(1)` divides 9 times.
 In an MCP session, the scene, its checkpoints and the steps that `undo` can take back have at most 13,000,000 together.
 The oldest steps make room for a new part, and the answer of `undo` says so. A checkpoint is never forgotten: the scene that has no room beside it is refused.
 With these limits full, the web module takes up to 3.3 GB of the 4 GB that it can have.
