@@ -199,6 +199,12 @@ export const Keyframes = () => (
     <path d="m5 1.75 2.75 2.75L5 7.25 2.25 4.5ZM11 8.75l2.75 2.75L11 14.25 8.25 11.5ZM10 4.5h4M2 11.5h4" />
   </Icon>
 );
+/** A value that goes from one key up to the next. */
+export const Curve = () => (
+  <Icon>
+    <path d="M4.5 12C9 12 7 4 11.5 4M4.5 12a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0ZM14.5 4a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z" />
+  </Icon>
+);
 export const AddKey = () => (
   <Icon>
     <path d="M6.5 3.5 11 8l-4.5 4.5L2 8ZM12.5 1.75v4M10.5 3.75h4" />
