@@ -24,28 +24,33 @@ export class Stage {
   readonly box: Box3;
   /** Puts the skin of the people where it is at a second. The view has the same ones. */
   readonly #bend: (second: number) => void;
+  readonly #hasSkin: boolean;
   #second = NaN;
 
   /** `box` has all the places of the parts, so the light stays still while they move. */
-  constructor(renderer: WebGLRenderer, backdrops: Backdrops, environment: Environment, lamps: readonly Lamp[], actors: Actor[], movement: Movement | null, box: Box3, bend: (second: number) => void) {
+  constructor(renderer: WebGLRenderer, backdrops: Backdrops, environment: Environment, lamps: readonly Lamp[], actors: Actor[], movement: Movement | null, box: Box3, bend: (second: number) => void, hasSkin: boolean) {
     this.#lighting = new Lighting(renderer, this.#scene, backdrops, environment, lamps);
     this.#actors = new Map(actors.map((actor) => [actor.name, actor]));
     this.#movement = movement;
     this.box = box;
     this.#bend = bend;
+    this.#hasSkin = hasSkin;
     for (const { group } of actors) this.#scene.add(group);
   }
 
   /** Puts everything where it is at a second. It `isOther` when that second is not what it was. */
   goTo(second: number, isOther = false): void {
     if (second === this.#second && !isOther) return;
+    const isFirst = Number.isNaN(this.#second);
     this.#second = second;
+    const moved = new Set<Actor>();
     for (const placed of this.#movement?.at(second) ?? []) {
       const actor = this.#actors.get(placed.part);
-      if (actor) put(actor, placed);
+      if (actor && put(actor, placed)) moved.add(actor);
     }
-    for (const { group } of this.#actors.values()) for (const child of group.children) if (child instanceof InstancedMesh) child.computeBoundingSphere();
-    this.#lighting.fit(this.box);
+    for (const { group } of moved) for (const child of group.children) if (child instanceof InstancedMesh) child.computeBoundingSphere();
+    // The shadows are the ones of before when only the camera moved. A skin moves in another way than a part.
+    if (isFirst || moved.size || this.#hasSkin) this.#lighting.fit(this.box);
   }
 
   /** `picture` is the place of the video when the drawing is larger, as in the 3D view. */

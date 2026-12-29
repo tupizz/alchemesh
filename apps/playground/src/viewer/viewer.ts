@@ -1030,7 +1030,7 @@ export class Viewer {
       for (const one of skins) one.bend(second, edges !== null);
       if (skins.size) edges?.follow();
     };
-    return { stage: new Stage(this.#renderer, this.#backdrops, environment, this.#lamps, actors, this.#movement, box, bend), edges };
+    return { stage: new Stage(this.#renderer, this.#backdrops, environment, this.#lamps, actors, this.#movement, box, bend, skins.size > 0), edges };
   }
 
   /** The scene changed, so the next picture needs another stage. */
