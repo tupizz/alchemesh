@@ -423,6 +423,7 @@ Written before the code. Each line names the test that covers it.
 | The commands for Rust stand behind a tab, and the search of the browser, or somebody without JavaScript, does not find them | The search opens the tab that has the words. Without JavaScript all of them are there | `e2e/ways` |
 | The tabs with the commands need a pointer, or copy the commands of another tab | The arrows, Home and End go through them, and the button copies what is in sight | `e2e/ways` |
 | The film of the terminal fills the screen on a computer, and nobody can read it on a phone | It stands with its commands, at most 480 pixels high, with commands in letters of at least 11 | `e2e/ways` |
+| Beside the film, a short command breaks into two or four lines at 1280 | From 390 to 1440 pixels each short command has one line, an option stays with its value, and no letter is under the button | `e2e/ways` |
 | The mark is missing, has another shape in one place, or comes with a frame that nobody wanted | The same knot stands beside the name in the editor and on the about page, with nothing behind it | `e2e/brand` |
 | The icon of the tab disappears on a light or on a dark browser | The knot has its own dark ground, and its silver stands out from it at 16 pixels | `e2e/brand` |
 | A phone, a messenger or a browser asks for an icon or a card that is not there, or that has another size than the page says | Every address in the page and in its manifest gives a picture of that size | `e2e/brand` |

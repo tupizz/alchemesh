@@ -93,6 +93,7 @@
 /* Commands are few, and nobody should have to scroll to their end. */
 .paste pre:has(.line) {
   max-height: none;
+  overflow: visible;
 }
 
 .line {
@@ -169,9 +170,37 @@
   }
 }
 
-@media (max-width: 1100px) {
+@media (max-width: 1179px) {
   .one:has(figure):not([hidden]) {
     grid-template-columns: minmax(0, 480px);
+  }
+}
+
+/* The commands and the film need 880 pixels, and take them from the names, which are short. From 1440 on there is room for both. */
+@media (min-width: 1180px) and (min-aspect-ratio: 1) {
+  .both:has(figure) {
+    grid-template-columns: minmax(170px, 1fr) minmax(min(880px, 100% - 194px), 2fr);
+  }
+}
+
+/* The button stands in the corner, and only the lines beside it make room for it. */
+@media (min-width: 761px) and (min-aspect-ratio: 1) {
+  .paste:has(.line) {
+    position: relative;
+    padding-right: 24px;
+  }
+
+  .paste:has(.line) button {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+  }
+
+  .paste pre:has(.line)::before {
+    content: "";
+    float: right;
+    width: 82px;
+    height: 36px;
   }
 }
 

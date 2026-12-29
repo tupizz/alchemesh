@@ -20,10 +20,10 @@ const WAYS = [
   { id: "javascript", name: "JavaScript", lines: `${INSTALL}\n${MAKE}` },
   { id: "rust", name: "Rust", lines: "cargo add --git https://github.com/tupizz/alchemesh alchemesh-core alchemesh-lang" },
 ];
-/** A line that goes on below is further in, and breaks at a space: `--unit` stays whole. An address may be wider than a phone. */
+/** A line that goes on below is further in, and breaks at a space, but not in `--unit mm`. An address may be wider than a phone. */
 const Line = ({ text }: { text: string }) => (
   <span className={styles.line}>
-    {text.split(/( +)/).map((word, i) => (word.length < 34 && word.trim() ? <span key={i}>{word}</span> : word))}
+    {text.split(/(--\w+ [\w.]+(?= |$)| +)/).map((word, i) => (word.length < 34 && word.trim() ? <span key={i}>{word}</span> : word))}
     {"\n"}
   </span>
 );
