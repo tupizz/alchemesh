@@ -10,6 +10,8 @@ use alchemesh_geometry::fasthash::FastMap;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{Material, PolyMesh};
 use alchemesh_geometry::sorting::SharedSort as _;
+use std::cell::Cell;
+use std::slice::from_ref;
 
 /// A shape with its color. The outlines can cross themselves and each other.
 #[derive(Debug, Clone)]
@@ -38,16 +40,37 @@ const TOO_MANY_PAIRS: &str = "the drawing has too many long lines side by side. 
 /// # Errors
 /// When nothing is covered, or when there are too many sides.
 pub fn extrude_painted(shapes: &[Painted], z0: f64, z1: f64) -> Result<PolyMesh, String> {
-    let sides: usize = shapes.iter().flat_map(|shape| &shape.outlines).map(Vec::len).sum();
+    let colors: Vec<[f32; 4]> = shapes.iter().map(|shape| shape.color).collect();
+    let pieces = arrange(shapes.iter().map(|shape| (&shape.outlines[..], shape.even_odd)), |shapes, spots| {
+        Ok(spots.iter().map(|spot| if spot.area > 0.0 { color_at(shapes, &colors, spot.middle) } else { None }).collect())
+    })?;
+    pieces.and_then(|pieces| pieces.extrude(z0.min(z1), z0.max(z1))).ok_or_else(|| "no closed shape covers anything".into())
+}
+
+/// A part of the plane that no outline parts.
+struct Spot {
+    area: f64,
+    /// The point in it that is farthest from the outlines.
+    middle: Pt2,
+}
+
+/// Cut the plane along the outlines of these shapes, each with whether it is even-odd, and give each spot the color
+/// that `paint` says. `None` is when no shape covers anything.
+fn arrange<'a>(
+    shapes: impl Iterator<Item = (&'a [Vec<Pt2>], bool)>,
+    paint: impl Fn(&[Shape], &[Spot]) -> Result<Vec<Option<[u8; 3]>>, &'static str>,
+) -> Result<Option<Pieces>, String> {
+    let shapes: Vec<Shape> = shapes.enumerate().map(|(number, (outlines, even_odd))| Shape::new(outlines, even_odd, number)).collect();
+    let sides: usize = shapes.iter().flat_map(|shape| shape.outlines).map(Vec::len).sum();
     if sides > MAX_SIDES {
         return Err(format!("the drawing has {sides} sides, and {MAX_SIDES} is the most. Simplify its curves"));
     }
-    let shapes: Vec<Shape> = shapes.iter().map(Shape::new).filter(|shape| shape.low.0 < shape.high.0).collect();
+    let shapes: Vec<Shape> = shapes.into_iter().filter(|shape| shape.low.0 < shape.high.0).collect();
     let low = shapes.iter().fold((f64::INFINITY, f64::INFINITY), |low, s| (low.0.min(s.low.0), low.1.min(s.low.1)));
     let high = shapes.iter().fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |high, s| (high.0.max(s.high.0), high.1.max(s.high.1)));
     let long = (high.0 - low.0).max(high.1 - low.1);
     if !(long > 0.0 && long.is_finite()) {
-        return Err("no closed shape covers anything".into());
+        return Ok(None);
     }
     let outlines: Vec<(Pt2, Pt2)> = shapes
         .iter()
@@ -57,11 +80,114 @@ pub fn extrude_painted(shapes: &[Painted], z0: f64, z1: f64) -> Result<PolyMesh,
     // Points this close are one. Where a crossing is too flat to tell its sides apart, a coarser weld closes it.
     for weld in [1e-8, 1e-7, 1e-6, 1e-5] {
         let plan = cut(&outlines, long * weld)?;
-        if let Some(pieces) = Pieces::new(plan, low, long, &shapes) {
-            return pieces.extrude(z0.min(z1), z0.max(z1)).ok_or_else(|| "no closed shape covers anything".into());
+        if let Some(pieces) = Pieces::new(plan, low, long, |spots| paint(&shapes, spots))? {
+            return Ok(Some(pieces));
         }
     }
     Err(TOO_MANY_CROSSINGS.into())
+}
+
+/// A flat area, which can have holes and many parts.
+pub struct Flat(Option<Pieces>);
+
+impl Flat {
+    /// Its outlines: the outer ones go counter-clockwise and the holes clockwise, and none crosses another one.
+    #[must_use]
+    pub fn outlines(&self) -> Vec<Vec<Pt2>> {
+        self.0.as_ref().map(Pieces::outlines).unwrap_or_default()
+    }
+
+    /// The solid of this area from `z0` to `z1`, without a material.
+    #[must_use]
+    pub fn extrude(self, z0: f64, z1: f64) -> Option<PolyMesh> {
+        let mut mesh = self.0?.extrude(z0.min(z1), z0.max(z1))?;
+        mesh.materials.clear();
+        Some(mesh)
+    }
+}
+
+/// Everywhere that `shows`, which gets the size of a spot and which of the shapes cover it, in their order.
+/// Each shape has its outlines, and whether an outline inside another one is a hole whichever way it goes.
+///
+/// # Errors
+/// When there are too many sides.
+pub fn flat_where<'a>(shapes: impl Iterator<Item = (&'a [Vec<Pt2>], bool)>, shows: impl Fn(f64, &[usize]) -> bool) -> Result<Flat, String> {
+    let pieces = arrange(shapes, |shapes, spots| Ok(spots.iter().map(|spot| shows(spot.area, &there(shapes, spot)).then_some([0; 3])).collect()))?;
+    Ok(Flat(pieces))
+}
+
+/// Which shapes cover a spot, by their numbers and in this order.
+fn there(shapes: &[Shape], spot: &Spot) -> Vec<usize> {
+    let covering = shapes.iter().filter(|shape| spot.area > 0.0 && shape.covers(spot.middle));
+    covering.map(|shape| shape.number).collect()
+}
+
+/// More pairs of outlines that lie over each other than this take longer than a person waits.
+const MAX_OVER: usize = 100_000_000;
+
+/// What these outlines cover when each one inside another one is its hole, and those that cross count once.
+/// With it comes whether some cross, or are the same: then an area is in two of them, and neither is inside the other.
+///
+/// # Errors
+/// When there are too many sides.
+pub fn nest(outlines: &[Vec<Pt2>]) -> Result<(Flat, bool), String> {
+    let do_cross = Cell::new(false);
+    let pieces = arrange(outlines.iter().map(|outline| (from_ref(outline), false)), |shapes, spots| {
+        let over: Vec<Vec<usize>> = spots.iter().map(|spot| there(shapes, spot)).collect();
+        if over.iter().map(|over| over.len() * over.len()).sum::<usize>() > MAX_OVER {
+            return Err(TOO_MANY_CROSSINGS);
+        }
+        let whole: f64 = spots.iter().zip(&over).filter(|(_, over)| !over.is_empty()).map(|(spot, _)| spot.area).sum();
+        // The outlines that are wherever this one is, and how much it covers. Slivers are where two curves should meet.
+        let mut around: Vec<Option<Vec<usize>>> = vec![None; outlines.len()];
+        let mut areas = vec![0.0; outlines.len()];
+        for (spot, over) in spots.iter().zip(&over).filter(|(spot, _)| spot.area > 1e-9 * whole) {
+            for &one in over {
+                areas[one] += spot.area;
+                match &mut around[one] {
+                    Some(around) => around.retain(|other| over.binary_search(other).is_ok()),
+                    None => around[one] = Some(over.clone()),
+                }
+            }
+        }
+        let has = |one: usize, other: usize| around[one].as_ref().is_some_and(|around| around.binary_search(&other).is_ok());
+        // Two that are the same are not inside each other.
+        let is_inside = |one: usize, other: usize| has(one, other) && !has(other, one);
+        let mut order: Vec<usize> = (0..outlines.len()).collect();
+        order.sort_shared_by(|&a, &b| areas[b].total_cmp(&areas[a]).then(a.cmp(&b)));
+        let mut is_hole = vec![false; outlines.len()];
+        for one in order {
+            let outer = around[one].iter().flatten().copied().filter(|&other| is_inside(one, other)).min_by(|&a, &b| areas[a].total_cmp(&areas[b]));
+            is_hole[one] = outer.is_some_and(|outer| !is_hole[outer]);
+        }
+        let twice = spots.iter().zip(&over).filter(|(_, over)| {
+            let mut over = (*over).clone();
+            over.sort_shared_by(|&a, &b| areas[b].total_cmp(&areas[a]));
+            over.windows(2).any(|pair| !is_inside(pair[1], pair[0]))
+        });
+        do_cross.set(twice.map(|(spot, _)| spot.area).sum::<f64>() > 1e-6 * whole);
+        let shows = |over: &Vec<usize>| over.iter().any(|&one| !is_hole[one] && !over.iter().any(|&hole| is_hole[hole] && is_inside(hole, one)));
+        Ok(over.iter().map(|over| shows(over).then_some([0; 3])).collect())
+    })?;
+    Ok((Flat(pieces), do_cross.get()))
+}
+
+/// Whether a side of one outline meets a side of another one.
+#[must_use]
+pub fn do_meet(outlines: &[Vec<Pt2>]) -> bool {
+    let mut sides: Vec<(Pt2, Pt2, usize)> = outlines.iter().enumerate().flat_map(|(number, line)| sides_of(line).map(move |(a, b)| (a, b, number))).collect();
+    let far = sides.iter().fold(0.0_f64, |far, (a, _, _)| far.max(a.0.abs()).max(a.1.abs()));
+    let near = far * 1e-9;
+    sides.sort_shared_by(|a, b| a.0 .0.min(a.1 .0).total_cmp(&b.0 .0.min(b.1 .0)));
+    sides.iter().enumerate().any(|(n, &(a, b, number))| {
+        let (right, low, high) = (a.0.max(b.0) + near, a.1.min(b.1) - near, a.1.max(b.1) + near);
+        let reached = sides[n + 1..].iter().take_while(|(c, d, _)| c.0.min(d.0) <= right);
+        reached.filter(|(c, d, other)| *other != number && c.1.max(d.1) >= low && c.1.min(d.1) <= high).any(|&(c, d, _)| {
+            seg_intersection_params(a, b, c, d).is_some() || [(c, a, b), (d, a, b), (a, c, d), (b, c, d)].into_iter().any(|(p, from, to)| {
+                (p.0 - from.0).hypot(p.1 - from.1) <= near || project_pt_on_seg_param(p, from, to, near).is_some()
+            })
+        })
+    })
 }
 
 /// Whether these lines take many seconds to compare with each other, as thousands of long ones side by side do.
@@ -80,7 +206,8 @@ fn pairs_in(spans: impl Iterator<Item = (f64, f64)>) -> u64 {
 struct Shape<'a> {
     outlines: &'a [Vec<Pt2>],
     even_odd: bool,
-    color: [f32; 4],
+    /// Its place among the shapes, from the lowest to the highest.
+    number: usize,
     low: Pt2,
     high: Pt2,
     /// The sides that reach each of these bands, from the lowest band to the highest.
@@ -88,11 +215,11 @@ struct Shape<'a> {
 }
 
 impl<'a> Shape<'a> {
-    fn new(of: &'a Painted) -> Self {
-        let points = of.outlines.iter().flatten();
+    fn new(outlines: &'a [Vec<Pt2>], even_odd: bool, number: usize) -> Self {
+        let points = outlines.iter().flatten();
         let low = points.clone().fold((f64::INFINITY, f64::INFINITY), |low, p| (low.0.min(p.0), low.1.min(p.1)));
         let high = points.clone().fold((f64::NEG_INFINITY, f64::NEG_INFINITY), |high, p| (high.0.max(p.0), high.1.max(p.1)));
-        let mut shape = Self { outlines: &of.outlines, even_odd: of.even_odd, color: of.color, low, high, bands: Vec::new() };
+        let mut shape = Self { outlines, even_odd, number, low, high, bands: Vec::new() };
         // Sides as high as the drawing are in every band, so many of them leave room for fewer bands.
         let (sides, climb) = (points.count() as f64, shape.outlines.iter().flat_map(|line| sides_of(line)).map(|(a, b)| (a.1 - b.1).abs()).sum::<f64>());
         shape.bands.resize_with((sides / 16.0).min(4.0 * sides * (high.1 - low.1) / climb) as usize + 1, Vec::new);
@@ -128,12 +255,12 @@ fn sides_of(line: &[Pt2]) -> impl Iterator<Item = (Pt2, Pt2)> + '_ {
 }
 
 /// The color that a person sees at `p`, or nothing.
-fn color_at(shapes: &[Shape], p: Pt2) -> Option<[u8; 3]> {
+fn color_at(shapes: &[Shape], colors: &[[f32; 4]], p: Pt2) -> Option<[u8; 3]> {
     let (mut seen, mut left) = ([0.0; 3], 1.0);
     let mut covered = false;
     for shape in shapes.iter().rev().filter(|shape| shape.covers(p)) {
         covered = true;
-        let [r, g, b, a] = shape.color;
+        let [r, g, b, a] = colors[shape.number];
         for (seen, part) in seen.iter_mut().zip([r, g, b]) {
             *seen += left * a * part;
         }
@@ -261,19 +388,23 @@ struct Pieces {
 }
 
 impl Pieces {
-    fn new(plan: Plan, low: Pt2, long: f64, shapes: &[Shape]) -> Option<Self> {
+    /// `None` is when a crossing is too flat to tell its sides apart.
+    fn new(plan: Plan, low: Pt2, long: f64, paint: impl Fn(&[Spot]) -> Result<Vec<Option<[u8; 3]>>, &'static str>) -> Result<Option<Self>, &'static str> {
         let (points, sides) = plan;
-        let mut regions = triangulate(&points, &sides, low, long)?;
-        // The middle of the largest triangle is the point farthest from the outlines.
-        let mut largest = vec![(0.0, (0.0, 0.0)); regions.count];
+        let Some(mut regions) = triangulate(&points, &sides, low, long) else { return Ok(None) };
+        let mut spots: Vec<Spot> = (0..regions.count).map(|_| Spot { area: 0.0, middle: (0.0, 0.0) }).collect();
+        let mut largest = vec![0.0; regions.count];
         for (corners, region) in &regions.triangles {
             let [a, b, c] = corners.map(|corner| points[corner]);
             let area = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-            if area > largest[*region].0 {
-                largest[*region] = (area, ((a.0 + b.0 + c.0) / 3.0, (a.1 + b.1 + c.1) / 3.0));
+            spots[*region].area += area / 2.0;
+            // The middle of the largest triangle is the point farthest from the outlines.
+            if area > largest[*region] {
+                largest[*region] = area;
+                spots[*region].middle = ((a.0 + b.0 + c.0) / 3.0, (a.1 + b.1 + c.1) / 3.0);
             }
         }
-        let mut colors: Vec<_> = largest.into_iter().map(|(area, middle)| if area > 0.0 { color_at(shapes, middle) } else { None }).collect();
+        let mut colors = paint(&spots)?;
         // An outline that another shape hides leaves no corner behind.
         let (sides, left_of) = simplify(&points, &regions, &colors, long);
         if let Some(simple) = triangulate(&points, &sides, low, long) {
@@ -289,16 +420,47 @@ impl Pieces {
             regions = simple;
         }
         let triangles = regions.triangles.into_iter().filter_map(|(corners, region)| Some((corners, colors[region]?))).collect();
-        Some(Self { points, triangles })
+        Ok(Some(Self { points, triangles }))
+    }
+
+    /// The triangle at the left of each side, and which of its sides it is.
+    fn across(&self) -> FastMap<Side, (usize, usize)> {
+        let sides = self.triangles.iter().enumerate().flat_map(|(t, (corners, _))| (0..3).map(move |k| ((corners[k], corners[(k + 1) % 3]), (t, k))));
+        sides.collect()
+    }
+
+    /// Where the triangles end, whatever their colors, with them at the left.
+    fn outlines(&self) -> Vec<Vec<Pt2>> {
+        let across = self.across();
+        let side = |t: usize, k: usize| (self.triangles[t].0[k % 3], self.triangles[t].0[(k + 1) % 3]);
+        let is_edge = |t: usize, k: usize| {
+            let (a, b) = side(t, k);
+            !across.contains_key(&(b, a))
+        };
+        let mut is_done = vec![[false; 3]; self.triangles.len()];
+        let mut outlines = Vec::new();
+        for start in (0..self.triangles.len()).flat_map(|t| [(t, 0), (t, 1), (t, 2)]) {
+            let (mut t, mut k) = start;
+            if is_done[t][k] || !is_edge(t, k) {
+                continue;
+            }
+            let mut outline = Vec::new();
+            while !is_done[t][k] {
+                is_done[t][k] = true;
+                outline.push(self.points[side(t, k).0]);
+                // Around the corner at the end of this side, up to the next side with nothing behind it.
+                k = (k + 1) % 3;
+                while let Some(&(other, at)) = across.get(&(side(t, k).1, side(t, k).0)) {
+                    (t, k) = (other, (at + 1) % 3);
+                }
+            }
+            outlines.push(outline);
+        }
+        outlines
     }
 
     fn extrude(self, z0: f64, z1: f64) -> Option<PolyMesh> {
-        let mut across: FastMap<(usize, usize), usize> = FastMap::default();
-        for (t, (corners, _)) in self.triangles.iter().enumerate() {
-            for k in 0..3 {
-                across.insert((corners[k], corners[(k + 1) % 3]), t);
-            }
-        }
+        let across = self.across();
         // Triangles that go around a point side by side share it. Two groups that only touch there do not.
         let mut same: Vec<usize> = (0..self.triangles.len() * 3).collect();
         fn root(same: &mut [usize], mut i: usize) -> usize {
@@ -312,7 +474,7 @@ impl Pieces {
         for (t, (corners, _)) in self.triangles.iter().enumerate() {
             for k in 0..3 {
                 let (a, b) = (corners[k], corners[(k + 1) % 3]);
-                let Some(&other) = across.get(&(b, a)) else {
+                let Some(&(other, _)) = across.get(&(b, a)) else {
                     walls.push((t, k));
                     continue;
                 };
