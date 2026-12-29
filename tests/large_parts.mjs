@@ -86,6 +86,19 @@ await Promise.all(
   )
 );
 
+await Promise.all(
+  Object.entries(PROGRAMS).map(([who, program]) =>
+    check(`${who} reads that STL of 150 MB again, paints it and moves it twice`, async () => {
+      const own = who.replace(" ", "-");
+      const { status, text, error } = await run(program, ["eval", "--strict", "--out", `${own}-again.glb`, "-"], `part = load("${own}.stl") | mat("clay", color=(0.7, 0.3, 0.2)) | move(1, 0, 0) | rot(0, 0, 90)`);
+      assert.equal(status, 0, error);
+      // The triangles, and one corner for each corner of the cube: 6 * 4^9 + 2.
+      assert.match(text, /V=1572866 F=3145728 WT=ok NM=0 B=0 g=0/);
+      assert.equal(trianglesIn(join(folder, `${own}-again.glb`)), TRIANGLES);
+    })
+  )
+);
+
 for (const [who, program] of Object.entries(PROGRAMS)) {
   await check(`${who} refuses one division more before it makes it`, async () => {
     const { status, error } = await run(program, ["eval", "--out", "ten.glb", "-"], `part = ${CUBE} | subsurf(1)`);

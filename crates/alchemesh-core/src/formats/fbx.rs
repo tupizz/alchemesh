@@ -10,7 +10,7 @@ use super::{
 };
 use super::weld::VertexWeld;
 use alchemesh_raster::inflate_zlib;
-use crate::limits::{check_file_size, limits, most_unpacked, most_verts, too_many_faces, too_many_verts};
+use crate::limits::{check_file_size, limits, most_unpacked, most_verts, too_many_faces, too_many_verts, ADVICE};
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
@@ -84,6 +84,8 @@ fn clean_fbx_name(raw: &str) -> String {
 struct BinCursor<'a> {
     data: &'a [u8],
     pos: usize,
+    /// How many bytes can still come out of its packed lists
+    room: usize,
 }
 
 impl<'a> BinCursor<'a> {
@@ -151,11 +153,12 @@ fn read_bin_array_bytes<'a>(
     let arr_len = cur.u32()? as usize;
     let encoding = cur.u32()?;
     let comp_len = cur.u32()? as usize;
-    let max_bytes = most_unpacked();
+    // All the lists of a file share one limit, because a small file can have many.
+    let max_bytes = cur.room;
     let expected = arr_len
         .checked_mul(elem_size)
         .filter(|&sz| sz <= max_bytes)
-        .ok_or_else(|| "binary FBX array exceeds size budget".to_string())?;
+        .ok_or_else(|| format!("the lists of this binary FBX have more than {} bytes. {ADVICE}", most_unpacked()))?;
     let raw = cur.take(comp_len)?;
     let decoded = match encoding {
         0 => raw.to_vec(),
@@ -165,6 +168,7 @@ fn read_bin_array_bytes<'a>(
     if decoded.len() < expected {
         return Err("truncated binary FBX array data".into());
     }
+    cur.room -= decoded.len();
     Ok((arr_len, decoded))
 }
 
@@ -335,6 +339,7 @@ fn parse_fbx_binary(bytes: &[u8]) -> Result<Vec<FbxNode>, String> {
     let mut cur = BinCursor {
         data: bytes,
         pos: 27,
+        room: most_unpacked(),
     };
     let mut roots = Vec::new();
     while let Some(node) = read_bin_node(&mut cur, wide, 0)? {

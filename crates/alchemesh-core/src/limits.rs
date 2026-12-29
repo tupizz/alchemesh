@@ -11,7 +11,8 @@ pub struct Limits {
 }
 
 /// For a person on their own computer. A cube that is divided 9 times has 1,572,864 faces, and 3,145,728 as an STL.
-pub const USUAL: Limits = Limits { faces: 4_000_000, file_bytes: 32 << 20 };
+/// An STL of 4,000,000 triangles has 200,000,084 bytes.
+pub const USUAL: Limits = Limits { faces: 4_000_000, file_bytes: 200 << 20 };
 /// For a program that works for strangers, where somebody else pays for the memory and the time.
 pub const SERVER: Limits = Limits { faces: 200_000, file_bytes: 32 << 20 };
 

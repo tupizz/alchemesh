@@ -366,7 +366,7 @@ const TOPICS: [(&str, &str); 8] = [
              - Patterns: `array()` / `radial()` max 256 copies (64 overlapping CSG unions); use `inst(proto, at=[...])` for larger counts\n\
              - Macros & nesting: ", limit!(macro_depth), " call depth, ", limit!(parse_depth), " parser levels (~63 nested parens/brackets), 16 MiB string joins/eval\n\
              - Segment ranges: `bevel` segs 1..8 (1..32 on vertical and rim edges); `revolve`/`pipe` segs 3..128; `loft` segs 8..128; `torus` segs 3..96, rings 3..48; `sphere` rings 3..48\n\
-             - Imports (`load`/`load_scene`): 32 MB file size, 4,000,000 faces, 4,096 instances, 16,384 node visits; MCP frame limit 16 MiB"
+             - Imports (`load`/`load_scene`): 200 MB file size, 4,000,000 faces, 4,096 instances, 16,384 node visits; MCP frame limit 16 MiB"
         )),
 ];
 
@@ -402,7 +402,7 @@ pub fn with_limits(text: &'static str) -> Cow<'static, str> {
     text.replace("4M faces/", &format!("{short} faces/"))
         .replace("4,000,000", &with_commas(now.faces))
         .replace("8,000,000", &with_commas(now.scene_faces()))
-        .replace("32 MB file size", &format!("{} MB file size", now.file_bytes >> 20))
+        .replace("200 MB file size", &format!("{} MB file size", now.file_bytes >> 20))
         .into()
 }
 

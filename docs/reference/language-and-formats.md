@@ -333,8 +333,10 @@ With these limits full, the web module takes up to 3.3 GB of the 4 GB that it ca
 `ALCHEMESH_MAX_FACES` and `--max-faces` change the limit on your computer.
 `alchemesh-server`, `https://mcp.alchemesh.dev` and the online editor stop at 200,000.
 
-A file has at most 32 MB, 4,096 mesh instances and 16,384 node visits.
-What comes out of a compressed one, such as a `.3mf`, has at most twice the size of the largest file.
+A file has at most 200 MB, 4,096 mesh instances and 16,384 node visits.
+What comes out of a compressed one, such as a `.3mf` or an `.fbx`, has at most 400 MB.
+`ALCHEMESH_MAX_IMPORT_BYTES` and `--max-import-bytes` change the first number, and the second one is always twice as much.
+`alchemesh-server` and the online editor stop at 32 MB.
 
 Each evaluation of Alchemesh-Pipe has a work budget of 80,000,000 units.
 A value that is calculated costs 1, and so does each list item that is made or copied.
