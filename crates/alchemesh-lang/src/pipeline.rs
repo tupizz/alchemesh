@@ -4300,32 +4300,25 @@ impl Evaluator<'_> {
                         (None, false)
                     };
                 let eff_lv = lv.min(4);
-                if self.scene.max_faces_per_part > 0 && eff_lv > 0 {
-                    let corners: usize = mesh.faces.iter().map(|f| f.verts.len()).sum();
-                    let est_faces =
-                        corners.saturating_mul(4usize.saturating_pow((eff_lv - 1) as u32));
-                    if est_faces > self.scene.max_faces_per_part {
-                        return Err(format!(
-                            "{ctx}: subsurf({lv}) would produce ~{est_faces} faces, exceeding max_faces_per_part ({}). \
-                             Lower levels (e.g. subsurf(1)) or reduce input segs before subsurf",
-                            self.scene.max_faces_per_part
-                        ));
-                    }
-                }
                 let before_sharp = if eff_lv > 0 && crease_deg.is_none() {
                     Some(alchemesh_core::ops::count_sharp_dihedral_edges(&mesh, 15.0))
                 } else {
                     None
                 };
-                let out = alchemesh_core::ops::subsurf_catmull_clark_with_seam_creases(
-                    &mesh,
-                    lv,
-                    crease_deg,
-                    crease_seams,
-                    op_id,
-                );
+                let max_faces = match self.scene.max_faces_per_part {
+                    0 => usize::MAX,
+                    max => max,
+                };
+                // Flat faces that were made again have no seam to wrinkle.
+                let (out, is_evened) =
+                    alchemesh_core::ops::smooth_within(&mesh, lv, crease_deg, crease_seams, op_id, max_faces).map_err(|faces| {
+                        format!(
+                            "{ctx}: subsurf({lv}) would produce ~{faces} faces, exceeding max_faces_per_part ({max_faces}). \
+                             Lower levels (e.g. subsurf(1)) or reduce input segs before subsurf"
+                        )
+                    })?;
                 if let Some((conv_before, conc_before)) = before_sharp {
-                    if conc_before >= 4 {
+                    if conc_before >= 4 && !is_evened {
                         let (conv_after, _) =
                             alchemesh_core::ops::count_sharp_dihedral_edges(&out, 15.0);
                         if conv_after >= conv_before + 12
