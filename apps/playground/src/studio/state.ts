@@ -1,13 +1,15 @@
 /** What the page shows. The studio changes it and the panels read it. */
 import type { ModelId } from "../agent/models.ts";
 import type { ProviderId } from "../agent/providers.ts";
+import type { Reference } from "../agent/reference.ts";
 import type { ToolName } from "../agent/tools.ts";
 import type { Work } from "../engine/engine.ts";
 import type { Extent, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
+import type { Worn } from "../language/person.ts";
 import type { Field } from "../language/change.ts";
 import type { ProjectState } from "../projects/open-project.ts";
 import type { NotKept } from "../projects/shelf.ts";
-import type { Shading, Tool } from "../viewer/viewer.ts";
+import type { Mode, Shading } from "../viewer/viewer.ts";
 import type { VideoSetup } from "../video/setup.ts";
 import type { CommandId } from "./commands.ts";
 import type { Box } from "./place.ts";
@@ -19,14 +21,24 @@ export type Panel = (typeof PANELS)[number];
 
 export type Entry =
   /** `about` is the part that went along. It `startsAnew` when the model got nothing of what is above it. */
-  | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean }
+  | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean; pictures?: readonly Attached[]; /** How many an earlier visit sent. */ lost?: number }
   | { id: string; kind: "answer"; text: string }
   /** `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
   | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null }
+  /** The scene after an answer that changed it. */
+  | { id: string; kind: "result"; image: string }
   /** What the person should know, when nothing went wrong. */
   | { id: string; kind: "notice"; text: string }
   | ({ id: string; kind: "problem" } & Problem);
+
+/** A picture beside a message. */
+export interface Attached {
+  id: string;
+  url: string;
+  /** `null` until it is ready for a model. */
+  reference: Reference | null;
+}
 
 /** What a step can change. */
 export interface Scene {
@@ -107,6 +119,8 @@ export interface State {
   shared: string | null;
   /** The numbers and the words of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** The colours that the selected person wears. `null` for a part with one colour. */
+  worn: Worn[] | null;
   /** How wide, deep and high the selected part is. `null` when nobody can change it by hand. */
   extent: (Pick<Extent, "size" | "can" | "also"> & { isReady: boolean }) | null;
   /** What else changes with a value of a list or of a function, in words. */
@@ -121,13 +135,22 @@ export interface State {
   isYUp: boolean | null;
   hidden: ReadonlySet<string>;
   shading: Shading;
-  tool: Tool;
+  /** `pose` is only for a person. Everything else moves with it. */
+  tool: Mode;
+  /** The selection is a person with handles. */
+  canPose: boolean;
   /** `null` for a scene that stands still. The second of now changes with each frame, so it is not here. */
   time: { length: number; isPlaying: boolean } | null;
+  /** The script writes keys that a person can see. */
+  hasKeys: boolean;
+  /** The person opened the sheet with them. */
+  showsSheet: boolean;
   /** `null` when nobody makes a video. */
   video: VideoState | null;
   /** What the hand is doing in the 3D view, in words. */
   gesture: string | null;
+  /** The point that the hand gives to a part of a person, as the script gets it. */
+  reached: string | null;
   /** Why the hand cannot move what it drags. It goes away by itself. */
   stuck: string | null;
   canUndo: boolean;
@@ -141,6 +164,14 @@ export interface State {
   moves: boolean;
   /** Where the person lets those go too: to who is connected here, or to who gets connected this way. */
   along: "here" | ProviderId | null;
+  /** The pictures that go with the next message. */
+  attached: readonly Attached[];
+  /** Why one is not there. */
+  attachProblem: string | null;
+  /** How many pictures the model has that gets the next message. */
+  shown: number;
+  /** Somebody holds a file over the field of the message. */
+  isAimed: boolean;
   /** An answer is arriving. */
   busy: boolean;
   dollars: number;
@@ -219,6 +250,7 @@ export const INITIAL: State = {
   selected: null,
   shared: null,
   fields: null,
+  worn: null,
   extent: null,
   also: new Map(),
   piece: null,
@@ -228,9 +260,13 @@ export const INITIAL: State = {
   hidden: new Set(),
   shading: "material",
   tool: "move",
+  canPose: false,
   time: null,
+  hasKeys: false,
+  showsSheet: false,
   video: null,
   gesture: null,
+  reached: null,
   stuck: null,
   canUndo: false,
   canRedo: false,
@@ -239,6 +275,10 @@ export const INITIAL: State = {
   spoken: false,
   moves: false,
   along: null,
+  attached: [],
+  attachProblem: null,
+  shown: 0,
+  isAimed: false,
   busy: false,
   dollars: 0,
   model: "claude-opus-5-6",

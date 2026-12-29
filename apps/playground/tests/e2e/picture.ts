@@ -23,7 +23,7 @@ export class Picture {
 
   /** What the graphics card drew, without the buttons that lie on it. */
   static async take(page: Page): Promise<Picture> {
-    return Picture.read(await page.locator("canvas").screenshot({ style: ".canvas ~ * { visibility: hidden }" }));
+    return Picture.read(await page.locator(".viewport canvas").screenshot({ style: ".canvas ~ * { visibility: hidden }" }));
   }
 
   /** The points of a PNG as the file has them, because a canvas would round the colour of what is half see-through. */
@@ -86,6 +86,14 @@ export class Picture {
     const found: [number, number][] = [];
     const data = this.#data;
     for (let at = 0; at < data.length; at += 4) if (is(data[at], data[at + 1], data[at + 2], data[at + 3])) found.push([(at / 4) % this.width, Math.floor(at / 4 / this.width)]);
+    return found;
+  }
+
+  /** Where another picture of the same size has another colour, by more than `least` of 255. */
+  unlike(other: Picture, least = 24): [column: number, row: number][] {
+    const data = this.#data;
+    const found: [number, number][] = [];
+    for (let at = 0; at < data.length; at += 4) if ([0, 1, 2].some((k) => Math.abs(data[at + k] - other.#data[at + k]) > least)) found.push([(at / 4) % this.width, Math.floor(at / 4 / this.width)]);
     return found;
   }
 

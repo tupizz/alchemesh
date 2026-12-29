@@ -19,22 +19,22 @@ const run = (script) => people.during(session, () => session.run(script));
 // Somebody without a body, a face or hair of their own is the same to the last bit as before people had them.
 // These sums are of the module, which counts the same on every computer. A native build does not.
 for (const [asked, size, sum] of [
-  ["height=1.7;pose=stand", 1_053_534, 0x0bcf062b],
-  ["height=1.7;pose=crouch", 1_053_534, 0xfa70de90],
-  ["height=1.7;pose=kneel", 1_053_534, 0x7d543be7],
-  ["height=1.7;pose=wave", 1_053_534, 0x2b2a558f],
-  ["height=1.7;pose=point", 1_053_534, 0xe9b6a541],
-  ["height=1.7;pose=think", 1_053_534, 0x56ee1e78],
-  ["height=1.7;pose=cheer", 1_053_534, 0xa755b321],
-  ["height=1.7;pose=walk", 1_053_534, 0x0121b675],
-  ["height=1.7;pose=run", 1_053_534, 0xd726d1db],
+  ["height=1.7;pose=stand", 1_053_682, 0xb66f1c09],
+  ["height=1.7;pose=crouch", 1_053_682, 0xcfd53ef5],
+  ["height=1.7;pose=kneel", 1_053_682, 0x29ff778b],
+  ["height=1.7;pose=wave", 1_053_682, 0x6db159cf],
+  ["height=1.7;pose=point", 1_053_682, 0x06620d27],
+  ["height=1.7;pose=think", 1_053_682, 0xa9e104e1],
+  ["height=1.7;pose=cheer", 1_053_682, 0x788e44f8],
+  ["height=1.7;pose=walk", 1_053_682, 0x9b7a66d4],
+  ["height=1.7;pose=run", 1_053_682, 0x6a68b5c6],
   // The palms of who sits came down to the thighs after that.
-  ["height=1.85;pose=sit;frown=0.6", 1_053_534, 0x229f3ea7],
-  ["height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_534, 0x13aaeb1d],
-  ["height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0xd800e615],
-  ["height=1.7;pose=stand;moves=turn 200,talk 1,listen 1", 1_605_482, 0x53319ea2],
-  ["height=1.7;pose=stand;moves=reach 0.25 -0.4 1.15,wave 1,reach -0.2 -2 1.4", 1_473_338, 0x76907888],
-  ["height=1.7;pose=stand;moves=take -0.2 -0.34 0.95 0.04 cup,walk 0 -1,put -0.2 -1.34 0.95 0.04", 1_587_109, 0x6e1f74da],
+  ["height=1.85;pose=sit;frown=0.6", 1_053_682, 0x663cf6d8],
+  ["height=1.6;pose=stand;left_hand=0.3 -0.4 1.1", 1_053_682, 0x00abf4d3],
+  ["height=1.7;pose=stand;moves=walk 1 -1,wave 1", 1_530_189, 0x1f813998],
+  ["height=1.7;pose=stand;moves=turn 200,talk 1,listen 1", 1_605_482, 0x5faee0ce],
+  ["height=1.7;pose=stand;moves=reach 0.25 -0.4 1.15,wave 1,reach -0.2 -2 1.4", 1_473_362, 0xbf441f54],
+  ["height=1.7;pose=stand;moves=take -0.2 -0.34 0.95 0.04 cup,walk 0 -1,put -0.2 -1.34 0.95 0.04", 1_587_133, 0xe65e04b3],
 ]) {
   const answer = people.make(`person:${asked}`);
   assert.deepEqual([answer.length, crc32(answer)], [size, sum], asked);
@@ -75,6 +75,23 @@ for (const [asked, size, sum] of [
     assert.ok(Math.abs((min[0] + max[0]) / 2 - x) < 0.12 && Math.abs((min[1] + max[1]) / 2 - y) < 0.12, `${second}: ${min} ${max}`);
     assert.ok(Math.abs(min[2]) < 0.005 && Math.abs(max[2] - 1.7) < 0.02, `${second}: ${min} ${max}`);
   }
+}
+
+// A page drags a hand of someone who stands elsewhere: the place is of the scene, and the script gets it from the person.
+{
+  const script = 'units("cm")\nana = person(turn=90, at=(100, 0, 0))';
+  const points = (text) => people.during(session, () => session.points(text, "ana").points);
+  const drag = (text, at) => people.during(session, () => session.edit(text, "ana", { point: "left_hand", at }));
+  // At rest their left hand is to their left, which is now the far side.
+  assert.ok(points(script).left_hand[1] > 15 && Object.keys(points(script)).length === 6);
+  const near = drag(script, [140, 30, 110]);
+  assert.match(near.script, /left_hand=\(0\.3, -0\.4, 1\.1\)/);
+  assert.equal(near.far, undefined);
+  points(near.script).left_hand.forEach((value, k) => assert.ok(Math.abs(value - [140, 30, 110][k]) < 1));
+  const far = drag(near.script, [400, 30, 110]);
+  assert.equal(far.far, true);
+  assert.ok(points(far.script).left_hand[0] < 200);
+  assert.throws(() => people.during(session, () => session.points("ana = box(1, 1, 1)", "ana")), /not a person/);
 }
 
 // Someone who sits down is as high at the end as someone who only sits, over a seat behind their feet.

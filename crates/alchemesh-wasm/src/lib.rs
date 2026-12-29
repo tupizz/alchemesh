@@ -2,7 +2,7 @@
 //! Build with:
 //!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
-use alchemesh_app::edit::{edit_script, numbers};
+use alchemesh_app::edit::{edit_script, numbers, points};
 use alchemesh_app::{export_bytes, render, sandboxed_scene, transaction, Preview, Selection};
 use alchemesh_core::scene::MotionNumbers;
 use alchemesh_core::screen::{Screen, ScreenMesh};
@@ -32,6 +32,8 @@ struct WasmState {
     /// Where everything goes in the last scene that moves
     motion: Vec<f32>,
     cuts: Vec<f32>,
+    /// Where everything goes at the last second that somebody asked for
+    instant: Vec<f64>,
     /// What the people of that scene do
     performance: Vec<f32>,
     result_buf: Vec<u8>,
@@ -46,6 +48,7 @@ impl WasmState {
             mesh: ScreenMesh::default(),
             motion: Vec::new(),
             cuts: Vec::new(),
+            instant: Vec::new(),
             performance: Vec::new(),
             result_buf: Vec::new(),
             result_is_err: 0,
@@ -479,6 +482,43 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
     })
 }
 
+/// Where a changed script has everything at one second, from the scene of the last run, which stays. The
+/// result names what moves, and says where sixteen numbers for each are, column by column.
+///
+/// # Safety
+///
+/// When `code_len > 0`, `code_ptr` must be valid for reads of `code_len` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_at(id: u32, code_ptr: *const u8, code_len: usize, second: f64) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `code_ptr`/`code_len`.
+    let code = match unsafe { read_utf8(code_ptr, code_len) } {
+        Ok(s) => s,
+        Err(e) => return STATE.with(|st| st.borrow_mut().set_err(e)),
+    };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let Some(WasmSession { live, .. }) = s.sessions.get_mut(&id) else {
+            return s.set_err(format!("invalid session id {id}"));
+        };
+        let now = match live.at(&code, second) {
+            Ok(now) => now,
+            Err(e) => return s.set_err(e.to_string()),
+        };
+        let names: Vec<_> = now.goes.iter().map(|(name, _)| name.as_str()).collect();
+        let matrices: Vec<f64> = now.goes.iter().flat_map(|(_, trs)| trs.to_matrix()).collect();
+        let cameras: Vec<_> = now.cameras.iter().map(|camera| json!({
+            "name": camera.name,
+            "eye": camera.eye.to_array(),
+            "target": camera.target.to_array(),
+            "up": camera.up.to_array(),
+            "fov": camera.fov_deg,
+        })).collect();
+        let answer = json!({ "nodes": names, "matrices": [matrices.as_ptr() as usize, matrices.len()], "cameras": cameras });
+        s.instant = matrices;
+        s.set_ok_str(answer.to_string())
+    })
+}
+
 /// Prepare the triangles of a mesh of the last run. The result says where each array is in the
 /// memory, as `[address, numbers]`. They stay there until the next call to the engine.
 ///
@@ -541,8 +581,8 @@ pub unsafe extern "C" fn alchemesh_session_image(id: u32, image_ptr: *const u8, 
 }
 
 /// The script with one part changed, and the names of the other parts that change with it.
-/// `change_ptr` is the change in JSON, or nothing: then the result is the list of the numbers that
-/// shape the part.
+/// `change_ptr` is the change in JSON. With nothing the result is the list of the numbers that shape
+/// the part, and with `points` it is where a person has the hands, the feet, the hips and the head.
 ///
 /// # Safety
 ///
@@ -575,6 +615,7 @@ pub unsafe extern "C" fn alchemesh_session_edit(
         };
         let answer = match change.is_empty() {
             true => numbers(live, &code, &part),
+            false if change == "points" => points(live, &code, &part),
             false => serde_json::from_str(&change)
                 .map_err(|e| format!("the change is not JSON: {e}"))
                 .and_then(|change| edit_script(live, &code, &part, &change)),

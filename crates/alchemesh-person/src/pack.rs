@@ -81,11 +81,19 @@ impl<'a> Reader<'a> {
     /// The way of each vertex of one half.
     fn ways(&mut self, guesses: &[[usize; 3]]) -> Result<Vec<Way>, Damage> {
         let [x, y, z] = self.steps(guesses)?;
-        Ok((0..guesses.len()).map(|at| [x[at], -z[at], y[at]].map(|whole| whole as i16)).collect())
+        let mut ways = Vec::with_capacity(guesses.len());
+        for at in 0..guesses.len() {
+            ways.push([x[at] as i16, -z[at] as i16, y[at] as i16]);
+        }
+        Ok(ways)
     }
 
     fn points(&mut self, count: usize) -> Result<Vec<Vec3>, Damage> {
-        (0..count).map(|_| self.point()).collect()
+        let mut points = Vec::with_capacity(count);
+        for _ in 0..count {
+            points.push(self.point()?);
+        }
+        Ok(points)
     }
 }
 
@@ -99,11 +107,12 @@ type Way = [i16; 3];
 /// The ways of one half, and then those of the other one, which is written as if it were this one.
 #[inline(never)]
 fn both_halves(sides: &[usize], left: &[Way], right: &[Way]) -> Vec<Way> {
-    let other = sides.iter().map(|side| {
+    let mut ways = left.to_vec();
+    for side in sides {
         let [x, y, z] = right[*side];
-        [x.wrapping_neg(), y, z]
-    });
-    left.iter().copied().chain(other).collect()
+        ways.push([x.wrapping_neg(), y, z]);
+    }
+    ways
 }
 
 fn across(p: Vec3) -> Vec3 {
@@ -129,7 +138,9 @@ fn guesses(quads: &[[u32; 4]], count: usize) -> Vec<[usize; 3]> {
             });
         }
     }
-    found.extend((found.len()..count).map(|at| [at.saturating_sub(1); 3]));
+    for at in found.len()..count {
+        found.push([at.saturating_sub(1); 3]);
+    }
     found
 }
 
@@ -166,14 +177,13 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
     let twin_bones = from.take(bones)?;
 
     let (count, inner, crossing) = (from.size()?, from.size()?, from.size()?);
+    let behind = from.planes(4 * inner)?;
     let mut newest = 0;
-    let corners = from.planes(4 * inner)?.into_iter().map(|behind| {
-        let corner = (newest - behind) as u32;
+    let mut left = vec![[0; 4]; inner];
+    for (corner, behind) in left.iter_mut().flatten().zip(behind) {
+        *corner = (newest - behind) as u32;
         newest = newest.max(newest - behind + 1);
-        corner
-    });
-    let corners: Vec<u32> = corners.collect();
-    let left: Vec<[u32; 4]> = corners.chunks_exact(4).map(|quad| [quad[0], quad[1], quad[2], quad[3]]).collect();
+    }
     let mut both = Vec::new();
     for _ in 0..crossing {
         both.push([from.u32()?, from.u32()?, from.u32()?, from.u32()?]);
@@ -192,7 +202,9 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
         twin[*side] = (count + at) as u32;
     }
     quads.extend(&left);
-    quads.extend(left.iter().map(|[a, b, c, d]| [d, c, b, a].map(|corner| twin[*corner as usize])));
+    for [a, b, c, d] in &left {
+        quads.push([d, c, b, a].map(|corner| twin[*corner as usize]));
+    }
     quads.extend(both);
     region_of.extend_from_within(..);
     region_of.extend_from_slice(crossing_regions);
@@ -203,18 +215,24 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
     let step = from.number()?;
     let [x, y, z] = from.steps(&guesses)?;
     verts.extend((0..count).map(|at| upright([x[at], y[at], z[at]].map(|whole| f64::from(whole) * step))));
-    verts.extend(sides.iter().map(|side| across(verts[*side])).collect::<Vec<_>>());
+    for side in &sides {
+        verts.push(across(verts[*side]));
+    }
     let whole = |step: f64, left: &[Way], right: &[Way]| Moves { step, ways: both_halves(&sides, left, right) };
 
     let (of, parts) = (from.take(MOST_JOINTS * count)?, from.take(MOST_JOINTS * count)?);
-    let follows = |at: usize| std::array::from_fn(|k| (of[k * count + at], parts[k * count + at]));
-    weights.extend((0..count).map(follows));
-    weights.extend(sides.iter().map(|side| follows(*side).map(|(bone, part)| (twin_bones[usize::from(bone)], part))));
+    weights.extend((0..count).map(|at| std::array::from_fn(|k| (of[k * count + at], parts[k * count + at]))));
+    for side in &sides {
+        weights.push(weights[*side].map(|(bone, part)| (twin_bones[usize::from(bone)], part)));
+    }
 
+    let direction = |from: &mut Reader, step: f64| {
+        let joints = from.points(joints.len())?;
+        let half = from.ways(&guesses)?;
+        Ok::<_, Damage>(Direction { moves: whole(step, &half, &half), joints })
+    };
     let step = from.number()?;
-    let taller_joints = from.points(joints.len())?;
-    let half = from.ways(&guesses)?;
-    *taller = Direction { moves: whole(step, &half, &half), joints: taller_joints };
+    *taller = direction(&mut from, step)?;
 
     for _ in 0..from.byte()? {
         let (name, kind, step) = (from.text()?, from.byte()?, from.number()?);
@@ -224,18 +242,14 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
             continue;
         }
         let other = if kind == 1 { vec![[0; 3]; count] } else { from.ways(&guesses)? };
-        expressions.push((format!("{name}_left"), whole(step, &half, &other)));
-        expressions.push((format!("{name}_right"), whole(step, &other, &half)));
+        expressions.push(([&name, "_left"].concat(), whole(step, &half, &other)));
+        expressions.push(([&name, "_right"].concat(), whole(step, &other, &half)));
     }
 
-    let step = from.number()?;
-    let direction = |from: &mut Reader| {
-        let joints = from.points(joints.len())?;
-        let half = from.ways(&guesses)?;
-        Ok::<_, Damage>(Direction { moves: whole(step, &half, &half), joints })
-    };
+    // The parts of a face have it too.
+    let proportion_step = from.number()?;
     for _ in 0..from.byte()? {
-        proportions.push((from.text()?, direction(&mut from)?));
+        proportions.push((from.text()?, direction(&mut from, proportion_step)?));
     }
     let step = from.number()?;
     for _ in 0..from.byte()? {
@@ -251,12 +265,12 @@ fn fill(body: &mut Body, mut from: Reader) -> Result<(), Damage> {
         haircuts.push(Haircut { name, moves: whole(step, &half, &half), regions, over_ears });
     }
     for _ in 0..from.byte()? {
-        face_parts.push(direction(&mut from)?);
+        face_parts.push(direction(&mut from, proportion_step)?);
     }
     let faces = usize::from(from.byte()?);
     let step = from.number()?;
     mixes.extend(from.take(faces * face_parts.len())?.iter().map(|share| f64::from(*share as i8) * step));
-    *folds = fold::folds(joints, bones, twists, weights);
+    *folds = fold::folds(joints, bones, twists, verts, weights);
     let mut bones = bones + folds.len();
     // The skin of a joint that shares out its own twist gets a bone beside it. What the joint carries still goes with the joint.
     for Twist { bone, .. } in twists.iter_mut().filter(|twist| twist.bone < joints.len()) {
@@ -279,7 +293,11 @@ fn close(quads: &mut Vec<[u32; 4]>, region_of: &mut Vec<u8>) {
     // Along the opening, against the edge of the face that is there.
     let mut open = Vec::new();
     for (quad, region) in quads.iter().zip(region_of.iter()) {
-        open.extend(edges(quad).into_iter().filter(|(a, b)| all.binary_search(&(*b, *a)).is_err()).map(|(a, b)| (b, a, *region)));
+        for (a, b) in edges(quad) {
+            if all.binary_search(&(b, a)).is_err() {
+                open.push((b, a, *region));
+            }
+        }
     }
     while let Some(&(first, _, region)) = open.iter().min() {
         let mut ring = vec![first];

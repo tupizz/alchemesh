@@ -45,6 +45,25 @@ pub fn in_order(mut cuts: Vec<f64>) -> Vec<f64> {
     cuts
 }
 
+/// The start of a motion, and the instants that say where everything is at one second of it.
+pub fn start_and(second: f64, length: f64, cuts: &[f64]) -> Vec<Instant> {
+    let all = instants(length, cuts);
+    let (before, after, part) = beside(&all, second.clamp(0.0, length));
+    let mut some = vec![all[0], all[before]];
+    some.extend((part > 0.0).then(|| all[after]));
+    some
+}
+
+/// As [`around`], without the instant after the one that the second is on.
+fn beside(instants: &[Instant], second: f64) -> (usize, usize, f64) {
+    let (before, after, part) = around(instants, second);
+    match part {
+        part if part < 1e-6 => (before, before, 0.0),
+        part if part > 1.0 - 1e-6 => (after, after, 0.0),
+        part => (before, after, part),
+    }
+}
+
 /// The moments of a motion, and for each cut the last second before it and the cut itself.
 pub fn instants(length: f64, cuts: &[f64]) -> Vec<Instant> {
     let mut all: Vec<_> = (0..Timeline::moments(length)).map(|moment| {
@@ -88,6 +107,9 @@ pub struct Timeline {
     pub is_quick: bool,
     /// The cameras at every instant, or nothing when they stand still
     pub cameras: Vec<Vec<SceneCamera>>,
+    /// The only second that it knows, when nobody asked for all of it. Then every track has the instants of
+    /// [`start_and`], and no file takes it. `None` for a whole motion.
+    pub near: Option<f64>,
     pub(crate) people: People,
     pub(crate) taken: Things,
 }
@@ -107,6 +129,9 @@ impl Timeline {
 
     /// The two instants around a time, and how far it is from the first to the second.
     fn around(&self, seconds: f64) -> (usize, usize, f64) {
+        if let Some(near) = self.near {
+            return (1, 2, beside(&self.instants(), near.clamp(0.0, self.seconds)).2);
+        }
         let seconds = seconds.clamp(0.0, self.seconds);
         if !self.cuts.is_empty() {
             return around(&self.instants(), seconds);
@@ -133,6 +158,11 @@ fn around(instants: &[Instant], seconds: f64) -> (usize, usize, f64) {
     let before = after.saturating_sub(1);
     let (from, to) = (instants[before].second, instants[after].second);
     (before, after, if to > from { ((seconds - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 })
+}
+
+/// Whether two meshes with the same shape are drawn alike, and are the same person.
+fn looks_like(a: &PolyMesh, b: &PolyMesh) -> bool {
+    a.materials == b.materials && a.smooth_angle_deg == b.smooth_angle_deg && a.weighted_normals == b.weighted_normals && a.render_meta == b.render_meta && a.intents == b.intents
 }
 
 /// The places of a track, which has one for each of `from`, at each of `to`.
@@ -245,9 +275,16 @@ pub struct Recorder {
     cameras: Vec<Vec<SceneCamera>>,
     /// The nodes that have another material or another light at another moment
     pub repainted: Vec<String>,
+    /// The second that the scenes are for, when they are the ones of [`start_and`] and not of the whole motion
+    near: Option<f64>,
 }
 
 impl Recorder {
+    /// For the scenes of the whole motion, or only for those of [`start_and`] at the second `near`.
+    pub fn new(near: Option<f64>) -> Self {
+        Self { near, ..Self::default() }
+    }
+
     /// Takes the scene of the next moment. `origin` says where a mesh came from.
     pub fn take(&mut self, scene: &Scene, origin: &dyn Fn(&Arc<PolyMesh>) -> Origin) -> Result<(), Misfit> {
         let pose = scene.pose();
@@ -362,9 +399,9 @@ impl Scene {
         self.placed_nodes().zip(self.parts.values().map(|part| part.track.as_ref()).chain(copies))
     }
 
-    /// What moves, for a player.
+    /// What moves, for a player, who needs the whole motion.
     pub fn motion_numbers(&self) -> Option<MotionNumbers<'_>> {
-        let timeline = self.timeline()?;
+        let timeline = self.timeline().filter(|timeline| timeline.near.is_none())?;
         let (seconds, instants) = (timeline.seconds, timeline.instants());
         let settings = self.settings_of_file();
         let mut all = MotionNumbers { seconds, nodes: Vec::new(), places: Vec::new(), cuts: Vec::new() };
@@ -413,7 +450,7 @@ impl Scene {
                 Arc::make_mut(copies).iter_mut().for_each(|copy| copy.track = tracks.next().flatten());
             }
         }
-        let mut timeline = Timeline { seconds, cuts, is_quick, cameras: new.cameras, people: People::new(), taken: Things::new() };
+        let mut timeline = Timeline { seconds, cuts, is_quick, cameras: new.cameras, near: new.near, people: People::new(), taken: Things::new() };
         if timeline.cameras.iter().all(|cameras| *cameras == timeline.cameras[0]) {
             timeline.cameras.clear();
         }
@@ -462,6 +499,91 @@ impl Scene {
     /// Whether someone in it does something.
     pub fn has_people(&self) -> bool {
         self.timeline().is_some_and(|timeline| !timeline.people.is_empty())
+    }
+
+    /// Where every part and copy that moves is at the only second that this motion knows, from its place in `shown`.
+    /// It fails when a page cannot show that with the meshes, the colours, the lights and the people of `shown`.
+    pub fn goes_from(&self, shown: &Self) -> Result<Vec<(String, Trs)>, Misfit> {
+        const OTHER_SHAPE: &str = "has another shape than the scene that is shown";
+        const OTHER_LOOK: &str = "looks different at the start than in the scene that is shown";
+        const OTHER_PARTS: &str = "is not in both scenes";
+        const IN_A_HAND: &str = "goes with the hand of someone, and the script changes where that is";
+        let misfit = |node: &str, why| Misfit { node: node.to_string(), why };
+        if let Some(light) = self.meta.lights.iter().chain(&shown.meta.lights).find(|light| !(self.meta.lights.contains(light) && shown.meta.lights.contains(light))) {
+            return Err(misfit(&light.name, OTHER_LOOK));
+        }
+        let (was, is) = (shown.pose(), self.pose());
+        let (before_it, after_it, part_of_way) = self.timeline().and_then(|timeline| Some(timeline.around(timeline.near?))).unwrap_or_default();
+        let held = shown.timeline().map_or(&[][..], |timeline| &timeline.taken[..]);
+        let settings = self.settings_of_file();
+        let mut goes = Vec::new();
+        let mut take = |name: &str, holder: &str, before: (&Arc<PolyMesh>, Motion, bool), now: (&Arc<PolyMesh>, Motion, Option<&Track>), origin: Vec3| -> Result<(), Misfit> {
+            let ((old, old_place, moved), (new, new_place, track)) = (before, now);
+            if !held.is_empty() && (moved || track.is_some()) && crate::person::moves(new) {
+                return Err(misfit(name, IN_A_HAND));
+            }
+            let on_joint = |pose: &super::joints::Pose<'_>, place: Motion| pose.of(holder).map_or(place, |joint| after(&joint, &place));
+            let (from, to) = (on_joint(&was, old_place), on_joint(&is, new_place));
+            if Arc::ptr_eq(old, new) && from == to && track.is_none() && !moved {
+                return Ok(());
+            }
+            let between_starts = if Arc::ptr_eq(old, new) {
+                Motion::REST
+            } else if !looks_like(old, new) {
+                return Err(misfit(name, OTHER_LOOK));
+            } else {
+                motion_of(&solve_trs_between(old, select_canonical_frame(old), new).ok_or_else(|| misfit(name, OTHER_SHAPE))?.0)
+            };
+            let start = after(&to, &after(&between_starts, &back(&from).ok_or_else(|| misfit(name, OTHER_SHAPE))?));
+            // The joint and the place of a copy take the point along.
+            let origin = origin.mul_mat3(&to.turn) + Vec3::from_array(to.shift);
+            let whole = track.map_or(start, |track| after(&motion_of(&between(on(track, before_it), on(track, after_it), part_of_way, origin)), &start));
+            let trs = Trs::from_mat3_translation(whole.turn, Vec3::from_array(whole.shift)).ok_or_else(|| misfit(name, OTHER_SHAPE))?;
+            if moved || !trs.is_identity() {
+                goes.push((name.to_string(), trs));
+            }
+            Ok(())
+        };
+        if let Some(name) = shown.parts.keys().find(|name| !self.parts.contains_key(*name)) {
+            return Err(misfit(name, OTHER_PARTS));
+        }
+        for (name, now) in &self.parts {
+            let before = shown.parts.get(name).ok_or_else(|| misfit(name, OTHER_PARTS))?;
+            // What somebody holds goes with the hand, and no number of the script says where.
+            if held.iter().any(|(thing, _)| thing == name) {
+                if !Arc::ptr_eq(&before.mesh, &now.mesh) || now.track.is_some() {
+                    return Err(misfit(name, IN_A_HAND));
+                }
+                continue;
+            }
+            let origin = crate::export_opts::effective_pivot(&now.mesh, &settings);
+            take(name, name, (&before.mesh, Motion::REST, before.track.is_some()), (&now.mesh, Motion::REST, now.track.as_ref()), origin)?;
+        }
+        if let Some(name) = shown.instances.keys().find(|name| !self.instances.contains_key(*name)) {
+            return Err(misfit(name, OTHER_PARTS));
+        }
+        for (set, now) in &self.instances {
+            let before = shown.instances.get(set).filter(|before| before.len() == now.len()).ok_or_else(|| misfit(set, OTHER_PARTS))?;
+            // Thousands of copies that stand still cost nothing.
+            if Arc::ptr_eq(before, now) && now.iter().all(|copy| copy.track.is_none()) && was.of(set) == is.of(set) {
+                continue;
+            }
+            for (before, now) in before.iter().zip(now.iter()) {
+                take(&now.name, set, (&before.mesh, motion_of(&before.trs), before.track.is_some()), (&now.mesh, motion_of(&now.trs), now.track.as_ref()), Vec3::ZERO)?;
+            }
+        }
+        Ok(goes)
+    }
+
+    /// The cameras at the only second that this motion knows.
+    pub fn cameras_there(&self) -> Vec<SceneCamera> {
+        let known = self.timeline().filter(|timeline| !timeline.cameras.is_empty()).and_then(|timeline| Some((timeline, timeline.near?)));
+        let Some((timeline, near)) = known else { return self.meta.cameras.clone() };
+        let (before, after, part) = timeline.around(near);
+        let (from, to) = (on(&timeline.cameras, before), on(&timeline.cameras, after));
+        // A player has only the lens of the start.
+        let lens = |camera: SceneCamera, start: &SceneCamera| SceneCamera { fov_deg: start.fov_deg, ..camera };
+        from.iter().zip(to).zip(&self.meta.cameras).map(|((from, to), start)| lens(from.on_the_way(to, part), start)).collect()
     }
 
     pub(crate) fn set_people(&mut self, people: People) {

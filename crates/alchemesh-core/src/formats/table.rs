@@ -86,6 +86,8 @@ pub(crate) struct ReadInput<'a> {
     pub yup: Option<bool>,
     /// Thickness given to a 2D drawing, in the unit of the file.
     pub extrude_depth: f64,
+    /// Whether a drawing keeps its colors, each in its place. Only for `.svg`. `None` keeps what older versions made.
+    pub colors: Option<bool>,
 }
 
 /// What a reader returns: Z-up geometry in the units of the file.
@@ -780,7 +782,7 @@ const SVG: FormatPlugin = FormatPlugin {
     many_parts: true,
     read: Some(|input| {
         let mut left_out = GlbImportWarnings::of("SVG");
-        let (unit, mesh) = read_svg(input.bytes, input.extrude_depth, &mut left_out)?;
+        let (unit, mesh) = read_svg(input.bytes, input.extrude_depth, input.colors, &mut left_out)?;
         Ok(Loaded { unit, ..Loaded::one(input, mesh) }.without(left_out))
     }),
     write_part: Some(|input| {

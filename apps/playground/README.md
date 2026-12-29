@@ -111,6 +111,26 @@ npm run build -w apps/playground
 npm run demo-pictures -w apps/playground -- camper-van    # without a name, all of them
 ```
 
+## Pictures in a conversation
+
+`src/files/reference.ts` makes the picture of a person ready: it is drawn anew, which drops what the camera wrote into the file, in one size for own accounts and three for the free trial.
+`src/agent/conversation.ts` keeps them in the first message when the conversation starts again.
+On the free trial at most three share 45,000 bytes, which leaves room for the longest text and the heaviest look at the scene within the 180 KB of a request.
+
+## When a conversation goes wrong
+
+“Download the conversation” is in the window of the conversation and in the search.
+The page keeps every request in its memory for that file, also the ones that failed and those from before the conversation started again.
+`src/agent/record.ts` has its shape, and leaves out keys, tickets and the codes of shared scenes.
+
+```bash
+node scripts/conversation.mjs alchemesh.conversation.json                          # what happened, what failed and why, where the time went
+node scripts/conversation.mjs alchemesh.conversation.json --replay answers.json    # the answers, for a test that repeats it without a model
+```
+
+The second file has each message with its answers.
+`replay` in `src/agent/replay.ts` plays them, and `willAnswer` in `tests/e2e/fake-claude.ts` also plays the requests that a service refused.
+
 ## Projects
 
 A scene is kept in IndexedDB with the first change, and again with every one after it.
@@ -135,6 +155,8 @@ A copy of a project gets the files too.
 The projects that are not open keep up to 256 MB of files together.
 Over that, the ones that were open longest ago ask for their files again.
 A link and a shared scene have only the script, so who opens them is asked for the file, by its name.
+Whoever gives a link its file has the scene in their projects from then on, so the page asks once.
+A shared scene still waits for the first change.
 
 ## Videos
 

@@ -165,7 +165,7 @@ impl Pose {
                 let [x, y, z] = to.map(|part| f64::from(part) / 100.0);
                 Vec3::new(if side == Side::Left { x } else { -x }, y, z).normalized()
             };
-            let name = |part: &str| format!("{}_{part}", side.name());
+            let name = |part: &str| [side.name(), "_", part].concat();
             let bone = |from: &str, to: &str| (body.joints[body.joint(&name(to))].at - body.joints[body.joint(&name(from))].at).normalized();
 
             let (arm, leg) = (named.arms[at], named.legs[at]);
@@ -192,8 +192,8 @@ impl Pose {
             let across = bone("hand_index_1", "hand_pinky_1");
             let [index, others] = named.fists[at].map(|part| f64::from(part) / 100.0);
             for (finger, closed) in [("index", index), ("middle", others), ("ring", others), ("pinky", others)] {
-                for bone in 1..=3 {
-                    pose.turns[body.joint(&name(&format!("hand_{finger}_{bone}")))] = around(across, inwards * closed * CLOSED);
+                for bone in ["_1", "_2", "_3"] {
+                    pose.turns[body.joint(&name(&["hand_", finger, bone].concat()))] = around(across, inwards * closed * CLOSED);
                 }
             }
             // The thumb lies over the other fingers when they close.

@@ -60,7 +60,7 @@ test("the picture that the model saw opens large, and closes with a key", async 
   await playground.ask("What do you see?");
   await playground.giveKey();
   await expect(playground.conversation).toContainText("I see a lamp.");
-  const small = playground.conversation.getByRole("button", { name: "Open the picture" });
+  const small = playground.conversation.getByRole("button", { name: "The scene at this step, open it large" });
   const width = (await small.boundingBox())!.width;
   await small.click();
   const large = page.getByRole("dialog").getByRole("img");

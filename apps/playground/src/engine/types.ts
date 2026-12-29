@@ -4,7 +4,7 @@
  * The interface knows these types and the `Engine` class. What computes them can change without
  * touching a panel or the 3D view.
  */
-import type { AlchemeshLight, AlchemeshMotionData, AlchemeshNode, AlchemeshRigData } from "../../../../lib/index";
+import type { AlchemeshLight, AlchemeshMotionData, AlchemeshNode, AlchemeshPersonPoints, AlchemeshRigData, AlchemeshStanding } from "../../../../lib/index";
 import type { Field } from "../language/change.ts";
 import type { ScriptCamera } from "./cameras.ts";
 
@@ -74,6 +74,8 @@ export interface Measured extends Box {
   isSized?: boolean;
   /** An OBJ of a program that usually puts Y up. This is what it fills when it stands. */
   isYUp?: boolean;
+  /** A drawing that is more than its outline: its colors come in, each in its place. */
+  hasColors?: boolean;
 }
 
 export interface Measures {
@@ -114,6 +116,26 @@ export interface Moving {
   nodes: AlchemeshNode[];
   /** What each of them is in the scene. */
   places: Place[];
+}
+
+/** A camera of the script at one second. It looks along -Z with Y up. */
+export interface CameraPose {
+  name: string;
+  fov: number;
+  eye: Vec3;
+  turn: [x: number, y: number, z: number, w: number];
+}
+
+/** Where a script that changes has everything at one second, while the scene stays the one of before. */
+export interface Instant {
+  second: number;
+  /** What each of the matrices is for. `null` when they are the ones of `Moving`, in the same order. */
+  places: Place[] | null;
+  /** Sixteen numbers for each of them, column by column */
+  matrices: Float32Array<ArrayBuffer>;
+  /** Where the scene has those of them that stand still in it. */
+  still: (Place & { matrix: number[] })[];
+  cameras: CameraPose[];
 }
 
 export interface Scene {
@@ -223,6 +245,10 @@ export type Request =
   | { kind: "rounding"; script: string; part: string; edge: EdgePlace }
   | { kind: "width"; script: string; part: string; step: number; width: number }
   | { kind: "shares"; script: string; part: string; from: number; other: string }
+  | { kind: "points"; script: string; part: string }
+  | { kind: "put"; script: string; part: string; limb: Limb; at: Vec3 }
+  | { kind: "ready"; script: string; part: string }
+  | { kind: "bend"; script: string; part: string; limb: Limb; at: Vec3 }
   | { kind: "extent"; script: string; part: string; fields: readonly Field[] }
   | { kind: "canPull"; script: string; part: string; fields: readonly Field[]; spot: Spot }
   | { kind: "pull"; script: string; part: string; fields: readonly Field[]; spot: Spot; by: number; isOnWay: boolean }
@@ -230,8 +256,15 @@ export type Request =
   | { kind: "aim"; script: string; joint: string; target: Vec3 }
   | { kind: "measure"; name: string; bytes: Uint8Array; unit: string }
   | { kind: "give"; name: string; bytes: Uint8Array }
+  | { kind: "instant"; script: string; second: number; shown: string }
   | { kind: "cameras" }
   | { kind: "export"; format: Format };
+
+/** Someone who stands still in a scene */
+export type Standing = AlchemeshStanding;
+/** Where the parts of a person are that a hand can take, in the scene. */
+export type Points = AlchemeshPersonPoints;
+export type Limb = keyof Points;
 
 export type Side = 0 | 1 | 2;
 
@@ -242,6 +275,18 @@ export interface Extent extends Box {
   can: [boolean | null, boolean | null, boolean | null];
   /** The other parts that change with each of them. */
   also: [string[], string[], string[]];
+}
+
+/** The body of a person with a part at another point, for the mesh that the scene has. */
+export interface Bent {
+  /** The mesh that these are for */
+  geometry: string;
+  positions: Float32Array;
+  normals: Float32Array;
+  points: Points;
+  /** Where the part is for the person, as the script gets it. */
+  own: Vec3;
+  far: boolean;
 }
 
 /** The script with a side further out, and how far that is. */
@@ -255,6 +300,8 @@ export interface Aimed {
   script: string;
   /** Every part that changes with it */
   also: string[];
+  /** Someone cannot reach so far, and the script has the place where they stop. */
+  far?: true;
 }
 
 export interface Replies {
@@ -263,6 +310,10 @@ export interface Replies {
   check: string;
   effects: string;
   aim: Aimed;
+  points: Standing | null;
+  put: Aimed;
+  ready: boolean;
+  bend: Bent | null;
   origin: Origin | null;
   /** "later" means that there is more to do, and that somebody else can go first. */
   coat: Coated | "later" | null;
@@ -277,6 +328,7 @@ export interface Replies {
   shares: string[];
   measure: Measured;
   give: true;
+  instant: Instant;
   cameras: ScriptCamera[];
   export: Uint8Array<ArrayBuffer>;
 }

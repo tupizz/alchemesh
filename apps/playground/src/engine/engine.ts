@@ -2,7 +2,7 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
-import type { Aimed, Coated, EdgePlace, Extent, Format, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Coated, EdgePlace, Extent, Format, Instant, Limb, Measured, Origin, Picture, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Spot, Standing, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A change that needs longer than this is stopped. A scene that was already made has no limit. */
 const TIME_LIMIT_MS = 20_000;
@@ -171,6 +171,26 @@ export class Engine {
     return this.#ask({ kind: "aim", script, joint, target }, true);
   }
 
+  /** Where a person has the hands, the feet, the hips and the head. `null` for a part without them. */
+  points(script: string, part: string): Promise<Standing | null> {
+    return this.#ask({ kind: "points", script, part }, true);
+  }
+
+  /** The script with a part of a person at a point of the scene, or as near to it as they reach. */
+  put(script: string, part: string, limb: Limb, at: Vec3): Promise<Aimed> {
+    return this.#ask({ kind: "put", script, part, limb, at }, true);
+  }
+
+  /** Prepares the mesh of a person for `bend`, which does it by itself when nobody asked before. */
+  ready(script: string, part: string): Promise<boolean> {
+    return this.#ask({ kind: "ready", script, part }, true);
+  }
+
+  /** The same person with a part at another point, and no other script. `null` when only a new scene can show that. */
+  bend(script: string, part: string, limb: Limb, at: Vec3): Promise<Bent | null> {
+    return this.#ask({ kind: "bend", script, part, limb, at }, true);
+  }
+
   /** The step that made the face with this spot. `null` when no step of the part has it, or when somebody asks for another face first. */
   origin(script: string, part: string, spot: Spot): Promise<Origin | null> {
     this.#drop(({ request }) => request?.kind === "origin");
@@ -257,6 +277,14 @@ export class Engine {
     return this.#ask({ kind: "measure", name, bytes, unit }, true);
   }
 
+  /**
+   * Where a script has everything at one second, from the scene of the script `shown`, which stays. `null` when another
+   * one came before the answer. It fails when only the whole scene can show it.
+   */
+  instant(script: string, second: number, shown: string): Promise<Instant | null> {
+    return this.#askInHand({ kind: "instant", script, second, shown }, true);
+  }
+
   /** The cameras of the scene that the last script made. */
   cameras(): Promise<ScriptCamera[]> {
     return this.#ask({ kind: "cameras" });
@@ -282,7 +310,7 @@ export class Engine {
   }
 
   /** A hand moves faster than the engine answers, so of the places that it passes only the newest one waits. */
-  #askInHand<K extends "pull" | "resize">(request: Extract<Request, { kind: K }>, isPassing: boolean): Promise<Replies[K]> {
+  #askInHand<K extends "pull" | "resize" | "instant">(request: Extract<Request, { kind: K }>, isPassing: boolean): Promise<Replies[K]> {
     const { kind }: Request = request;
     this.#drop((job) => job.isPassing && job.request?.kind === kind);
     return this.#ask(request, true, false, isPassing);

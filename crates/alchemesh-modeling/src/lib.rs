@@ -17,6 +17,7 @@ pub mod deform;
 pub mod edge_split;
 pub mod features;
 pub mod ops;
+pub mod painted;
 pub mod primitives;
 pub mod quad_ring;
 pub mod repair;

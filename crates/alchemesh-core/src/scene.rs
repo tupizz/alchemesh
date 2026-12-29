@@ -40,7 +40,7 @@ mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
 pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
-pub use timeline::{in_order, instants, second, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
+pub use timeline::{in_order, instants, second, start_and, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
 /// `(overlap, self_ix)` verdicts of a mesh, when they are known.
@@ -703,7 +703,20 @@ impl Scene {
         yup: Option<bool>,
         warnings: &mut GlbImportWarnings,
     ) -> Result<PolyMesh, String> {
-        let mut loaded = self.read_asset(path_or_key, yup, false)?;
+        self.load_drawing_mesh_with_warnings(path_or_key, yup, None, warnings)
+    }
+
+    /// Like [`Scene::load_asset_mesh_with_warnings`], with a say in how an `.svg` is read. With
+    /// `colors`, each color is in its place and a shape covers what is under it. Without, a shape
+    /// inside another one is its hole. `None` is as without, and reads in colors what fails so.
+    pub fn load_drawing_mesh_with_warnings(
+        &self,
+        path_or_key: &str,
+        yup: Option<bool>,
+        colors: Option<bool>,
+        warnings: &mut GlbImportWarnings,
+    ) -> Result<PolyMesh, String> {
+        let mut loaded = self.read_asset(path_or_key, yup, false, colors)?;
         *warnings = std::mem::take(&mut loaded.warnings);
         loaded.into_mesh()
     }
@@ -725,7 +738,7 @@ impl Scene {
         yup: Option<bool>,
         warnings: &mut GlbImportWarnings,
     ) -> Result<Vec<(String, PolyMesh)>, String> {
-        let loaded = self.read_asset(path_or_key, yup, true)?;
+        let loaded = self.read_asset(path_or_key, yup, true, None)?;
         *warnings = loaded.warnings;
         if loaded.parts.is_empty() {
             return Err("file contained no meshes".into());
@@ -741,6 +754,7 @@ impl Scene {
         path_or_key: &str,
         yup: Option<bool>,
         split: bool,
+        colors: Option<bool>,
     ) -> Result<Loaded, String> {
         let attached = self.attached(path_or_key);
         // An attached asset may have a bare key. It is a GLB then.
@@ -768,7 +782,7 @@ impl Scene {
             }
         };
         let folder = dir.map(|dir| Folder { dir, roots: &roots });
-        let mut loaded = read_format(&bytes, ext, folder, yup, split)?;
+        let mut loaded = read_format(&bytes, ext, folder, yup, split, colors)?;
         if let Some(src_unit) = loaded.unit {
             let scale = src_unit.meters_per_unit() / self.unit.meters_per_unit();
             if (scale - 1.0).abs() > 1e-12 {
@@ -1933,6 +1947,9 @@ impl Scene {
     /// The same file with the movement of the scene in it.
     fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>) -> Result<Vec<u8>, String> {
         let Some(timeline) = self.timeline() else { return Ok(glb) };
+        if timeline.near.is_some() {
+            return Err("the scene knows only one second of its motion. Run the whole script first".to_string());
+        }
         let scale = self.unit.meters_per_unit();
         let groups = self.group_transforms();
         // A file has the nodes with a mesh in the order of the scene, between the ones of the groups.

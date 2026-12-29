@@ -3,6 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { persist } from "../arrival.ts";
 import { GOES_ON, LIMITS as TRIAL } from "../trial/limits.ts";
 import { MODELS, type ModelId, modelOf } from "./models.ts";
+import { ALL_REFERENCES, type Taken, TRIAL_REFERENCES } from "./reference.ts";
 import type { Size } from "./size.ts";
 
 /** A way to ask one of the models. */
@@ -12,6 +13,7 @@ export interface Line {
   name: (model: ModelId) => string;
   /** The longest conversation that is worth sending. */
   limits: Size;
+  references: Taken;
   /** What tells a server that counts messages that a request goes on with one. The others do not know it, and could refuse it. */
   goesOn?: Record<string, string>;
 }
@@ -33,7 +35,7 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
   anthropic: {
     name: "Anthropic",
     models: ALL.filter((id) => modelOf(id).maker === "Claude"),
-    connect: async (apiKey) => ({ client: await open({ apiKey }), name: (model) => model, limits: WIDE }),
+    connect: async (apiKey) => ({ client: await open({ apiKey }), name: (model) => model, limits: WIDE, references: ALL_REFERENCES }),
   },
   openrouter: {
     name: "OpenRouter",
@@ -42,15 +44,16 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
       client: await open({ apiKey: null, authToken, baseURL: "https://openrouter.ai/api", fetch: withoutAnthropicHeaders }),
       name: (model) => modelOf(model).routed,
       limits: WIDE,
+      references: ALL_REFERENCES,
     }),
   },
 };
 
 /** The free trial answers from this site, which chooses the model itself. */
-export const trialLine = async (): Promise<Line> => ({ client: await open({ apiKey: "free-trial", baseURL: `${location.origin}/api/trial`, maxRetries: 0 }), name: (model) => model, limits: TRIAL, goesOn: { [GOES_ON]: "true" } });
+export const trialLine = async (): Promise<Line> => ({ client: await open({ apiKey: "free-trial", baseURL: `${location.origin}/api/trial`, maxRetries: 0 }), name: (model) => model, limits: TRIAL, references: TRIAL_REFERENCES, goesOn: { [GOES_ON]: "true" } });
 
 /** The demo answers from this page. */
-export const demoLine = async (fetch: typeof globalThis.fetch): Promise<Line> => ({ client: await open({ apiKey: "demo", fetch, maxRetries: 0 }), name: (model) => model, limits: WIDE });
+export const demoLine = async (fetch: typeof globalThis.fetch): Promise<Line> => ({ client: await open({ apiKey: "demo", fetch, maxRetries: 0 }), name: (model) => model, limits: WIDE, references: ALL_REFERENCES });
 
 /** The first scene does not wait for the client. The page gets it afterwards, so that no click waits for it either. */
 export const loadClient = () => persist(() => import("@anthropic-ai/sdk"));

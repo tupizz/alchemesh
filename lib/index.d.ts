@@ -178,6 +178,16 @@ export interface AlchemeshRun extends AlchemeshObservation {
   lights?: AlchemeshLight[];
 }
 
+/** What {@link AlchemeshSession.at} answers. */
+export interface AlchemeshInstant {
+  /** The names of the parts and copies that are not where the last `run` has them. */
+  nodes: string[];
+  /** Sixteen numbers for each of `nodes`, column by column: from its place in the last `run` to the one of this second. */
+  matrices: Float64Array;
+  /** Every `camera(...)`, as it is in this second. */
+  cameras: { name: string; eye: [number, number, number]; target: [number, number, number]; up: [number, number, number]; fov: number }[];
+}
+
 /** A light of a script, in its unit and with Z up. */
 export interface AlchemeshLight {
   /** `sun(...)` gives a `directional` one. */
@@ -275,7 +285,21 @@ export type AlchemeshChange =
   /** The point that a joint looks at or that it reaches. `part` is the name of the joint. A target out of its reach is an error. When the script has the three numbers in a variable, they change there, and `also` names what went with them. */
   | { target: [number, number, number] }
   /** Whether the target of a joint stays when a person drags it. `part` is the name of the joint. */
-  | { lock: boolean };
+  | { lock: boolean }
+  /** Where a person has a hand, a foot, the hips or the head, in the scene. `part` is the name of the person. The script gets the point in centimetres from the person. */
+  | { point: keyof AlchemeshPersonPoints; at: [number, number, number] };
+
+/** Where the parts of a person are in the scene, by the names that `person(...)` has for them. */
+export type AlchemeshPersonPoints = Record<"left_hand" | "right_hand" | "left_foot" | "right_foot" | "hips" | "head", [number, number, number]>;
+
+/** Someone who stands still in a scene. */
+export interface AlchemeshStanding {
+  points: AlchemeshPersonPoints;
+  /** The name that `make()` of `alchemesh/person` takes for their body. */
+  body: string;
+  /** From that body, in metres, to the scene. Column-major. */
+  matrix: number[];
+}
 
 /** What {@link AlchemeshSession.edit} answers. */
 export interface AlchemeshEdit {
@@ -283,6 +307,8 @@ export interface AlchemeshEdit {
   script: string;
   /** The other `nodes` that change too, because the script makes them from this part or variable. */
   also: string[];
+  /** The person cannot reach that `point`. The script has the place where the part stops. */
+  far?: true;
 }
 
 /** A number that shapes a part. */
@@ -406,6 +432,12 @@ export class AlchemeshSession {
    * what a new session gives, and calculates only what changed since the last run.
    */
   run(code: string, opts?: { strict?: boolean }): AlchemeshRun;
+  /**
+   * Where a changed script has everything at one second, without its whole motion. The scene of the last `run`
+   * stays, and the answer counts from it. People who move are not in it. It throws when the script is wrong, or
+   * when it makes a shape that the last `run` does not have.
+   */
+  at(code: string, second: number): AlchemeshInstant;
   /** The triangles of a mesh of the last run. Z is up, and lengths are in the unit of the script. */
   mesh(name: string): AlchemeshMesh;
   /** The PNG or the JPEG of an image that a mesh of the last `run` has. */
@@ -421,6 +453,8 @@ export class AlchemeshSession {
   edit(code: string, part: string, change: AlchemeshChange): AlchemeshEdit;
   /** The numbers that shape a part, in the order of the text. */
   numbers(code: string, part: string): AlchemeshNumber[];
+  /** Where a person has the hands, the feet, the hips and the head, for `{ point, at }`. An error says why a part has none, as for someone who moves. */
+  points(code: string, part: string): AlchemeshStanding;
   /** Inspect current scene invariants without mutating state. */
   inspect(): AlchemeshObservation;
   /** Inspect a single named part's invariants, tags, and sync status. */

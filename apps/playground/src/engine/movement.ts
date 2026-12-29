@@ -3,11 +3,15 @@ import type { AlchemeshPersonData } from "../../../../lib/index";
 import type { AlchemeshMotion } from "../../../../lib/motion";
 import { openMotion } from "../../../../lib/motion.mjs";
 import type { Placed } from "./joints.ts";
-import type { Moving } from "./types.ts";
+import type { CameraPose, Instant, Moving, Place } from "./types.ts";
 
 export class Movement {
   #motion: AlchemeshMotion;
   #moving: Moving;
+  /** What a hand makes of one second. */
+  #instant: Instant | null = null;
+  /** What a hand moved that stands still in this scene, and where that is. */
+  #still = new Map<string, Placed>();
 
   constructor(moving: Moving) {
     this.#motion = openMotion(moving.data, moving.nodes);
@@ -23,10 +27,24 @@ export class Movement {
     return this.#moving.data.people?.find(({ mesh }) => mesh === geometry);
   }
 
+  /** Shows what a hand makes of one second, until another one comes. `null` goes back to the scene. */
+  hold(instant: Instant | null): void {
+    this.#instant = instant;
+    for (const still of instant?.still ?? []) this.#still.set(`${still.part} ${still.copy}`, still);
+  }
+
+  /** The camera as the hand has it at this second. `null` when it is the one of the scene. */
+  camera(name: string, second: number): CameraPose | null {
+    return (this.#instant?.second === second && this.#instant.cameras.find((camera) => camera.name === name)) || null;
+  }
+
   /** Everything that moves from one place to another. The next call writes in the same matrices. */
   at(second: number): Placed[] {
+    const instant = this.#instant?.second === second ? this.#instant : null;
+    const placed = (places: Place[], matrices: Float32Array) => places.map((place, i) => ({ ...place, matrix: matrices.subarray(16 * i, 16 * (i + 1)) }));
+    if (instant && !instant.places) return [...this.#still.values(), ...placed(this.#moving.places, instant.matrices)];
     this.#motion.at(second);
-    const { matrices } = this.#motion;
-    return this.#moving.places.map((place, i) => ({ ...place, matrix: matrices.subarray(16 * i, 16 * (i + 1)) }));
+    // The later one counts, so what the hand does not know keeps the motion of the scene.
+    return [...placed(this.#moving.places, this.#motion.matrices), ...this.#still.values(), ...(instant ? placed(instant.places!, instant.matrices) : [])];
   }
 }

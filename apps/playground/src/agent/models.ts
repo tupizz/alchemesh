@@ -23,6 +23,7 @@ interface Model {
 /**
  * Prices read on 2026-12-24 from https://platform.claude.com/docs/en/about-claude/pricing and
  * https://openrouter.ai/api/v1/models, which agree on Claude.
+ * All of them take pictures, by the same list on 2026-12-28. The chat offers them for every model, so one that does not needs a word there.
  */
 export const MODELS = [
   { id: "claude-opus-5-6", name: "Opus 5.6", maker: "Claude", routed: "anthropic/claude-opus-5.6", price: { input: 4, cacheWrite: 5, cacheRead: 0.2, output: 20 } },
