@@ -429,7 +429,7 @@ test("an engine that breaks says so, and the next script gets a new one", async 
   await openScript(page.context());
   const playground = new Playground(page);
   await playground.appear(await linkTo("balls = [sphere(5 + k*0.01, segs=200) | move(k * 12, 0, 0) for k in range(60)]\n"));
-  await expect(playground.scriptError).toContainText("The engine stopped on this script");
+  await expect(playground.scriptError).toContainText("This script needs more memory than the page has");
   await expect(playground.waiting).toBeHidden();
   await playground.replaceScript(SMALL);
   await expect(playground.partNames).toHaveText(["a"]);
