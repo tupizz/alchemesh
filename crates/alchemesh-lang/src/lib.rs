@@ -22,6 +22,7 @@ mod csv;
 pub mod edit;
 mod evaluate;
 mod faces;
+mod known_steps;
 mod lexer;
 pub mod live;
 mod moments;
@@ -167,15 +168,24 @@ fn evaluate_script(
             let mut base = scene.clone();
             base.allow_fs_import = false;
             let mut work = 0;
-            Err(LangError::Message(repair::annotate(src, msg, |patched| {
+            // The tries differ in a line or two, so each one gives the rest to the next.
+            let mut tries = live::Memory::new(live::DEFAULT_MEMORY / 2);
+            let known = |patched: &str| known_steps::check(&syntax::read(patched)?, &base);
+            Err(LangError::Message(repair::annotate(src, msg, known, |patched| {
                 // Verification re-runs the script; heavy scripts keep the plain error.
                 if work > MAX_REPAIR_WORK {
                     return Err("repair budget spent".to_string());
                 }
                 let mut scratch = base.clone();
-                eval_script_core(&mut scratch, dialect, patched, unit, &mut work, memory.as_deref_mut())
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
+                let result = match memory.as_deref_mut() {
+                    Some(memory) => eval_script_core(&mut scratch, dialect, patched, unit, &mut work, Some(memory)),
+                    None => {
+                        let result = eval_script_core(&mut scratch, dialect, patched, unit, &mut work, Some(&mut tries));
+                        tries.fit();
+                        result
+                    }
+                };
+                result.map(|_| ()).map_err(|e| e.to_string())
             })))
         }
         other => other,

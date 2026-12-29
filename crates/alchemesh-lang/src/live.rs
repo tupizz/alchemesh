@@ -372,7 +372,7 @@ pub(crate) enum Kind {
 }
 
 impl Memory {
-    fn new(budget: usize) -> Self {
+    pub(crate) fn new(budget: usize) -> Self {
         Self {
             kept: HashMap::new(),
             budget,
@@ -415,7 +415,7 @@ impl Memory {
     }
 
     /// Give up the results that were used the longest ago, until the others fit. The ones of the scene stay.
-    fn fit(&mut self) {
+    pub(crate) fn fit(&mut self) {
         let mut others: Vec<(u64, Id, usize)> =
             self.kept.values().flatten().filter(|kept| !kept.in_scene).map(|kept| (kept.last_run, kept.id, kept.bytes)).collect();
         self.bytes = others.iter().map(|(_, _, bytes)| bytes).sum();

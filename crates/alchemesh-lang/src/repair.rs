@@ -150,12 +150,13 @@ const MAX_VERIFY_EVALS: usize = 12;
 /// Annotate a failed Pipe eval error with verified fixes (or a hint when none verifies).
 /// `try_eval` evaluates a patched script on a scratch copy of the pre-eval scene.
 ///
-/// Nothing is calculated until every line can be read, so the mistakes of writing are fixed first,
-/// and only by reading. Then the search goes down the script again and calculates (up to
+/// Nothing is calculated until every line can be read and has no unknown step, so those mistakes are
+/// fixed first, and only by reading. `known` finds both. Then the search goes down the script again and calculates (up to
 /// `MAX_FIXED_LINES` lines in all), so one round trip covers several foreign lines.
 pub(crate) fn annotate(
     src: &str,
     err: String,
+    known: impl Fn(&str) -> Result<(), String>,
     mut try_eval: impl FnMut(&str) -> Result<(), String>,
 ) -> String {
     if src.len() > MAX_SRC_BYTES {
@@ -176,10 +177,10 @@ pub(crate) fn annotate(
     };
     let hint = error_line(&err).and_then(|n| line_hint(repair.lines.get(n.wrapping_sub(1))?));
 
-    let left = if syntax::read(src).is_ok() {
+    let left = if known(src).is_ok() {
         repair.fix_down(err.clone(), &mut try_eval)
     } else {
-        repair.fix_writing_first(err.clone(), &mut try_eval)
+        repair.fix_without_running_first(&known, &mut try_eval)
     };
     if repair.fixed.is_empty() {
         return match hint {
@@ -192,7 +193,7 @@ pub(crate) fn annotate(
         out.push_str("; note: ");
         out.push_str(note);
     }
-    let single = repair.fixed.len() == 1;
+    let single = repair.fixed.len() == 1 && repair.fixed.first().copied() == error_line(&err);
     for n in repair.fixed {
         let fixed = repair.lines[n - 1].trim();
         let label = if single {
@@ -207,7 +208,7 @@ pub(crate) fn annotate(
         }
     }
     // The fixed script still fails further down: show that error now to save a round trip.
-    if let Some(next) = left {
+    if let Some(next) = left.filter(|next| *next != err) {
         out.push_str("; next: ");
         out.push_str(&strip_accepted_list(&next));
     }
@@ -223,23 +224,31 @@ struct Repair {
 }
 
 impl Repair {
-    /// Fixes the mistakes of writing, which only takes reading, and then what fails when the script
-    /// runs. Keeps the fixes of the lines that ran, and returns the error that is left.
-    fn fix_writing_first(
+    /// Fixes the mistakes of writing and then the unknown steps, which only takes reading, and then what
+    /// fails when the script runs. Keeps the fixes of the lines that ran, and returns the error that is left.
+    fn fix_without_running_first(
         &mut self,
-        err: String,
+        known: &impl Fn(&str) -> Result<(), String>,
         try_eval: &mut impl FnMut(&str) -> Result<(), String>,
     ) -> Option<String> {
-        let mut read = |patched: &str| syntax::read(patched).map(|_| ());
-        let unread = self.fix_down(err, &mut read);
-        // The lines above the one that has no fix can still show whether theirs run.
-        let mut above = unread.clone();
-        while let Some(n) = above.as_deref().and_then(error_line) {
-            self.lines.truncate(n.min(self.lines.len()).saturating_sub(1));
-            above = read(&self.lines.join("\n")).err();
+        let mut unread = None;
+        let mut has_unknown_step = false;
+        for finds_steps in [false, true] {
+            let mut read = |patched: &str| if finds_steps { known(patched) } else { syntax::read(patched).map(|_| ()) };
+            let Err(err) = read(&self.lines.join("\n")) else { continue };
+            has_unknown_step |= finds_steps;
+            let left = self.fix_down(err, &mut read);
+            // The lines above the one that has no fix can still show whether theirs run.
+            let mut above = left.clone();
+            while let Some(n) = above.as_deref().and_then(error_line) {
+                self.lines.truncate(n.min(self.lines.len()).saturating_sub(1));
+                above = read(&self.lines.join("\n")).err();
+            }
+            self.fixed.retain(|n| *n <= self.lines.len());
+            unread = left.or(unread);
         }
-        self.fixed.retain(|n| *n <= self.lines.len());
-        if self.fixed.is_empty() {
+        // A line above an unknown step can have another mistake, which only running it finds.
+        if self.fixed.is_empty() && !(has_unknown_step && self.lines.iter().any(|line| !line.trim().is_empty())) {
             return unread;
         }
         let Err(first) = try_eval(&self.lines.join("\n")) else {

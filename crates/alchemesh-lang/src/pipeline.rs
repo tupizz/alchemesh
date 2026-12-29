@@ -5483,7 +5483,9 @@ pub(crate) fn eval_pipe_inner(
     let start = (can_move || scene.timeline().is_some()).then(|| scene.clone());
     let only = memory.as_ref().and_then(|memory| memory.only);
     let mut evaluator = Evaluator::new(scene, memory);
-    evaluator.script = Arc::new(read_in(src, evaluator.has_name("not")).map_err(crate::LangError::Message)?);
+    let script = read_in(src, evaluator.has_name("not")).map_err(crate::LangError::Message)?;
+    crate::known_steps::check(&script, evaluator.scene).map_err(crate::LangError::Message)?;
+    evaluator.script = Arc::new(script);
     let mut moments = can_move.then(|| Moments::of(Arc::clone(&evaluator.script), only));
     evaluator.moments = moments.as_mut();
     let result = evaluator.run();
