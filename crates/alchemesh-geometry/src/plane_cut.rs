@@ -1,5 +1,6 @@
 //! Cuts a mesh with one plane and closes the opening.
 
+use crate::boolean::ColorSrc;
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
@@ -93,8 +94,11 @@ pub fn bisect_plane_direct(
         idx
     };
 
-    // Clip every triangulated face of `mesh`, preserving original material, surface, lineage & tags.
+    // Clip every triangulated face of `mesh`, preserving original material, surface, lineage, tags & corner colors.
+    // The color of each vertex of `out` on the first face that gives it one.
+    let mut colors: Vec<Option<[f32; 4]>> = Vec::new();
     for fi in 0..mesh.faces.len() {
+        let first = out.faces.len();
         let mat_id = mesh.faces[fi].mat_id;
         let tags = mesh.faces[fi].tags.clone();
         let face_op = mesh.faces[fi].op_id;
@@ -153,6 +157,16 @@ pub fn bisect_plane_direct(
                     emit(&mut out, a, p_bc, p_ac);
                 }
                 _ => unreachable!(),
+            }
+        }
+        if let Some(source) = ColorSrc::of(mesh, fi) {
+            colors.resize(out.verts.len(), None);
+            for face in &mut out.faces[first..] {
+                for &vi in &face.verts {
+                    let color = source.color_at(out.verts[vi]);
+                    colors[vi].get_or_insert(color);
+                    face.colors.push(color);
+                }
             }
         }
     }
@@ -306,7 +320,11 @@ pub fn bisect_plane_direct(
             return None;
         }
         for [a, b, c] in cap_tris {
-            out.add_face(smallvec![a, b, c], op_id, Some("bisect_cap"));
+            let cap = out.add_face(smallvec![a, b, c], op_id, Some("bisect_cap"));
+            // It has no point of its own, so its colors are the ones of the cut.
+            if let [Some(a), Some(b), Some(c)] = [a, b, c].map(|vi| colors.get(vi).copied().flatten()) {
+                out.faces[cap].colors = vec![a, b, c];
+            }
         }
     }
 
