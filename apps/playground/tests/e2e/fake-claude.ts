@@ -162,7 +162,7 @@ export class FakeClaude {
   }
 }
 
-/** Opus and Sonnet send the summary of their thinking when it ends, all at once. Titles arrive one by one, with empty pieces between them. */
+/** Opus and Sonnet send the summary of their thinking when it ends, all at once. Titles arrive one by one, and empty pieces fill the time between them. */
 function* thinking(events: Iterable<Timed>, { thinksMs = 0, titles }: Streamed, hasTitles: boolean): Generator<Timed> {
   let left = thinksMs;
   for (const timed of events) {
@@ -175,7 +175,7 @@ function* thinking(events: Iterable<Timed>, { thinksMs = 0, titles }: Streamed, 
       const piece = (thinking: string, wait: number) => ({ wait, event: { type: "content_block_delta", index, delta: { type: "thinking_delta", thinking } } });
       for (const title of all) {
         yield piece(`${title}\n`, 5);
-        yield piece("", left / all.length);
+        for (let rest = left / all.length; rest > 0; rest -= 100) yield piece("", Math.min(rest, 100));
       }
       left = 0;
     } else yield timed;
