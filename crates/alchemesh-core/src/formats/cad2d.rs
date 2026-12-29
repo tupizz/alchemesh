@@ -1805,6 +1805,9 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out:
     let drawing = SvgDrawing { has_style_sheet, defs: &defs, cutter: &cutter, has_cuts: has_cuts(xml), depth, colors };
     let copies = Copies::of(&index, &defs);
     let whole = drawing.read(&copies, left_out);
+    if cutter.gave_up.get() {
+        return Err("the clips and masks of the drawing have too many parts to work out. Simplify them, or apply them to its shapes in the program that made it".into());
+    }
     let why = match &whole {
         _ if !copies.has_any => return whole,
         Ok((_, mesh)) if mesh.faces.len() <= MAX_IMPORT_FACES => return whole,
@@ -2022,7 +2025,7 @@ fn in_colors(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImportWar
     layers
 }
 
-/// What its clips and masks leave of a shape, and whether that is less. When they take too long, it stays whole.
+/// What its clips and masks leave of a shape, and whether that is less. When they take too long, the drawing is refused later.
 fn cut_or_tell(cutter: &Cutter, outlines: Vec<Vec<(f64, f64)>>, even_odd: bool, cut: Cut, left_out: &mut GlbImportWarnings) -> (Vec<Vec<(f64, f64)>>, bool) {
     if cut.is_whole() {
         return (outlines, false);

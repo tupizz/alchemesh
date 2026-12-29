@@ -26,7 +26,7 @@ const MOST_WORK: usize = 4_000_000;
 const CLIP_WORK: usize = 100;
 
 /// Why a clip or a mask is not used, each with a bit of [`Cut::missing`].
-const REASONS: [(u16, &str); 14] = [
+const REASONS: [(u16, &str); 13] = [
     (GRAY, "a mask with gray or another color than black and white"),
     (FAINT, "a mask with something half transparent"),
     (GRADIENT, "a mask with a gradient"),
@@ -39,7 +39,6 @@ const REASONS: [(u16, &str); 14] = [
     (ELSEWHERE, "a clip or a mask in another file"),
     (CSS, "a clip or a mask that is written in CSS"),
     (SIZE, "a clip or a mask that takes its size from a text or an image"),
-    (TOO_MUCH, "clips or masks with too many parts"),
     (EDGE, "a mask with a drawing that goes over its edge"),
 ];
 const GRAY: u16 = 1;
@@ -54,7 +53,8 @@ pub(super) const LENGTH: u16 = 1 << 8;
 const ELSEWHERE: u16 = 1 << 9;
 const CSS: u16 = 1 << 10;
 pub(super) const SIZE: u16 = 1 << 11;
-pub(super) const TOO_MUCH: u16 = 1 << 12;
+/// The drawing is refused then, so it has no text of its own.
+const TOO_MUCH: u16 = 1 << 12;
 pub(super) const EDGE: u16 = 1 << 13;
 
 /// What cuts a shape: the number of an area, where 0 is the whole plane, and why some of its clips are not in it.
@@ -150,19 +150,31 @@ pub(super) struct Cutter<'a> {
     /// The first of those that another one asked for again.
     loops_to: Cell<usize>,
     work_left: Cell<usize>,
+    /// Whether some clip took more than there is, and the drawing cannot be shown as it is.
+    pub gave_up: Cell<bool>,
 }
 
 impl<'a> Cutter<'a> {
     pub fn new(file: &'a Index<'a>, defs: &'a Defs, has_style_sheet: bool) -> Self {
         let plane = Rc::new(Area { outlines: Vec::new(), even_odd: false, edge: [f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY] });
-        Self { file, defs, has_style_sheet, areas: RefCell::new(vec![plane]), known: RefCell::default(), cuts: RefCell::default(), open: RefCell::default(), loops_to: Cell::new(usize::MAX), work_left: Cell::new(MOST_WORK) }
+        Self { file, defs, has_style_sheet, areas: RefCell::new(vec![plane]), known: RefCell::default(), cuts: RefCell::default(), open: RefCell::default(), loops_to: Cell::new(usize::MAX), work_left: Cell::new(MOST_WORK), gave_up: Cell::new(false) }
     }
 
-    /// Take this much of the work that is left, or say that it is too much.
+    /// Take this much of the work that is left, or say that it is too much. Then nothing more is worked out.
     pub fn spend(&self, work: usize) -> Result<(), u16> {
-        let left = self.work_left.get().checked_sub(work);
-        self.work_left.set(left.unwrap_or(0));
-        left.map(|_| ()).ok_or(TOO_MUCH)
+        match self.work_left.get().checked_sub(work) {
+            Some(left) => {
+                self.work_left.set(left);
+                Ok(())
+            }
+            None => Err(self.give_up()),
+        }
+    }
+
+    fn give_up(&self) -> u16 {
+        self.work_left.set(0);
+        self.gave_up.set(true);
+        TOO_MUCH
     }
 
     /// Whether an element names a clip or a mask.
@@ -228,7 +240,7 @@ impl<'a> Cutter<'a> {
             return nothing;
         }
         if depth >= DEEPEST {
-            return Cut::missing(TOO_MUCH);
+            return Cut::missing(self.give_up());
         }
         let is_box = |name: &str, usual: bool| tag.attr(name).map_or(usual, |units| units.trim() == "objectBoundingBox");
         let units = if is_mask { [is_box("maskUnits", true), is_box("maskContentUnits", false)] } else { [is_box("clipPathUnits", false); 2] };
@@ -360,7 +372,7 @@ impl<'a> Cutter<'a> {
         let sides: usize = parts.iter().map(|(outlines, _)| corners_of(outlines)).sum();
         // More of them take longer each.
         self.spend(sides.saturating_add(sides.saturating_mul(sides) / 20_000))?;
-        Ok(flat_where(&parts, shows).map_err(|_| TOO_MUCH)?.outlines())
+        Ok(flat_where(&parts, shows).map_err(|_| self.give_up())?.outlines())
     }
 
     /// The area that two areas have in common.

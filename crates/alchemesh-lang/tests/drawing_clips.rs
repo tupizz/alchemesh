@@ -151,6 +151,9 @@ fn a_clip_has_its_own_rule() {
     assert_cut(&cut(&format!(r#"><path clip-rule="evenodd" {ring}/>"#)), 300.0);
     assert_cut(&cut(&format!(r#"clip-rule="evenodd"><path {ring}/>"#)), 300.0);
     assert_cut(&cut(&format!(r#"><path style="clip-rule:evenodd" {ring}/>"#)), 300.0);
+    // A shape fills the hole of another one in the same clip. Chromium takes from the clip where such shapes lie over each other.
+    let filled = r#"><path clip-rule="evenodd" d="M0 0h10v20h-10z M5 0h10v20h-10z"/><rect x="5" width="5" height="20" clip-rule="evenodd"/>"#;
+    assert_cut(&cut(filled), 300.0);
     // The clip leaves a hole, and it stays one.
     let ring = cut(&format!(r#"><path clip-rule="evenodd" {ring}/>"#));
     assert!(EVERY_WAY.iter().all(|options| load(&ring, options).shape.genus == 1));
@@ -411,13 +414,15 @@ const A_LONG_WAIT: u64 = 120;
 
 const ONE: &str = r##"<rect width="40" height="40" clip-path="url(#c1)"/>"##;
 
-/// The drawing ends, and says that what its clips cut is whole.
+/// The drawing is refused at the end of its work, and the error says what to do.
 #[track_caller]
 fn assert_too_much(defs: &str, drawing: &str) {
-    let start = std::time::Instant::now();
-    let said = load(&page(defs, drawing), "").said;
-    assert!(start.elapsed().as_secs() < A_LONG_WAIT, "{:?}", start.elapsed());
-    assert!(said.contains("too many parts") && said.contains("whole"), "{said}");
+    for options in EVERY_WAY {
+        let start = std::time::Instant::now();
+        let error = try_load(&page(defs, drawing), options).err().expect("too much work");
+        assert!(start.elapsed().as_secs() < A_LONG_WAIT, "{:?}", start.elapsed());
+        assert!(error.contains("clips and masks") && error.contains("too many parts") && error.contains("Simplify"), "{error}");
+    }
 }
 
 /// A gear with this many corners. Its area is the mean of r^2 / 2, once around.
@@ -458,7 +463,7 @@ fn a_long_clip_leaves_all_of_its_corners() {
 }
 
 #[test]
-fn thousands_of_groups_in_each_other_are_cut_or_told() {
+fn thousands_of_groups_in_each_other_are_cut_or_refused() {
     let groups = format!("{}{ONE}{}", r##"<g clip-path="url(#c1)">"##.repeat(5_000), "</g>".repeat(5_000));
     assert_cut(&page(&HALF.replace("\"c\"", "\"c1\""), &groups), 400.0);
     // To fit each group, its clip has to look at all that is in it.
