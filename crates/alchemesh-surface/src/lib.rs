@@ -8,6 +8,7 @@
 //! shared with the crates above and can change in any version.
 
 pub mod decimate;
+mod flat_faces;
 pub mod remesh;
 pub mod sdf_blend;
 pub mod subdivide;
