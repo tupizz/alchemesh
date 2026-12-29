@@ -180,6 +180,7 @@ Written before the code. Each line names the test that covers it.
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
 | Someone turns the scene to the part that they ask about, hides what is in front, and the link shows the whole scene from its usual side | The link opens from the same place, with the same parts hidden. A view that cannot be read is left out, and the scene opens | `unit/share`, `e2e/link-view` |
 | Claude builds a new scene, and its last part is cut off at the edge of the view | The camera makes room for it, also when it fits in the box around the other parts | `unit/camera`, `e2e/build` |
+| On a phone the arrow that sends a message shows over the numbers of a part or over the script | Nothing of the chat shows through another tab | `e2e/panel` |
 | The camera moves by itself while a person edits, so a part that shrinks looks as if it grew | The camera moves only when the person asks, when Claude builds a new scene, or when a change by Claude ends out of sight | `e2e/editor`, `e2e/hands`, `e2e/build` |
 | The view, the swatch and the engine's own render show three different colours | The mean colour of a face lies between the other two | `e2e/colour` |
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |

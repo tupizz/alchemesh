@@ -369,3 +369,16 @@ for (const width of [1280, 390])
     expect(space).toBeGreaterThan(3);
     expect(space).toBeLessThan(8);
   });
+
+for (const width of [360, 390, 768])
+  test(`nothing of the chat shows through another tab in a window of ${width}`, async ({ playground, page }) => {
+    await playground.open();
+    await page.setViewportSize({ width, height: 844 });
+    const arrow = page.locator(".send svg");
+    await page.getByRole("tab", { name: "Chat" }).click();
+    await expect(arrow.filter({ visible: true })).toHaveCount(1);
+    for (const tab of ["Parts", "Script"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await expect(page.locator(".chat *").filter({ visible: true })).toHaveCount(0);
+    }
+  });
