@@ -127,7 +127,7 @@ export class Session {
         places.set(name, { part: key, copy: part ? part.matrices.length - 1 : 0 });
       }
       const used = new Set(nodes.map(({ mesh }) => mesh));
-      const geometries = [...oneOfEach(nodes)].filter(({ mesh }) => !this.#known.has(mesh)).map((node) => shapeOf(scene, node));
+      const geometries = [...oneOfEach(nodes)].filter(({ mesh }) => !this.#known.has(mesh)).map((node) => shapeOf(scene, script, node));
       const had = new Set([...this.#images.values()].flat());
       const imagesOf = ({ materials }: Geometry) => materials.flatMap(({ image, glow }) => [image, glow]).flatMap((one) => one?.id ?? []);
       const images = new Map([...this.#images].filter(([id]) => used.has(id)));
@@ -190,7 +190,7 @@ export class Session {
       };
       if (nodes.length !== before.size || !nodes.every(isSame)) return "scene";
       const other = nodes.filter(({ name, mesh }) => before.get(name)!.mesh !== mesh);
-      const geometries = [...oneOfEach(other)].map((node) => shapeOf(scene, node));
+      const geometries = [...oneOfEach(other)].map((node) => shapeOf(scene, tried, node));
       const known = new Set([...this.#images.values()].flat());
       const isKnown = ({ image, glow }: Material) => [image, glow].every((one) => !one || known.has(one.id));
       // The colour of a corner can be mixed from the one of the material.
@@ -694,7 +694,7 @@ function measures(part: AlchemeshObservation["parts"][string]): Measures {
 /** One part or copy for each mesh. */
 const oneOfEach = (nodes: AlchemeshRun["nodes"]) => new Map(nodes.map((node) => [node.mesh, node])).values();
 
-function shapeOf(scene: AlchemeshSession, { mesh: id, name }: AlchemeshRun["nodes"][number]): Geometry {
+function shapeOf(scene: AlchemeshSession, script: string, { mesh: id, name }: AlchemeshRun["nodes"][number]): Geometry {
   const mesh = scene.mesh(id);
-  return { id, ...mesh, materials: withIor(mesh.materials, () => scene.exportBytes("glb", { part: name })) };
+  return { id, ...mesh, materials: withIor(mesh.materials, script, () => scene.exportBytes("glb", { part: name })) };
 }

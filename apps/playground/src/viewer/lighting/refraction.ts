@@ -372,11 +372,18 @@ const BENT = /* glsl */ `
     return sum;
   }`;
 
+/** Without the place for its text the glass would only look as before, and nobody would know. */
+function put(shader: string, place: string, text: string): string {
+  if (!shader.includes(place)) throw new Error(`Glass cannot bend the light: this version of three.js has no "${place}" in its shader.`);
+  return shader.replace(place, () => text);
+}
+
 /** The function of three.js that looks through glass, with another place to look at. */
-const PARS = ShaderChunk.transmission_pars_fragment
-  .replace("vec4 getIBLVolumeRefraction(", `${BENT}\n\tvec4 getIBLVolumeRefraction(`)
-  .replace("getTransmissionSample( refractionCoords, roughness, iors[ i ] )", "bentSample( roughness, iors[ i ] )")
-  .replace("getTransmissionSample( refractionCoords, roughness, ior )", "bentSample( roughness, ior )");
+const PARS = [
+  ["vec4 getIBLVolumeRefraction(", `${BENT}\n\tvec4 getIBLVolumeRefraction(`],
+  ["getTransmissionSample( refractionCoords, roughness, iors[ i ] )", "bentSample( roughness, iors[ i ] )"],
+  ["getTransmissionSample( refractionCoords, roughness, ior )", "bentSample( roughness, ior )"],
+].reduce((shader, [place, text]) => put(shader, place, text), ShaderChunk.transmission_pars_fragment);
 
 /** Glass does not hide other glass from the card, and this is behind the first glass that the light meets. */
 const FIRST = /* glsl */ `
@@ -388,10 +395,11 @@ const FIRST = /* glsl */ `
 export function bend(material: MeshPhysicalMaterial): void {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, shared);
-    shader.fragmentShader = shader.fragmentShader
-      .replace("#include <transmission_pars_fragment>", PARS)
-      .replace("#include <clipping_planes_fragment>", FIRST)
-      .replace("#include <transmission_fragment>", "glassNormal = normal;\n#include <transmission_fragment>");
+    for (const [place, text] of [
+      ["#include <transmission_pars_fragment>", PARS],
+      ["#include <clipping_planes_fragment>", FIRST],
+      ["#include <transmission_fragment>", "glassNormal = normal;\n#include <transmission_fragment>"],
+    ]) shader.fragmentShader = put(shader.fragmentShader, place, text);
   };
 }
 
