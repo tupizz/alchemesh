@@ -5,7 +5,7 @@ use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{Face, PolyMesh};
 use smallvec::smallvec;
 
-use crate::flat_faces::even_out;
+use crate::flat_faces::{even_out, SAME_WAY, TURNS};
 
 /// Exact Catmull-Clark subdivision (`levels` iterations) on closed manifold polyhedral meshes.
 pub fn subsurf_catmull_clark(mesh: &PolyMesh, levels: usize, op_id: u32) -> PolyMesh {
@@ -41,6 +41,7 @@ pub fn subsurf_catmull_clark_with_seam_creases(
 
 /// The smooth mesh, and whether its flat faces were made again first: without creases, that evens out
 /// what a boolean left. When it gives a surface that crosses itself, the mesh is smoothed as it was.
+/// With creases, the points inside flat sides stay where they are when they would fold a narrow one.
 /// The error is how many faces there would be, when they are more than `max_faces`.
 pub fn smooth_within(
     mesh: &PolyMesh,
@@ -57,18 +58,27 @@ pub fn smooth_within(
     let half_edges = sorted_half_edges(mesh);
     // Each corner becomes a face, and then each face four.
     let faces = |half_edges: &[HalfEdge]| half_edges.len().saturating_mul(1 << (2 * (levels - 1)));
+    let is_clear = |mesh: &PolyMesh| check_self_intersections(mesh, self_intersection_budget(mesh)) == OverlapCheck::Clear;
     if crease_deg.is_none() {
-        if let Some((mut even, first_fixed)) = even_out(mesh, &half_edges) {
+        for is_retry in [false, true] {
+            let Some((mut even, first_fixed)) = even_out(mesh, &half_edges, is_retry) else { break };
             let half_edges = sorted_half_edges(&even);
             if faces(&half_edges) <= max_faces {
                 let mut first_smooth = first_fixed;
-                let mut smooth = steps(&even, half_edges, levels, None, false, &mut first_smooth, op_id);
+                let mut smooth = steps(&even, half_edges, levels, None, false, false, &mut first_smooth, op_id);
                 // The fixed faces are the same surface before and after they were divided, and their
                 // points kept their numbers. Whole, they take much less time to look at.
                 even.faces.drain(..first_fixed);
                 even.faces.extend_from_slice(&smooth.faces[..first_smooth]);
                 even.verts.clone_from(&smooth.verts);
-                if check_self_intersections(&even, self_intersection_budget(&even)) == OverlapCheck::Clear {
+                let mut is_done = is_clear(&even);
+                if !is_done && even.faces.len() == smooth.faces.len() && 2 * smooth.faces.len() <= max_faces {
+                    // No fixed face: a box. The two sides of a thin wall may touch where a face is bent
+                    // one way outside and the other way inside.
+                    bend_alike(&mut smooth);
+                    is_done = is_clear(&smooth);
+                }
+                if is_done {
                     smooth.add_certificates(true, false);
                     return Ok((smooth, true));
                 }
@@ -81,23 +91,81 @@ pub fn smooth_within(
     }
     let crease_cos = crease_deg.map(|d| d.to_radians().cos());
     let mut first_fixed = usize::MAX;
-    Ok((steps(mesh, half_edges, levels, crease_cos, crease_seams, &mut first_fixed, op_id), false))
+    let mut smooth = steps(mesh, half_edges, levels, crease_cos, crease_seams, false, &mut first_fixed, op_id);
+    if crease_cos.is_some() && is_folded(mesh, &smooth) {
+        let still = steps(mesh, sorted_half_edges(mesh), levels, crease_cos, crease_seams, true, &mut first_fixed, op_id);
+        if !is_folded(mesh, &still) {
+            smooth = still;
+        }
+    }
+    Ok((smooth, false))
+}
+
+/// Whether smoothing turned over a part of a flat side that is in pieces. Its faces are in the order of
+/// those they came from, as many for each corner.
+#[inline(never)]
+fn is_folded(mesh: &PolyMesh, smooth: &PolyMesh) -> bool {
+    let normals = face_normals(mesh);
+    let mut in_pieces = vec![false; normals.len()];
+    let half_edges = sorted_half_edges(mesh);
+    for run in edge_runs(&half_edges) {
+        if let [a, b] = run {
+            let (a, b) = (a.1 as usize, b.1 as usize);
+            if normals[a].dot(normals[b]) > SAME_WAY {
+                in_pieces[a] = true;
+                in_pieces[b] = true;
+            }
+        }
+    }
+    let for_each = smooth.faces.len() / half_edges.len().max(1);
+    let mut first = 0;
+    for (fi, face) in mesh.faces.iter().enumerate() {
+        let last = first + for_each * face.verts.len();
+        for made in first..last.min(smooth.faces.len()) {
+            if in_pieces[fi]
+                && smooth.triangulate_face(made).iter().any(|t| {
+                    let [a, b, c] = t.map(|v| smooth.verts[v]);
+                    (b - a).cross(c - a).dot(normals[fi]) < 0.0
+                })
+            {
+                return true;
+            }
+        }
+        first = last;
+    }
+    false
+}
+
+/// Divide each face of a smooth mesh from the point it was made at to the middle of the face before. Without
+/// that, the shorter diagonal bends it, and two faces of nearly the same shape may differ in which that is.
+#[inline(never)]
+fn bend_alike(smooth: &mut PolyMesh) {
+    for face in std::mem::take(&mut smooth.faces) {
+        for corners in [[0, 1, 2], [0, 2, 3]] {
+            let mut half = face.clone();
+            half.verts = corners.iter().map(|&i| face.verts[i]).collect();
+            half.colors = corners.iter().filter_map(|&i| face.colors.get(i).copied()).collect();
+            smooth.faces.push(half);
+        }
+    }
 }
 
 #[inline(never)]
+#[expect(clippy::too_many_arguments, reason = "the arguments of one step, and how many of them")]
 fn steps(
     mesh: &PolyMesh,
     mut half_edges: Vec<HalfEdge>,
     levels: usize,
     crease_cos: Option<f64>,
     crease_seams: bool,
+    flats_stay: bool,
     first_fixed: &mut usize,
     op_id: u32,
 ) -> PolyMesh {
-    let mut smooth = catmull_clark_step(mesh, &half_edges, crease_cos, crease_seams, first_fixed, op_id);
+    let mut smooth = catmull_clark_step(mesh, &half_edges, crease_cos, crease_seams, flats_stay, first_fixed, op_id);
     for _ in 1..levels {
         half_edges = sorted_half_edges(&smooth);
-        smooth = catmull_clark_step(&smooth, &half_edges, crease_cos, crease_seams, first_fixed, op_id);
+        smooth = catmull_clark_step(&smooth, &half_edges, crease_cos, crease_seams, flats_stay, first_fixed, op_id);
     }
     smooth
 }
@@ -173,6 +241,16 @@ pub fn count_sharp_dihedral_edges(mesh: &PolyMesh, deg: f64) -> (usize, usize) {
     (convex, concave)
 }
 
+/// Whether the part is a box, hollow or not, whose sides are one face each: all its edges are sharp, and no
+/// face has more than four corners. No seam of a cut runs through a side, and what turns after smoothing
+/// is the round shape itself.
+pub fn has_whole_sides(mesh: &PolyMesh) -> bool {
+    let normals = face_normals(mesh);
+    mesh.faces.iter().all(|f| f.verts.len() <= 4)
+        && edge_runs(&sorted_half_edges(mesh))
+            .all(|run| run.len() == 2 && normals[run[0].1 as usize].dot(normals[run[1].1 as usize]) < TURNS)
+}
+
 #[inline(never)]
 pub(crate) fn face_normals(mesh: &PolyMesh) -> Vec<Vec3> {
     (0..mesh.faces.len()).map(|fi| mesh.face_normal(fi)).collect()
@@ -181,12 +259,14 @@ pub(crate) fn face_normals(mesh: &PolyMesh) -> Vec<Vec3> {
 /// Zero-HashMap, sort-based Catmull-Clark subdivision step (with optional sharp-crease preservation).
 ///
 /// The faces from `first_fixed` on stay as they are: they are flat, and long and thin, so moving their
-/// points would only fold them over each other.
+/// points would only fold them over each other. With `flats_stay` that holds inside every flat side: with
+/// creases around it, a side keeps its outline, and the pieces of a narrow rim would be pulled out of it.
 fn catmull_clark_step(
     mesh: &PolyMesh,
     half_edges: &[HalfEdge],
     crease_cos: Option<f64>,
     crease_seams: bool,
+    flats_stay: bool,
     first_fixed: &mut usize,
     op_id: u32,
 ) -> PolyMesh {
@@ -194,7 +274,7 @@ fn catmull_clark_step(
     let n_faces = mesh.faces.len();
     let seam_cos = 20.0_f64.to_radians().cos();
 
-    let face_normals = if crease_cos.is_some() || crease_seams { face_normals(mesh) } else { Vec::new() };
+    let face_normals = if crease_cos.is_some() || crease_seams || flats_stay { face_normals(mesh) } else { Vec::new() };
 
     let mut stays = vec![false; n_verts];
     for f in mesh.faces.get(*first_fixed..).unwrap_or_default() {
@@ -231,6 +311,7 @@ fn catmull_clark_step(
     let mut v_edge_cnt = vec![0u32; n_verts];
     let mut v_bnd_sum = vec![Vec3::ZERO; n_verts];
     let mut v_bnd_cnt = vec![0u32; n_verts];
+    let mut v_flat_cnt = vec![0u32; n_verts];
 
     let mut corner_edge: Vec<u32> = vec![u32::MAX; total_corners];
     let mut edge_pts: Vec<Vec3> = Vec::with_capacity(half_edges.len() / 2 + 1);
@@ -269,7 +350,12 @@ fn catmull_clark_step(
         } else {
             true
         };
-        let ep = if run == 2 && !is_sharp_crease && !(stays[u] && stays[v]) {
+        let is_flat = run == 2
+            && flats_stay
+            && face_normals[half_edges[i].1 as usize].dot(face_normals[half_edges[i + 1].1 as usize]) > SAME_WAY;
+        v_flat_cnt[u] += u32::from(is_flat);
+        v_flat_cnt[v] += u32::from(is_flat);
+        let ep = if run == 2 && !is_sharp_crease && !is_flat && !(stays[u] && stays[v]) {
             (mesh.verts[u]
                 + mesh.verts[v]
                 + face_pts[half_edges[i].1 as usize]
@@ -314,7 +400,7 @@ fn catmull_clark_step(
     // 3. Updated original vertices at indices 0..n_verts (DeRose crease/corner rules!)
     for vi in 0..n_verts {
         let p = mesh.verts[vi];
-        let np = if v_bnd_cnt[vi] >= 3 || stays[vi] {
+        let np = if v_bnd_cnt[vi] >= 3 || stays[vi] || (v_flat_cnt[vi] > 0 && v_flat_cnt[vi] == v_edge_cnt[vi]) {
             // Sharp corner (3+ crease edges meet) or the middle of a flat face: pin exact vertex position!
             p
         } else if v_bnd_cnt[vi] == 2 {
