@@ -204,8 +204,8 @@ export const test = base.extend<{ playground: Playground }, { claude: FakeClaude
   ],
   // The browser believes that the local server is api.anthropic.com and openrouter.ai. The page does not know.
   launchOptions: [
-    async ({ claude }, use) => {
-      await use({ args: [`--host-resolver-rules=${["api.anthropic.com", "openrouter.ai"].map((host) => `MAP ${host}:443 127.0.0.1:${claude.port}`).join(",")}`] });
+    async ({ claude, launchOptions }, use) => {
+      await use({ ...launchOptions, args: [...(launchOptions.args ?? []), `--host-resolver-rules=${["api.anthropic.com", "openrouter.ai"].map((host) => `MAP ${host}:443 127.0.0.1:${claude.port}`).join(",")}`] });
     },
     { scope: "worker" },
   ],

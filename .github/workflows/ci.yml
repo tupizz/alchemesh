@@ -136,8 +136,8 @@ jobs:
           npm run build -w apps/playground > "$RUNNER_TEMP/page.log" 2>&1 & page=$!
           npx playwright install --no-shell $BROWSERS > "$RUNNER_TEMP/browser.log" 2>&1 & browser=$!
           npx playwright install-deps $BROWSERS
-          # It reads the videos back.
-          sudo apt-get install -y --no-install-recommends ffmpeg
+          # ffmpeg reads the videos back. Mesa draws faster than Chrome does on its own.
+          sudo apt-get install -y --no-install-recommends ffmpeg mesa-vulkan-drivers
           wait $browser || { cat "$RUNNER_TEMP/browser.log"; exit 1; }
           wait $page || { cat "$RUNNER_TEMP/page.log"; exit 1; }
       - name: Use the page in a real browser
@@ -150,6 +150,7 @@ jobs:
             # Firefox draws no WebGL without a screen.
             xvfb-run -a npm run test:e2e -- --project addresses
           else
+            export VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.json
             # The slow tests stand together in a few files, and --shard would give them to the same job.
             # Dealt out one by one, like cards, every job gets its share of each file.
             npx playwright test --list --project page --project undo > "$RUNNER_TEMP/all"

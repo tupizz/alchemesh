@@ -18,6 +18,12 @@ const TRIAL = {
 // Never an old server: it would serve the page of an earlier build.
 const server = (command: string, port: number, env: Record<string, string> = {}) => ({ command, url: `http://127.0.0.1:${port}`, env, reuseExistingServer: false });
 
+/**
+ * Without a graphics card Chrome draws WebGL with SwiftShader, which it brings along. Mesa's driver draws the same tests
+ * with a third less work. CI installs it and says where it is in this variable, which is one of Vulkan's own.
+ */
+const MESA = process.env.VK_DRIVER_FILES ? ["--use-angle=vulkan", "--ignore-gpu-blocklist"] : [];
+
 /** These use the names of the site, and other browsers. */
 const ADDRESSES = ["addresses*.spec.ts", "wheel-safari.spec.ts"];
 
@@ -33,7 +39,7 @@ export default defineConfig({
   retries: process.env.GITHUB_ACTIONS ? 1 : 0,
   reporter: process.env.GITHUB_ACTIONS ? [["list"], ["./tests/flaky.ts"]] : [["list"]],
   // The full browser draws WebGL as a visitor sees it. The headless shell does not have the same graphics.
-  use: { channel: "chromium", baseURL: `http://localhost:${PORT}`, viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true, trace: "retain-on-failure" },
+  use: { channel: "chromium", launchOptions: { args: MESA }, baseURL: `http://localhost:${PORT}`, viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true, trace: "retain-on-failure" },
   // CI deals out the tests of "page" and "undo" to its jobs. A new file is part of "page" without a change here.
   projects: [
     { name: "page", testIgnore: ["undo.spec.ts", ...ADDRESSES] },
