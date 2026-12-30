@@ -16,7 +16,7 @@ const RISE: f64 = 5.0;
 /// Comparisons of two boxes. Past this many, nobody knows what is held.
 const MOST_WORK: usize = 1 << 24;
 /// A look at the triangles of two parts costs as much as this many of them.
-const LOOK: usize = 1 << 12;
+const LOOK: usize = 1 << 10;
 
 /// A part that nothing holds, or all copies of one set that nothing holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,10 +35,6 @@ impl ContactMesh<'_> {
     #[inline(never)]
     fn reach(&self) -> f64 {
         BESIDE * self.bounds.size().len()
-    }
-
-    fn touches(&self, other: &Self) -> bool {
-        self.surface().is_within(self.reach().min(other.reach()), other.surface())
     }
 
     #[inline(never)]
@@ -80,9 +76,10 @@ impl Scene {
                 while let Some(&other) = air.get(k) {
                     // Copies in the air are one matter, wherever they are.
                     let mut joins = group > 0 && one.set.is_some() && one.set == other.set;
-                    if !joins && one.bounds.overlaps(&other.bounds, one.reach()) {
+                    let near = one.reach().min(other.reach());
+                    if !joins && one.bounds.overlaps(&other.bounds, near) {
                         left = left.saturating_sub(LOOK);
-                        joins = one.touches(other);
+                        joins = one.surface().is_within(near, other.surface());
                     }
                     if joins {
                         next.push(air.remove(k));

@@ -4368,7 +4368,7 @@ impl Scene {
                     bounds: inst.trs.transform_aabb(local),
                     content: None,
                     transformed: Default::default(),
-                surface: Default::default(),
+                    surface: Default::default(),
                 });
             }
         }

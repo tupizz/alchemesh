@@ -155,9 +155,15 @@ fn the_line_leaves_room_for_what_floats_on_purpose() {
 }
 
 #[test]
-fn a_scene_with_too_many_neighbours_gets_no_guess() {
-    // Each ball is close to many others, and none touches one.
-    let cloud = "ground = box(900, 900, 1, z0=-1)\nball = inst(sphere(1, segs=8), at=[(2.6 * (i % 60), 2.6 * floor(i / 60), 9) for i in range(6000)], name=\"ball\")";
-    let heard = first(cloud);
-    assert!(heard.is_none() || heard.as_deref() == Some("ball (6000 copies)"), "{heard:?}");
+fn thousands_of_copies_have_their_line_and_a_scene_too_large_to_tell_has_none() {
+    // The ground is large, and what counts as near is measured on the small ones.
+    let snow = "ground = box(200, 200, 1, z0=-1)\nflake = inst(sphere(0.1, segs=8), at=[(i % 100, floor(i / 100), 5 + rand(i) * 20) for i in range(6000)], name=\"flake\")";
+    assert_eq!(first(snow).as_deref(), Some("flake (6000 copies)"));
+    let field = |count: usize, gap: f64| {
+        let places = |z: f64| format!("at=[(i % 100, floor(i / 100), {z}) for i in range({count})]");
+        format!("stem = inst(cyl(0.02, 1, segs=6), {}, name=\"stem\")\nhead = inst(sphere(0.1, segs=8), {}, name=\"head\")", places(0.5), places(1.05 + gap))
+    };
+    assert_eq!(first(&field(2000, 0.0)), None);
+    assert_eq!(first(&field(2000, 1.0)).as_deref(), Some("head (2000 copies)"));
+    assert_eq!(first(&field(6000, 1.0)), None, "36 million pairs");
 }
