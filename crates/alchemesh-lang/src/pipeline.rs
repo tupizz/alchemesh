@@ -3,7 +3,7 @@
 //! What each call and each step does with its values. `syntax` reads a script into a tree, and
 //! `evaluate.rs` walks the tree and calls this file.
 
-use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, Given};
+use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, refused, Given, Written, BY_NAME};
 use crate::budget::{mesh_units, WorkBudget, SAME_MESH, TEXT};
 use crate::csv;
 use crate::evaluate::{CallValues, Evaluator, LambdaDef};
@@ -122,20 +122,20 @@ impl Val {
             Val::Str(s) if is_bare_selector_kw(s) && !matches!(s.as_str(), "x" | "y" | "z") => {
                 Err(format!("{ctx}: expected number, got selector keyword '{s}'"))
             }
-            _ => Err(format!("{ctx}: expected number")),
+            _ => Err(refused(ctx, "expected number")),
         }
     }
     pub(crate) fn as_bool(&self, ctx: &str) -> Result<bool, String> {
         match self {
             Val::Bool(b) => Ok(*b),
             Val::Num(n) => Ok(*n != 0.0),
-            _ => Err(format!("{ctx}: expected bool")),
+            _ => Err(refused(ctx, "expected bool")),
         }
     }
     pub(crate) fn as_str(&self, ctx: &str) -> Result<&str, String> {
         match self {
             Val::Str(s) | Val::BareAxis(s) => Ok(s.as_str()),
-            _ => Err(format!("{ctx}: expected string")),
+            _ => Err(refused(ctx, "expected string")),
         }
     }
     fn as_pivot(&self, ctx: &str) -> Result<alchemesh_core::Pivot, String> {
@@ -143,14 +143,14 @@ impl Val {
             let p = self.as_vec3(ctx)?;
             Ok(alchemesh_core::Pivot::Point([p.x, p.y, p.z]))
         } else {
-            alchemesh_core::Pivot::parse(self.as_str(ctx)?).map_err(|e| format!("{ctx}: {e}"))
+            alchemesh_core::Pivot::parse(self.as_str(ctx)?).map_err(|e| refused(ctx, e))
         }
     }
     pub(crate) fn into_concat_text(self, ctx: &str) -> Result<String, String> {
         match self {
             Val::Str(s) => Ok(s),
             Val::Num(n) if n.is_finite() => Ok(pipe_expr::no_negative_zero(n).to_string()),
-            _ => Err(format!("{ctx}: expected number")),
+            _ => Err(refused(ctx, "expected number")),
         }
     }
     pub(crate) fn as_vec3(&self, ctx: &str) -> Result<Vec3, String> {
@@ -160,7 +160,7 @@ impl Val {
                 v[1].as_num(ctx)?,
                 v[2].as_num(ctx)?,
             )),
-            _ => Err(format!("{ctx}: expected 3-tuple (x, y, z)")),
+            _ => Err(refused(ctx, "expected 3-tuple (x, y, z)")),
         }
     }
     pub(crate) fn as_rgba(&self, ctx: &str) -> Result<[f32; 4], String> {
@@ -177,9 +177,7 @@ impl Val {
                 v[2].as_num(ctx)? as f32,
                 v[3].as_num(ctx)? as f32,
             ]),
-            _ => Err(format!(
-                "{ctx}: expected RGB (r, g, b) or RGBA (r, g, b, a) tuple"
-            )),
+            _ => Err(refused(ctx, "expected RGB (r, g, b) or RGBA (r, g, b, a) tuple")),
         }
     }
     pub(crate) fn as_vec3_list(&self, ctx: &str) -> Result<Vec<Vec3>, String> {
@@ -200,13 +198,13 @@ impl Val {
                 }
                 Ok(out)
             }
-            _ => Err(format!("{ctx}: expected (x,y,z) or [(x,y,z), ...]")),
+            _ => Err(refused(ctx, "expected (x,y,z) or [(x,y,z), ...]")),
         }
     }
     fn as_vec2(&self, ctx: &str) -> Result<(f64, f64), String> {
         match self {
             Val::List(p) if p.len() == 2 => Ok((p[0].as_num(ctx)?, p[1].as_num(ctx)?)),
-            _ => Err(format!("{ctx}: expected 2-tuple (x, y)")),
+            _ => Err(refused(ctx, "expected 2-tuple (x, y)")),
         }
     }
     fn as_vec2_list(&self, ctx: &str) -> Result<Vec<(f64, f64)>, String> {
@@ -218,12 +216,12 @@ impl Val {
                         Val::List(p) if p.len() == 2 => {
                             out.push((p[0].as_num(ctx)?, p[1].as_num(ctx)?));
                         }
-                        _ => return Err(format!("{ctx}: expected list of (a, b) pairs")),
+                        _ => return Err(refused(ctx, "expected list of (a, b) pairs")),
                     }
                 }
                 Ok(out)
             }
-            _ => Err(format!("{ctx}: expected list of (a, b) pairs")),
+            _ => Err(refused(ctx, "expected list of (a, b) pairs")),
         }
     }
     fn as_region_2d(&self, ctx: &str) -> Result<Vec<Vec<(f64, f64)>>, String> {
@@ -246,15 +244,13 @@ impl Val {
                 }
                 Ok(loops)
             }
-            _ => Err(format!(
-                "{ctx}: expected 2D loop [(x,y),...] or region [[(x,y),...], ...]"
-            )),
+            _ => Err(refused(ctx, "expected 2D loop [(x,y),...] or region [[(x,y),...], ...]")),
         }
     }
     pub(crate) fn as_part(&self, ctx: &str) -> Result<&Arc<PolyMesh>, String> {
         match self {
             Val::Mesh(m) => Ok(m),
-            _ => Err(format!("{ctx}: expected mesh")),
+            _ => Err(refused(ctx, "expected mesh")),
         }
     }
     fn as_mesh(&self, ctx: &str) -> Result<PolyMesh, String> {
@@ -283,7 +279,7 @@ pub(crate) const MAX_BATCH_POINTS: usize = limit!(batch);
 /// Every item of a non-empty list as a mesh (a list piped or passed where a mesh is expected).
 fn mesh_list(items: Vec<Val>, ctx: &str) -> Result<Vec<PolyMesh>, String> {
     if items.is_empty() {
-        return Err(format!("{ctx}: expected mesh, got an empty list"));
+        return Err(refused(ctx, "expected mesh, got an empty list"));
     }
     if items.len() > MAX_BATCH_POINTS {
         return Err(format!(
@@ -758,10 +754,10 @@ pub(crate) fn apply_slice(
 
 fn parse_curve_points(val: &Val, ctx: &str) -> Result<(Vec<Vec3>, bool), String> {
     let Val::List(items) = val else {
-        return Err(format!("{ctx}: expected list of 2D or 3D points"));
+        return Err(refused(ctx, "expected list of 2D or 3D points"));
     };
     if items.is_empty() {
-        return Err(format!("{ctx}: curve requires at least 2 control points"));
+        return Err(refused(ctx, "curve requires at least 2 control points"));
     }
     let is_2d = matches!(&items[0], Val::List(p) if p.len() == 2);
     let mut out = Vec::with_capacity(items.len());
@@ -804,7 +800,7 @@ fn curve_points_to_val(pts: Vec<Vec3>, is_2d: bool) -> Val {
 
 fn parse_revolve_profile(val: &Val, ctx: &str) -> Result<Vec<(f64, f64)>, String> {
     let Val::List(items) = val else {
-        return Err(format!("{ctx}: expected list of (r, z) pairs"));
+        return Err(refused(ctx, "expected list of (r, z) pairs"));
     };
     let mut out = Vec::with_capacity(items.len());
     for it in items {
@@ -821,7 +817,7 @@ fn parse_revolve_profile(val: &Val, ctx: &str) -> Result<Vec<(f64, f64)>, String
                 }
                 out.push((p[0].as_num(ctx)?, p[1].as_num(ctx)?));
             }
-            _ => return Err(format!("{ctx}: expected list of (r, z) pairs")),
+            _ => return Err(refused(ctx, "expected list of (r, z) pairs")),
         }
     }
     Ok(out)
@@ -839,13 +835,13 @@ fn collect_merge_meshes(val: &Val, out: &mut Vec<PolyMesh>, ctx: &str) -> Result
             }
             Ok(())
         }
-        _ => Err(format!("{ctx}: merge() expects meshes or lists of meshes")),
+        _ => Err(refused(ctx, "merge() expects meshes or lists of meshes")),
     }
 }
 
 fn merge_mesh_list(meshes: &[PolyMesh], ctx: &str) -> Result<PolyMesh, String> {
     if meshes.is_empty() {
-        return Err(format!("{ctx}: merge() requires at least one mesh"));
+        return Err(refused(ctx, "merge() requires at least one mesh"));
     }
     let mut combined = meshes[0].clone();
     for m in &meshes[1..] {
@@ -880,9 +876,7 @@ fn collect_hull_points(val: &Val, out: &mut Vec<Vec3>, ctx: &str) -> Result<(), 
             }
             Ok(())
         }
-        _ => Err(format!(
-            "{ctx}: hull() expects meshes, 3D points (x, y, z), or lists of them"
-        )),
+        _ => Err(refused(ctx, "hull() expects meshes, 3D points (x, y, z), or lists of them")),
     }
 }
 
@@ -1153,7 +1147,7 @@ impl Evaluator<'_> {
             std::mem::take(&mut self.consumed_reads),
             std::mem::take(&mut self.refined_reads),
         );
-        let now = self.scene.get_part(name).map(Arc::clone).map_err(|e| format!("{ctx}: {e}"))?;
+        let now = self.scene.get_part(name).map(Arc::clone).map_err(|e| refused(&ctx, e))?;
         if let Some(given) = given {
             self.became_part(name, &given, &now);
         }
@@ -1164,7 +1158,7 @@ impl Evaluator<'_> {
         let mut points = Vec::new();
         collect_hull_points(items, &mut points, ctx)?;
         let op_id = self.scene.next_op();
-        let hull = alchemesh_core::ops::convex_hull_points(&points, op_id).map_err(|e| format!("{ctx}: {e}"))?;
+        let hull = alchemesh_core::ops::convex_hull_points(&points, op_id).map_err(|e| refused(ctx, e))?;
         Ok(Val::Mesh(Arc::new(hull)))
     }
 
@@ -1181,9 +1175,7 @@ impl Evaluator<'_> {
                     ))
                 }
             }
-            _ => Err(format!(
-                "{ctx}: fn= expects a lambda like `(p, n) -> ...` or a `def` function name"
-            )),
+            _ => Err(refused(ctx, "fn= expects a lambda like `(p, n) -> ...` or a `def` function name")),
         }
     }
 
@@ -1267,6 +1259,7 @@ impl Evaluator<'_> {
                 }
             }
         }
+        let args = Written { pos: &pos, kw: &kw, ctx: &ctx };
         let get_num_any = |idx: usize, keys: &[&str], def: Option<f64>| -> Result<f64, String> {
             for &k in keys {
                 if let Some(v) = kw.get(k) {
@@ -1381,7 +1374,7 @@ impl Evaluator<'_> {
                 let e1 = get_num_any(1, &["edge1", "e1"], None)?;
                 let x = get_num(2, "x", None)?;
                 if (e1 - e0).abs() <= 1e-15 {
-                    return Err(format!("{ctx}: edge0 and edge1 must differ"));
+                    return Err(refused(&ctx, "edge0 and edge1 must differ"));
                 }
                 let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
                 return finite_result(t * t * (3.0 - 2.0 * t), &ctx);
@@ -1402,7 +1395,7 @@ impl Evaluator<'_> {
                 let stop = get_num_any(1, &["stop", "b"], None)?;
                 let n = whole_count(get_num_any(2, &["n", "count"], None)?, &ctx)?;
                 if n == 0 {
-                    return Err(format!("{ctx}: count must be at least 1"));
+                    return Err(refused(&ctx, "count must be at least 1"));
                 }
                 self.budget.check(n, line)?;
                 let items = if n == 1 {
@@ -1418,8 +1411,7 @@ impl Evaluator<'_> {
                 return Ok(Val::List(items));
             }
             "rev" => {
-                let v = kw.get_any(&["xs", "list"]).or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing list argument"))?;
+                let v = args.needed(&["xs", "list"], 0, "list argument")?;
                 match v {
                     Val::List(items) => {
                         let mut out = items.clone();
@@ -1427,14 +1419,14 @@ impl Evaluator<'_> {
                         return Ok(Val::List(out));
                     }
                     Val::Str(s) => return Ok(Val::Str(s.chars().rev().collect())),
-                    _ => return Err(format!("{ctx}: expected a list or string")),
+                    _ => return Err(refused(&ctx, "expected a list or string")),
                 }
             }
             "concat" => {
                 let mut out = Vec::new();
                 for arg in pos {
                     let Val::List(items) = arg else {
-                        return Err(format!("{ctx}: concat() expects list arguments"));
+                        return Err(refused(&ctx, "concat() expects list arguments"));
                     };
                     self.budget.check(out.len() + items.len(), line)?;
                     out.extend(items);
@@ -1462,25 +1454,13 @@ impl Evaluator<'_> {
                 );
             }
             "scatter" => {
-                let target_val = kw
-                    .get("part")
-                    .or_else(|| kw.get("mesh"))
-                    .or_else(|| kw.get("p"))
-                    .or_else(|| pos.first())
-                    .ok_or(format!("{ctx}: missing part/mesh argument"))?;
+                let target_val = args.needed(&["part", "mesh", "p"], 0, "part/mesh argument")?;
                 let target_mesh = target_val.as_mesh(&ctx)?;
-                let count = whole_count(
-                    kw.get("count")
-                        .or_else(|| kw.get("n"))
-                        .or_else(|| pos.get(1))
-                        .ok_or(format!("{ctx}: missing point count"))?
-                        .as_num(&ctx)?,
-                    &ctx,
-                )?;
+                let count = whole_count(args.needed_number(&["count", "n"], 1, "point count")?, &ctx)?;
                 // Each point is a list of three numbers.
                 self.budget.check(count.saturating_mul(4), line)?;
                 let seed = rand_arg(get_num(2, "seed", Some(0.0))?, "seed", &ctx)?;
-                let sel = if let Some(fv) = kw.get("faces").or_else(|| kw.get("tag")).or_else(|| pos.get(3)) {
+                let sel = if let Some(fv) = args.value(&["faces", "tag"], 3) {
                     Some(faces::select(&target_mesh, fv.as_str(&ctx)?, &ctx)?)
                 } else {
                     None
@@ -1491,7 +1471,7 @@ impl Evaluator<'_> {
                     seed as u64,
                     sel.as_ref(),
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?;
+                .map_err(|e| refused(&ctx, e))?;
                 return Ok(Val::List(
                     pts.into_iter()
                         .map(|p| Val::List(vec![Val::Num(p.x), Val::Num(p.y), Val::Num(p.z)]))
@@ -1502,15 +1482,15 @@ impl Evaluator<'_> {
                 let v = pos
                     .first()
                     .or_else(|| kw.values().next())
-                    .ok_or_else(|| format!("{ctx}: missing argument 'xs' (pos 0)"))?;
+                    .ok_or_else(|| refused(&ctx, "missing argument 'xs' (pos 0)"))?;
                 let items = match v {
                     Val::List(items) if name == "len" => return Ok(Val::Num(items.len() as f64)),
                     Val::List(items) => items,
                     Val::Str(s) | Val::BareAxis(s) if name == "len" => {
                         return Ok(Val::Num(s.chars().count() as f64));
                     }
-                    _ if name == "len" => return Err(format!("{ctx}: expected list or string")),
-                    _ => return Err(format!("{ctx}: expected list of numbers")),
+                    _ if name == "len" => return Err(refused(&ctx, "expected list or string")),
+                    _ => return Err(refused(&ctx, "expected list of numbers")),
                 };
                 let mut total = 0.0;
                 for item in items {
@@ -1519,18 +1499,16 @@ impl Evaluator<'_> {
                 return finite_result(total, &ctx);
             }
             "bezier" => {
-                let ctrl_val = kw.get_any(&["points", "pts"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing control points"))?;
+                let ctrl_val = args.needed(&["points", "pts"], 0, "control points")?;
                 let (ctrl, is_2d) = parse_curve_points(ctrl_val, &ctx)?;
                 let segs = whole_count(get_num_any(1, &["segs", "segments"], Some(24.0))?, &ctx)?;
                 warn_if_clamped(self.scene, "bezier", "segs", segs, 4, 128);
                 let pts = alchemesh_core::curves::eval_bezier_3d(&ctrl, segs)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 return Ok(curve_points_to_val(pts, is_2d));
             }
             "nurbs" | "bspline" => {
-                let ctrl_val = kw.get_any(&["points", "pts"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing control points"))?;
+                let ctrl_val = args.needed(&["points", "pts"], 0, "control points")?;
                 let (ctrl, is_2d) = parse_curve_points(ctrl_val, &ctx)?;
                 let degree = whole_count(get_num_any(1, &["degree", "deg"], Some(3.0))?, &ctx)?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, &ctx)?;
@@ -1546,28 +1524,22 @@ impl Evaluator<'_> {
                             .iter()
                             .map(|it| it.as_num(&ctx))
                             .collect::<Result<Vec<_>, _>>(),
-                        _ => Err(format!("{ctx}: weights must be list of numbers")),
+                        _ => Err(refused(&ctx, "weights must be list of numbers")),
                     })
                     .transpose()?;
                 let pts =
                     alchemesh_core::curves::eval_nurbs_3d(&ctrl, weights.as_deref(), degree, segs)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(&ctx, e))?;
                 return Ok(curve_points_to_val(pts, is_2d));
             }
             "spline" | "curve" => {
-                let ctrl_val = kw.get_any(&["points", "pts"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing control points"))?;
+                let ctrl_val = args.needed(&["points", "pts"], 0, "control points")?;
                 let (ctrl, is_2d) = parse_curve_points(ctrl_val, &ctx)?;
                 let segs = whole_count(get_num_any(1, &["segs", "segments", "n"], Some(12.0))?, &ctx)?;
                 warn_if_clamped(self.scene, "spline", "segs", segs, 2, 64);
-                let closed = kw
-                    .get("closed")
-                    .or(pos.get(2))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let closed = args.yes(&["closed"], 2, false)?;
                 let pts = alchemesh_core::curves::eval_catmull_rom_3d(&ctrl, segs, closed)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 return Ok(curve_points_to_val(pts, is_2d));
             }
             "clearance" => {
@@ -1586,7 +1558,7 @@ impl Evaluator<'_> {
                         arg_names.kw.get("a").map(String::as_str).unwrap_or("a"),
                     )
                 } else {
-                    return Err(format!("{ctx}: missing part a"));
+                    return Err(refused(&ctx, "missing part a"));
                 };
                 let (mb, b_name) = if let Some(v) = pos.get(1) {
                     (
@@ -1603,13 +1575,9 @@ impl Evaluator<'_> {
                         arg_names.kw.get("b").map(String::as_str).unwrap_or("b"),
                     )
                 } else {
-                    return Err(format!("{ctx}: missing part b"));
+                    return Err(refused(&ctx, "missing part b"));
                 };
-                let analytic = kw
-                    .get("analytic")
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let analytic = args.yes(&["analytic"], BY_NAME, false)?;
                 if analytic {
                     let rep = alchemesh_core::spatial::clearance_analytic(&ma, &mb);
                     self.scene.push_note(rep.summary(a_name, b_name));
@@ -1659,7 +1627,7 @@ impl Evaluator<'_> {
                         arg_names.kw.get("p").map(String::as_str).unwrap_or("part"),
                     )
                 } else {
-                    return Err(format!("{ctx}: missing part"));
+                    return Err(refused(&ctx, "missing part"));
                 };
                 match kw.get("z").or(pos.get(1)) {
                     Some(Val::List(items)) => {
@@ -1693,7 +1661,7 @@ impl Evaluator<'_> {
                 } else if let Some(v) = kw.get("p") {
                     (v, arg_names.kw.get("p").map(String::as_str))
                 } else {
-                    return Err(format!("{ctx}: missing part"));
+                    return Err(refused(&ctx, "missing part"));
                 };
                 if let Some(name) = part_name {
                     if let Ok((_, rep)) = self.scene.features(Some(name)) {
@@ -1712,18 +1680,18 @@ impl Evaluator<'_> {
             }
             "checkpoint" => {
                 let tag = pos.first().or(kw.get_any(&["name", "tag"]))
-                    .ok_or(format!("{ctx}: missing tag"))?
+                    .ok_or_else(|| refused(&ctx, "missing tag"))?
                     .as_str(&ctx)?;
                 self.scene.checkpoint(tag);
                 return Ok(Val::Bool(true));
             }
             "rollback" => {
                 let tag = pos.first().or(kw.get_any(&["name", "tag"]))
-                    .ok_or(format!("{ctx}: missing tag"))?
+                    .ok_or_else(|| refused(&ctx, "missing tag"))?
                     .as_str(&ctx)?;
                 self.scene
                     .rollback(tag)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 self.vars.clear();
                 for (k, &v) in self.scene.scalars() {
                     self.vars.insert(k.clone(), Val::Num(v));
@@ -1731,33 +1699,14 @@ impl Evaluator<'_> {
                 return Ok(Val::Bool(true));
             }
             "camera" => {
-                let eye = kw
-                    .get_any(&["eye", "at", "pos"])
-                    .or(pos.first())
-                    .map(|v| v.as_vec3(&ctx))
-                    .transpose()?
-                    .unwrap_or(Vec3::new(3.0, -4.0, 2.5));
-                let target = kw
-                    .get_any(&["target", "look_at"])
-                    .or(pos.get(1))
-                    .map(|v| v.as_vec3(&ctx))
-                    .transpose()?
-                    .unwrap_or(Vec3::ZERO);
-                let up = kw
-                    .get("up")
-                    .or(pos.get(2))
-                    .map(|v| v.as_vec3(&ctx))
-                    .transpose()?
-                    .unwrap_or(Vec3::Z);
+                let eye = args.point(&["eye", "at", "pos"], 0, Vec3::new(3.0, -4.0, 2.5))?;
+                let target = args.point(&["target", "look_at"], 1, Vec3::ZERO)?;
+                let up = args.point(&["up"], 2, Vec3::Z)?;
                 let fov_deg = get_num_any(3, &["fov", "fov_deg"], Some(35.0))?;
                 if !fov_deg.is_finite() || !(1.0..179.0).contains(&fov_deg) {
                     return Err(format!("{ctx}: fov must be in (1, 179) degrees (got {fov_deg})"));
                 }
-                let znear = kw
-                    .get("znear")
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.01);
+                let znear = args.number(&["znear"], BY_NAME, 0.01)?;
                 let zfar = kw.get("zfar").map(|v| v.as_num(&ctx)).transpose()?;
                 let cam_name = kw
                     .get("name")
@@ -1779,12 +1728,7 @@ impl Evaluator<'_> {
                 let (kind, pos_shift) = if name == "sun" {
                     (alchemesh_core::SceneLightKind::Directional, 0usize)
                 } else {
-                    let kind_str = kw
-                        .get_any(&["kind", "type"])
-                        .or(pos.first())
-                        .map(|v| v.as_str(&ctx))
-                        .transpose()?
-                        .unwrap_or("directional");
+                    let kind_str = args.text(&["kind", "type"], 0, "directional")?;
                     let k = match kind_str.to_ascii_lowercase().as_str() {
                         "directional" | "sun" | "dir" => alchemesh_core::SceneLightKind::Directional,
                         "point" | "omni" => alchemesh_core::SceneLightKind::Point,
@@ -1802,18 +1746,8 @@ impl Evaluator<'_> {
                     let places = ["kind", "at pos", "target look_at", "color", "intensity"];
                     check_places(pos.len(), &places[1 - pos_shift..], &kw, &ctx)?;
                 }
-                let lpos = kw
-                    .get_any(&["at", "pos", "dir"])
-                    .or(pos.get(pos_shift))
-                    .map(|v| v.as_vec3(&ctx))
-                    .transpose()?
-                    .unwrap_or(Vec3::new(4.0, -4.0, 6.0));
-                let target = kw
-                    .get_any(&["target", "look_at"])
-                    .or(pos.get(pos_shift + 1))
-                    .map(|v| v.as_vec3(&ctx))
-                    .transpose()?
-                    .unwrap_or(Vec3::ZERO);
+                let lpos = args.point(&["at", "pos", "dir"], pos_shift, Vec3::new(4.0, -4.0, 6.0))?;
+                let target = args.point(&["target", "look_at"], pos_shift + 1, Vec3::ZERO)?;
                 let color = if let Some(cv) = kw.get("color").or(pos.get(pos_shift + 2)) {
                     let v = cv.as_vec3(&ctx)?;
                     warn_if_outside_unit(self.scene, &ctx, "color", &[v.x as f32, v.y as f32, v.z as f32]);
@@ -1821,14 +1755,9 @@ impl Evaluator<'_> {
                 } else {
                     [1.0, 1.0, 1.0]
                 };
-                let intensity = kw
-                    .get("intensity")
-                    .or(pos.get(pos_shift + 3))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(1.0);
+                let intensity = args.number(&["intensity"], pos_shift + 3, 1.0)?;
                 if !intensity.is_finite() || intensity < 0.0 {
-                    return Err(format!("{ctx}: intensity must be finite and >= 0"));
+                    return Err(refused(&ctx, "intensity must be finite and >= 0"));
                 }
                 let mut cone = |name: &str, default: f64, lo: f64, hi: f64| -> Result<f64, String> {
                     let Some(value) = kw.get(name) else {
@@ -1862,19 +1791,18 @@ impl Evaluator<'_> {
                 return self.animate(&CallValues { positional: pos, named: kw, ..CallValues::default() }, &ctx);
             }
             "joint" | "aim" | "reach" => {
-                let given = CallValues { positional: pos, named: kw, ..CallValues::default() };
                 return match name {
-                    "aim" => self.aim(&given, &ctx, line),
-                    "reach" => self.reach(&given, &ctx, line),
-                    _ => self.joint(&given, &ctx, line),
+                    "aim" => self.aim(args, line),
+                    "reach" => self.reach(args, line),
+                    _ => self.joint(args, line),
                 };
             }
             "units" | "unit" => {
                 let name = pos.first().or(kw.get_any(&["unit", "name"]))
-                    .ok_or(format!("{ctx}: missing unit name (m, cm, mm, um, in, ft)"))?
+                    .ok_or_else(|| refused(&ctx, "missing unit name (m, cm, mm, um, in, ft)"))?
                     .as_str(&ctx)?;
                 let parsed =
-                    alchemesh_core::Unit::parse(name).map_err(|e| format!("{ctx}: {e}"))?;
+                    alchemesh_core::Unit::parse(name).map_err(|e| refused(&ctx, e))?;
                 if (self.scene.last_part_name().is_some() || self.scene.total_instance_count() > 0)
                     && self.scene.unit != parsed
                 {
@@ -1887,7 +1815,7 @@ impl Evaluator<'_> {
             }
             "chord_tol" => {
                 let tol = pos.first().or(kw.get_any(&["tol", "tolerance", "error"]))
-                    .ok_or(format!("{ctx}: missing chord error budget"))?
+                    .ok_or_else(|| refused(&ctx, "missing chord error budget"))?
                     .as_num(&ctx)?;
                 if !tol.is_finite() || tol <= 0.0 {
                     return Err(format!(
@@ -1913,11 +1841,11 @@ impl Evaluator<'_> {
             }
             "del" | "remove" => {
                 let target = pos.first().or(kw.get_any(&["name", "tag"]))
-                    .ok_or(format!("{ctx}: missing part name"))?
+                    .ok_or_else(|| refused(&ctx, "missing part name"))?
                     .as_str(&ctx)?;
                 self.scene
                     .remove_part(target)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 self.vars.remove(target);
                 return Ok(Val::Bool(true));
             }
@@ -1926,24 +1854,19 @@ impl Evaluator<'_> {
                 check_scene_default(name, pos.len(), &kw, &ctx)?;
                 match name {
                     "pivot" => {
-                        let v = pos.first().or(kw.get("mode")).ok_or(format!(
-                            "{ctx}: missing pivot mode (\"origin\", \"center\", \"base\")"
-                        ))?;
+                        let v = pos.first().or(kw.get("mode")).ok_or_else(|| refused(&ctx, "missing pivot mode (\"origin\", \"center\", \"base\")"))?;
                         if kw.contains_key("at") || matches!(v, Val::List(_)) {
-                            return Err(format!("{ctx}: a point pivot applies to one part: `part | pivot((x, y, z))`"));
+                            return Err(refused(&ctx, "a point pivot applies to one part: `part | pivot((x, y, z))`"));
                         }
                         self.scene.export_settings.pivot =
                             alchemesh_core::Pivot::parse(v.as_str(&ctx)?)
-                                .map_err(|e| format!("{ctx}: {e}"))?;
+                                .map_err(|e| refused(&ctx, e))?;
                     }
                     "smooth" => {
                         if kw.contains_key("weighted") || pos.len() > 1 {
-                            return Err(format!("{ctx}: the scene default takes only an angle; use `part | smooth(angle, weighted)` per part"));
+                            return Err(refused(&ctx, "the scene default takes only an angle; use `part | smooth(angle, weighted)` per part"));
                         }
-                        let angle = kw.get("angle").or(pos.first())
-                            .map(|v| v.as_num(&ctx))
-                            .transpose()?
-                            .unwrap_or(alchemesh_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG);
+                        let angle = args.number(&["angle"], 0, alchemesh_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG)?;
                         warn_if_clamped_f64(self.scene, "smooth", "angle", angle, 0.0, 180.0);
                         self.scene.export_settings.smooth_deg = Some(angle.clamp(0.0, 180.0));
                     }
@@ -1954,19 +1877,16 @@ impl Evaluator<'_> {
             }
             "group" => {
                 let path = pos.first().or(kw.get_any(&["path", "name"]))
-                    .ok_or(format!(
-                        "{ctx}: missing group path (e.g. group(\"pavilion/drum\", [\"a\", \"b\"]))"
-                    ))?
+                    .ok_or_else(|| refused(&ctx, "missing group path (e.g. group(\"pavilion/drum\", [\"a\", \"b\"]))"))?
                     .as_str(&ctx)?
                     .to_string();
-                let parts_val = kw.get_any(&["parts", "children"]).or(pos.get(1))
-                    .ok_or(format!("{ctx}: missing parts list (e.g. [\"a\", \"b\"])"))?;
+                let parts_val = args.needed(&["parts", "children"], 1, "parts list (e.g. [\"a\", \"b\"])")?;
                 let mut count = 0usize;
                 match parts_val {
                     Val::Str(s) | Val::BareAxis(s) => {
                         self.scene
                             .set_part_group(s, &path)
-                            .map_err(|e| format!("{ctx}: {e}"))?;
+                            .map_err(|e| refused(&ctx, e))?;
                         count += 1;
                     }
                     Val::List(items) => {
@@ -1974,29 +1894,24 @@ impl Evaluator<'_> {
                             let pname = it.as_str(&ctx)?;
                             self.scene
                                 .set_part_group(pname, &path)
-                                .map_err(|e| format!("{ctx}: {e}"))?;
+                                .map_err(|e| refused(&ctx, e))?;
                             count += 1;
                         }
                     }
                     _ => {
-                        return Err(format!(
-                            "{ctx}: parts must be a part name string or list of part name strings"
-                        ))
+                        return Err(refused(&ctx, "parts must be a part name string or list of part name strings"))
                     }
                 }
                 if let Some(v) = kw.get("pivot") {
                     self.scene
                         .set_group_pivot(&path, v.as_pivot(&ctx)?)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(&ctx, e))?;
                 }
                 return Ok(Val::Num(count as f64));
             }
             "inst" | "instance" => {
-                let proto = kw.get_any(&["part", "mesh", "proto"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing prototype mesh"))?
-                    .as_mesh(&ctx)?;
-                let at_val = kw.get_any(&["at", "pos"]).or(pos.get(1))
-                    .ok_or(format!("{ctx}: missing at=(x,y,z) or at=[(x,y,z), ...]"))?;
+                let proto = args.needed(&["part", "mesh", "proto"], 0, "prototype mesh")?.as_mesh(&ctx)?;
+                let at_val = args.needed(&["at", "pos"], 1, "at=(x,y,z) or at=[(x,y,z), ...]")?;
                 let positions: Vec<Vec3> = if let Ok(v) = at_val.as_vec3(&ctx) {
                     vec![v]
                 } else {
@@ -2004,7 +1919,7 @@ impl Evaluator<'_> {
                 };
                 let n = positions.len();
                 if n == 0 {
-                    return Err(format!("{ctx}: at list must not be empty"));
+                    return Err(refused(&ctx, "at list must not be empty"));
                 }
                 let rots: Vec<Vec3> = if let Some(rv) = kw.get_any(&["rot", "rotate"]).or(pos.get(2))
                 {
@@ -2035,7 +1950,7 @@ impl Evaluator<'_> {
                     } else {
                         let sv = v.as_vec3(&ctx)?;
                         if sv.x <= 1e-9 || sv.y <= 1e-9 || sv.z <= 1e-9 {
-                            return Err(format!("{ctx}: scale components must be positive"));
+                            return Err(refused(&ctx, "scale components must be positive"));
                         }
                         Ok(sv)
                     }
@@ -2045,9 +1960,7 @@ impl Evaluator<'_> {
                         // A flat triple is also one number per instance at n = 3.
                         // Scalars and equal triples give the same result either way.
                         if n == 3 && (one.x != one.y || one.y != one.z) {
-                            return Err(format!(
-                                "{ctx}: three scale numbers for 3 instances are ambiguous. Use [(s, s, s), ...] for one scale per instance or [(sx, sy, sz)] for one shared scale"
-                            ));
+                            return Err(refused(&ctx, "three scale numbers for 3 instances are ambiguous. Use [(s, s, s), ...] for one scale per instance or [(sx, sy, sz)] for one shared scale"));
                         }
                         vec![one; n]
                     } else if let Val::List(items) = sv {
@@ -2066,7 +1979,7 @@ impl Evaluator<'_> {
                             ));
                         }
                     } else {
-                        return Err(format!("{ctx}: invalid scale value"));
+                        return Err(refused(&ctx, "invalid scale value"));
                     }
                 } else {
                     vec![Vec3::new(1.0, 1.0, 1.0); n]
@@ -2083,12 +1996,7 @@ impl Evaluator<'_> {
                     .map(|s| s.trim_start_matches('_'))
                     .filter(|s| !s.is_empty())
                     .unwrap_or("inst");
-                let inst_name = kw
-                    .get("name")
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?
-                    .unwrap_or(default_name)
-                    .to_string();
+                let inst_name = args.text(&["name"], BY_NAME, default_name)?.to_string();
                 // A later script can place a set again. In the same one, the first set would be lost.
                 if !self.placed_sets.insert(inst_name.clone()) && self.scene.has_instances(&inst_name) {
                     return Err(format!(
@@ -2121,26 +2029,20 @@ impl Evaluator<'_> {
                     let face = kw.get(*key).or(pos.get(i))
                         .ok_or_else(|| format!("{ctx}: missing face selector '{key}' (e.g. between(top, sides), seam(top))"))?
                         .as_str(&ctx)?;
-                    FaceSelector::parse_simple(face).map_err(|e| format!("{ctx}: {e}"))?;
+                    FaceSelector::parse_simple(face).map_err(|e| refused(&ctx, e))?;
                     faces.push(face);
                 }
                 return Ok(Val::Str(format!("{name}:{}", faces.join(","))));
             }
             "slope" => {
-                let min_deg = kw.get_any(&["min", "min_deg"]).or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing min_deg (e.g. slope(55, 90))"))?
-                    .as_num(&ctx)?;
-                let max_deg = kw.get_any(&["max", "max_deg"]).or(pos.get(1))
-                    .ok_or_else(|| format!("{ctx}: missing max_deg (e.g. slope(55, 90))"))?
-                    .as_num(&ctx)?;
+                let min_deg = args.needed_number(&["min", "min_deg"], 0, "min_deg (e.g. slope(55, 90))")?;
+                let max_deg = args.needed_number(&["max", "max_deg"], 1, "max_deg (e.g. slope(55, 90))")?;
                 let sel_str = format!("slope({min_deg},{max_deg})");
-                FaceSelector::parse_simple(&sel_str).map_err(|e| format!("{ctx}: {e}"))?;
+                FaceSelector::parse_simple(&sel_str).map_err(|e| refused(&ctx, e))?;
                 return Ok(Val::Str(sel_str));
             }
             "include" => {
-                let path = kw.get_any(&["path", "file"]).or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing file path (e.g. include(\"lib.alchemesh\"))"))?
-                    .as_str(&ctx)?
+                let path = args.needed(&["path", "file"], 0, "file path (e.g. include(\"lib.alchemesh\"))")?.as_str(&ctx)?
                     .to_string();
                 if self.include_stack.len() >= MAX_INCLUDE_DEPTH {
                     return Err(format!(
@@ -2150,7 +2052,7 @@ impl Evaluator<'_> {
                 let (inc_src, canon_key, next_dir) = self
                     .scene
                     .load_include_text(&path, self.current_dir.as_deref())
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 if self.include_stack.iter().any(|k| k == &canon_key) {
                     return Err(format!("{ctx}: include cycle detected for '{path}'"));
                 }
@@ -2172,28 +2074,14 @@ impl Evaluator<'_> {
                 return Ok(Val::Bool(true));
             }
             "load_csv" => {
-                let path = kw
-                    .get_any(&["path", "file"])
-                    .or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing CSV path or asset key"))?
-                    .as_str(&ctx)?;
-                let skip_header = kw
-                    .get("header")
-                    .or(pos.get(1))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
-                let sep_str = kw
-                    .get_any(&["sep", "delimiter"])
-                    .or(pos.get(2))
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?
-                    .unwrap_or(",");
+                let path = args.needed(&["path", "file"], 0, "CSV path or asset key")?.as_str(&ctx)?;
+                let skip_header = args.yes(&["header"], 1, false)?;
+                let sep_str = args.text(&["sep", "delimiter"], 2, ",")?;
                 let sep = sep_str.chars().next().unwrap_or(',');
                 let bytes = self
                     .scene
                     .read_sandboxed_asset_bytes(path)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 let text = std::str::from_utf8(&bytes)
                     .map_err(|_| format!("{ctx}: '{path}' is not valid UTF-8"))?;
                 let rows = csv::rows(text, sep).map_err(|e| format!("{ctx}: '{path}': {e}"))?;
@@ -2203,11 +2091,7 @@ impl Evaluator<'_> {
                 return Ok(Val::List(rows));
             }
             "load_json" => {
-                let path = kw
-                    .get_any(&["path", "file"])
-                    .or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing JSON path or asset key"))?
-                    .as_str(&ctx)?;
+                let path = args.needed(&["path", "file"], 0, "JSON path or asset key")?.as_str(&ctx)?;
                 let key_path = kw
                     .get("key")
                     .or(pos.get(1))
@@ -2216,7 +2100,7 @@ impl Evaluator<'_> {
                 let bytes = self
                     .scene
                     .read_sandboxed_asset_bytes(path)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 let root: serde_json::Value = serde_json::from_slice(&bytes)
                     .map_err(|e| format!("{ctx}: invalid JSON in '{path}': {e}"))?;
                 let mut cur = &root;
@@ -2284,7 +2168,7 @@ impl Evaluator<'_> {
                 }
             }
             let target = self.current_target.as_deref();
-            let mesh = make(&mut Work::new(self.scene, op_id, target), &given).map_err(|e| format!("{ctx}: {e}"))?;
+            let mesh = make(&mut Work::new(self.scene, op_id, target), &given).map_err(|e| refused(&ctx, e))?;
             return self.place_shape(name, mesh, &kw, op_id, &ctx);
         }
         let mesh = match name {
@@ -2354,7 +2238,7 @@ impl Evaluator<'_> {
             "torus" => {
                 let maj = get_num_any(0, &["R", "major"], None)?;
                 let min = get_num_any(1, &["r", "minor"], None)?;
-                alchemesh_core::primitives::validate_torus_radii(maj, min).map_err(|e| format!("{ctx}: {e}"))?;
+                alchemesh_core::primitives::validate_torus_radii(maj, min).map_err(|e| refused(&ctx, e))?;
                 let segs_req =
                     whole_count(get_num_any(2, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 let segs = resolve_circular_segs(self.scene, "torus", maj + min, segs_req, 3, 96);
@@ -2381,8 +2265,7 @@ impl Evaluator<'_> {
                 )
             }
             "revolve" => {
-                let prof_val = kw.get_any(&["profile", "points", "pts"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing profile list"))?;
+                let prof_val = args.needed(&["profile", "points", "pts"], 0, "profile list")?;
                 let prof = parse_revolve_profile(prof_val, &ctx)?;
                 let segs_req = whole_count(get_num_any(1, &["segs", "segments"], Some(32.0))?, &ctx)?;
                 let max_r = prof.iter().map(|&(r, _)| r.abs()).fold(0.0_f64, f64::max);
@@ -2394,7 +2277,7 @@ impl Evaluator<'_> {
                 };
                 let (mesh, warning) =
                     alchemesh_core::primitives::make_revolve_with_max_segs(&prof, segs, max_segs, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(&ctx, e))?;
                 if let Some(msg) = warning {
                     self.scene.push_warning(format!("line {line}: {msg}"));
                 }
@@ -2420,24 +2303,15 @@ impl Evaluator<'_> {
                 alchemesh_core::primitives::make_arc_tube(
                     center, rx, rz, start, end, r, segs, 12, op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?
+                .map_err(|e| refused(&ctx, e))?
             }
             "tube" => {
-                let pts = kw.get_any(&["points", "pts"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing points"))?
-                    .as_vec3_list(&ctx)?;
+                let pts = args.needed(&["points", "pts"], 0, "points")?.as_vec3_list(&ctx)?;
                 let r = get_num_any(1, &["r", "radius"], Some(0.08))?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(12.0))?, &ctx)?;
                 warn_if_clamped(self.scene, "tube", "segs", segs, 6, 64);
-                let closed = kw
-                    .get("closed")
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
-                let scale_end = kw.get_any(&["scale_end", "taper"])
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(1.0);
+                let closed = args.yes(&["closed"], BY_NAME, false)?;
+                let scale_end = args.number(&["scale_end", "taper"], BY_NAME, 1.0)?;
                 let scales = parse_opt_scales(kw.get("scales"), &ctx)?;
                 let cap = parse_sweep_cap(kw.get("cap"), &ctx)?;
                 if scales.is_some()
@@ -2454,15 +2328,14 @@ impl Evaluator<'_> {
                         cap,
                         op_id,
                     )
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
                 } else {
                     alchemesh_core::primitives::make_tube(&pts, r, segs, closed, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 }
             }
             "extrude2d" => {
-                let prof_val = kw.get_any(&["points", "pts"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing points"))?;
+                let prof_val = args.needed(&["points", "pts"], 0, "points")?;
                 let mut loops = prof_val.as_region_2d(&ctx)?;
                 let z0 = get_num(1, "z0", Some(0.0))?;
                 let z1 = get_num(2, "z1", Some(1.0))?;
@@ -2473,12 +2346,12 @@ impl Evaluator<'_> {
                             explicit_holes.push(h.as_vec2_list(&ctx)?);
                         }
                     } else {
-                        return Err(format!("{ctx}: holes must be list of 2D polygons"));
+                        return Err(refused(&ctx, "holes must be list of 2D polygons"));
                     }
                 }
                 if loops.len() == 1 && explicit_holes.is_empty() {
                     alchemesh_core::primitives::make_extrude_2d(&loops[0], z0, z1, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 } else if loops.len() == 1 {
                     alchemesh_core::curves::make_extrude_2d_with_holes(
                         &loops[0],
@@ -2487,11 +2360,11 @@ impl Evaluator<'_> {
                         z1,
                         op_id,
                     )
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
                 } else {
                     loops.extend(explicit_holes);
                     alchemesh_core::sketch2d::extrude_region_2d(&loops, z0, z1, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 }
             }
             "pipe" | "hollow_cyl" => {
@@ -2508,13 +2381,12 @@ impl Evaluator<'_> {
                 let mut m = alchemesh_core::primitives::make_pipe_with_max_segs(
                     r_out, r_in, h, segs, max_segs, op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?;
+                .map_err(|e| refused(&ctx, e))?;
                 stand_along(&mut m, axis_letter(kw.get("axis").or(pos.get(4)), &ctx)?);
                 m
             }
             "loft" => {
-                let secs_val = kw.get_any(&["sections", "profiles"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing sections [(z, [(x,y),...]), ...]"))?;
+                let secs_val = args.needed(&["sections", "profiles"], 0, "sections [(z, [(x,y),...]), ...]")?;
                 let mut sections: Vec<(f64, Vec<(f64, f64)>)> = Vec::new();
                 if let Val::List(items) = secs_val {
                     for it in items {
@@ -2526,18 +2398,12 @@ impl Evaluator<'_> {
                                 continue;
                             }
                         }
-                        return Err(format!(
-                            "{ctx}: each loft section must be (z, [(x,y), ...])"
-                        ));
+                        return Err(refused(&ctx, "each loft section must be (z, [(x,y), ...])"));
                     }
                 } else {
-                    return Err(format!("{ctx}: sections must be a list"));
+                    return Err(refused(&ctx, "sections must be a list"));
                 }
-                let exact = kw
-                    .get("exact")
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let exact = args.yes(&["exact"], BY_NAME, false)?;
                 let k0 = sections.first().map(|(_, p)| p.len()).unwrap_or(0);
                 let all_same_k = k0 >= 3 && sections.iter().all(|(_, p)| p.len() == k0);
                 let segs = if exact {
@@ -2551,14 +2417,10 @@ impl Evaluator<'_> {
                     s.clamp(8, 128)
                 };
                 let thickness = get_num_any(2, &["thickness", "t", "wall"], Some(0.0))?;
-                let align = kw
-                    .get("align")
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(true);
+                let align = args.yes(&["align"], BY_NAME, true)?;
                 let interp = if let Some(iv) = kw.get_any(&["interp", "interpolation"]) {
                     alchemesh_core::primitives::LoftInterp::parse(iv.as_str(&ctx)?)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 } else {
                     alchemesh_core::primitives::LoftInterp::Linear
                 };
@@ -2574,57 +2436,41 @@ impl Evaluator<'_> {
                 alchemesh_core::primitives::make_loft_interp(
                     &sections, segs, thickness, align, interp, steps, op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?
+                .map_err(|e| refused(&ctx, e))?
             }
             "sheet" => {
-                let rows_val = kw.get_any(&["rows", "grid", "points", "pts"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing 3D point grid [[(x,y,z),...], ...]"))?;
+                let rows_val = args.needed(&["rows", "grid", "points", "pts"], 0, "3D point grid [[(x,y,z),...], ...]")?;
                 let mut grid: Vec<Vec<Vec3>> = Vec::new();
                 if let Val::List(row_vals) = rows_val {
                     for rv in row_vals {
                         grid.push(rv.as_vec3_list(&ctx)?);
                     }
                 } else {
-                    return Err(format!("{ctx}: rows must be a list of 3D point lists"));
+                    return Err(refused(&ctx, "rows must be a list of 3D point lists"));
                 }
-                let open = kw
-                    .get("open")
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let open = args.yes(&["open"], BY_NAME, false)?;
                 let thickness = get_num_any(1, &["thickness", "t", "wall"], Some(if open { 0.0 } else { 0.02 }))?;
-                let wrap_u = kw.get_any(&["wrap_u", "closed"]).or(pos.get(2))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let wrap_u = args.yes(&["wrap_u", "closed"], 2, false)?;
                 if open {
                     if thickness > 1e-6 {
-                        return Err(format!(
-                            "{ctx}: open=true produces a single-sided zero-thickness sheet (pass t=0 or omit t)"
-                        ));
+                        return Err(refused(&ctx, "open=true produces a single-sided zero-thickness sheet (pass t=0 or omit t)"));
                     }
                     alchemesh_core::primitives::make_sheet_open(&grid, wrap_u, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 } else {
                     if thickness.abs() <= 1e-6 {
-                        return Err(format!(
-                            "{ctx}: sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)"
-                        ));
+                        return Err(refused(&ctx, "sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)"));
                     }
                     alchemesh_core::primitives::make_sheet(&grid, thickness, wrap_u, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 }
             }
             "facets" => {
-                let pts_val = kw.get_any(&["points", "pts", "verts"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing 3D corner points [(x,y,z), ...]"))?;
+                let pts_val = args.needed(&["points", "pts", "verts"], 0, "3D corner points [(x,y,z), ...]")?;
                 let points = pts_val.as_vec3_list(&ctx)?;
-                let faces_val = kw.get("faces").or(pos.get(1))
-                    .ok_or(format!("{ctx}: missing face index list [(i0,i1,i2,...), ...]"))?;
+                let faces_val = args.needed(&["faces"], 1, "face index list [(i0,i1,i2,...), ...]")?;
                 let Val::List(face_rows) = faces_val else {
-                    return Err(format!(
-                        "{ctx}: faces must be a list of vertex-index tuples/lists"
-                    ));
+                    return Err(refused(&ctx, "faces must be a list of vertex-index tuples/lists"));
                 };
                 let mut face_indices: Vec<Vec<usize>> = Vec::with_capacity(face_rows.len());
                 for (fi, row) in face_rows.iter().enumerate() {
@@ -2648,14 +2494,10 @@ impl Evaluator<'_> {
                 let thickness = kw.get_any(&["thickness", "t", "wall"]).or(pos.get(2))
                     .map(|v| v.as_num(&ctx))
                     .transpose()?;
-                let offset = kw
-                    .get("offset")
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
+                let offset = args.number(&["offset"], BY_NAME, 0.0)?;
                 let face_tags = if let Some(tv) = kw.get("tags") {
                     let Val::List(items) = tv else {
-                        return Err(format!("{ctx}: tags must be a list of tag strings"));
+                        return Err(refused(&ctx, "tags must be a list of tag strings"));
                     };
                     let mut tags = Vec::with_capacity(items.len());
                     for item in items {
@@ -2673,7 +2515,7 @@ impl Evaluator<'_> {
                     face_tags.as_deref(),
                     op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?
+                .map_err(|e| refused(&ctx, e))?
             }
             "thread" | "helix" => {
                 // Support both canonical radius+turns form (`thread(r_min, r_maj, pitch, turns)`)
@@ -2683,24 +2525,13 @@ impl Evaluator<'_> {
                 let (r_min, r_maj, pitch) = if has_major_diam || has_minor_diam {
                     let r_maj_opt = match kw.get("major") {
                         Some(v) => Some(v.as_num(&ctx)? * 0.5),
-                        None => kw
-                            .get("r_major")
-                            .or_else(|| kw.get("r_maj"))
-                            .or_else(|| kw.get("r_out"))
-                            .or_else(|| kw.get("r1"))
-                            .or_else(|| pos.get(1))
+                        None => args.value(&["r_major", "r_maj", "r_out", "r1"], 1)
                             .map(|v| v.as_num(&ctx))
                             .transpose()?,
                     };
                     let r_min_opt = match kw.get("minor") {
                         Some(v) => Some(v.as_num(&ctx)? * 0.5),
-                        None => kw
-                            .get("r_minor")
-                            .or_else(|| kw.get("r_min"))
-                            .or_else(|| kw.get("r_in"))
-                            .or_else(|| kw.get("r0"))
-                            .or_else(|| kw.get("r"))
-                            .or_else(|| pos.first())
+                        None => args.value(&["r_minor", "r_min", "r_in", "r0", "r"], 0)
                             .map(|v| v.as_num(&ctx))
                             .transpose()?,
                     };
@@ -2708,10 +2539,10 @@ impl Evaluator<'_> {
                         (Some(rm), _) => rm,
                         (None, Some(rn)) => rn * 1.15,
                         (None, None) => {
-                            return Err(format!("{ctx}: missing thread major/minor radius or diameter"));
+                            return Err(refused(&ctx, "missing thread major/minor radius or diameter"));
                         }
                     };
-                    let pitch = match kw.get("pitch").or_else(|| kw.get("p")).or_else(|| pos.get(2)) {
+                    let pitch = match args.value(&["pitch", "p"], 2) {
                         Some(v) => v.as_num(&ctx)?,
                         None => r_min_opt.unwrap_or(r_maj * 0.85) * 0.3,
                     };
@@ -2740,17 +2571,9 @@ impl Evaluator<'_> {
                     let pitch = get_num_any(2, &["pitch", "p"], Some(r_min * 0.3))?;
                     (r_min, r_maj, pitch)
                 };
-                let turns = if let Some(v) = kw
-                    .get("turns")
-                    .or_else(|| kw.get("n"))
-                    .or_else(|| pos.get(3))
-                {
+                let turns = if let Some(v) = args.value(&["turns", "n"], 3) {
                     v.as_num(&ctx)?
-                } else if let Some(v) = kw
-                    .get("length")
-                    .or_else(|| kw.get("h"))
-                    .or_else(|| kw.get("height"))
-                {
+                } else if let Some(v) = args.value(&["length", "h", "height"], BY_NAME) {
                     let len = v.as_num(&ctx)?;
                     if !len.is_finite() || len <= 1e-6 || !pitch.is_finite() || pitch <= 1e-6 {
                         return Err(format!(
@@ -2771,30 +2594,17 @@ impl Evaluator<'_> {
                     ));
                 }
                 alchemesh_core::primitives::make_thread(r_min, r_maj, pitch, turns, segs, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
             }
             "sweep" => {
-                let prof = kw.get("profile").or(pos.first())
-                    .ok_or(format!("{ctx}: missing 2D profile"))?
+                let prof = args.needed(&["profile"], 0, "2D profile")?
                     .as_vec2_list(&ctx)?;
-                let path = kw.get("path").or(pos.get(1))
-                    .ok_or(format!("{ctx}: missing 3D path"))?
-                    .as_vec3_list(&ctx)?;
-                let closed = kw
-                    .get("closed")
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
-                let scale_end = kw.get_any(&["scale_end", "taper"])
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(1.0);
+                let path = args.needed(&["path"], 1, "3D path")?.as_vec3_list(&ctx)?;
+                let closed = args.yes(&["closed"], BY_NAME, false)?;
+                let scale_end = args.number(&["scale_end", "taper"], BY_NAME, 1.0)?;
                 let scales = parse_opt_scales(kw.get("scales"), &ctx)?;
                 let cap = parse_sweep_cap(kw.get("cap"), &ctx)?;
-                let twist_deg = kw.get_any(&["twist", "twist_deg"])
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
+                let twist_deg = args.number(&["twist", "twist_deg"], BY_NAME, 0.0)?;
                 let up = kw
                     .get("up")
                     .map(|v| parse_dir_vec(v, &ctx))
@@ -2815,16 +2625,14 @@ impl Evaluator<'_> {
                         cap,
                         op_id,
                     )
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
                 } else {
                     alchemesh_core::primitives::make_sweep_with_up(&prof, &path, closed, up, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 }
             }
             "text3d" | "text" => {
-                let txt = kw.get("text").or(pos.first())
-                    .ok_or(format!("{ctx}: missing text string"))?
-                    .as_str(&ctx)?;
+                let txt = args.needed(&["text"], 0, "text string")?.as_str(&ctx)?;
                 let h = get_num_any(1, &["size", "h", "height"], Some(0.5))?;
                 let d = get_num_any(2, &["depth", "d", "t"], Some(0.1))?;
                 let font_path = kw
@@ -2837,9 +2645,9 @@ impl Evaluator<'_> {
                     let font = self
                         .scene
                         .made(&format!("{}{name}", alchemesh_core::made::LETTERS))
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(&ctx, e))?;
                     alchemesh_core::ttf::make_letters(txt, name, &font, h, d, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 } else if let Some(fp) = font_path {
                     let font_bytes = self
                         .scene
@@ -2852,10 +2660,10 @@ impl Evaluator<'_> {
                             format!("{ctx}: there is no font \"{fp}\". The names are {names}, and a font file works too: font=\"file.ttf\"")
                         })?;
                     alchemesh_core::ttf::make_text_3d_ttf(txt, &font_bytes, h, d, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 } else {
                     let mesh = alchemesh_core::primitives::make_text_3d(txt, h, d, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(&ctx, e))?;
                     if txt.chars().any(|c| c.is_ascii_lowercase()) {
                         self.scene.push_warning(format!(
                             "{ctx}: lowercase letters in \"{txt}\" are drawn as capitals (the built-in font has capitals only; font=\"round\" and font=\"plain\" have both)"
@@ -2873,19 +2681,11 @@ impl Evaluator<'_> {
                 let module = get_num_any(1, &["module", "m"], Some(1.0))?;
                 let h = get_num_any(2, &["h", "height"], Some(1.0))?;
                 let pa = get_num_any(3, &["pressure_angle", "pa"], Some(20.0))?;
-                let internal = kw
-                    .get("internal")
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let internal = args.yes(&["internal"], BY_NAME, false)?;
                 if internal {
-                    let rim = kw
-                        .get_any(&["rim", "rim_thickness"])
-                        .map(|v| v.as_num(&ctx))
-                        .transpose()?
-                        .unwrap_or(2.5 * module);
+                    let rim = args.number(&["rim", "rim_thickness"], BY_NAME, 2.5 * module)?;
                     alchemesh_core::primitives::make_gear_internal(teeth, module, h, pa, rim, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 } else {
                     let bore = get_num_any(4, &["bore", "bore_r"], Some(0.0))?;
                     let helix = get_num_any(5, &["helix", "helix_angle"], Some(0.0))?;
@@ -2899,7 +2699,7 @@ impl Evaluator<'_> {
                     alchemesh_core::primitives::make_gear_helical(
                         teeth, module, h, pa, bore, helix, helix_steps, op_id,
                     )
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
                 }
             }
             "bevel_gear" => {
@@ -2920,7 +2720,7 @@ impl Evaluator<'_> {
                     warn_if_clamped_f64(self.scene, "bevel_gear", "face_width", fw, narrowest, widest);
                 }
                 alchemesh_core::primitives::make_bevel_gear(teeth, module, cone, fw, pa, bore, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
             }
             "worm" => {
                 let module = get_num_any(0, &["module", "m"], Some(1.0))?;
@@ -2932,13 +2732,10 @@ impl Evaluator<'_> {
                 let length = get_num_any(2, &["length", "len", "l", "h"], Some(20.0 * module))?;
                 let rp = get_num_any(3, &["pitch_radius", "rp", "r"], Some(0.0))?;
                 alchemesh_core::primitives::make_worm(module, starts, length, rp, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
             }
             "heightfield" => {
-                let src = kw
-                    .get_any(&["source", "path", "file", "grid", "heights"])
-                    .or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing elevation grid or .asc file path"))?;
+                let src = args.needed(&["source", "path", "file", "grid", "heights"], 0, "elevation grid or .asc file path")?;
                 let explicit_cell = kw
                     .get("cell")
                     .or(pos.get(1))
@@ -2951,12 +2748,12 @@ impl Evaluator<'_> {
                         let bytes = self
                             .scene
                             .read_sandboxed_asset_bytes(path)
-                            .map_err(|e| format!("{ctx}: {e}"))?;
+                            .map_err(|e| refused(&ctx, e))?;
                         let text = std::str::from_utf8(&bytes)
                             .map_err(|_| format!("{ctx}: '{path}' is not valid UTF-8"))?;
                         if text.to_ascii_lowercase().contains("ncols") {
                             alchemesh_core::primitives::parse_esri_ascii_grid(text)
-                                .map_err(|e| format!("{ctx}: {e}"))?
+                                .map_err(|e| refused(&ctx, e))?
                         } else {
                             let mut rows = Vec::new();
                             for raw_line in text.lines() {
@@ -2992,18 +2789,14 @@ impl Evaluator<'_> {
                                     rows.push(row);
                                 }
                                 _ => {
-                                    return Err(format!(
-                                        "{ctx}: grid must be a 2D list of elevation numbers"
-                                    ))
+                                    return Err(refused(&ctx, "grid must be a 2D list of elevation numbers"))
                                 }
                             }
                         }
                         (rows, 1.0)
                     }
                     _ => {
-                        return Err(format!(
-                            "{ctx}: expected file path string or 2D list of elevation numbers"
-                        ))
+                        return Err(refused(&ctx, "expected file path string or 2D list of elevation numbers"))
                     }
                 };
                 let cell_x = kw
@@ -3021,19 +2814,12 @@ impl Evaluator<'_> {
                 alchemesh_core::primitives::make_heightfield_from_grid(
                     &grid, cell_x, cell_y, base_z, z_scale, op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?
+                .map_err(|e| refused(&ctx, e))?
             }
             "conform" => {
-                let prof_val = kw
-                    .get_any(&["profile", "points", "pts"])
-                    .or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing 2D profile"))?;
+                let prof_val = args.needed(&["profile", "points", "pts"], 0, "2D profile")?;
                 let prof = prof_val.as_vec2_list(&ctx)?;
-                let target = kw
-                    .get_any(&["onto", "target", "mesh"])
-                    .or(pos.get(1))
-                    .ok_or_else(|| format!("{ctx}: missing target mesh (onto=...)"))?
-                    .as_mesh(&ctx)?;
+                let target = args.needed(&["onto", "target", "mesh"], 1, "target mesh (onto=...)")?.as_mesh(&ctx)?;
                 let thickness = get_num_any(2, &["t", "thickness"], Some(0.05))?;
                 let dir = if let Some(dv) = kw.get_any(&["dir", "direction"]).or(pos.get(3)) {
                     dv.as_vec3(&ctx)?
@@ -3044,7 +2830,7 @@ impl Evaluator<'_> {
                 alchemesh_core::ops::conform_profile_onto_mesh(
                     &prof, &target, dir, thickness, offset, op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?
+                .map_err(|e| refused(&ctx, e))?
             }
             "ellipsoid" => {
                 let rx = get_num(0, "rx", None)?;
@@ -3056,7 +2842,7 @@ impl Evaluator<'_> {
                 warn_if_clamped(self.scene, "ellipsoid", "segs", segs, 4, 96);
                 warn_if_clamped(self.scene, "ellipsoid", "rings", rings, 3, 48);
                 alchemesh_core::primitives::make_ellipsoid(rx, ry, rz, segs, rings, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
             }
             "capsule" => {
                 let r = get_num_any(0, &["r", "radius"], None)?;
@@ -3065,7 +2851,7 @@ impl Evaluator<'_> {
                 warn_if_clamped(self.scene, "capsule", "segs", segs, 6, 128);
                 let axis = axis_letter(kw.get("axis").or(pos.get(3)), &ctx)?;
                 alchemesh_core::primitives::make_capsule(r, h, segs, axis, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
             }
             "merge" => {
                 let mut meshes = Vec::new();
@@ -3086,19 +2872,16 @@ impl Evaluator<'_> {
                     collect_hull_points(v, &mut pts, &ctx)?;
                 }
                 alchemesh_core::ops::convex_hull_points(&pts, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
             }
             "nurbs_surface" => {
-                let grid_val = kw
-                    .get_any(&["grid", "points", "pts", "ctrl"])
-                    .or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing control point grid"))?;
+                let grid_val = args.needed(&["grid", "points", "pts", "ctrl"], 0, "control point grid")?;
                 let ctrl = match grid_val {
                     Val::List(rows) => rows
                         .iter()
                         .map(|r| r.as_vec3_list(&ctx))
                         .collect::<Result<Vec<_>, _>>()?,
-                    _ => return Err(format!("{ctx}: control grid must be a list of point rows")),
+                    _ => return Err(refused(&ctx, "control grid must be a list of point rows")),
                 };
                 let weights: Option<Vec<Vec<f64>>> = kw
                     .get("weights")
@@ -3110,10 +2893,10 @@ impl Evaluator<'_> {
                                     .iter()
                                     .map(|w| w.as_num(&ctx))
                                     .collect::<Result<Vec<_>, _>>(),
-                                _ => Err(format!("{ctx}: weights must be a 2D list of numbers")),
+                                _ => Err(refused(&ctx, "weights must be a 2D list of numbers")),
                             })
                             .collect::<Result<Vec<_>, _>>(),
-                        _ => Err(format!("{ctx}: weights must be a 2D list of numbers")),
+                        _ => Err(refused(&ctx, "weights must be a 2D list of numbers")),
                     })
                     .transpose()?;
                 let deg_u = whole_count(get_num_any(1, &["degree_u", "deg_u"], Some(2.0))?, &ctx)?;
@@ -3130,12 +2913,7 @@ impl Evaluator<'_> {
                 }
                 let tol = get_num_any(3, &["tol", "tolerance"], Some(0.01))?;
                 let thickness = get_num_any(4, &["thickness", "t", "wall"], Some(0.05))?;
-                let wrap_u = kw
-                    .get_any(&["wrap_u", "closed"])
-                    .or(pos.get(5))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let wrap_u = args.yes(&["wrap_u", "closed"], 5, false)?;
                 alchemesh_core::primitives::make_nurbs_surface(
                     &ctrl,
                     weights.as_deref(),
@@ -3146,27 +2924,25 @@ impl Evaluator<'_> {
                     wrap_u,
                     op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?
+                .map_err(|e| refused(&ctx, e))?
             }
             "load_scene" | "load_solid" => {
-                let path = kw.get("path").or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing GLB path or asset"))?
-                    .as_str(&ctx)?;
+                let path = args.needed(&["path"], 0, "GLB path or asset")?.as_str(&ctx)?;
                 let yup = kw.get("yup").or(pos.get(1))
                     .map(|value| value.as_bool(&ctx))
                     .transpose()?;
                 let mut warnings = alchemesh_core::import::GlbImportWarnings::default();
                 if name == "load_solid" {
                     let parts = self.scene.load_glb_parts_with_warnings(path, yup, &mut warnings)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(&ctx, e))?;
                     let mesh = alchemesh_core::import::union_glb_parts(parts)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(&ctx, e))?;
                     if let Some(w) = warnings.message() {
                         self.scene.push_warning(format!("{ctx}: {w}"));
                     }
                     mesh
                 } else {
-                    let frames = kw.get("frames").map(|v| v.as_bool(&ctx)).transpose()?.unwrap_or(false);
+                    let frames = args.yes(&["frames"], BY_NAME, false)?;
                     let names = self.scene.import_glb_scene_with_warnings(path, yup, frames, &mut warnings)
                         .map_err(|err| self.map_scene_err(&ctx, err))?;
                     if let Some(w) = warnings.message() {
@@ -3179,15 +2955,11 @@ impl Evaluator<'_> {
                 }
             }
             "load" | "import" => {
-                let path_or_key = kw.get_any(&["path", "file"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing path/asset string"))?
-                    .as_str(&ctx)?;
+                let path_or_key = args.needed(&["path", "file"], 0, "path/asset string")?.as_str(&ctx)?;
                 let yup = kw.get("yup").or(pos.get(1))
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?;
-                let do_union = kw
-                    .get("union")
-                    .or_else(|| pos.get(2))
+                let do_union = args.value(&["union"], 2)
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
@@ -3198,7 +2970,7 @@ impl Evaluator<'_> {
                     Some(clip) => self.scene.load_clip(path_or_key, yup, clip),
                     None => self.scene.load_shape(path_or_key, yup, colors),
                 };
-                let (mut mesh, said) = loaded.map_err(|e| format!("{ctx}: {e}"))?;
+                let (mut mesh, said) = loaded.map_err(|e| refused(&ctx, e))?;
                 if let Some(w) = said {
                     self.scene.push_warning(format!("{ctx}: {w}"));
                 }
@@ -3271,7 +3043,7 @@ impl Evaluator<'_> {
                                 None,
                                 op_id,
                             )
-                            .map_err(|e| format!("{ctx}: {e}"))?;
+                            .map_err(|e| refused(ctx, e))?;
                         } else {
                             combined.append_mesh(&inst);
                         }
@@ -3315,31 +3087,9 @@ impl Evaluator<'_> {
         ctx: &str,
         line: usize,
     ) -> Result<Val, String> {
-        let get_num = |idx: usize, key: &str, def: Option<f64>| -> Result<f64, String> {
-            if let Some(v) = kw.get(key) {
-                v.as_num(ctx)
-            } else if let Some(v) = pos.get(idx) {
-                v.as_num(ctx)
-            } else if let Some(d) = def {
-                Ok(d)
-            } else {
-                Err(format!("{ctx}: missing argument '{key}'"))
-            }
-        };
-        let get_num_any = |idx: usize, keys: &[&str], def: Option<f64>| -> Result<f64, String> {
-            for k in keys {
-                if let Some(v) = kw.get(*k) {
-                    return v.as_num(ctx);
-                }
-            }
-            if let Some(v) = pos.get(idx) {
-                v.as_num(ctx)
-            } else if let Some(d) = def {
-                Ok(d)
-            } else {
-                Err(format!("{ctx}: missing argument '{}'", keys[0]))
-            }
-        };
+        let args = Written { pos, kw, ctx };
+        let get_num_any = |place: usize, names: &[&str], usual: Option<f64>| args.number_or_missing(names, place, usual);
+        let get_num = |place: usize, name: &str, usual: Option<f64>| get_num_any(place, &[name], usual);
         match name {
             "swing_clear" => {
                 let (moving, m_name) = if let Some(v) = pos.first() {
@@ -3355,7 +3105,7 @@ impl Evaluator<'_> {
                 {
                     (v.as_mesh(ctx)?, "moving")
                 } else {
-                    return Err(format!("{ctx}: missing moving part"));
+                    return Err(refused(ctx, "missing moving part"));
                 };
                 let (obs, o_name) = if let Some(v) = pos.get(1) {
                     (
@@ -3370,12 +3120,9 @@ impl Evaluator<'_> {
                 {
                     (v.as_mesh(ctx)?, "obstacle")
                 } else {
-                    return Err(format!("{ctx}: missing obstacle part"));
+                    return Err(refused(ctx, "missing obstacle part"));
                 };
-                let origin = kw.get_any(&["origin", "pivot", "at"]).or(pos.get(2))
-                    .map(|v| v.as_vec3(ctx))
-                    .transpose()?
-                    .unwrap_or(Vec3::ZERO);
+                let origin = args.point(&["origin", "pivot", "at"], 2, Vec3::ZERO)?;
                 let axis = if let Some(av) = kw.get("axis").or(pos.get(3)) {
                     parse_dir_vec(av, ctx)?
                 } else {
@@ -3388,7 +3135,7 @@ impl Evaluator<'_> {
                 let rep = alchemesh_core::spatial::swing_clearance(
                     &moving, &obs, origin, axis, deg, steps, tol,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?;
+                .map_err(|e| refused(ctx, e))?;
                 self.scene
                     .push_note(rep.summary("swing_clear", m_name, o_name, "deg"));
                 Ok(Val::Num(rep.min_clearance))
@@ -3407,7 +3154,7 @@ impl Evaluator<'_> {
                 {
                     (v.as_mesh(ctx)?, "moving")
                 } else {
-                    return Err(format!("{ctx}: missing moving part"));
+                    return Err(refused(ctx, "missing moving part"));
                 };
                 let (obs, o_name) = if let Some(v) = pos.get(1) {
                     (
@@ -3422,7 +3169,7 @@ impl Evaluator<'_> {
                 {
                     (v.as_mesh(ctx)?, "obstacle")
                 } else {
-                    return Err(format!("{ctx}: missing obstacle part"));
+                    return Err(refused(ctx, "missing obstacle part"));
                 };
                 let dir = if let Some(dv) = kw.get_any(&["dir", "axis"]).or(pos.get(2))
                 {
@@ -3436,14 +3183,14 @@ impl Evaluator<'_> {
                 let tol = get_num(5, "tol", Some(0.0))?;
                 let rep =
                     alchemesh_core::spatial::slide_clearance(&moving, &obs, dir, dist, steps, tol)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(ctx, e))?;
                 self.scene
                     .push_note(rep.summary("slide_clear", m_name, o_name, ""));
                 Ok(Val::Num(rep.min_clearance))
             }
             "grounded" => {
                 let m = pos.first().or(kw.get_any(&["part", "p"]))
-                    .ok_or_else(|| format!("{ctx}: missing part"))?
+                    .ok_or_else(|| refused(ctx, "missing part"))?
                     .as_mesh(ctx)?;
                 let z = get_num(1, "z", Some(0.0))?;
                 let tol = get_num(2, "tol", Some(1e-4))?;
@@ -3474,7 +3221,7 @@ impl Evaluator<'_> {
             }
             "section_loops" | "section_area" => {
                 let m = pos.first().or(kw.get_any(&["part", "p"]))
-                    .ok_or_else(|| format!("{ctx}: missing part"))?
+                    .ok_or_else(|| refused(ctx, "missing part"))?
                     .as_mesh(ctx)?;
                 let extract = |rep: &alchemesh_core::spatial::SectionReport| {
                     if name == "section_loops" {
@@ -3503,7 +3250,7 @@ impl Evaluator<'_> {
             }
             _ => {
                 let m = pos.first().or(kw.get_any(&["part", "p"]))
-                    .ok_or_else(|| format!("{ctx}: missing part"))?
+                    .ok_or_else(|| refused(ctx, "missing part"))?
                     .as_mesh(ctx)?;
                 let v = match name {
                     "volume" => alchemesh_core::MeshInvariants::compute(&m).signed_volume.abs(),
@@ -3524,31 +3271,9 @@ impl Evaluator<'_> {
         kw: &HashMap<String, Val>,
         ctx: &str,
     ) -> Result<Val, String> {
-        let get_num = |idx: usize, key: &str, def: Option<f64>| -> Result<f64, String> {
-            if let Some(v) = kw.get(key) {
-                v.as_num(ctx)
-            } else if let Some(v) = pos.get(idx) {
-                v.as_num(ctx)
-            } else if let Some(d) = def {
-                Ok(d)
-            } else {
-                Err(format!("{ctx}: missing argument '{key}'"))
-            }
-        };
-        let get_num_any = |idx: usize, keys: &[&str], def: Option<f64>| -> Result<f64, String> {
-            for k in keys {
-                if let Some(v) = kw.get(*k) {
-                    return v.as_num(ctx);
-                }
-            }
-            if let Some(v) = pos.get(idx) {
-                v.as_num(ctx)
-            } else if let Some(d) = def {
-                Ok(d)
-            } else {
-                Err(format!("{ctx}: missing argument '{}'", keys[0]))
-            }
-        };
+        let args = Written { pos, kw, ctx };
+        let get_num_any = |place: usize, names: &[&str], usual: Option<f64>| args.number_or_missing(names, place, usual);
+        let get_num = |place: usize, name: &str, usual: Option<f64>| get_num_any(place, &[name], usual);
         let at = kw.get_any(&["at", "center"])
             .map(|v| v.as_vec2(ctx))
             .transpose()?
@@ -3621,7 +3346,7 @@ impl Evaluator<'_> {
                 alchemesh_core::sketch2d::regpoly_2d(n, r, at, rot)
             }
         }
-        .map_err(|e| format!("{ctx}: {e}"))?;
+        .map_err(|e| refused(ctx, e))?;
         Ok(loop_2d_to_val(pts))
     }
 
@@ -3636,7 +3361,7 @@ impl Evaluator<'_> {
     ) -> Result<Val, String> {
         let first_opt = pos.first().or(kw.get_any(&["points", "pts", "profile", "a"]))
             .cloned();
-        let first = first_opt.ok_or_else(|| format!("{ctx}: missing 2D profile"))?;
+        let first = first_opt.ok_or_else(|| refused(ctx, "missing 2D profile"))?;
         let rest = if !pos.is_empty() {
             pos[1..].to_vec()
         } else {
@@ -3660,71 +3385,51 @@ impl Evaluator<'_> {
     ) -> Result<Val, String> {
         let ctx = format!("line {line}: | {op_name}()");
         check_step(op_name, &pos, &kw, &ctx)?;
+        let args = Written { pos: &pos, kw: &kw, ctx: &ctx };
         let region_a = input.as_region_2d(&ctx)?;
         match op_name {
             "fillet2d" => {
-                let r = kw.get_any(&["r", "radius"]).or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing fillet radius r"))?
-                    .as_num(&ctx)?;
-                let segs = whole_count(
-                    kw.get_any(&["segs", "segments"]).or(pos.get(1))
-                        .map(|v| v.as_num(&ctx))
-                        .transpose()?
-                        .unwrap_or(6.0),
-                    &ctx,
-                )?;
+                let r = args.needed_number(&["r", "radius"], 0, "fillet radius r")?;
+                let segs = whole_count(args.number(&["segs", "segments"], 1, 6.0)?, &ctx)?;
                 warn_if_clamped(self.scene, "fillet2d", "segs", segs, 2, 256);
                 let mut out = Vec::with_capacity(region_a.len());
                 for lp in &region_a {
                     out.push(
                         alchemesh_core::sketch2d::fillet_2d(lp, r, segs)
-                            .map_err(|e| format!("{ctx}: {e}"))?,
+                            .map_err(|e| refused(&ctx, e))?,
                     );
                 }
                 Ok(region_2d_to_val(out))
             }
             "chamfer2d" => {
-                let d = kw.get_any(&["d", "dist", "distance"]).or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing chamfer distance d"))?
-                    .as_num(&ctx)?;
+                let d = args.needed_number(&["d", "dist", "distance"], 0, "chamfer distance d")?;
                 let mut out = Vec::with_capacity(region_a.len());
                 for lp in &region_a {
                     out.push(
                         alchemesh_core::sketch2d::chamfer_2d(lp, d)
-                            .map_err(|e| format!("{ctx}: {e}"))?,
+                            .map_err(|e| refused(&ctx, e))?,
                     );
                 }
                 Ok(region_2d_to_val(out))
             }
             "offset2d" => {
-                let d = kw.get_any(&["d", "delta", "dist"]).or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing offset distance d"))?
-                    .as_num(&ctx)?;
-                let join_str = kw.get("join").or(pos.get(1))
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?
-                    .unwrap_or("miter");
+                let d = args.needed_number(&["d", "delta", "dist"], 0, "offset distance d")?;
+                let join_str = args.text(&["join"], 1, "miter")?;
                 let join = alchemesh_core::sketch2d::JoinStyle2d::parse(join_str)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
-                let segs = whole_count(
-                    kw.get_any(&["segs", "segments"]).or(pos.get(2))
-                        .map(|v| v.as_num(&ctx))
-                        .transpose()?
-                        .unwrap_or(6.0),
-                    &ctx,
-                )?;
+                    .map_err(|e| refused(&ctx, e))?;
+                let segs = whole_count(args.number(&["segs", "segments"], 2, 6.0)?, &ctx)?;
                 warn_if_clamped(self.scene, "offset2d", "segs", segs, 2, 32);
                 let mut out = Vec::new();
                 for lp in &region_a {
                     let loops = alchemesh_core::sketch2d::offset_2d(lp, d, join, segs)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(&ctx, e))?;
                     out.extend(loops);
                 }
                 Ok(region_2d_to_val(out))
             }
             "union2d" | "cut2d" | "intersect2d" => {
                 let other_val = pos.first().or(kw.get_any(&["other", "b"]))
-                    .ok_or_else(|| format!("{ctx}: missing second 2D profile"))?;
+                    .ok_or_else(|| refused(&ctx, "missing second 2D profile"))?;
                 let region_b = other_val.as_region_2d(&ctx)?;
                 let op = match op_name {
                     "union2d" => alchemesh_core::sketch2d::BoolOp2d::Union,
@@ -3732,18 +3437,12 @@ impl Evaluator<'_> {
                     _ => alchemesh_core::sketch2d::BoolOp2d::Intersection,
                 };
                 let loops = alchemesh_core::sketch2d::boolean_2d(&region_a, &region_b, op)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 Ok(region_2d_to_val(loops))
             }
             "extrude2d" => {
-                let z0 = kw.get("z0").or(pos.first())
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
-                let z1 = kw.get("z1").or(pos.get(1))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(1.0);
+                let z0 = args.number(&["z0"], 0, 0.0)?;
+                let z1 = args.number(&["z1"], 1, 1.0)?;
                 let mut loops = region_a;
                 let mut explicit_holes: Vec<Vec<(f64, f64)>> = Vec::new();
                 if let Some(holes_v) = kw.get("holes") {
@@ -3752,13 +3451,13 @@ impl Evaluator<'_> {
                             explicit_holes.push(h.as_vec2_list(&ctx)?);
                         }
                     } else {
-                        return Err(format!("{ctx}: holes must be list of 2D polygons"));
+                        return Err(refused(&ctx, "holes must be list of 2D polygons"));
                     }
                 }
                 let op_id = self.scene.next_op();
                 let mut mesh = if loops.len() == 1 && explicit_holes.is_empty() {
                     alchemesh_core::primitives::make_extrude_2d(&loops[0], z0, z1, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 } else if loops.len() == 1 {
                     alchemesh_core::curves::make_extrude_2d_with_holes(
                         &loops[0],
@@ -3767,11 +3466,11 @@ impl Evaluator<'_> {
                         z1,
                         op_id,
                     )
-                    .map_err(|e| format!("{ctx}: {e}"))?
+                    .map_err(|e| refused(&ctx, e))?
                 } else {
                     loops.extend(explicit_holes);
                     alchemesh_core::sketch2d::extrude_region_2d(&loops, z0, z1, op_id)
-                        .map_err(|e| format!("{ctx}: {e}"))?
+                        .map_err(|e| refused(&ctx, e))?
                 };
                 if let Some(rot) = kw.get_any(&["rot", "rotate"]) {
                     let rv = rot.as_vec3(&ctx)?;
@@ -3800,15 +3499,13 @@ impl Evaluator<'_> {
                 give_material(&mut meshes, &first, BoolOp::Union);
                 let op_id = self.scene.next_op();
                 let joined = alchemesh_core::boolean::boolean_batch(&first, &meshes, BoolOp::Union, None, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(ctx, e))?;
                 self.scene.count_ops_of(&joined);
                 Ok(Arc::new(joined))
             }
             Val::Mesh(m) => Ok(m),
             // The likely one is the variable of a set of copies.
-            Val::Num(_) => Err(format!(
-                "{ctx}: expected mesh, got a number. A set of copies takes a step on the line of its inst(): inst(part, at=...) | move(...)"
-            )),
+            Val::Num(_) => Err(refused(ctx, "expected mesh, got a number. A set of copies takes a step on the line of its inst(): inst(part, at=...) | move(...)")),
             other => other.as_mesh(ctx).map(Arc::new),
         }
     }
@@ -4030,7 +3727,7 @@ impl Evaluator<'_> {
             "intersect" => BoolOp::Intersect,
             _ => BoolOp::Difference,
         };
-        let operand = pos.first().or(kw.get("other")).ok_or(format!("{ctx}: missing operand"))?;
+        let operand = pos.first().or(kw.get("other")).ok_or_else(|| refused(&ctx, "missing operand"))?;
         // A list operand stands for its union: add/cut take every mesh as a tool;
         // intersect keeps what lies inside any of them.
         let mut others: Vec<PolyMesh> = match operand {
@@ -4049,10 +3746,10 @@ impl Evaluator<'_> {
                 None,
                 op_id,
             )
-            .map_err(|e| format!("{ctx}: {e}"))?;
+            .map_err(|e| refused(&ctx, e))?;
             others = vec![u];
         }
-        let rot = match kw.get("rot").or_else(|| kw.get("rotate")) {
+        let rot = match kw.get_any(&["rot", "rotate"]) {
             Some(v) => Some(v.as_vec3(&ctx)?),
             None => None,
         };
@@ -4104,7 +3801,7 @@ impl Evaluator<'_> {
                     None,
                     op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}")),
+                .map_err(|e| refused(&ctx, e)),
                 Err(shared) => alchemesh_core::boolean::boolean_batch_certified(
                     &shared,
                     known_certs,
@@ -4113,7 +3810,7 @@ impl Evaluator<'_> {
                     None,
                     op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}")),
+                .map_err(|e| refused(&ctx, e)),
             }
         } else if let (Some(&p), Some(o)) = (placements.first(), others.pop()) {
             let mut inst = o;
@@ -4129,7 +3826,7 @@ impl Evaluator<'_> {
                     None,
                     op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}")),
+                .map_err(|e| refused(&ctx, e)),
                 Err(shared) => alchemesh_core::boolean::boolean_op_certified(
                     &shared,
                     known_certs,
@@ -4138,7 +3835,7 @@ impl Evaluator<'_> {
                     None,
                     op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}")),
+                .map_err(|e| refused(&ctx, e)),
             }
         } else {
             let out = Arc::unwrap_or_clone(mesh);
@@ -4157,22 +3854,18 @@ impl Evaluator<'_> {
     ) -> Result<PolyMesh, String> {
         let ctx = format!("line {line}: | {op_name}()");
         check_step(op_name, &pos, &kw, &ctx)?;
+        let args = Written { pos: &pos, kw: &kw, ctx: &ctx };
         let op_id = self.scene.next_op();
-        if let Some(Operation { run: Run::Change(change), step: Some(args), .. }) = operations::find(op_name) {
-            let given = Given::read(args, &pos, &kw, Some(&mesh), &ctx)?;
-            return change(&mut Work::new(self.scene, op_id, self.current_target.as_deref()), mesh, &given).map_err(|e| format!("{ctx}: {e}"));
+        if let Some(Operation { run: Run::Change(change), step: Some(row), .. }) = operations::find(op_name) {
+            let given = Given::read(row, &pos, &kw, Some(&mesh), &ctx)?;
+            return change(&mut Work::new(self.scene, op_id, self.current_target.as_deref()), mesh, &given).map_err(|e| refused(&ctx, e));
         }
         match op_name {
             "hull" => alchemesh_core::ops::convex_hull_points(&mesh.verts, op_id)
-                .map_err(|e| format!("{ctx}: {e}")),
+                .map_err(|e| refused(&ctx, e)),
             "merge" => Ok(mesh),
             "box_uv" => {
-                let scale = kw
-                    .get_any(&["scale", "s"])
-                    .or(pos.first())
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(1.0);
+                let scale = args.number(&["scale", "s"], 0, 1.0)?;
                 let axis = kw.get("axis").map(|v| axis_letter(Some(v), &ctx)).transpose()?;
                 let rect = if let Some(rv) = kw.get_any(&["rect", "atlas"]).or(pos.get(1)) {
                     match rv {
@@ -4183,9 +3876,7 @@ impl Evaluator<'_> {
                             v[3].as_num(&ctx)?,
                         ]),
                         _ => {
-                            return Err(format!(
-                                "{ctx}: rect must be a 4-tuple (u0, v0, u1, v1)"
-                            ))
+                            return Err(refused(&ctx, "rect must be a 4-tuple (u0, v0, u1, v1)"))
                         }
                     }
                 } else {
@@ -4194,7 +3885,7 @@ impl Evaluator<'_> {
                 let size = kw.get("size").map(|v| match v {
                     Val::List(sides) if sides.len() == 2 => Ok([sides[0].as_num(&ctx)?, sides[1].as_num(&ctx)?]),
                     Val::Num(side) => Ok([*side; 2]),
-                    _ => Err(format!("{ctx}: size is the width of the image, or (width, height)")),
+                    _ => Err(refused(&ctx, "size is the width of the image, or (width, height)")),
                 }).transpose()?;
                 let faces = match kw.get("faces") {
                     Some(v) => Some(faces::select(&mesh, v.as_str(&ctx)?, &ctx)?.select(&mesh)),
@@ -4202,66 +3893,46 @@ impl Evaluator<'_> {
                 };
                 if size.is_none() && (faces.is_none() || rect.is_none()) {
                     if faces.is_some() {
-                        return Err(format!("{ctx}: faces needs size=(width, height) or rect=(0, 0, 1, 1)"));
+                        return Err(refused(&ctx, "faces needs size=(width, height) or rect=(0, 0, 1, 1)"));
                     }
                     alchemesh_core::uv::box_uv_project_ex(&mut mesh, scale, axis, rect)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| refused(&ctx, e))?;
                     return Ok(mesh);
                 }
                 let fit = match (size, rect) {
                     (Some(size), _) if size.iter().all(|side| side.is_finite() && *side > 0.0) => ImageFit::Size(size),
-                    (Some(_), _) => return Err(format!("{ctx}: size must be more than 0")),
+                    (Some(_), _) => return Err(refused(&ctx, "size must be more than 0")),
                     (None, Some(rect)) if rect[2] > rect[0] && rect[3] > rect[1] => ImageFit::Faces(rect),
-                    _ => return Err(format!("{ctx}: rect=(u0, v0, u1, v1) must have u1 > u0 and v1 > v0")),
+                    _ => return Err(refused(&ctx, "rect=(u0, v0, u1, v1) must have u1 > u0 and v1 > v0")),
                 };
                 let faces = faces.unwrap_or_else(|| (0..mesh.faces.len()).collect());
                 alchemesh_core::uv::box_uv_fit(&mut mesh, fit, &faces);
                 Ok(mesh)
             }
             "offset" => {
-                let d = kw
-                    .get_any(&["d", "dist", "distance", "offset"])
-                    .or(pos.first())
-                    .ok_or_else(|| format!("{ctx}: missing offset distance"))?
-                    .as_num(&ctx)?;
+                let d = args.needed_number(&["d", "dist", "distance", "offset"], 0, "offset distance")?;
                 alchemesh_core::ops::offset_mesh(&mesh, d, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                    .map_err(|e| refused(&ctx, e))
             }
             "bevel" => {
                 let kw_sel = kw.get_any(&["edges", "select"]);
                 let sel_s = kw_sel
                     .or(pos.first())
-                    .ok_or(format!("{ctx}: missing edges selector"))?
+                    .ok_or_else(|| refused(&ctx, "missing edges selector"))?
                     .as_str(&ctx)?;
-                let sel = EdgeSelector::parse_simple(sel_s).map_err(|e| format!("{ctx}: {e}"))?;
+                let sel = EdgeSelector::parse_simple(sel_s).map_err(|e| refused(&ctx, e))?;
                 // When edges/select is passed by keyword (e.g. `bevel(4, select="vertical")`),
                 // positional args start at width instead of edges (#859).
                 let w_pos = if kw_sel.is_some() { 0 } else { 1 };
                 let places = ["edges", "w width r radius", "segs segments", "shape"];
                 check_places(pos.len(), &places[1 - w_pos..], &kw, &ctx)?;
-                let w = kw
-                    .get_any(&["w", "width", "r", "radius"])
-                    .or(pos.get(w_pos))
-                    .ok_or(format!("{ctx}: missing width"))?
-                    .as_num(&ctx)?;
-                let segs = whole_count(
-                    kw.get_any(&["segs", "segments"])
-                        .or(pos.get(w_pos + 1))
-                        .map(|v| v.as_num(&ctx))
-                        .transpose()?
-                        .unwrap_or(1.0),
-                    &ctx,
-                )?;
-                let shape = kw
-                    .get("shape")
-                    .or(pos.get(w_pos + 2))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.5);
+                let w = args.needed_number(&["w", "width", "r", "radius"], w_pos, "width")?;
+                let segs = whole_count(args.number(&["segs", "segments"], w_pos + 1, 1.0)?, &ctx)?;
+                let shape = args.number(&["shape"], w_pos + 2, 0.5)?;
                 let (out, warn) = alchemesh_core::ops::bevel_edges_with_shape(
                     &mesh, &sel, w, segs, shape, op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))?;
+                .map_err(|e| refused(&ctx, e))?;
                 if let Some(msg) = warn {
                     let loc = match self.current_target.as_deref() {
                         Some(part) => format!("line {line} ('{part}'): {msg}"),
@@ -4272,32 +3943,20 @@ impl Evaluator<'_> {
                 Ok(out)
             }
             "shell" => {
-                let t = kw.get_any(&["t", "thickness", "wall"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing thickness"))?
-                    .as_num(&ctx)?;
-                let open_top = kw.get("open_top").or(pos.get(1))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(true);
+                let t = args.needed_number(&["t", "thickness", "wall"], 0, "thickness")?;
+                let open_top = args.yes(&["open_top"], 1, true)?;
                 alchemesh_core::ops::shell_solid(&mesh, t, open_top, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                    .map_err(|e| refused(&ctx, e))
             }
             "extrude" => {
-                let sel_s = kw.get("faces").or(pos.first())
-                    .ok_or(format!("{ctx}: missing faces selector"))?
-                    .as_str(&ctx)?;
+                let sel_s = args.needed(&["faces"], 0, "faces selector")?.as_str(&ctx)?;
                 let sel = faces::select(&mesh, sel_s, &ctx)?;
-                let dist = kw.get_any(&["dist", "d"]).or(pos.get(1))
-                    .ok_or(format!("{ctx}: missing dist"))?
-                    .as_num(&ctx)?;
+                let dist = args.needed_number(&["dist", "d"], 1, "dist")?;
                 alchemesh_core::ops::extrude_faces(&mesh, &sel, dist, None, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                    .map_err(|e| refused(&ctx, e))
             }
             "subsurf" | "subdiv" => {
-                let lv = kw.get_any(&["levels", "level", "n"]).or(pos.first())
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(1.0);
+                let lv = args.number(&["levels", "level", "n"], 0, 1.0)?;
                 let lv = whole_count(lv, &ctx)?;
                 warn_if_clamped(self.scene, "subsurf", "levels", lv, 0, 4);
                 let (crease_deg, crease_seams) =
@@ -4316,9 +3975,7 @@ impl Evaluator<'_> {
                             }
                             Val::Num(deg) if deg.is_finite() && *deg <= 0.0 => (None, false),
                             _ => {
-                                return Err(format!(
-                                    "{ctx}: invalid crease value (expected bool or finite angle in degrees)"
-                                ))
+                                return Err(refused(&ctx, "invalid crease value (expected bool or finite angle in degrees)"))
                             }
                         }
                     } else {
@@ -4387,38 +4044,24 @@ impl Evaluator<'_> {
                 Ok(mesh)
             }
             "align" => {
-                let ax = kw.get("axis").or(pos.first())
-                    .ok_or(format!("{ctx}: missing axis"))?;
+                let ax = args.needed(&["axis"], 0, "axis")?;
                 let ax = axis_letter(Some(ax), &ctx)?;
-                let mode = kw.get("mode").or(pos.get(1))
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?
-                    .unwrap_or("min");
-                let val = kw.get_any(&["val", "to"]).or(pos.get(2))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
+                let mode = args.text(&["mode"], 1, "min")?;
+                let val = args.number(&["val", "to"], 2, 0.0)?;
                 alchemesh_core::spatial::align_mesh(&mut mesh, ax, mode, val)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 Ok(mesh)
             }
             "on" | "place_on" => {
                 let base = pos.first().or(kw.get("base"))
-                    .ok_or(format!("{ctx}: missing base part"))?
+                    .ok_or_else(|| refused(&ctx, "missing base part"))?
                     .as_mesh(&ctx)?;
-                let gap = kw.get("gap").or(pos.get(1))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
+                let gap = args.number(&["gap"], 1, 0.0)?;
                 alchemesh_core::spatial::place_on_mesh(&mut mesh, &base, gap);
                 Ok(mesh)
             }
             "mat" | "material" => {
-                let mname = kw.get("name").or(pos.first())
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?
-                    .unwrap_or("mat")
-                    .to_string();
+                let mname = args.text(&["name"], 0, "mat")?.to_string();
                 let texture = kw.get_any(&["texture", "map", "base_color_texture"]);
                 let mut rgba = match kw.get("color").or(pos.get(1)) {
                     Some(cv) => cv.as_rgba(&ctx)?,
@@ -4426,14 +4069,8 @@ impl Evaluator<'_> {
                     None if texture.is_some() => [1.0; 4],
                     None => [0.78, 0.80, 0.84, 1.0],
                 };
-                let metallic = kw.get_any(&["metallic", "m"]).or(pos.get(2))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0) as f32;
-                let roughness = kw.get_any(&["roughness", "r"]).or(pos.get(3))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.5) as f32;
+                let metallic = args.number(&["metallic", "m"], 2, 0.0)? as f32;
+                let roughness = args.number(&["roughness", "r"], 3, 0.5)? as f32;
                 if let Some(av) = kw.get_any(&["alpha", "opacity", "a"]).or(pos.get(4))
                 {
                     rgba[3] = av.as_num(&ctx)? as f32;
@@ -4456,11 +4093,7 @@ impl Evaluator<'_> {
                 } else {
                     [0.0, 0.0, 0.0]
                 };
-                let emissive_strength = kw
-                    .get("emissive_strength")
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(1.0) as f32;
+                let emissive_strength = args.number(&["emissive_strength"], BY_NAME, 1.0)? as f32;
                 warn_if_outside_range(
                     self.scene,
                     &ctx,
@@ -4470,23 +4103,11 @@ impl Evaluator<'_> {
                     f32::INFINITY,
                     "",
                 );
-                let transmission = kw
-                    .get("transmission")
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0) as f32;
+                let transmission = args.number(&["transmission"], BY_NAME, 0.0)? as f32;
                 warn_if_outside_unit(self.scene, &ctx, "transmission", &[transmission]);
-                let ior = kw
-                    .get("ior")
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(1.5) as f32;
+                let ior = args.number(&["ior"], BY_NAME, 1.5)? as f32;
                 warn_if_outside_range(self.scene, &ctx, "ior", &[ior], 1.0, 3.0, "");
-                let double_sided = kw
-                    .get("double_sided")
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let double_sided = args.yes(&["double_sided"], BY_NAME, false)?;
                 let painted = match kw.get_any(&["faces", "tag"]) {
                     Some(v) => faces::select(&mesh, v.as_str(&ctx)?, &ctx)?,
                     None => FaceSelector::All,
@@ -4543,15 +4164,15 @@ impl Evaluator<'_> {
                 } else {
                     let r = pos
                         .first()
-                        .ok_or(format!("{ctx}: missing r"))?
+                        .ok_or_else(|| refused(&ctx, "missing r"))?
                         .as_num(&ctx)? as f32;
                     let g = pos
                         .get(1)
-                        .ok_or(format!("{ctx}: missing g"))?
+                        .ok_or_else(|| refused(&ctx, "missing g"))?
                         .as_num(&ctx)? as f32;
                     let b = pos
                         .get(2)
-                        .ok_or(format!("{ctx}: missing b"))?
+                        .ok_or_else(|| refused(&ctx, "missing b"))?
                         .as_num(&ctx)? as f32;
                     let a = pos
                         .get(3)
@@ -4595,12 +4216,7 @@ impl Evaluator<'_> {
                 Ok(mesh)
             }
             "pattern_radial" | "radial" => {
-                let cnt = whole_count(
-                    kw.get_any(&["count", "n"]).or(pos.first())
-                        .ok_or(format!("{ctx}: missing count"))?
-                        .as_num(&ctx)?,
-                    &ctx,
-                )?;
+                let cnt = whole_count(args.needed_number(&["count", "n"], 0, "count")?, &ctx)?;
                 let places: &[&str] = match pos.get(1) {
                     Some(Val::Bool(_)) => &["count n", "union"],
                     _ => &["count n", "r radius", "union"],
@@ -4632,13 +4248,10 @@ impl Evaluator<'_> {
                     self.scene.max_faces_per_part,
                     op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))
+                .map_err(|e| refused(&ctx, e))
             }
             "decimate" | "lod" => {
-                let ratio = kw.get("ratio").or(pos.first())
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.5);
+                let ratio = args.number(&["ratio"], 0, 0.5)?;
                 let target_faces = kw.get_any(&["faces", "target_faces"])
                     .map(|v| v.as_num(&ctx))
                     .transpose()?
@@ -4651,17 +4264,11 @@ impl Evaluator<'_> {
                         x.max(4.0) as usize
                     });
                 alchemesh_core::ops::decimate_mesh(&mesh, ratio, target_faces, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                    .map_err(|e| refused(&ctx, e))
             }
             "smooth" => {
-                let angle = kw.get("angle").or(pos.first())
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(35.0);
-                let weighted = kw.get("weighted").or(pos.get(1))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(true);
+                let angle = args.number(&["angle"], 0, 35.0)?;
+                let weighted = args.yes(&["weighted"], 1, true)?;
                 warn_if_clamped_f64(self.scene, "smooth", "angle", angle, 0.0, 180.0);
                 let clamped = angle.clamp(0.0, 180.0);
                 mesh.smooth_angle_deg = if clamped > 0.0 { Some(clamped) } else { None };
@@ -4676,10 +4283,7 @@ impl Evaluator<'_> {
                 Ok(mesh)
             }
             "pivot" => {
-                let v = kw.get_any(&["at", "mode"]).or(pos.first())
-                    .ok_or(format!(
-                        "{ctx}: missing pivot (\"origin\", \"center\", \"base\" or (x, y, z))"
-                    ))?;
+                let v = args.needed(&["at", "mode"], 0, "pivot (\"origin\", \"center\", \"base\" or (x, y, z))")?;
                 mesh.pivot = Some(v.as_pivot(&ctx)?);
                 Ok(mesh)
             }
@@ -4695,11 +4299,7 @@ impl Evaluator<'_> {
                         other => labels.push(other.as_str(&ctx)?.to_string()),
                     }
                 }
-                if let Some(kv) = kw
-                    .get("kind")
-                    .or_else(|| kw.get("tag"))
-                    .or_else(|| kw.get("intent"))
-                {
+                if let Some(kv) = args.value(&["kind", "tag", "intent"], BY_NAME) {
                     match kv {
                         Val::List(items) => {
                             for item in items {
@@ -4710,36 +4310,22 @@ impl Evaluator<'_> {
                     }
                 }
                 if labels.is_empty() {
-                    return Err(format!(
-                        "{ctx}: missing intent (\"seated\", \"reveal\", \"display\", or \"sheet\")"
-                    ));
+                    return Err(refused(&ctx, "missing intent (\"seated\", \"reveal\", \"display\", or \"sheet\")"));
                 }
                 for label in &labels {
-                    mesh.add_intent(label).map_err(|e| format!("{ctx}: {e}"))?;
+                    mesh.add_intent(label).map_err(|e| refused(&ctx, e))?;
                 }
                 Ok(mesh)
             }
             "solidify" => {
-                let t = kw.get_any(&["t", "thickness"]).or(pos.first())
-                    .ok_or(format!("{ctx}: missing thickness"))?
-                    .as_num(&ctx)?;
-                let offset = kw.get("offset").or(pos.get(1))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(-1.0);
-                let open_top = kw.get("open_top").or(pos.get(2))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let t = args.needed_number(&["t", "thickness"], 0, "thickness")?;
+                let offset = args.number(&["offset"], 1, -1.0)?;
+                let open_top = args.yes(&["open_top"], 2, false)?;
                 alchemesh_core::deform::solidify_mesh(&mesh, t, offset, open_top, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                    .map_err(|e| refused(&ctx, e))
             }
             "deform" => {
-                let mode = kw.get("mode").or(pos.first())
-                    .ok_or(format!(
-                        "{ctx}: missing deform mode (bend|twist|taper|curve|lattice)"
-                    ))?
-                    .as_str(&ctx)?;
+                let mode = args.needed(&["mode"], 0, "deform mode (bend|twist|taper|curve|lattice)")?.as_str(&ctx)?;
                 // The parameter each positional argument fills, as the arms below read them: the 3rd is
                 // the angle for bend and twist and the factor for taper. Any other mode is left unchecked
                 // so that deform_simple reports it as unknown.
@@ -4757,7 +4343,7 @@ impl Evaluator<'_> {
                 match mode.to_lowercase().as_str() {
                     "curve" => {
                         let path = kw.get("path").or(pos.get(1))
-                            .ok_or(format!("{ctx}: deform('curve') missing path=[(x,y,z),...]"))?
+                            .ok_or_else(|| refused(&ctx, "deform('curve') missing path=[(x,y,z),...]"))?
                             .as_vec3_list(&ctx)?;
                         let axis = axis_letter(kw.get("axis").or(pos.get(2)), &ctx)?;
                         let subdivs = if let Some(v) = kw.get("subdivs") {
@@ -4775,11 +4361,11 @@ impl Evaluator<'_> {
                         alchemesh_core::deform::deform_curve_subdivs(
                             &mesh, &path, axis, subdivs, op_id,
                         )
-                        .map_err(|e| format!("{ctx}: {e}"))
+                        .map_err(|e| refused(&ctx, e))
                     }
                     "lattice" => {
                         let pts = kw.get("corners").or(pos.get(1))
-                            .ok_or(format!("{ctx}: deform('lattice') missing 8 corner points"))?
+                            .ok_or_else(|| refused(&ctx, "deform('lattice') missing 8 corner points"))?
                             .as_vec3_list(&ctx)?;
                         let corners: [Vec3; 8] = pts.try_into().map_err(|pts: Vec<Vec3>| {
                             format!(
@@ -4788,35 +4374,16 @@ impl Evaluator<'_> {
                             )
                         })?;
                         alchemesh_core::deform::deform_lattice(&mesh, &corners, op_id)
-                            .map_err(|e| format!("{ctx}: {e}"))
+                            .map_err(|e| refused(&ctx, e))
                     }
                     "noise" => {
-                        let amount = kw
-                            .get("amount")
-                            .or_else(|| kw.get("amp"))
-                            .or_else(|| pos.get(1))
-                            .ok_or(format!("{ctx}: deform('noise') missing amount="))?
+                        let amount = args.value(&["amount", "amp"], 1)
+                            .ok_or_else(|| refused(&ctx, "deform('noise') missing amount="))?
                             .as_num(&ctx)?;
-                        let scale = kw
-                            .get("scale")
-                            .or_else(|| pos.get(2))
-                            .map(|v| v.as_num(&ctx))
-                            .transpose()?
-                            .unwrap_or(1.0);
-                        let octaves = whole_count(
-                            kw.get("octaves")
-                                .or_else(|| pos.get(3))
-                                .map(|v| v.as_num(&ctx))
-                                .transpose()?
-                                .unwrap_or(4.0),
-                            &ctx,
-                        )?;
+                        let scale = args.number(&["scale"], 2, 1.0)?;
+                        let octaves = whole_count(args.number(&["octaves"], 3, 4.0)?, &ctx)?;
                         let seed = rand_arg(
-                            kw.get("seed")
-                                .or_else(|| pos.get(4))
-                                .map(|v| v.as_num(&ctx))
-                                .transpose()?
-                                .unwrap_or(0.0),
+                            args.number(&["seed"], 4, 0.0)?,
                             "seed",
                             &ctx,
                         )?;
@@ -4829,25 +4396,13 @@ impl Evaluator<'_> {
                             seed as u64,
                             op_id,
                         )
-                        .map_err(|e| format!("{ctx}: {e}"))
+                        .map_err(|e| refused(&ctx, e))
                     }
                     _ => {
                         let axis = axis_letter(kw.get("axis").or(pos.get(1)), &ctx)?;
-                        let angle = kw.get("angle").or(pos.get(2))
-                            .map(|v| v.as_num(&ctx))
-                            .transpose()?
-                            .unwrap_or(45.0);
-                        let factor = kw.get("factor").or(pos.get(2))
-                            .map(|v| v.as_num(&ctx))
-                            .transpose()?
-                            .unwrap_or(0.5);
-                        let subdivs = whole_count(
-                            kw.get("subdivs")
-                                .map(|v| v.as_num(&ctx))
-                                .transpose()?
-                                .unwrap_or(0.0),
-                            &ctx,
-                        )?;
+                        let angle = args.number(&["angle"], 2, 45.0)?;
+                        let factor = args.number(&["factor"], 2, 0.5)?;
+                        let subdivs = whole_count(args.number(&["subdivs"], BY_NAME, 0.0)?, &ctx)?;
                         // Zero asks for the number that suits the angle.
                         if subdivs > 0 {
                             warn_if_clamped(self.scene, "deform", "subdivs", subdivs, 2, 24);
@@ -4858,7 +4413,7 @@ impl Evaluator<'_> {
                         alchemesh_core::deform::deform_simple(
                             &mesh, mode, axis, angle, factor, subdivs, op_id,
                         )
-                        .map_err(|e| format!("{ctx}: {e}"))
+                        .map_err(|e| refused(&ctx, e))
                     }
                 }
             }
@@ -4876,17 +4431,11 @@ impl Evaluator<'_> {
                     })?;
                     return Ok(mesh);
                 }
-                let angle = kw.get("angle").or(pos.first())
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(45.0);
-                let margin = kw.get("margin").or(pos.get(1))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.01);
+                let angle = args.number(&["angle"], 0, 45.0)?;
+                let margin = args.number(&["margin"], 1, 0.01)?;
                 warn_if_clamped_f64(self.scene, "unwrap", "angle", angle, 5.0, 179.0);
                 let stats = alchemesh_core::uv::unwrap_lscm(&mut mesh, angle, margin as f32)
-                    .map_err(|e| format!("{ctx}: {e}"))?;
+                    .map_err(|e| refused(&ctx, e))?;
                 if stats.margin < margin.clamp(0.0, 0.05) - 1e-6 {
                     self.scene.push_warning(format!(
                         "unwrap: margin={margin} clamped to {:.4} ({} islands leave no room for more)",
@@ -4905,27 +4454,21 @@ impl Evaluator<'_> {
                 Ok(mesh)
             }
             "tangents" => {
-                let mode_s = kw.get("mode").or(pos.first())
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?
-                    .unwrap_or("mikk");
+                let mode_s = args.text(&["mode"], 0, "mikk")?;
                 match mode_s.trim().to_ascii_lowercase().as_str() {
                     "mikk" | "uv" | "auto" => {
                         mesh.set_tangent_mode(Some(alchemesh_core::TangentMode::Mikk));
                     }
                     "radial" | "spun" | "aniso_radial" => {
                         let (def_orig, def_axis) = mesh.infer_radial_axis();
-                        let origin = kw.get_any(&["origin", "at"]).or(pos.get(1))
-                            .map(|v| v.as_vec3(&ctx))
-                            .transpose()?
-                            .unwrap_or(def_orig);
+                        let origin = args.point(&["origin", "at"], 1, def_orig)?;
                         let axis = if let Some(av) = kw.get("axis").or(pos.get(2)) {
                             parse_dir_vec(av, &ctx)?
                         } else {
                             def_axis
                         };
                         if axis.len_sq() <= 1e-18 {
-                            return Err(format!("{ctx}: axis vector must be non-zero"));
+                            return Err(refused(&ctx, "axis vector must be non-zero"));
                         }
                         mesh.set_tangent_mode(Some(alchemesh_core::TangentMode::Radial {
                             origin,
@@ -4947,7 +4490,7 @@ impl Evaluator<'_> {
             }
             "vcolor" | "bake_color" => {
                 if let Some(function) = kw.get("fn") {
-                    let multiply = kw.get("multiply").map(|v| v.as_bool(&ctx)).transpose()?.unwrap_or(false);
+                    let multiply = args.yes(&["multiply"], BY_NAME, false)?;
                     self.each_corner(&mut mesh, function, &kw, &ctx, line, &mut |face, results| {
                         let mut colors = Vec::with_capacity(results.len());
                         for (corner, result) in results.iter().enumerate() {
@@ -4982,27 +4525,19 @@ impl Evaluator<'_> {
                     params.high = Some(c);
                 }
                 if params.low.is_some() != params.high.is_some() {
-                    return Err(format!(
-                        "{ctx}: gradient requires both low= and high= colors"
-                    ));
+                    return Err(refused(&ctx, "gradient requires both low= and high= colors"));
                 }
                 if let Some(rv) = kw.get("ramp") {
                     let Val::List(items) = rv else {
-                        return Err(format!(
-                            "{ctx}: ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"
-                        ));
+                        return Err(refused(&ctx, "ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"));
                     };
                     let mut stops = Vec::with_capacity(items.len());
                     for item in items {
                         let Val::List(pair) = item else {
-                            return Err(format!(
-                                "{ctx}: ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"
-                            ));
+                            return Err(refused(&ctx, "ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"));
                         };
                         if pair.len() != 2 {
-                            return Err(format!(
-                                "{ctx}: ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"
-                            ));
+                            return Err(refused(&ctx, "ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"));
                         }
                         let stop_pos = pair[0].as_num(&ctx)?;
                         let col = pair[1].as_rgba(&ctx)?;
@@ -5047,11 +4582,11 @@ impl Evaluator<'_> {
                 if let Some(mv) = kw.get("multiply") {
                     params.multiply = mv.as_bool(&ctx)?;
                 }
-                alchemesh_core::ops::op_vcolor(&mesh, &params).map_err(|e| format!("{ctx}: {e}"))
+                alchemesh_core::ops::op_vcolor(&mesh, &params).map_err(|e| refused(&ctx, e))
             }
             "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => {
                 let other_val = pos.first().or(kw.get_any(&["other", "b"]))
-                    .ok_or_else(|| format!("{ctx}: missing operand mesh"))?;
+                    .ok_or_else(|| refused(&ctx, "missing operand mesh"))?;
                 let mut other = match other_val {
                     Val::List(items) => {
                         let m = self.mesh_or_union(Val::List(items.clone()), &ctx)?;
@@ -5063,13 +4598,8 @@ impl Evaluator<'_> {
                     let p = at.as_vec3(&ctx)?;
                     other.translate(p);
                 }
-                let r = kw.get_any(&["r", "radius", "k"]).or(pos.get(1))
-                    .ok_or_else(|| format!("{ctx}: missing smooth blend radius r"))?
-                    .as_num(&ctx)?;
-                let voxel_size = kw.get_any(&["voxel_size", "size"]).or(pos.get(2))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
+                let r = args.needed_number(&["r", "radius", "k"], 1, "smooth blend radius r")?;
+                let voxel_size = args.number(&["voxel_size", "size"], 2, 0.0)?;
                 let op = match op_name {
                     "smooth_add" | "sadd" => alchemesh_core::sdf_blend::SmoothBoolOp::Union,
                     "smooth_cut" | "scut" => alchemesh_core::sdf_blend::SmoothBoolOp::Difference,
@@ -5080,21 +4610,12 @@ impl Evaluator<'_> {
                     warn_if_clamped_f64(self.scene, op_name, "voxel_size", voxel_size, finest, f64::INFINITY);
                 }
                 alchemesh_core::sdf_blend::smooth_boolean(&mesh, &other, op, r, voxel_size, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                    .map_err(|e| refused(&ctx, e))
             }
             "repair" => {
-                let weld_tol = kw.get_any(&["weld_tol", "tol"]).or(pos.first())
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
-                let fill_holes = kw.get("fill_holes").or(pos.get(1))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(true);
-                let fix_winding = kw.get("fix_winding").or(pos.get(2))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(true);
+                let weld_tol = args.number(&["weld_tol", "tol"], 0, 0.0)?;
+                let fill_holes = args.yes(&["fill_holes"], 1, true)?;
+                let fix_winding = args.yes(&["fix_winding"], 2, true)?;
                 let opts = alchemesh_core::repair::RepairOptions {
                     weld_tol,
                     fill_holes,
@@ -5106,39 +4627,25 @@ impl Evaluator<'_> {
                 Ok(repaired)
             }
             "remesh" => {
-                let vs = kw.get_any(&["voxel_size", "size"]).or(pos.first())
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
+                let vs = args.number(&["voxel_size", "size"], 0, 0.0)?;
                 if vs > 0.0 {
                     let (finest, coarsest) = alchemesh_core::remesh::voxel_limits(&mesh);
                     warn_if_clamped_f64(self.scene, "remesh", "voxel_size", vs, finest, coarsest);
                 }
                 alchemesh_core::remesh::remesh_voxel(&mesh, vs, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                    .map_err(|e| refused(&ctx, e))
             }
             "bisect" => {
-                let n = kw.get("normal").or(pos.first())
-                    .map(|v| v.as_vec3(&ctx))
-                    .transpose()?
-                    .unwrap_or(Vec3::Z);
-                let offset = kw.get("offset").or(pos.get(1))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.0);
-                let clear_inner = kw.get("clear_inner").or(pos.get(2))
-                    .map(|v| v.as_bool(&ctx))
-                    .transpose()?
-                    .unwrap_or(false);
+                let n = args.point(&["normal"], 0, Vec3::Z)?;
+                let offset = args.number(&["offset"], 1, 0.0)?;
+                let clear_inner = args.yes(&["clear_inner"], 2, false)?;
                 alchemesh_core::remesh::bisect_mesh(&mesh, n, offset, clear_inner, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                    .map_err(|e| refused(&ctx, e))
             }
             "imprint" => {
                 let src_val = kw.get_any(&["curves", "curve", "profile", "text"]).or(pos.first())
                     .ok_or_else(|| {
-                        format!(
-                            "{ctx}: missing curve points [(x,y[,z]), ...] or text(...) mesh to imprint"
-                        )
+                        refused(&ctx, "missing curve points [(x,y[,z]), ...] or text(...) mesh to imprint")
                     })?;
                 let explicit_closed = kw
                     .get("closed")
@@ -5151,11 +4658,7 @@ impl Evaluator<'_> {
                 } else {
                     None
                 };
-                let tag = kw
-                    .get("tag")
-                    .map(|v| v.as_str(&ctx))
-                    .transpose()?
-                    .unwrap_or("imprint");
+                let tag = args.text(&["tag"], BY_NAME, "imprint")?;
                 alchemesh_core::ops::imprint_curves_on_faces(
                     &mesh,
                     &curves,
@@ -5163,14 +4666,12 @@ impl Evaluator<'_> {
                     tag,
                     op_id,
                 )
-                .map_err(|e| format!("{ctx}: {e}"))
+                .map_err(|e| refused(&ctx, e))
             }
             "grid_on" => {
                 let sel_s = kw.get_any(&["faces", "face", "sel", "tag"]).or(pos.first())
                     .ok_or_else(|| {
-                        format!(
-                            "{ctx}: missing face selector (e.g. | grid_on(front, du=1.5, dv=4.2, w=0.07, d=0.2))"
-                        )
+                        refused(&ctx, "missing face selector (e.g. | grid_on(front, du=1.5, dv=4.2, w=0.07, d=0.2))")
                     })?
                     .as_str(&ctx)?;
                 let sel = faces::select(&mesh, sel_s, &ctx)?;
@@ -5180,23 +4681,10 @@ impl Evaluator<'_> {
                 let dv = kw.get_any(&["dv", "v"]).or(pos.get(2))
                     .map(|v| v.as_num(&ctx))
                     .transpose()?;
-                let width = kw.get_any(&["w", "width"]).or(pos.get(3))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.05);
-                let depth = kw.get_any(&["d", "depth", "t", "thickness"]).or(pos.get(4))
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(0.1);
-                let origin = kw.get_any(&["origin", "at"])
-                    .map(|v| v.as_vec3(&ctx))
-                    .transpose()?
-                    .unwrap_or(Vec3::ZERO);
-                let offset = kw
-                    .get("offset")
-                    .map(|v| v.as_num(&ctx))
-                    .transpose()?
-                    .unwrap_or(1.0);
+                let width = args.number(&["w", "width"], 3, 0.05)?;
+                let depth = args.number(&["d", "depth", "t", "thickness"], 4, 0.1)?;
+                let origin = args.point(&["origin", "at"], BY_NAME, Vec3::ZERO)?;
+                let offset = args.number(&["offset"], BY_NAME, 1.0)?;
                 let opts = alchemesh_core::FaceGridOptions {
                     du,
                     dv,
@@ -5206,14 +4694,10 @@ impl Evaluator<'_> {
                     offset,
                 };
                 alchemesh_core::ops::grid_on_faces(&mesh, &sel, opts, op_id)
-                    .map_err(|e| format!("{ctx}: {e}"))
+                    .map_err(|e| refused(&ctx, e))
             }
             "group" => {
-                let path = kw.get_any(&["path", "name"]).or(pos.first())
-                    .ok_or(format!(
-                        "{ctx}: missing group path (e.g. | group(\"pavilion/drum\"))"
-                    ))?
-                    .as_str(&ctx)?;
+                let path = args.needed(&["path", "name"], 0, "group path (e.g. | group(\"pavilion/drum\"))")?.as_str(&ctx)?;
                 let pivot = kw.get("pivot").map(|v| v.as_pivot(&ctx)).transpose()?;
                 self.pending_group = Some((path.to_string(), pivot));
                 Ok(mesh)
@@ -5232,7 +4716,7 @@ fn parse_opt_scales(val: Option<&Val>, ctx: &str) -> Result<Option<Vec<f64>>, St
         return Ok(None);
     };
     let Val::List(items) = v else {
-        return Err(format!("{ctx}: scales must be a list of numbers"));
+        return Err(refused(ctx, "scales must be a list of numbers"));
     };
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -5280,12 +4764,10 @@ fn parse_decal_anchor_val(
     target_mesh: Option<&PolyMesh>,
     ctx: &str,
 ) -> Result<alchemesh_core::DecalAnchor, String> {
-    let name = kw.get("name").or(pos.first())
-        .ok_or_else(|| format!("{ctx}: missing anchor name"))?
-        .as_str(ctx)?
+    let args = Written { pos, kw, ctx };
+    let name = args.needed(&["name"], 0, "anchor name")?.as_str(ctx)?
         .to_string();
-    let size_val = kw.get("size").or(pos.get(1))
-        .ok_or_else(|| format!("{ctx}: missing size=(width, height[, depth])"))?;
+    let size_val = args.needed(&["size"], 1, "size=(width, height[, depth])")?;
     let size: [f64; 3] = match size_val {
         Val::List(items) if items.len() == 2 => {
             let w = items[0].as_num(ctx)?;
@@ -5318,7 +4800,7 @@ fn parse_decal_anchor_val(
         let reach = n_unit.x.abs() * half.x + n_unit.y.abs() * half.y + n_unit.z.abs() * half.z;
         c + n_unit * reach
     } else {
-        return Err(format!("{ctx}: missing at=(x,y,z) anchor position"));
+        return Err(refused(ctx, "missing at=(x,y,z) anchor position"));
     };
     let up = kw.get("up").or(pos.get(4))
         .map(|uv| parse_dir_vec(uv, ctx))
@@ -5327,7 +4809,7 @@ fn parse_decal_anchor_val(
         .map(|mv| mv.as_str(ctx).map(str::to_string))
         .transpose()?;
     alchemesh_core::DecalAnchor::try_new(name, origin, normal, up, size, mode)
-        .map_err(|e| format!("{ctx}: {e}"))
+        .map_err(|e| refused(ctx, e))
 }
 
 fn parse_imprint_curves(
@@ -5339,12 +4821,12 @@ fn parse_imprint_curves(
     match val {
         Val::Mesh(m) => {
             let segs = alchemesh_core::ops::extract_mesh_imprint_segments(m)
-                .map_err(|e| format!("{ctx}: {e}"))?;
+                .map_err(|e| refused(ctx, e))?;
             Ok(vec![ImprintCurve::Segments2D(segs)])
         }
         Val::List(items) => {
             if items.is_empty() {
-                return Err(format!("{ctx}: empty curve list"));
+                return Err(refused(ctx, "empty curve list"));
             }
             // Detect single polyline (list of 2D/3D points) vs list of polylines.
             let first_is_point = matches!(
@@ -5359,25 +4841,21 @@ fn parse_imprint_curves(
                     match item {
                         Val::Mesh(m) => {
                             let segs = alchemesh_core::ops::extract_mesh_imprint_segments(m)
-                                .map_err(|e| format!("{ctx}: {e}"))?;
+                                .map_err(|e| refused(ctx, e))?;
                             out.push(ImprintCurve::Segments2D(segs));
                         }
                         Val::List(sub) => {
                             out.push(parse_single_imprint_polyline(sub, explicit_closed, ctx)?);
                         }
                         _ => {
-                            return Err(format!(
-                                "{ctx}: expected polyline [(x,y[,z]), ...], list of polylines, or mesh"
-                            ))
+                            return Err(refused(ctx, "expected polyline [(x,y[,z]), ...], list of polylines, or mesh"))
                         }
                     }
                 }
                 Ok(out)
             }
         }
-        _ => Err(format!(
-            "{ctx}: expected polyline [(x,y[,z]), ...], list of polylines, or text(...) mesh"
-        )),
+        _ => Err(refused(ctx, "expected polyline [(x,y[,z]), ...], list of polylines, or text(...) mesh")),
     }
 }
 
@@ -5388,11 +4866,11 @@ fn parse_single_imprint_polyline(
 ) -> Result<alchemesh_core::ops::ImprintCurve, String> {
     use alchemesh_core::ops::ImprintCurve;
     if items.len() < 2 {
-        return Err(format!("{ctx}: imprint polyline requires at least 2 points"));
+        return Err(refused(ctx, "imprint polyline requires at least 2 points"));
     }
     let first_len = match &items[0] {
         Val::List(pt) => pt.len(),
-        _ => return Err(format!("{ctx}: expected (x, y) or (x, y, z) point in polyline")),
+        _ => return Err(refused(ctx, "expected (x, y) or (x, y, z) point in polyline")),
     };
     if first_len == 3 {
         let mut pts = Vec::with_capacity(items.len());
@@ -5410,10 +4888,10 @@ fn parse_single_imprint_polyline(
         let mut pts = Vec::with_capacity(items.len());
         for it in items {
             let Val::List(pair) = it else {
-                return Err(format!("{ctx}: expected (x, y) point in 2D polyline"));
+                return Err(refused(ctx, "expected (x, y) point in 2D polyline"));
             };
             if pair.len() != 2 {
-                return Err(format!("{ctx}: expected 2 coordinates in 2D polyline point"));
+                return Err(refused(ctx, "expected 2 coordinates in 2D polyline point"));
             }
             pts.push((pair[0].as_num(ctx)?, pair[1].as_num(ctx)?));
         }
@@ -5445,9 +4923,9 @@ fn json_to_val(v: &serde_json::Value, ctx: &str) -> Result<Val, String> {
         serde_json::Value::Number(n) => {
             let f = n
                 .as_f64()
-                .ok_or_else(|| format!("{ctx}: JSON number out of f64 range"))?;
+                .ok_or_else(|| refused(ctx, "JSON number out of f64 range"))?;
             if !f.is_finite() {
-                return Err(format!("{ctx}: non-finite JSON number"));
+                return Err(refused(ctx, "non-finite JSON number"));
             }
             Ok(Val::Num(f))
         }
@@ -5476,7 +4954,7 @@ fn load_texture_asset(
 ) -> Result<alchemesh_core::Texture, String> {
     let bytes = scene
         .read_sandboxed_asset_bytes(path_or_key)
-        .map_err(|e| format!("{ctx}: {e}"))?;
+        .map_err(|e| refused(ctx, e))?;
     let mime: &'static str = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         "image/png"
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
