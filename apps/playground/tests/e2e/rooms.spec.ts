@@ -707,6 +707,32 @@ test("a number in the hand stays with its part when a friend adds a line above i
   for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(made(5));
 });
 
+test("a number of the scene in the hand stays when a friend adds a line above it", async ({ browser, claude }) => {
+  const SCENE = 'units("mm")\nwide = 40\ntop = box(wide, 30, 20)\n';
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.replaceScript(SCENE);
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await expect(bea.faces).toHaveCount(1);
+  await ana.page.keyboard.press("Escape");
+  const panel = ana.page.getByRole("region", { name: "Numbers", exact: true });
+  await panel.getByRole("button", { name: "Numbers" }).click();
+  const { x, y, width: across, height } = (await panel.getByRole("textbox", { name: "wide" }).boundingBox())!;
+  const [left, middle] = [x + across / 2, y + height / 2];
+  await ana.page.mouse.move(left, middle);
+  await ana.page.mouse.down();
+  await ana.page.mouse.move(left + 21, middle, { steps: 4 });
+  await expect(bea.script).toContainText("wide = 47");
+  await bea.writeAtEndOf("units", "\nball = sphere(4)");
+  await expect(ana.script).toContainText("ball = sphere(4)");
+  await ana.page.mouse.move(left + 30, middle, { steps: 3 });
+  await ana.page.mouse.up();
+  const made = (wide: number) => SCENE.replace("\n", "\nball = sphere(4)\n").replace("wide = 40", `wide = ${wide}`);
+  for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(made(50));
+  await ana.undo.click();
+  for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(made(40));
+});
+
 for (const [what, change, made] of [
   ["number", (ana: Guest) => ana.properties.getByRole("textbox", { name: "radius" }).fill("12"), "leg_3 = cyl(12, 57) | move(-40, 0, 0)"],
   ["color", (ana: Guest) => ana.properties.getByLabel("Color").fill("#ff0000"), "leg_3 = cyl(5, 57) | move(-40, 0, 0) | color(1, 0, 0)"],
