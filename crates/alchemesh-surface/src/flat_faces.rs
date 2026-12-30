@@ -97,6 +97,8 @@ struct Spot {
     bend: Vec3,
     strips: usize,
     is_sharp: bool,
+    /// Whether a long edge that ends here would make a strip wider than the others.
+    is_pulled: bool,
     /// How wide the strips are that touch here, and how many points they join. Only the first point of
     /// a group knows.
     width: f64,
@@ -633,30 +635,61 @@ impl Net<'_> {
         self.corners[self.fans[c]].moves
     }
 
+    /// How wide the strip at a smooth point has to be. Rounding a line of points moves each by a sixth of its
+    /// bend, and the middle of the strip with it, so a strip on that side takes at least half of the bend.
+    #[inline(never)]
+    fn bulge(&self, c: usize) -> f64 {
+        let Corner { vert, moves, .. } = self.corners[self.fans[c]];
+        if moves != Vec3::ZERO && self.is_smooth(vert) { 0.5 * self.spots[vert].bend.dot(moves) / moves.len_sq() } else { 0.0 }
+    }
+
+    /// Find the points where a long edge would make a strip wider than the others, and say whether there are
+    /// any.
+    #[inline(never)]
+    fn find_pulled(&mut self) -> bool {
+        let mut any = false;
+        for c in 0..self.corners.len() {
+            let vert = self.corners[c].vert;
+            if self.bulge(c) > self.spots[self.web[vert]].width {
+                self.spots[vert].is_pulled = true;
+                any = true;
+            }
+        }
+        any
+    }
+
     #[inline(never)]
     fn place(&mut self) {
+        // An edge has new points near a corner, and where it would pull at the beginning of a round one with
+        // much shorter edges. A long one would pull the first far along it, so a second one holds that.
+        for c in 0..self.corners.len() {
+            if self.corners[c].has_strip {
+                let (vert, along) = (self.corners[c].vert, self.along(c));
+                let is_smooth = self.is_smooth(vert);
+                let near = if is_smooth { (self.spots[vert].bend - along).len() } else { self.spots[self.web[vert]].width };
+                let share = near / along.len();
+                self.corners[c].share = share.min(0.25);
+                if !is_smooth || (self.spots[vert].is_pulled && share < 0.25) {
+                    self.corners[c].count[0] = 1 + usize::from(share < 0.125);
+                    // From here the edge goes to the first of them now. A round corner turns only half as much
+                    // where it begins, and the strip has to be as wide there as further on.
+                    let spot = &mut self.spots[vert];
+                    spot.bend = (spot.bend + along * (share - 1.0)) * 2.0;
+                }
+            }
+        }
+        for c in 0..self.corners.len() {
+            if self.corners[c].has_strip {
+                self.corners[c].count[1] = self.corners[self.mate(c)].count[0];
+            }
+        }
         for c in 0..self.corners.len() {
             let Corner { vert, moves, .. } = self.corners[c];
             if self.fans[c] == c && moves != Vec3::ZERO {
-                // Rounding a line of points moves each by a sixth of its bend, and the middle of the
-                // strip with it, so a strip on that side takes at least half of the bend.
-                let bulge = if self.is_smooth(vert) { 0.5 * self.spots[vert].bend.dot(moves) / moves.len_sq() } else { 0.0 };
-                let width = self.spots[self.web[vert]].width.max(bulge);
+                let width = self.spots[self.web[vert]].width.max(self.bulge(c));
                 self.corners[c].placed = self.out.add_vert(self.at(c) + moves * width);
             }
             self.corners[c].placed = self.corners[self.fans[c]].placed;
-        }
-        // An edge has new points near a corner. A long one would pull the first far along it, so a
-        // second one holds that.
-        for c in 0..self.corners.len() {
-            if self.corners[c].has_strip {
-                let (vert, next) = (self.corners[c].vert, self.next(c));
-                let share = (self.spots[self.web[vert]].width / self.along(c).len()).min(0.25);
-                let steps = 1 + usize::from(share < 0.125);
-                self.corners[c].share = share;
-                self.corners[c].count[0] = if self.is_smooth(vert) { 0 } else { steps };
-                self.corners[c].count[1] = if self.is_smooth(self.corners[next].vert) { 0 } else { steps };
-            }
         }
         for c in 0..self.corners.len() {
             if self.corners[c].has_strip {
@@ -798,7 +831,7 @@ impl Net<'_> {
             return None;
         }
         self.find_widths();
-        if is_retry && self.sides.iter().all(|side| side.odd != 2) {
+        if is_retry && !self.find_pulled() && self.sides.iter().all(|side| side.odd != 2) {
             return None;
         }
         self.place();
@@ -821,8 +854,8 @@ impl Net<'_> {
 
 /// A mesh with strips along its edges, and the first of its faces that must stay as they are. `None`
 /// when it has no flat face that smoothing would pull out of shape: this is the only place that
-/// decides it. What came of it may cross itself. The next try gives a hollow box strips, and `None` when
-/// that changes nothing.
+/// decides it. What came of it may cross itself. The next try gives long edges a point beside each round
+/// corner, and a hollow box strips, and `None` when that changes nothing.
 #[inline(never)]
 pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool) -> Option<(PolyMesh, usize)> {
     // Quick, because every smoothed part pays for it: most are even, or have no two faces side by side in
@@ -850,7 +883,7 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool)
         mesh,
         normals,
         corners: Vec::new(),
-        spots: vec![Spot { bend: Vec3::ZERO, strips: 0, is_sharp: false, width: f64::INFINITY, joined: 0 }; mesh.verts.len()],
+        spots: vec![Spot { bend: Vec3::ZERO, strips: 0, is_sharp: false, is_pulled: false, width: f64::INFINITY, joined: 0 }; mesh.verts.len()],
         sides: Vec::new(),
         side_of: Vec::new(),
         fans: Vec::new(),

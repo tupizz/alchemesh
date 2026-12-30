@@ -620,6 +620,8 @@ fn hollow_parts_of_other_shapes_come_out_clean() {
         ("box(3, 2, 1) | cut(box(2.5, 1.94, 1, at=(0.22, 0, 0.03)))", vec![in_y]),
         ("extrude2d([(-1.5, -1), (1.5, -1), (1, 1), (-1, 1)], -0.5, 0.5) | shell(0.1)", vec![in_x]),
         ("extrude2d([(-1.5, -1), (1.5, -1), (0, 1)], -0.5, 0.5) | shell(0.1)", vec![in_x]),
+        ("box(3, 2, 1) | bevel(\"vertical\", 0.3, segs=4) | shell(0.1)", vec![in_x, in_y]),
+        ("box(3, 2, 1) | bevel(\"vertical\", 0.5, segs=4) | shell(0.2)", vec![in_x, in_y]),
         ("box(3, 2, 1) | bevel(\"bottom\", 0.2, segs=3) | shell(0.1)", vec![in_x, in_y]),
         ("box(3, 2, 1) | shell(0.1) | cut(cyl(0.2, 1) | rot(0, 90, 0) | move(1.4, 0, 0))", vec![in_y]),
         ("box(3, 2, 1) | shell(0.1) | cut(cyl(0.2, 6) | rot(0, 90, 0))", vec![in_x, in_y]),
