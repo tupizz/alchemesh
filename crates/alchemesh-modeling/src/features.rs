@@ -758,20 +758,15 @@ fn detect_cylinders(
             continue;
         }
 
-        // Refine cylinder axis from all smooth internal pairs in the cluster.
+        // Refine cylinder axis from all smooth internal pairs in the cluster. Two faces one above the other
+        // turn about a line across the axis: whether that line goes with the axis or against it is only
+        // rounding, so each pair counts as much as its line goes along the axis.
         let mut axis_acc = Vec3::ZERO;
         for &a in &cluster {
             for &b in &patch_adj[a] {
                 if b > a && cluster_of[b] == p0 {
                     let cross = patches[a].normal.cross(patches[b].normal);
-                    if cross.len_sq() > 1e-10 {
-                        let aligned = if cross.dot(init_axis) < 0.0 {
-                            -cross
-                        } else {
-                            cross
-                        };
-                        axis_acc += aligned;
-                    }
+                    axis_acc += cross * cross.dot(init_axis);
                 }
             }
         }
