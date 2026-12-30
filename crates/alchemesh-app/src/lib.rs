@@ -9,6 +9,7 @@ use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
 use std::borrow::Cow;
 use std::path::Path;
 
+pub mod adrift;
 pub mod arguments;
 pub mod edit;
 #[cfg(not(target_arch = "wasm32"))]

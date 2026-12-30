@@ -37,6 +37,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use thiserror::Error;
 
+mod adrift;
 mod flat;
 mod joints;
 mod replay;
@@ -44,6 +45,7 @@ mod timeline;
 use joints::Joints;
 pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
 pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
+pub use adrift::Adrift;
 pub use flat::COMMON_BED_MM;
 pub use timeline::{in_order, instants, second, start_and, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
 use replay::FileReads;
@@ -264,11 +266,14 @@ fn look_quat_yup(pos_zup: Vec3, target_zup: Vec3, up_zup: Vec3) -> [f64; 4] {
 /// World bounds allow the contact sweep to skip most pairs without copying instance geometry.
 struct ContactMesh<'a> {
     name: &'a str,
+    /// The copies that it is one of
+    set: Option<&'a str>,
     source: &'a PolyMesh,
     transform: Option<Trs>,
     bounds: Aabb,
     content: Option<u128>,
     transformed: std::cell::OnceCell<PolyMesh>,
+    surface: std::cell::OnceCell<crate::spatial::Surface>,
 }
 
 impl ContactMesh<'_> {
@@ -4328,6 +4333,55 @@ impl Scene {
         Ok(lines.join("\n"))
     }
 
+    /// Every part and copy as the contact sweep takes them, in the order of their lowest x.
+    fn contact_meshes(&self, include_consumed_helpers: bool) -> Vec<ContactMesh<'_>> {
+        let mut entries = Vec::with_capacity(self.parts.len() + self.total_instance_count());
+        for (name, part) in &self.parts {
+            if !include_consumed_helpers && self.meta.consumed_operands.contains(name) {
+                continue;
+            }
+            entries.push(ContactMesh {
+                name,
+                set: None,
+                source: &part.mesh,
+                transform: None,
+                bounds: Aabb {
+                    min: Vec3::from_array(part.inv.bbox_min),
+                    max: Vec3::from_array(part.inv.bbox_max),
+                },
+                content: part.content,
+                transformed: Default::default(),
+                surface: Default::default(),
+            });
+        }
+        for (set, instances) in &self.instances {
+            let Some(first) = instances.first() else {
+                continue;
+            };
+            let local = first.mesh.aabb();
+            for inst in instances.iter() {
+                entries.push(ContactMesh {
+                    name: &inst.name,
+                    set: Some(set),
+                    source: &inst.mesh,
+                    transform: (!inst.trs.is_identity()).then_some(inst.trs),
+                    bounds: inst.trs.transform_aabb(local),
+                    content: None,
+                    transformed: Default::default(),
+                surface: Default::default(),
+                });
+            }
+        }
+        entries.sort_shared_by(|a, b| {
+            a.bounds
+                .min
+                .x
+                .total_cmp(&b.bounds.min.x)
+                .then_with(|| a.name.cmp(b.name))
+        });
+        entries
+    }
+
     /// Run deterministic Layer A geometric craftsmanship lint & pairwise assembly contact graph.
     pub fn lint(&self, opts: crate::invariants::LintOptions) -> crate::invariants::LintReport {
         use crate::invariants::{lint_part, LintFinding, LintReport, LintSeverity};
@@ -4448,43 +4502,7 @@ impl Scene {
             }
         }
 
-        let mut entries = Vec::with_capacity(total_parts + self.total_instance_count());
-        for &(name, part) in &active_parts {
-            entries.push(ContactMesh {
-                name,
-                source: &part.mesh,
-                transform: None,
-                bounds: Aabb {
-                    min: Vec3::from_array(part.inv.bbox_min),
-                    max: Vec3::from_array(part.inv.bbox_max),
-                },
-                content: part.content,
-                transformed: Default::default(),
-            });
-        }
-        for instances in self.instances.values() {
-            let Some(first) = instances.first() else {
-                continue;
-            };
-            let local = first.mesh.aabb();
-            for inst in instances.iter() {
-                entries.push(ContactMesh {
-                    name: &inst.name,
-                    source: &inst.mesh,
-                    transform: (!inst.trs.is_identity()).then_some(inst.trs),
-                    bounds: inst.trs.transform_aabb(local),
-                    content: None,
-                    transformed: Default::default(),
-                });
-            }
-        }
-        entries.sort_shared_by(|a, b| {
-            a.bounds
-                .min
-                .x
-                .total_cmp(&b.bounds.min.x)
-                .then_with(|| a.name.cmp(b.name))
-        });
+        let entries = self.contact_meshes(opts.include_consumed_helpers);
         let mut scene_bounds = Aabb::empty();
         for entry in &entries {
             scene_bounds.include(entry.bounds.min);
