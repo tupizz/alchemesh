@@ -23,7 +23,7 @@ for (const [what, script, expected] of [
   ["the name of an argument is not the number", "h = 1\nr = 2\na = cyl(r, h=5)\nb = box(1, 1, 1)\n", ["r"]],
   ["an argument of a function hides a number with its name", "h = 1\ndef leg(h) = cyl(2, h)\na = leg(5)\n", []],
   ["words and comments use nothing", 'n = 1\nm = 2\na = text3d("n", 1, 1) # m\n', []],
-  ["a line without a name uses numbers too", 'n = 4\na = box(1, 1, 1)\ninst("a", at=[(n, 0, 0)])\n', ["n"]],
+  ["a line without a name uses numbers too", 'n = 4\na = box(1, 1, 1)\ninst(a, at=[(n, 0, 0)])\n', ["n"]],
   ["a check alone changes nothing in the scene", "most = 9\na = box(1, 1, 1)\nassert volume(a) < most\n", []],
   ["a helper that nothing shows uses nothing", "n = 4\n_a = box(n, 1, 1)\nb = box(1, 1, 1)\n", []],
   ["a helper of a part uses its numbers", "n = 4\n_a = box(n, 1, 1)\nb = _a | move(1, 0, 0)\n", ["n"]],
