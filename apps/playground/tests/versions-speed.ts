@@ -1,8 +1,8 @@
 /**
- * What the versions cost: the start of the page with a project, a word typed in the script, and the list with 4 and
- * with 100 versions. It takes the folder of a build, so the page from before can be measured in the same minute.
+ * What the versions cost: the start of the page with one project and with many, a letter typed in the script, and the
+ * list with 4 and with 100 versions. It takes folders of other builds, to measure them in the same minute.
  *
- *   npm run build && node tests/versions-speed.ts [folder of another build]
+ *   npm run build && node tests/versions-speed.ts [folder of another build]...
  */
 import { spawn } from "node:child_process";
 import { loadavg } from "node:os";
@@ -10,6 +10,8 @@ import { type Browser, chromium, type Page } from "@playwright/test";
 
 const RUNS = 15;
 const LETTERS = 60;
+/** Somebody who has worked here for long. */
+const [PROJECTS, VERSIONS, SCRIPT] = [50, 100, 5000];
 /** 60 parts, so that a letter costs something. */
 const SCENE = Array.from({ length: 60 }, (_, i) => `part_${i} = box(${10 + i}, 20, 5, at=(${(i % 10) * 90}, ${Math.floor(i / 10) * 40}, 0)) | bevel(vertical, 2)`).join("\n");
 const parts = (page: Page) => page.getByRole("region", { name: "Parts" }).getByRole("listitem");
@@ -53,6 +55,32 @@ async function visitor(browser: Browser, port: number, versions: number) {
     });
   }, versions);
   return { context, page };
+}
+
+/** Gives them more projects, each with its versions where the build has them. The pictures are left out, because no start reads them. */
+async function addProjects(page: Page): Promise<void> {
+  await page.evaluate(
+    async ([projects, versions, length]) => {
+      const names = (await indexedDB.databases()).map(({ name }) => name);
+      const write = (name: string, store: string, more: (one: Record<string, unknown>) => Record<string, unknown>[]) =>
+        new Promise<void>((resolve, reject) => {
+          const opening = indexedDB.open(name);
+          opening.onsuccess = () => {
+            const change = opening.result.transaction(store, "readwrite");
+            const all = change.objectStore(store);
+            all.getAll().onsuccess = ({ target }) => more((target as IDBRequest).result[0]).forEach((one) => all.put(one));
+            change.oncomplete = () => (opening.result.close(), resolve());
+            change.onabort = () => reject(change.error);
+          };
+        });
+      const script = (at: number) => `a = box(1, 1, 1) # ${at} `.padEnd(length, "x");
+      const each = Array.from({ length: projects - 1 }, (_, at) => at);
+      await write("alchemesh", "projects", (first) => each.map((at) => ({ ...first, id: `other-${at}`, script: script(at), changed: at })));
+      if (!names.includes("alchemesh.versions")) return;
+      await write("alchemesh.versions", "versions", ({ id, ...first }) => each.flatMap((at) => Array.from({ length: versions }, (_, i) => ({ ...first, project: `other-${at}`, script: script(i) }))));
+    },
+    [PROJECTS, VERSIONS, SCRIPT],
+  );
 }
 
 /** From the start of the page to its first scene, in ms. */
@@ -105,19 +133,24 @@ async function list(page: Page): Promise<number> {
 }
 
 const here = new URL("..", import.meta.url).pathname;
-const builds = [["now", here], ...(process.argv[2] ? [["before", process.argv[2]]] : [])];
+const builds = [["now", here], ...process.argv.slice(2).map((folder) => [folder.match(/[^/]+(?=\/apps\/)/)?.[0] ?? folder, folder])];
 const servers = await Promise.all(builds.map(([, folder], i) => serve(folder, 4395 + i)));
 const browser = await chromium.launch({ channel: "chromium" });
 try {
   console.log(`Load of the computer: ${loadavg()[0].toFixed(1)}. The middle of ${RUNS} runs, and the fastest and the slowest, in ms.`);
   const visitors = await Promise.all(builds.map((_, i) => visitor(browser, 4395 + i, 100)));
-  const starts = builds.map((): number[] => []);
-  // One after the other, so that a busy minute is busy for both.
-  for (let run = 0; run < RUNS; run++) for (const [i, { page }] of visitors.entries()) starts[i].push(await start(page));
-  for (const [i, [name]] of builds.entries()) console.log(`${name}: first scene ${spread(starts[i])}`);
+  const measureStarts = async (what: string) => {
+    const starts = builds.map((): number[] => []);
+    // One after the other, so that a busy minute is busy for all.
+    for (let run = 0; run < RUNS; run++) for (const [i, { page }] of visitors.entries()) starts[i].push(await start(page));
+    for (const [i, [name]] of builds.entries()) console.log(`${name}: first scene, ${what} ${spread(starts[i])}`);
+  };
+  await measureStarts("one project");
   const letters = builds.map((): number[] => []);
   for (const [i, { page }] of visitors.entries()) letters[i].push(...(await type(page)));
   for (const [i, [name]] of builds.entries()) console.log(`${name}: a letter ${spread(letters[i])}`);
+  for (const { page } of visitors) await addProjects(page);
+  await measureStarts(`${PROJECTS} projects of ${VERSIONS} versions`);
   const few = await visitor(browser, 4395, 4);
   for (const [name, page] of [["4 versions", few.page], ["100 versions", visitors[0].page]] as const) {
     const took = [];

@@ -462,6 +462,26 @@ test.describe("nobody loses a scene", () => {
     await expect.poll(() => versionsOnDisk(page)).toBe(0);
   });
 
+  test("a page that starts looks for versions without a project, and reads no script for it", async ({ playground, page }) => {
+    await make(playground, STOOL, "stool");
+    expect(await new Versions(page).count()).toBe(1);
+    await page.addInitScript(() => {
+      const reads: string[] = ((window as unknown as { reads: string[] }).reads = []);
+      const [getAll, openKeyCursor] = [IDBObjectStore.prototype.getAll, IDBIndex.prototype.openKeyCursor];
+      IDBObjectStore.prototype.getAll = function (...all) {
+        if (this.name === "versions") reads.push("scripts");
+        return getAll.apply(this, all);
+      };
+      IDBIndex.prototype.openKeyCursor = function (...all) {
+        if (this.objectStore.name === "versions") reads.push("names");
+        return openKeyCursor.apply(this, all);
+      };
+    });
+    await page.reload();
+    await expect(playground.partNames).toHaveText(["stool"]);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { reads: string[] }).reads)).toEqual(["names"]);
+  });
+
   test("a second tab has a copy of its own, and neither changes the versions of the other", async ({ playground, page, context }) => {
     await make(playground, STOOL, "stool");
     await make(playground, TABLE, "table");

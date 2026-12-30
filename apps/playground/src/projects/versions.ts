@@ -105,9 +105,20 @@ export class VersionShelf {
     return new Set(gone.map(({ project }) => project));
   }
 
-  /** The projects that have a version here. */
+  /** The projects that have a version here. Each page asks at its start, so it reads their names and no script. */
   async owners(): Promise<Set<string>> {
-    return new Set((await this.#do<Version[]>("readonly", (versions) => versions.getAll())).map(({ project }) => project));
+    const owners = new Set<string>();
+    await this.#do("readonly", (versions) => {
+      const request = versions.index(PROJECT).openKeyCursor(null, "nextunique");
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        owners.add(cursor.key as string);
+        cursor.continue();
+      };
+      return request;
+    });
+    return owners;
   }
 
   async removeAll(project: string): Promise<void> {
