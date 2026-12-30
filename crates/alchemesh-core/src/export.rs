@@ -58,7 +58,7 @@ pub(crate) fn linear_rgba_to_srgb(rgba: [f32; 4]) -> [f32; 4] {
 }
 
 /// True when any packed vertex color has alpha < 1.0 (`u16::MAX`).
-fn prim_has_translucent_vcolor(p: &PackedGlbPrim) -> bool {
+pub(crate) fn prim_has_translucent_vcolor(p: &PackedGlbPrim) -> bool {
     p.colors.iter().any(|c| c[3] < u16::MAX)
 }
 
