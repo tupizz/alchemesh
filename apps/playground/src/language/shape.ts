@@ -102,6 +102,10 @@ export function withOneHole(script: string, part: string): { script: string; dri
   return drilled.length ? { script: text, drilled } : null;
 }
 
+/** The parts of the scene that read what the script says there, in their own lines or in those that they are made from. */
+export const readersOf = (script: string, at: number, parts: Iterable<string>): string[] =>
+  [...parts].filter((part) => sourcesOf(script, part).some(({ from, to }) => from <= at && at < to));
+
 /** Where a person has their height. `argument` is `null` when the script leaves it to the engine. */
 export function personOf(script: string, part: string): { argument: Argument | null; at: number; isAlone: boolean; isScaled: boolean } | null {
   let name: string | null = part;

@@ -390,3 +390,13 @@ test("a hole that takes a part of the outline away counts, now or once the part 
     if (can) assert.deepEqual(now.can, can, script);
   }
 });
+
+test("a number that only this part reads needs no other scene to know that nothing goes with it", async () => {
+  const { panel } = await counting();
+  const plate = (rest: string) => `w = 16\na = box(w, 14, 1) | cut(cyl(0.3, 2), ${LISTED}) | subsurf(1)\n${rest}`;
+  const alone = panel(plate(""));
+  const beside = panel(plate("b = box(3, 3, 3, at=(40, 0, 0))\n"));
+  assert.deepEqual([alone.found, beside.found].map((one) => (one as Extent).also), [[[], [], []], [[], [], []]]);
+  assert.ok(beside.faces - alone.faces < 200, `${alone.faces} faces alone, and ${beside.faces} beside another part`);
+  assert.deepEqual((panel(plate("_wide = w * 2\nb = box(_wide, 3, 3, at=(40, 0, 0))\n")).found as Extent).also[WIDTH], ["b"]);
+});

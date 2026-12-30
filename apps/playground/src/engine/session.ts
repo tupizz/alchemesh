@@ -6,7 +6,7 @@ import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { another, type Field, roundAfter, steps } from "../language/change.ts";
 import { TRIAL, trials, tried } from "../language/coat.ts";
-import { isAlone, only, withOneHole } from "../language/shape.ts";
+import { isAlone, only, readersOf, withOneHole } from "../language/shape.ts";
 import { camerasIn, hasCamera, looking, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
@@ -572,6 +572,9 @@ export class Session {
 
   /** The other parts that change with the value that is written there. `other` is the script with another one. */
   shares(script: string, part: string, from: number, other: string): string[] {
+    const { script: shown, nodes } = this.#source;
+    // The lines of the other parts say it, unless one of them can come from another file.
+    if (script === shown && isAlone(script) && !/\binclude\b/.test(script) && readersOf(script, from, new Set(nodes.map(({ name, copy_of }) => copy_of ?? name))).every((name) => name === part)) return [];
     const numbers = this.#live.numbers(script, part);
     const number = numbers.findIndex((one) => one.from === from);
     if (number < 0) return this.#differences(script, other).filter((name) => name !== part);
