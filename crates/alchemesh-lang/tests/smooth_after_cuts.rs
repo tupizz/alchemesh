@@ -1107,3 +1107,11 @@ fn smoothing_a_drilled_bar_keeps_what_its_faces_are() {
         }
     }
 }
+
+/// When making the flat faces again gives a surface that crosses itself, the part is smoothed as it was, and that may
+/// crumple it. Then it says so, also when no edge of the part turns inward. This half of a bar is such a part.
+#[test]
+fn a_part_that_is_smoothed_as_it_was_says_that_it_wrinkles() {
+    let error = part("cyl(1, 2) | cut(box(5, 5, 5, at=(2.5, 0, 0))) | subsurf(1)").expect_err("a warning");
+    assert!(error.contains("creased/wrinkled"), "{error}");
+}

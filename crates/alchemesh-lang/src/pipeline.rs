@@ -4350,7 +4350,8 @@ impl Evaluator<'_> {
                 if let Some((conv_before, conc_before)) = before_sharp {
                     let may_wrinkle = match flat_faces {
                         FlatFaces::MadeAgain => false,
-                        FlatFaces::GivenUp | FlatFaces::AsTheyWere => conc_before >= 4 && !alchemesh_core::ops::has_whole_sides(&mesh),
+                        FlatFaces::GivenUp => true,
+                        FlatFaces::AsTheyWere => conc_before >= 4 && !alchemesh_core::ops::has_whole_sides(&mesh),
                     };
                     if may_wrinkle {
                         let (conv_after, _) =
