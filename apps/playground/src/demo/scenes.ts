@@ -15,6 +15,7 @@ switch = cyl(9, 9, z0=14, at=(40, 0, 0), segs=48)
 
 _path = bezier([(0, 0, 8), (0, 0, tall*1.25), (reach*0.75, 0, tall*1.18), (reach, 0, tall*0.86)], segs=40)
 stem = sweep(circle2d(6, segs=32), _path)
+  | add(cyl(12, 28, z0=32, segs=48) | rot(0, -22, 0) | move(reach + 20, 0, tall*0.86 - 56))
   | mat("brass", color=(0.86, 0.66, 0.32), metallic=1, roughness=0.25)
 
 shade = revolve([(12, 60), (22, 60), (34, 50), (76, 3), (76, 0), (72, 0), (31, 46), (12, 55)], segs=96)

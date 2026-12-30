@@ -41,15 +41,18 @@ test("a turn and a scale change the measures of the engine", async ({ playground
 
 test("Escape takes a gesture back and leaves nothing to undo", async ({ playground, page }) => {
   await playground.open();
+  // The place of the shade has a line of its own. The socket of the bulb, inside the stem, has the same place.
+  const place = page.locator(".cm-line", { hasText: /^\s*\| move\(reach \+ 20, 0, tall\*0\.86 - 56\)$/ });
   await playground.parts.getByRole("button", { name: "shade", exact: true }).click();
+  await expect(place).toHaveCount(1);
   const { x, y } = await playground.middle();
   await page.mouse.move(x, y);
   await page.keyboard.press("g");
   await page.mouse.move(x + 90, y + 40, { steps: 3 });
-  await expect(playground.script).not.toContainText("move(reach + 20, 0, tall*0.86 - 56)");
+  await expect(place).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  await expect(playground.script).toContainText("move(reach + 20, 0, tall*0.86 - 56)");
+  await expect(place).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
 });
 

@@ -7,12 +7,22 @@ import { loadPeople } from "../../../../lib/person.mjs";
 import { DEMOS } from "../../src/demo/demos.ts";
 import { Session } from "../../src/engine/session.ts";
 import type { Part } from "../../src/engine/types.ts";
+import { FIRST_SCRIPT } from "../../src/demo/scenes.ts";
 import { cardScript, scriptsOf } from "../../src/demo/steps.ts";
 
 const pictures = JSON.parse(await readFile(new URL("../../public/demos/pictures.json", import.meta.url), "utf8"));
 const engine = await loadAlchemesh();
 const people = await loadPeople();
 const looks = (parts: Part[], materials: Map<string, unknown>) => new Map(parts.map(({ name, geometry, matrices }) => [name, JSON.stringify([geometry, matrices, materials.get(geometry)])]));
+
+/** The page tells a model about each part that hangs in the air. Nothing here is a bird. */
+const assertHeld = (session: Session) => assert.doesNotMatch(session.check(undefined, []), /in the air/);
+
+test("nothing hangs in the air in the first scene", () => {
+  const session = new Session(engine as never);
+  assert.ok(session.run(FIRST_SCRIPT).ok);
+  assertHeld(session);
+});
 
 for (const { id, ask, load } of DEMOS) {
   test(`${id}: each step builds, and each number that it says is true`, async () => {
@@ -50,6 +60,7 @@ for (const { id, ask, load } of DEMOS) {
       }
       before = after;
     }
+    assertHeld(session);
   });
 
   test(`${id}: the picture on its card shows its scene`, async () => {
