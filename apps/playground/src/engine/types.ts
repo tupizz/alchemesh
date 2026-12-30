@@ -241,6 +241,12 @@ export type View = "quad" | "front" | "back" | "left" | "right" | "top" | "iso";
 export const FORMATS = ["glb", "3mf", "stl", "step"] as const;
 export type Format = (typeof FORMATS)[number];
 
+/** A file for a 3D printer, and what the person has to know about it. */
+export interface PrintFile {
+  bytes: Uint8Array<ArrayBuffer>;
+  warnings: string[];
+}
+
 export type Request =
   | { kind: "run"; script: string }
   | { kind: "tint"; script: string }
@@ -265,7 +271,8 @@ export type Request =
   | { kind: "give"; name: string; bytes: Uint8Array }
   | { kind: "instant"; script: string; second: number; shown: string }
   | { kind: "cameras" }
-  | { kind: "export"; format: Format; hidden: readonly string[] };
+  | { kind: "export"; format: Format; hidden: readonly string[] }
+  | { kind: "print"; hidden: readonly string[]; isFlat: boolean };
 
 /** Someone who stands still in a scene */
 export type Standing = AlchemeshStanding;
@@ -356,6 +363,7 @@ export interface Replies {
   instant: Instant;
   cameras: ScriptCamera[];
   export: Uint8Array<ArrayBuffer>;
+  print: PrintFile;
 }
 
 /** Lets the scripts that come after it use a file. It has no answer. */

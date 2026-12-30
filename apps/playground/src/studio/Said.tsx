@@ -4,10 +4,17 @@ import { greyIn, plain } from "./plain.ts";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
-/** What is wrong with the scene, for somebody who does not have the script in sight. */
+/** What there is to know about the last file, and what is wrong with the scene for somebody who does not have the script in sight. */
 export function Said({ studio, state }: { studio: Studio | null; state: State }) {
   const [closed, setClosed] = useState<string | null>(null);
-  const { error, warnings, absent, busy, work, trouble, opening } = state;
+  const { error, warnings, absent, busy, work, trouble, opening, aboutFile } = state;
+  if (studio && aboutFile && !work && !trouble && !opening)
+    return (
+      <div className="waits said" data-file role="status" aria-label="About the file">
+        <span className="told">{aboutFile}</span>
+        <Close onClick={() => studio.closeAboutFile()} />
+      </div>
+    );
   // The model corrects its own errors, and the scene has its own words while it is not there.
   if (!studio || busy || work || trouble || opening) return null;
   if (error)
@@ -31,9 +38,13 @@ export function Said({ studio, state }: { studio: Studio | null; state: State })
           {absent.length > 1 ? "Choose files" : "Choose file"}
         </button>
       )}
-      <button type="button" className="icon" aria-label="Close" data-tip onClick={() => setClosed(words)}>
-        <Cross />
-      </button>
+      <Close onClick={() => setClosed(words)} />
     </div>
   );
 }
+
+const Close = ({ onClick }: { onClick: () => void }) => (
+  <button type="button" className="icon" aria-label="Close" data-tip onClick={onClick}>
+    <Cross />
+  </button>
+);

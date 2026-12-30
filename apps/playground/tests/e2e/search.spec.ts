@@ -8,9 +8,9 @@ test("words find an action, and it runs", async ({ playground, page }) => {
   const search = page.getByRole("combobox", { name: "Search actions" });
   await expect(search).toBeFocused();
   await page.keyboard.type("print");
-  await expect(page.getByRole("option").first()).toHaveText(/Download for 3D printing/);
+  await expect(page.getByRole("option").first()).toHaveText(/Download for 3D printing, laid flat/);
   const [download] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
-  expect(download.suggestedFilename()).toBe("alchemesh.3mf");
+  expect(download.suggestedFilename()).toBe("alchemesh-laid-flat.3mf");
   await expect(search).toBeHidden();
 
   await playground.parts.getByRole("button", { name: "shade", exact: true }).click();

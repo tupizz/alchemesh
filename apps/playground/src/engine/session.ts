@@ -19,7 +19,7 @@ import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
 import { boxOf, extentOf, hasCornerIn, resized, resizedTo, sizeAfter } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, PrintFile, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -605,8 +605,21 @@ export class Session {
 
   /** `hidden` has names of the list of parts, where all the copies of a part are one line. */
   export(format: Format, hidden: readonly string[] = []): Uint8Array<ArrayBuffer> {
-    const without = [...this.#places].filter(([, { part }]) => hidden.includes(part)).map(([name]) => name);
-    return new Uint8Array(this.#current().exportSceneBytes(format, { without }));
+    return new Uint8Array(this.#current().exportSceneBytes(format, { without: this.#nodesOf(hidden) }));
+  }
+
+  /** A part is too large for a printer whichever way the file has it, so both files say so. */
+  print(hidden: readonly string[], isFlat: boolean): PrintFile {
+    const { session: laid, warnings } = this.#current().laidFlat({ without: this.#nodesOf(hidden) });
+    try {
+      return { bytes: isFlat ? new Uint8Array(laid.exportSceneBytes("3mf")) : this.export("3mf", hidden), warnings };
+    } finally {
+      laid.free();
+    }
+  }
+
+  #nodesOf(parts: readonly string[]): string[] {
+    return [...this.#places].filter(([, { part }]) => parts.includes(part)).map(([name]) => name);
   }
 
   /** The cameras of the last scene that worked, as the script has them. */

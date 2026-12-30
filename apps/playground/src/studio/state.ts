@@ -108,6 +108,8 @@ export interface State {
   dyed: ReadonlyMap<string, Material[]>;
   unit: string;
   warnings: string[];
+  /** What the person has to know about the last file of this scene. */
+  aboutFile: string | null;
   error: ScriptError | null;
   /** The images that the script asks for and this page does not have. Grey takes their place. */
   absent: string[];
@@ -258,6 +260,7 @@ export const INITIAL: State = {
   dyed: new Map(),
   unit: "m",
   warnings: [],
+  aboutFile: null,
   error: null,
   absent: [],
   absentWhy: null,

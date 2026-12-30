@@ -129,7 +129,7 @@ a {
   }
 
   .studio[data-script="false"] > .divider.chat,
-  .studio[data-script="true"] .said {
+  .studio[data-script="true"] .said:not([data-file]) {
     display: none;
   }
 }

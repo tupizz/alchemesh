@@ -112,8 +112,8 @@ const listed = (parts: readonly string[]): string => (parts.length > 3 ? `${part
 const nameParts = (parts: readonly string[]): string | null => parts.join(", ") || null;
 const DEMO_PACE = { characters: 7, every: 22, pause: 420, rest: 1600 };
 
-function save(file: Blob, ending: string): void {
-  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: `alchemesh.${ending}` });
+function save(file: Blob, ending: string, name = "alchemesh"): void {
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: `${name}.${ending}` });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
@@ -2269,6 +2269,22 @@ export class Studio {
     return true;
   }
 
+  /** The file for a 3D printer. `isFlat` lays every part on its best side, beside the others. */
+  async print(isFlat: boolean): Promise<boolean> {
+    const { hidden, parts } = this.#state;
+    const { bytes, warnings } = await this.#engine.print([...hidden], isFlat);
+    save(new Blob([bytes]), "3mf", isFlat ? "alchemesh-laid-flat" : undefined);
+    // The scene can be another one by now.
+    if (this.#state.parts === parts) this.#set({ aboutFile: warnings.join("\n") || null });
+    count("downloaded");
+    return true;
+  }
+
+  /** The person read what there is to know about the last file. */
+  closeAboutFile(): void {
+    this.#set({ aboutFile: null });
+  }
+
   /** Saves what the person sees as a large picture. */
   async savePicture(hasBackground: boolean): Promise<boolean> {
     // Drawing it stops the page, so the button says first that it works.
@@ -3141,7 +3157,7 @@ export class Studio {
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
     const { selection } = this.#state;
-    this.#set({ ready: true, trouble: null, parts: scene.parts, isEarlier: false, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
+    this.#set({ ready: true, trouble: null, aboutFile: null, parts: scene.parts, isEarlier: false, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
     this.#paintLater();
     if (!selection.length) return this.#set({ numbers: this.#numbersWith(null) });
     const names = new Set(scene.parts.map(({ name }) => name));
