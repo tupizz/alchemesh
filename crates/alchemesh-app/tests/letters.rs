@@ -110,3 +110,12 @@ fn a_font_that_nobody_has_says_which_names_there_are() {
         assert!(error.contains(word), "{word}: {error}");
     }
 }
+
+#[test]
+fn a_letter_that_the_built_in_ones_do_not_have_says_what_each_font_does_with_accents() {
+    let error = run("a = text3d(\"\u{15e}ALE\", 20, 3)\n").expect_err("the built-in letters have no such sign");
+
+    assert!(error.contains('\u{15e}'), "{error}");
+    assert!(error.contains("leave accents out"), "{error}");
+    assert!(error.contains("font=\"round\" and font=\"plain\" have small letters and accents"), "{error}");
+}
