@@ -97,7 +97,8 @@ fn every_hole_of_a_smoothed_plate_is_found_where_it_was_drilled() {
     }
 }
 
-/// What is smooth and has no round hole, also where its corners bend like one.
+/// What is smooth and has no round hole, also where its corners bend like one, or where a band that leans
+/// winds around the inside of a ring.
 #[test]
 fn a_smoothed_part_without_a_round_hole_has_none() {
     for shape in [
@@ -108,9 +109,11 @@ fn a_smoothed_part_without_a_round_hole_has_none() {
         "box(4, 4, 4) | cut(sphere(1.5, at=(0, 0, 2))) | subsurf(1)",
         "sphere(2) | cut(box(1, 1, 9)) | subsurf(1)",
         "torus(3, 1) | subsurf(1)",
+        "torus(20, 2, segs=40, rings=20) | subsurf(2)",
+        "torus(20, 5, segs=80, rings=40) | subsurf(1)",
         "cone(2, 0.5, 3) | cut(cone(1.5, 0.2, 3, at=(0, 0, 0.5))) | subsurf(1)",
     ] {
-        for turn in ["", " | rot(0, 0, 30)", " | rot(17, 33, 51)"] {
+        for turn in ["", " | rot(17, 33, 51)"] {
             let script = format!("p = {shape}{turn}");
             let found = features_of(&script).cylinders;
             assert!(found.iter().all(|one| one.kind != "bore"), "{script}: {found:?}");

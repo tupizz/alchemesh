@@ -917,6 +917,13 @@ fn detect_cylinders(
             continue;
         }
 
+        // A wall goes from one end to the other all the way around. A band that winds around a ring gets as far
+        // up and down, and covers little of what is between. The ends of a hole that leans are open on one side.
+        let covered: f64 = cluster.iter().map(|&pid| patches[pid].area).sum();
+        if covered < 0.25 * arc_deg.to_radians() * radius * height {
+            continue;
+        }
+
         // Guard against equatorial bands on spheres and curved-axis tube slices on tori.
         let smooth_tilt_cos = 25.0_f64.to_radians().cos();
         let mut smooth_tilted_neighbors = 0usize;
