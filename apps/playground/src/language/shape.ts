@@ -1,6 +1,7 @@
 /** What the text of a part says about its measures, before anybody asks the engine. */
 import { earlierOf, makerOf, PAINT, stepsOf } from "./change.ts";
-import { type Argument, NUMBER, type Range } from "./reading.ts";
+import { free, namesIn } from "./names.ts";
+import { type Argument, NUMBER, type Range, type Step } from "./reading.ts";
 import { type Statement, statements } from "./statements.ts";
 
 const TURNS = new Set(["rot", "rotate"]);
@@ -55,6 +56,51 @@ export function only(script: string, part: string): string {
 
 /** Whether every part is where its own statements put it. A group, a rig and a loop can change parts that they only name. */
 export const isAlone = (script: string): boolean => statements(script).every(({ name, from, to }) => name !== null || /^(?:units?|include|camera|light|sun)\b/.test(script.slice(from, to)));
+
+const CUTS = new Set(["cut", "sub", "diff"]);
+
+/** One hole for many. `body` is what the holes are cut from, and `tools` has a set of copies for each cut. */
+export interface Drilled {
+  body: string;
+  tools: string[];
+}
+
+/**
+ * The script with one hole wherever a part gets several, one after the other or in one list. The tools of all of
+ * them are beside it. `null` when no part has that many.
+ */
+export function withOneHole(script: string, part: string): { script: string; drilled: Drilled[] } | null {
+  const used = namesIn(script);
+  const named = (wanted: string) => {
+    const name = free(used, wanted);
+    used.add(name);
+    return name;
+  };
+  const drilled: Drilled[] = [];
+  let text = script;
+  // From the end, so that the places before it stay.
+  for (const statement of sourcesOf(script, part).toReversed()) {
+    const steps = stepsOf(script, statement) ?? [];
+    const isCut = (step: Step | undefined) => CUTS.has(step?.name ?? "") && !!step!.args.length;
+    const first = steps.findIndex((step, i) => i > 0 && isCut(step));
+    if (first < 0) continue;
+    const next = steps.findIndex((step, i) => i > first && !isCut(step));
+    const cuts = steps.slice(first, next < 0 ? steps.length : next);
+    const [{ from, to, args }] = cuts;
+    const place = args.find(({ name }) => name === "at");
+    // `(1, 2, 3)` is one place. Anything else can be a list of them.
+    const isList = !!place && !place.text.startsWith("(");
+    if (cuts.length === 1 && !isList) continue;
+    const body = named("body");
+    const tools = cuts.map(() => named("tool"));
+    const copies = cuts.map(({ args }, i) => `${tools[i]} = inst(${script.slice(args[0].start, args.at(-1)!.to)}${args.some(({ name }) => name === "at") ? "" : ", at=(0, 0, 0)"}, name="${tools[i]}")\n`);
+    const one = isList ? `${script.slice(from, place.to)}[0]${script.slice(place.to, to)}` : script.slice(from, to);
+    const shape = script.slice(steps[0].from, steps[first - 1].to);
+    text = `${text.slice(0, statement.from)}${body} = ${shape}\n${copies.join("")}${statement.name} = ${body} | ${one}${text.slice(cuts.at(-1)!.to)}`;
+    drilled.push({ body, tools });
+  }
+  return drilled.length ? { script: text, drilled } : null;
+}
 
 /** Where a person has their height. `argument` is `null` when the script leaves it to the engine. */
 export function personOf(script: string, part: string): { argument: Argument | null; at: number; isAlone: boolean; isScaled: boolean } | null {

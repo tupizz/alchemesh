@@ -6,7 +6,7 @@ import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { another, type Field, roundAfter, steps } from "../language/change.ts";
 import { TRIAL, trials, tried } from "../language/coat.ts";
-import { isAlone, only } from "../language/shape.ts";
+import { isAlone, only, withOneHole } from "../language/shape.ts";
 import { camerasIn, hasCamera, looking, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
@@ -16,7 +16,7 @@ import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } 
 import { canPull, pulled, pulledTo } from "./pull.ts";
 import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
-import { extentOf, resized, resizedTo, sizeAfter } from "./extent.ts";
+import { boxOf, extentOf, hasCornerIn, resized, resizedTo, sizeAfter } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
 import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
@@ -508,7 +508,7 @@ export class Session {
       return known.get("now") as Solid | null;
     };
     const [, unit = "m"] = /\bunits?\(\s*["'](\w+)["']/.exec(script) ?? [];
-    return { script, part, fields, build, once, metre: IN_A_METRE[unit] ?? 1 };
+    return { script, part, fields, build, light: (text: string) => this.#withOneHole(text, part), once, metre: IN_A_METRE[unit] ?? 1 };
   }
 
   /** What the engine says about the width that one step gives to an edge. Other steps and other parts can have the same width, and their own words about it. */
@@ -538,6 +538,29 @@ export class Session {
   /** The same without the rest of the scene, which can take seconds. */
   #alone(script: string, part: string): Solid | null {
     return this.#try(only(script, part), part);
+  }
+
+  /**
+   * The part with one hole for many. As long as no tool reaches a corner of what it cuts, every corner stays, and
+   * the part goes as far as before. `null` when one does, or when the part has no such holes.
+   */
+  #withOneHole(script: string, part: string): Solid | null {
+    const less = withOneHole(only(script, part), part);
+    if (!less) return null;
+    const bench = this.#workbench;
+    const { nodes } = bench.run(`${less.script}\n`, { strict: false });
+    const shapes = new Map<string, Float32Array>();
+    const reach = ({ mesh, matrix }: AlchemeshRun["nodes"][number]) => {
+      if (!shapes.has(mesh)) shapes.set(mesh, bench.mesh(mesh).positions);
+      return boxOf(placed(shapes.get(mesh)!, matrix));
+    };
+    for (const { body, tools } of less.drilled) {
+      const solid = solidOf(bench, nodes, body);
+      if (!solid) return null;
+      const reached = nodes.filter(({ copy_of }) => copy_of !== null && tools.includes(copy_of)).map(reach);
+      if (reached.some((box) => !box || hasCornerIn(solid, box))) return null;
+    }
+    return solidOf(bench, nodes, part);
   }
 
   /** The part that a script makes, in the scene. Fails with the words of the engine. */
