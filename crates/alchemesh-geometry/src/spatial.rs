@@ -244,22 +244,22 @@ pub fn closest_barycentric_on_tri(p: Vec3, t: &[Vec3; 3]) -> Option<(f64, [f64; 
 /// The display sRGB + alpha colors at a triangle's three corners.
 pub(crate) type CornerColors = [[f32; 4]; 3];
 
-/// The color at barycentric weights `w` of a triangle with corner colors `c`.
-fn mix_corner_colors(w: [f64; 3], c: &CornerColors) -> [f32; 4] {
-    let mix = |k: usize| (w[0] * c[0][k] as f64 + w[1] * c[1][k] as f64 + w[2] * c[2][k] as f64) as f32;
-    [mix(0), mix(1), mix(2), mix(3)]
+/// The numbers at barycentric weights `w` of a triangle with the numbers `c` at its corners, such as colors.
+fn mix_corners<const N: usize>(w: [f64; 3], c: &[[f32; N]; 3]) -> [f32; N] {
+    std::array::from_fn(|k| (w[0] * c[0][k] as f64 + w[1] * c[1][k] as f64 + w[2] * c[2][k] as f64) as f32)
 }
 
-/// The color at `p` of the triangle of `tris` nearest to it, interpolated from its corner colors.
-pub(crate) fn nearest_corner_color<'a>(
+/// The numbers at `p` of the triangle of `tris` nearest to it, interpolated from the ones at its corners:
+/// a color, or a place in an image.
+pub(crate) fn nearest_corners<'a, const N: usize>(
     p: Vec3,
-    tris: impl IntoIterator<Item = (&'a [Vec3; 3], &'a CornerColors)>,
-) -> Option<[f32; 4]> {
-    let mut best: Option<(f64, [f32; 4])> = None;
+    tris: impl IntoIterator<Item = (&'a [Vec3; 3], &'a [[f32; N]; 3])>,
+) -> Option<[f32; N]> {
+    let mut best: Option<(f64, [f32; N])> = None;
     for (t, c) in tris {
         let Some((d, w)) = closest_barycentric_on_tri(p, t) else { continue };
         if best.is_none_or(|(bd, _)| d < bd) {
-            best = Some((d, mix_corner_colors(w, c)));
+            best = Some((d, mix_corners(w, c)));
         }
     }
     best.map(|(_, c)| c)
@@ -300,7 +300,7 @@ impl CornerColorField {
     fn color_near(&self, p: Vec3, inside: Vec3) -> Option<[f32; 4]> {
         let ti = self.bvh.nearest_tri(&self.tris, inside)?;
         let (_, w) = closest_barycentric_on_tri(p, &self.tris[ti].v)?;
-        Some(mix_corner_colors(w, self.colors[ti].as_ref()?))
+        Some(mix_corners(w, self.colors[ti].as_ref()?))
     }
 
     /// Colors every face of `out` from this surface. Each corner takes the color of its nearest

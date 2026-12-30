@@ -5,6 +5,7 @@ use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::polygon2d::{poly_area_2d, pt_in_poly_2d, triangulate_polygon_with_holes_2d, HoleLoop2d};
+use crate::spatial::nearest_corners;
 use smallvec::smallvec;
 
 /// Direct half-space clipping with a planar cap when no original boundary survives the cut.
@@ -94,7 +95,7 @@ pub fn bisect_plane_direct(
         idx
     };
 
-    // Clip every triangulated face of `mesh`, preserving original material, surface, lineage, tags & corner colors.
+    // Clip every triangulated face of `mesh`, preserving original material, surface, lineage, tags, corner colors & places in an image.
     // The color of each vertex of `out` on the first face that gives it one.
     let mut colors: Vec<Option<[f32; 4]>> = Vec::new();
     for fi in 0..mesh.faces.len() {
@@ -167,6 +168,18 @@ pub fn bisect_plane_direct(
                     colors[vi].get_or_insert(color);
                     face.colors.push(color);
                 }
+            }
+        }
+        let source = &mesh.faces[fi];
+        if !source.uvs.is_empty() && source.uvs.len() == source.verts.len() && first < out.faces.len() {
+            let tris: Vec<_> = mesh.triangulate_face_corners(fi).into_iter()
+                .map(|t| (t.map(|ci| mesh.verts[source.verts[ci]]), t.map(|ci| source.uvs[ci])))
+                .collect();
+            for face in &mut out.faces[first..] {
+                face.uvs = face.verts.iter()
+                    .map(|&vi| nearest_corners(out.verts[vi], tris.iter().map(|(v, uv)| (v, uv))))
+                    .collect::<Option<_>>()
+                    .unwrap_or_default();
             }
         }
     }

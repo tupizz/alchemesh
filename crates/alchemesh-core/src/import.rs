@@ -2055,7 +2055,7 @@ fn read_gltf_document(
             }
 
             // Optional per-vertex COLOR_0 (glTF 2.0 linear VEC3/VEC4 in FLOAT/UNSIGNED_SHORT/UNSIGNED_BYTE)
-            let local_colors: Option<Vec<[f32; 4]>> = if let Some(col_acc_i) = prim
+            let mut local_colors: Option<Vec<[f32; 4]>> = if let Some(col_acc_i) = prim
                 .get("attributes")
                 .and_then(|a| a.get("COLOR_0"))
                 .and_then(|v| v.as_u64())
@@ -2304,6 +2304,10 @@ fn read_gltf_document(
                     Some((slot, uv_xf))
                 });
             let mat_slot = mat.map(|(slot, _)| slot);
+            // glTF 2.0: an opaque material, or none at all, ignores the alpha of the vertices too.
+            if mat_slot.is_none_or(|slot| out.materials[usize::from(slot)].alpha_rule.is_none()) {
+                local_colors.iter_mut().flatten().for_each(|color| color[3] = 1.0);
+            }
             let uv_xf = mat.map_or(texture_transform(None), |(_, xf)| xf);
             if prim["attributes"].as_object().is_some_and(|attrs| {
                 attrs

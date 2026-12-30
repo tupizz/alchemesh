@@ -191,3 +191,32 @@ fn a_size_that_is_refused_says_why() {
         assert!((size.center() - wanted).len() < 1e-9 && (size.size() - sides).len() < 1e-9, "{size:?}");
     }
 }
+
+/// The engine writes the place of a copy with 32 bits, and JSON has 64: 0.3 must not come out as 0.30000001192092896.
+#[test]
+fn a_file_has_the_numbers_of_a_copy_as_somebody_wrote_them() {
+    let nodes = |script: &str| -> Vec<serde_json::Value> {
+        let glb = run(script).expect(script).export_scene_glb_bytes(true).expect("a GLB");
+        let end = 20 + u32::from_le_bytes(glb[12..16].try_into().expect("a length")) as usize;
+        let doc: serde_json::Value = serde_json::from_slice(&glb[20..end]).expect("the JSON of a GLB");
+        doc["nodes"].as_array().expect("nodes").clone()
+    };
+    for hundredths in 1..100 {
+        let [x, y, z, size] = [0, 100, 1200, 200].map(|more| f64::from(hundredths + more) / 100.0);
+        // In metres, and in the millimetres that a file turns into metres. In a GLB, Y is up.
+        for (unit, by) in [("m", 1.0), ("mm", 1000.0)] {
+            let script = format!("units(\"{unit}\")\n_leg = box({by}, {by}, {by})\ninst(_leg, at=[({}, {}, {})], scale={size}, name=\"leg\")", x * by, -y * by, z * by);
+            let node = &nodes(&script)[0];
+            assert_eq!((&node["translation"], &node["scale"]), (&serde_json::json!([x, z, y]), &serde_json::json!([size, size, size])), "{script}");
+        }
+    }
+    // A quarter of a turn is half of the square root of 2, in as many digits as 32 bits have.
+    let turned = &nodes("_leg = box(1, 1, 1)\ninst(_leg, at=[(3, 0, 0)], rot=(0, 0, 90), name=\"leg\")")[0]["rotation"];
+    for number in [&turned[1], &turned[3]] {
+        assert!((number.as_f64().expect("a number") - 0.5f64.sqrt()).abs() < 1e-7 && number.to_string().len() <= 10, "{number}");
+    }
+    // The group of a set has a place too.
+    let grouped = nodes("_leg = box(1, 1, 1)\ninst(_leg, at=[(0.4, 0.6, 0.8)], name=\"leg\")\ngroup(\"legs\", \"leg\", pivot=(0.1, -0.2, 0.3))");
+    let group = grouped.iter().find(|node| node["name"] == "legs").expect("the group");
+    assert_eq!(group["translation"], serde_json::json!([0.1, 0.3, 0.2]));
+}

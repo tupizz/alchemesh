@@ -74,6 +74,24 @@ impl Patch<'_> {
 }
 
 impl Framebuffer {
+    /// Like [`place`](Self::place), for a triangle that is only there where its alpha is `level` or more.
+    /// `alphas` are the ones of its corners, which its image multiplies.
+    pub fn place_cut_out(&mut self, owner: u32, patch: &Patch<'_>, alphas: [f32; 3], level: f32, eye_depth: Option<EyeDepth>, vp: Viewport) {
+        let corners = Corners::new(patch.screen, eye_depth);
+        self.each_visible(patch.screen, vp, |picture, x, y, i, depth| {
+            let weights = corners.at(x as f64 + 0.5, y as f64 + 0.5);
+            let [mut alpha] = Patch::mix(&alphas.map(|alpha| [alpha]), weights);
+            if let (Some(uvs), Some(image)) = (&patch.uvs, patch.surface.image) {
+                alpha *= image.sample(Patch::mix(uvs, weights), patch.area(&corners, x, y), patch.wrap, patch.sharp)[3];
+            }
+            // The weights can add up to a little less than 1.
+            if alpha > level - 1e-5 {
+                picture.zbuf[i] = depth;
+                picture.owners[i] = owner;
+            }
+        });
+    }
+
     /// Colours the pixels of `vp` that a triangle owns. `patch` describes the triangle of a number
     /// that was given to [`place`](Self::place).
     pub fn shade<'a>(
@@ -125,7 +143,7 @@ impl Framebuffer {
         let tones = Tones::get();
         let corners = Corners::new(patch.screen, eye_depth);
         let Surface { opacity, glass, .. } = *patch.surface;
-        self.each_visible(patch.screen, vp, |picture, x, y, i| {
+        self.each_visible(patch.screen, vp, |picture, x, y, i, _| {
             let (Light { body, shine }, there) = patch.light(studio, &corners, x, y, None);
             let opacity = opacity * there;
             // Glass lets through what is behind it, and still reflects everything that it reflects.

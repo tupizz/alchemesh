@@ -9,7 +9,11 @@ use serde_json::Value;
 
 /// Where a node of the file is at each moment, in the space of its parent. `None` when it would lean.
 pub(crate) fn places(node: &Value, track: &[Trs], parent: &Trs, yup: bool, scale: f64) -> Option<Vec<Trs>> {
-    let read = |name: &str, side: usize, usual: f64| node[name][side].as_f64().unwrap_or(usual);
+    // A node with a mesh has numbers of 32 bits, in as few digits as they need. The motion goes on from the same number.
+    let is_short = node.get("mesh").is_some();
+    let read = |name: &str, side: usize, usual: f64| {
+        node[name][side].as_f64().map_or(usual, |number| if is_short { f64::from(number as f32) } else { number })
+    };
     let still = Trs {
         translation: std::array::from_fn(|side| read("translation", side, 0.0)),
         rotation: std::array::from_fn(|side| read("rotation", side, if side == 3 { 1.0 } else { 0.0 })),
