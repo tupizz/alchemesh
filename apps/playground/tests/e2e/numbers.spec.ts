@@ -96,6 +96,20 @@ test("a scene without such numbers has no line for them", async ({ playground })
   await expect(panel(playground)).toBeHidden();
 });
 
+test("a long name starts inside the panel, and says the rest when the pointer is on it", async ({ playground }) => {
+  const long = "distance_between_the_two_rows";
+  await begin(playground, `${long} = 34\na = box(${long}, 2, 3)\n`);
+  await line(playground).click();
+  const name = panel(playground).locator("dt");
+  const start = await name.evaluate((label) => {
+    const text = document.createRange();
+    text.selectNodeContents(label);
+    return text.getBoundingClientRect().left;
+  });
+  expect(start).toBeGreaterThanOrEqual((await panel(playground).boundingBox())!.x);
+  await expect(name).toHaveAttribute("title", long);
+});
+
 test("on a phone the line and the fields are large enough for a finger", async ({ playground, page }) => {
   await begin(playground);
   await page.setViewportSize({ width: 390, height: 844 });
