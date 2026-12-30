@@ -216,7 +216,7 @@ top_spot = (1.06, 26, -36, 0, -0.337, 0.262)
 pear_on_top = pear(lean(_pear, top_spot)) | group("garden/crate/top_pear")
 top_stem = lean(_stem, top_spot) | mat("stem", color=(0.485, 0.366, 0.248), roughness=0.9) | group("garden/crate/top_pear")
 def leaf(turn, rise, x, y, z) = sweep(ellipse2d(0.12, 1, segs=10), [(0, 0, 0), (0, -0.008, 0.005), (0, -0.017, 0.0096), (0, -0.027, 0.012), (0, -0.036, 0.0092), (0, -0.044, 0.0044), (0, -0.05, 0)], scales=[0.0022, 0.008, 0.0125, 0.0125, 0.0098, 0.0055, 0.0015], up=(1, 0, 0)) | rot(-rise, 0, turn) | move(x, y, z)
-top_leaf = green(leaf(-54, 22, 0.002, -0.361, 0.325)) | group("garden/crate/top_pear")
+top_leaf = green(leaf(-54, 22, -0.016, -0.361, 0.323)) | group("garden/crate/top_pear")
 leaves = in_crate(green(leaf(-41, 12, -0.112, -0.078, 0.15) | add(leaf(49, 12, 0.1, -0.076, 0.152))))
 
 # The corner of the orchard. The ground is at zero, where the boots stand.
