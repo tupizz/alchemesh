@@ -471,7 +471,6 @@ fn what_two_shapes_cover_together_counts_once() {
     }
 }
 
-/// A script that has such a drawing keeps the part that it had before the engine made copies.
 /// A path that crosses itself or whose outlines cross fills what a browser fills, by the rule that it names.
 /// The areas are worked out by hand from the corners.
 #[test]
@@ -507,6 +506,7 @@ fn a_path_that_crosses_itself_covers_what_its_rule_says() {
     assert!((ring.shape.signed_volume - 300.0).abs() < 1e-3, "{}", ring.shape.signed_volume);
 }
 
+/// A script that has such a drawing keeps the part that it had before the engine made copies.
 #[test]
 fn copies_that_are_too_much_for_a_part_stay_out_and_the_rest_comes_in() {
     // 220 shapes of 1,000 sides: too many faces in one color, and too many sides in colors.
