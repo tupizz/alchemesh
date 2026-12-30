@@ -1,7 +1,7 @@
 /** The conversation with a model: requests, tools and cost. It knows nothing about the page. */
 import type Anthropic from "@anthropic-ai/sdk";
 import { unlessStopped } from "../arrival.ts";
-import type { Picture, Sight, View } from "../engine/types.ts";
+import type { Effects, Picture, Sight, View } from "../engine/types.ts";
 import { arrivingText } from "./arriving.ts";
 import { base64 } from "./base64.ts";
 import { cost, type ModelId, type Usage } from "./models.ts";
@@ -29,8 +29,8 @@ export interface Workspace {
   /** An empty name stands for the whole scene. */
   look: (view: View, part: string) => Promise<Sight>;
   check: (part: string | undefined, expected: readonly string[] | undefined) => Promise<string>;
-  /** What the changes since the message did to the scene. Empty when there is nothing to say. */
-  effects: () => Promise<string>;
+  /** What the changes since the message did to the scene, and what nothing holds and the model did not hear yet. */
+  effects: () => Promise<Effects>;
 }
 
 export type AgentEvent =
@@ -135,9 +135,9 @@ export class Agent {
       // Several edits in one answer are one change, and the scene between them means nothing.
       const last = results.findLast((_, i) => isEdit(uses[i].name));
       if (last && !last.is_error) {
-        const effects = await unlessStopped(this.#workspace.effects(), signal).catch(() => "");
-        if (effects && effects !== told) last.content = `${last.content}\n${effects}`;
-        told = effects || told;
+        const [changes, inTheAir] = await unlessStopped(this.#workspace.effects(), signal).catch((): Effects => ["", ""]);
+        last.content = [last.content, changes !== told && changes, inTheAir].filter(Boolean).join("\n");
+        told = changes || told;
       }
       // The results go in even after a stop: the history must stay complete.
       this.#conversation.report(results, page(), limits);
