@@ -29,7 +29,7 @@ impl Placement {
             ("move" | "translate", _) => Self::Move(point()?),
             ("rot" | "rotate", _) => Self::Turn(point()?),
             _ => {
-                let x = number(0)?.ok_or(refused(ctx, "missing scale"))?;
+                let x = number(0)?.ok_or_else(|| refused(ctx, "missing scale"))?;
                 let y = number(1)?.unwrap_or(x);
                 let z = number(2)?.unwrap_or(y);
                 if [x, y, z].iter().any(|size| !size.is_finite() || size.abs() <= 1e-9) {

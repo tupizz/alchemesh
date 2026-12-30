@@ -1455,10 +1455,7 @@ impl Evaluator<'_> {
             "scatter" => {
                 let target_val = args.needed(&["part", "mesh", "p"], 0, "part/mesh argument")?;
                 let target_mesh = target_val.as_mesh(&ctx)?;
-                let count = whole_count(
-                    args.needed_number(&["count", "n"], 1, "point count")?,
-                    &ctx,
-                )?;
+                let count = whole_count(args.needed_number(&["count", "n"], 1, "point count")?, &ctx)?;
                 // Each point is a list of three numbers.
                 self.budget.check(count.saturating_mul(4), line)?;
                 let seed = rand_arg(get_num(2, "seed", Some(0.0))?, "seed", &ctx)?;
@@ -1912,8 +1909,7 @@ impl Evaluator<'_> {
                 return Ok(Val::Num(count as f64));
             }
             "inst" | "instance" => {
-                let proto = args.needed(&["part", "mesh", "proto"], 0, "prototype mesh")?
-                    .as_mesh(&ctx)?;
+                let proto = args.needed(&["part", "mesh", "proto"], 0, "prototype mesh")?.as_mesh(&ctx)?;
                 let at_val = args.needed(&["at", "pos"], 1, "at=(x,y,z) or at=[(x,y,z), ...]")?;
                 let positions: Vec<Vec3> = if let Ok(v) = at_val.as_vec3(&ctx) {
                     vec![v]
@@ -1999,8 +1995,7 @@ impl Evaluator<'_> {
                     .map(|s| s.trim_start_matches('_'))
                     .filter(|s| !s.is_empty())
                     .unwrap_or("inst");
-                let inst_name = args.text(&["name"], BY_NAME, default_name)?
-                    .to_string();
+                let inst_name = args.text(&["name"], BY_NAME, default_name)?.to_string();
                 // A later script can place a set again. In the same one, the first set would be lost.
                 if !self.placed_sets.insert(inst_name.clone()) && self.scene.has_instances(&inst_name) {
                     return Err(format!(
@@ -2046,8 +2041,7 @@ impl Evaluator<'_> {
                 return Ok(Val::Str(sel_str));
             }
             "include" => {
-                let path = args.needed(&["path", "file"], 0, "file path (e.g. include(\"lib.alchemesh\"))")?
-                    .as_str(&ctx)?
+                let path = args.needed(&["path", "file"], 0, "file path (e.g. include(\"lib.alchemesh\"))")?.as_str(&ctx)?
                     .to_string();
                 if self.include_stack.len() >= MAX_INCLUDE_DEPTH {
                     return Err(format!(
@@ -2079,8 +2073,7 @@ impl Evaluator<'_> {
                 return Ok(Val::Bool(true));
             }
             "load_csv" => {
-                let path = args.needed(&["path", "file"], 0, "CSV path or asset key")?
-                    .as_str(&ctx)?;
+                let path = args.needed(&["path", "file"], 0, "CSV path or asset key")?.as_str(&ctx)?;
                 let skip_header = args.yes(&["header"], 1, false)?;
                 let sep_str = args.text(&["sep", "delimiter"], 2, ",")?;
                 let sep = sep_str.chars().next().unwrap_or(',');
@@ -2097,8 +2090,7 @@ impl Evaluator<'_> {
                 return Ok(Val::List(rows));
             }
             "load_json" => {
-                let path = args.needed(&["path", "file"], 0, "JSON path or asset key")?
-                    .as_str(&ctx)?;
+                let path = args.needed(&["path", "file"], 0, "JSON path or asset key")?.as_str(&ctx)?;
                 let key_path = kw
                     .get("key")
                     .or(pos.get(1))
@@ -2313,8 +2305,7 @@ impl Evaluator<'_> {
                 .map_err(|e| refused(&ctx, e))?
             }
             "tube" => {
-                let pts = args.needed(&["points", "pts"], 0, "points")?
-                    .as_vec3_list(&ctx)?;
+                let pts = args.needed(&["points", "pts"], 0, "points")?.as_vec3_list(&ctx)?;
                 let r = get_num_any(1, &["r", "radius"], Some(0.08))?;
                 let segs = whole_count(get_num_any(2, &["segs", "segments"], Some(12.0))?, &ctx)?;
                 warn_if_clamped(self.scene, "tube", "segs", segs, 6, 64);
@@ -2579,11 +2570,9 @@ impl Evaluator<'_> {
                     let pitch = get_num_any(2, &["pitch", "p"], Some(r_min * 0.3))?;
                     (r_min, r_maj, pitch)
                 };
-                let turns = if let Some(v) = args.value(&["turns", "n"], 3)
-                {
+                let turns = if let Some(v) = args.value(&["turns", "n"], 3) {
                     v.as_num(&ctx)?
-                } else if let Some(v) = args.value(&["length", "h", "height"], BY_NAME)
-                {
+                } else if let Some(v) = args.value(&["length", "h", "height"], BY_NAME) {
                     let len = v.as_num(&ctx)?;
                     if !len.is_finite() || len <= 1e-6 || !pitch.is_finite() || pitch <= 1e-6 {
                         return Err(format!(
@@ -2609,8 +2598,7 @@ impl Evaluator<'_> {
             "sweep" => {
                 let prof = args.needed(&["profile"], 0, "2D profile")?
                     .as_vec2_list(&ctx)?;
-                let path = args.needed(&["path"], 1, "3D path")?
-                    .as_vec3_list(&ctx)?;
+                let path = args.needed(&["path"], 1, "3D path")?.as_vec3_list(&ctx)?;
                 let closed = args.yes(&["closed"], BY_NAME, false)?;
                 let scale_end = args.number(&["scale_end", "taper"], BY_NAME, 1.0)?;
                 let scales = parse_opt_scales(kw.get("scales"), &ctx)?;
@@ -2643,8 +2631,7 @@ impl Evaluator<'_> {
                 }
             }
             "text3d" | "text" => {
-                let txt = args.needed(&["text"], 0, "text string")?
-                    .as_str(&ctx)?;
+                let txt = args.needed(&["text"], 0, "text string")?.as_str(&ctx)?;
                 let h = get_num_any(1, &["size", "h", "height"], Some(0.5))?;
                 let d = get_num_any(2, &["depth", "d", "t"], Some(0.1))?;
                 let font_path = kw
@@ -2831,8 +2818,7 @@ impl Evaluator<'_> {
             "conform" => {
                 let prof_val = args.needed(&["profile", "points", "pts"], 0, "2D profile")?;
                 let prof = prof_val.as_vec2_list(&ctx)?;
-                let target = args.needed(&["onto", "target", "mesh"], 1, "target mesh (onto=...)")?
-                    .as_mesh(&ctx)?;
+                let target = args.needed(&["onto", "target", "mesh"], 1, "target mesh (onto=...)")?.as_mesh(&ctx)?;
                 let thickness = get_num_any(2, &["t", "thickness"], Some(0.05))?;
                 let dir = if let Some(dv) = kw.get_any(&["dir", "direction"]).or(pos.get(3)) {
                     dv.as_vec3(&ctx)?
@@ -2940,8 +2926,7 @@ impl Evaluator<'_> {
                 .map_err(|e| refused(&ctx, e))?
             }
             "load_scene" | "load_solid" => {
-                let path = args.needed(&["path"], 0, "GLB path or asset")?
-                    .as_str(&ctx)?;
+                let path = args.needed(&["path"], 0, "GLB path or asset")?.as_str(&ctx)?;
                 let yup = kw.get("yup").or(pos.get(1))
                     .map(|value| value.as_bool(&ctx))
                     .transpose()?;
@@ -2969,8 +2954,7 @@ impl Evaluator<'_> {
                 }
             }
             "load" | "import" => {
-                let path_or_key = args.needed(&["path", "file"], 0, "path/asset string")?
-                    .as_str(&ctx)?;
+                let path_or_key = args.needed(&["path", "file"], 0, "path/asset string")?.as_str(&ctx)?;
                 let yup = kw.get("yup").or(pos.get(1))
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?;
@@ -3405,10 +3389,7 @@ impl Evaluator<'_> {
         match op_name {
             "fillet2d" => {
                 let r = args.needed_number(&["r", "radius"], 0, "fillet radius r")?;
-                let segs = whole_count(
-                    args.number(&["segs", "segments"], 1, 6.0)?,
-                    &ctx,
-                )?;
+                let segs = whole_count(args.number(&["segs", "segments"], 1, 6.0)?, &ctx)?;
                 warn_if_clamped(self.scene, "fillet2d", "segs", segs, 2, 256);
                 let mut out = Vec::with_capacity(region_a.len());
                 for lp in &region_a {
@@ -3435,10 +3416,7 @@ impl Evaluator<'_> {
                 let join_str = args.text(&["join"], 1, "miter")?;
                 let join = alchemesh_core::sketch2d::JoinStyle2d::parse(join_str)
                     .map_err(|e| refused(&ctx, e))?;
-                let segs = whole_count(
-                    args.number(&["segs", "segments"], 2, 6.0)?,
-                    &ctx,
-                )?;
+                let segs = whole_count(args.number(&["segs", "segments"], 2, 6.0)?, &ctx)?;
                 warn_if_clamped(self.scene, "offset2d", "segs", segs, 2, 32);
                 let mut out = Vec::new();
                 for lp in &region_a {
@@ -3948,10 +3926,7 @@ impl Evaluator<'_> {
                 let places = ["edges", "w width r radius", "segs segments", "shape"];
                 check_places(pos.len(), &places[1 - w_pos..], &kw, &ctx)?;
                 let w = args.needed_number(&["w", "width", "r", "radius"], w_pos, "width")?;
-                let segs = whole_count(
-                    args.number(&["segs", "segments"], w_pos + 1, 1.0)?,
-                    &ctx,
-                )?;
+                let segs = whole_count(args.number(&["segs", "segments"], w_pos + 1, 1.0)?, &ctx)?;
                 let shape = args.number(&["shape"], w_pos + 2, 0.5)?;
                 let (out, warn) = alchemesh_core::ops::bevel_edges_with_shape(
                     &mesh, &sel, w, segs, shape, op_id,
@@ -3973,8 +3948,7 @@ impl Evaluator<'_> {
                     .map_err(|e| refused(&ctx, e))
             }
             "extrude" => {
-                let sel_s = args.needed(&["faces"], 0, "faces selector")?
-                    .as_str(&ctx)?;
+                let sel_s = args.needed(&["faces"], 0, "faces selector")?.as_str(&ctx)?;
                 let sel = faces::select(&mesh, sel_s, &ctx)?;
                 let dist = args.needed_number(&["dist", "d"], 1, "dist")?;
                 alchemesh_core::ops::extrude_faces(&mesh, &sel, dist, None, op_id)
@@ -4081,8 +4055,7 @@ impl Evaluator<'_> {
                 Ok(mesh)
             }
             "mat" | "material" => {
-                let mname = args.text(&["name"], 0, "mat")?
-                    .to_string();
+                let mname = args.text(&["name"], 0, "mat")?.to_string();
                 let texture = kw.get_any(&["texture", "map", "base_color_texture"]);
                 let mut rgba = match kw.get("color").or(pos.get(1)) {
                     Some(cv) => cv.as_rgba(&ctx)?,
@@ -4237,10 +4210,7 @@ impl Evaluator<'_> {
                 Ok(mesh)
             }
             "pattern_radial" | "radial" => {
-                let cnt = whole_count(
-                    args.needed_number(&["count", "n"], 0, "count")?,
-                    &ctx,
-                )?;
+                let cnt = whole_count(args.needed_number(&["count", "n"], 0, "count")?, &ctx)?;
                 let places: &[&str] = match pos.get(1) {
                     Some(Val::Bool(_)) => &["count n", "union"],
                     _ => &["count n", "r radius", "union"],
@@ -4323,8 +4293,7 @@ impl Evaluator<'_> {
                         other => labels.push(other.as_str(&ctx)?.to_string()),
                     }
                 }
-                if let Some(kv) = args.value(&["kind", "tag", "intent"], BY_NAME)
-                {
+                if let Some(kv) = args.value(&["kind", "tag", "intent"], BY_NAME) {
                     match kv {
                         Val::List(items) => {
                             for item in items {
@@ -4350,8 +4319,7 @@ impl Evaluator<'_> {
                     .map_err(|e| refused(&ctx, e))
             }
             "deform" => {
-                let mode = args.needed(&["mode"], 0, "deform mode (bend|twist|taper|curve|lattice)")?
-                    .as_str(&ctx)?;
+                let mode = args.needed(&["mode"], 0, "deform mode (bend|twist|taper|curve|lattice)")?.as_str(&ctx)?;
                 // The parameter each positional argument fills, as the arms below read them: the 3rd is
                 // the angle for bend and twist and the factor for taper. Any other mode is left unchecked
                 // so that deform_simple reports it as unknown.
@@ -4407,10 +4375,7 @@ impl Evaluator<'_> {
                             .ok_or_else(|| refused(&ctx, "deform('noise') missing amount="))?
                             .as_num(&ctx)?;
                         let scale = args.number(&["scale"], 2, 1.0)?;
-                        let octaves = whole_count(
-                            args.number(&["octaves"], 3, 4.0)?,
-                            &ctx,
-                        )?;
+                        let octaves = whole_count(args.number(&["octaves"], 3, 4.0)?, &ctx)?;
                         let seed = rand_arg(
                             args.number(&["seed"], 4, 0.0)?,
                             "seed",
@@ -4431,10 +4396,7 @@ impl Evaluator<'_> {
                         let axis = axis_letter(kw.get("axis").or(pos.get(1)), &ctx)?;
                         let angle = args.number(&["angle"], 2, 45.0)?;
                         let factor = args.number(&["factor"], 2, 0.5)?;
-                        let subdivs = whole_count(
-                            args.number(&["subdivs"], BY_NAME, 0.0)?,
-                            &ctx,
-                        )?;
+                        let subdivs = whole_count(args.number(&["subdivs"], BY_NAME, 0.0)?, &ctx)?;
                         // Zero asks for the number that suits the angle.
                         if subdivs > 0 {
                             warn_if_clamped(self.scene, "deform", "subdivs", subdivs, 2, 24);
@@ -4729,8 +4691,7 @@ impl Evaluator<'_> {
                     .map_err(|e| refused(&ctx, e))
             }
             "group" => {
-                let path = args.needed(&["path", "name"], 0, "group path (e.g. | group(\"pavilion/drum\"))")?
-                    .as_str(&ctx)?;
+                let path = args.needed(&["path", "name"], 0, "group path (e.g. | group(\"pavilion/drum\"))")?.as_str(&ctx)?;
                 let pivot = kw.get("pivot").map(|v| v.as_pivot(&ctx)).transpose()?;
                 self.pending_group = Some((path.to_string(), pivot));
                 Ok(mesh)
@@ -4798,8 +4759,7 @@ fn parse_decal_anchor_val(
     ctx: &str,
 ) -> Result<alchemesh_core::DecalAnchor, String> {
     let args = Written { pos, kw, ctx };
-    let name = args.needed(&["name"], 0, "anchor name")?
-        .as_str(ctx)?
+    let name = args.needed(&["name"], 0, "anchor name")?.as_str(ctx)?
         .to_string();
     let size_val = args.needed(&["size"], 1, "size=(width, height[, depth])")?;
     let size: [f64; 3] = match size_val {

@@ -3,7 +3,7 @@
 //! What a call or a step does with its values is in `pipeline.rs`. One function per level of the
 //! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
 
-use crate::arguments::{refused, check_allowed_kwargs, check_step};
+use crate::arguments::{check_allowed_kwargs, check_step, refused};
 use crate::budget::{mesh_units, WorkBudget, COPY, TEXT};
 use crate::live::{Kind, Memory, Outcome, Target};
 use crate::moments::{takes_a_place, Moments};
