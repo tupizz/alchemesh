@@ -679,3 +679,236 @@ fn smoothing_a_hollow_box_keeps_what_its_faces_are() {
         }
     }
 }
+
+/// A box from which a square hole takes everything but its walls, on the left, right, front and back.
+fn tube([x, y, z]: [f64; 3], [left, right, front, back]: [f64; 4]) -> String {
+    let hole = format!("box({}, {}, {}, at=({}, {}, 0))", x - left - right, y - front - back, 2.0 * z, (left - right) / 2.0, (front - back) / 2.0);
+    format!("box({x}, {y}, {z}) | cut({hole})")
+}
+
+/// Square tubes with a wall of 3% to 30% of their shorter side, some of them long or flat.
+fn tubes() -> Vec<([f64; 3], f64)> {
+    let sizes: [[f64; 3]; 5] = [[2.0, 2.0, 3.0], [4.0, 2.0, 1.0], [1.0, 1.0, 6.0], [3.0, 3.0, 0.3], [12.0, 8.0, 3.0]];
+    sizes.into_iter().flat_map(|size| [0.03, 0.1, 0.2, 0.3].map(|share| (size, share * size[0].min(size[1])))).collect()
+}
+
+/// Where the ray meets the part, from near to far, each place once.
+fn meets(mesh: &PolyMesh, from: Vec3, way: Vec3) -> Vec<f64> {
+    let mut found: Vec<f64> = triangles(mesh)
+        .iter()
+        .filter_map(|t| {
+            let normal = (t[1] - t[0]).cross(t[2] - t[0]).normalized();
+            let there = (t[0] - from).dot(normal) / normal.dot(way);
+            (there.is_finite() && distance_to_triangle(from + way * there, *t) < 1e-9).then_some(there)
+        })
+        .collect();
+    found.sort_by(f64::total_cmp);
+    found.dedup_by(|b, a| *b - *a < 1e-7);
+    found
+}
+
+/// The largest distance from a point of one part to the surface of the other.
+fn apart(one: &PolyMesh, other: &PolyMesh) -> f64 {
+    let one_way = |from: &PolyMesh, to: &PolyMesh| {
+        let tris = triangles(to);
+        from.verts.iter().map(|p| tris.iter().map(|t| distance_to_triangle(*p, *t)).fold(f64::MAX, f64::min)).fold(0.0, f64::max)
+    };
+    one_way(one, other).max(one_way(other, one))
+}
+
+#[test]
+fn a_square_tube_stays_symmetric_and_whole() {
+    let mirrors: [fn(Vec3) -> Vec3; 3] = [MIRRORS[0], MIRRORS[1], |p| Vec3::new(p.x, p.y, -p.z)];
+    for (size, wall) in tubes() {
+        for levels in [1, 2, 3] {
+            let script = format!("{} | subsurf({levels})", tube(size, [wall; 4]));
+            let mesh = part(&script).expect("a closed part without warnings");
+            let longest = size.iter().copied().fold(0.0, f64::max);
+            for mirror in mirrors {
+                let off = worst_mirror_distance(&mesh, 0.01 * longest, mirror);
+                assert!(off < 0.001 * longest, "{script}: {off:.4} from its mirror");
+            }
+            assert_eq!(crossings(&mesh), 0, "{script}");
+        }
+    }
+}
+
+/// The wall is as thick beside the openings as in the middle, up to what a solid box loses, and the outside is as
+/// wide there: no waist.
+#[test]
+fn a_square_tube_keeps_its_wall_and_has_no_waist() {
+    for (size, wall) in tubes().into_iter().filter(|(size, wall)| *wall <= 0.25 * size[0].min(size[1])) {
+        for levels in [1, 2, 3] {
+            let script = format!("{} | subsurf({levels})", tube(size, [wall; 4]));
+            let mesh = part(&script).expect("a closed part without warnings");
+            let solid = part(&format!("box({}, {}, {}) | subsurf({levels})", size[0], size[1], size[2])).expect("a solid box");
+            let share = solid.aabb().size().x / size[0];
+            let high = 0.5 * mesh.aabb().size().z - wall.min(size[2] / 4.0);
+            let mut wide = Vec::new();
+            for z in [1e-5, high] {
+                for way in [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)] {
+                    let at = meets(&mesh, Vec3::new(1.3e-5, 1.7e-5, z) - way * 20.0, way);
+                    assert_eq!(at.len(), 4, "{script}: {at:?} at a height of {z}");
+                    for thick in [at[1] - at[0], at[3] - at[2]] {
+                        // Beside an opening the rounding of the rim begins.
+                        let least = if z < 0.01 { share - 0.01 } else { 0.8 };
+                        assert!(thick > least * wall && thick < 1.05 * wall, "{script}: {:.3} of the wall at a height of {z}", thick / wall);
+                    }
+                    wide.push(at[3] - at[0]);
+                }
+                let corner = Vec3::new(size[0], size[1], 0.0).normalized();
+                let at = meets(&mesh, Vec3::new(1.3e-5, 1.7e-5, z) - corner * 20.0, corner);
+                wide.push(at[at.len() - 1] - at[0]);
+            }
+            for i in 0..3 {
+                assert!((wide[i] / wide[i + 3] - 1.0).abs() < 0.03, "{script}: {:.3} wide in the middle, {:.3} beside an opening", wide[i], wide[i + 3]);
+            }
+        }
+    }
+}
+
+/// How a cut leaves the rims depends on where the tube is, how it is turned and what made the hole.
+#[test]
+fn a_square_tube_is_the_same_shape_however_it_was_made() {
+    // The second one is between a tube and a plate.
+    for (across, walls) in [(1.6, "0.2"), (0.84, "0.58")] {
+        let expected = part(&format!("box(2, 2, 3) | cut(box({across}, {across}, 4)) | subsurf(2)")).expect("a tube");
+        for script in [
+            format!("box(2, 2, 3, at=(50, 20, 7)) | cut(box({across}, {across}, 4, at=(50, 20, 7))) | subsurf(2) | move(-50, -20, -7)"),
+            format!("box(2, 2, 3) | cut(box({across}, {across}, 4)) | rot(90, 0, 25) | subsurf(2) | rot(0, 0, -25) | rot(-90, 0, 0)"),
+            format!("box(2, 2, 3) | cut(box({across}, {across}, 4)) | array(2, (0, 3, 0)) | subsurf(2)"),
+        ] {
+            let mesh = part(&script).expect("a closed part without warnings");
+            let tris = triangles(&mesh);
+            for p in &expected.verts {
+                let off = tris.iter().map(|t| distance_to_triangle(*p, *t)).fold(f64::MAX, f64::min);
+                assert!(off < 1e-6, "walls of {walls}, {script}: {off:.6} from the tube at {p:?}");
+            }
+        }
+    }
+    // Turned before the cut, the rims are in triangles.
+    let expected = part("box(2, 2, 3) | cut(box(1.6, 1.6, 4)) | subsurf(2)").expect("a tube");
+    let turned = part("box(2, 2, 3) | rot(0, 0, 30) | cut(box(1.6, 1.6, 4) | rot(0, 0, 30)) | subsurf(2) | rot(0, 0, -30)").expect("a turned tube");
+    assert!(apart(&expected, &turned) < 1e-6);
+}
+
+/// What was right before stays as it was: each step gives a face to each corner, and another count means that the
+/// part was written again. The hole of these takes at most a third of the plate in one direction.
+#[test]
+fn a_plate_with_a_square_hole_is_no_tube() {
+    for script in [
+        "box(12, 8, 1) | cut(box(2, 2, 2))",
+        "box(6, 6, 1) | cut(box(2, 2, 2))",
+        "box(6, 6, 1) | cut(box(1.98, 1.98, 2))",
+        // A third, as a person writes it.
+        "box(8, 8, 1) | cut(box(2.666667, 2.666667, 2))",
+        "box(2, 2, 6) | cut(box(0.6, 0.6, 7))",
+        "box(12, 8, 1) | cut(box(2, 2, 2, at=(4.8, 2.8, 0)))",
+        "box(12, 8, 1) | cut(box(4, 7, 2))",
+    ] {
+        let mut scene = Scene::new();
+        eval_script(&mut scene, Dialect::Pipe, &format!("p = {script}")).expect(script);
+        let before = (**scene.get_part("p").expect("a part")).clone();
+        let corners: usize = before.faces.iter().map(|f| f.verts.len()).sum();
+        for levels in [1, 2] {
+            let after = alchemesh_core::ops::subsurf_catmull_clark(&before, levels, 9);
+            assert_eq!(after.faces.len(), corners << (2 * (levels - 1)), "{script} | subsurf({levels})");
+        }
+    }
+}
+
+/// A part whose wall grows from that of a tube to that of a plate changes little by little.
+#[test]
+fn a_tube_becomes_a_plate_without_a_jump() {
+    for size in [[2.0_f64, 2.0, 0.5], [2.0, 2.0, 2.0], [2.0, 2.0, 6.0], [3.0, 2.0, 1.0]] {
+        let longest = size.iter().copied().fold(0.0, f64::max);
+        let made = |share: f64, levels: usize| {
+            let wall = share * size[0].min(size[1]);
+            part_with_warnings(&format!("{} | subsurf({levels})", tube(size, [wall; 4])))
+        };
+        // Each step moves the wall by at most 1% of the part.
+        let step = 0.01;
+        let mut before = made(0.2, 2);
+        for i in 1..=20 {
+            let share = 0.2 + step * f64::from(i);
+            let after = made(share, 2);
+            let moved = 100.0 * apart(&before, &after) / longest;
+            assert!(moved < 3.0, "{size:?}: a wall of {share:.2} moves a point by {moved:.2}% of the part");
+            before = after;
+        }
+        // At a quarter the mesh changes, and so does the place of its flat pieces on the round shape. That is less
+        // with finer ones. At a third the shape is the one of the plate.
+        for (levels, border, most) in [(1, 0.25, 0.03), (2, 0.25, 0.03), (3, 0.25, 0.015), (1, 1.0 / 3.0, 1e-4), (2, 1.0 / 3.0, 1e-4)] {
+            let jump = apart(&made(border - 1e-6, levels), &made(border + 1e-6, levels)) / longest;
+            assert!(jump < most, "{size:?} | subsurf({levels}): a jump of {:.2}% at a wall of {border:.3}", 100.0 * jump);
+        }
+    }
+}
+
+/// The part of a script, whatever it warns of. A plate with a square hole has the warning about creases.
+fn part_with_warnings(expression: &str) -> PolyMesh {
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    eval_script(&mut scene, Dialect::Pipe, &format!("p = {expression}")).expect(expression);
+    (**scene.get_part("p").expect(expression)).clone()
+}
+
+/// Tubes of any size, turned before the cut or after it. Half of them have a wall of 3% to 45% of the shorter side and
+/// others of 3% to 20%, each different.
+#[test]
+fn any_square_tube_stays_whole() {
+    const SEED: u64 = 11;
+    let mut state = SEED;
+    let mut between = |low: f64, high: f64| {
+        state = (state * 1_103_515_245 + 12_345) % (1 << 31);
+        low + (high - low) * state as f64 / f64::from(1u32 << 31)
+    };
+    for i in 0..80 {
+        let size = [between(1.0, 10.0), between(1.0, 10.0), between(0.3, 10.0)];
+        let shorter = size[0].min(size[1]);
+        let first = between(0.03, 0.3) * shorter;
+        let mut walls = [0; 4].map(|_| if i % 2 == 0 { first } else { between(0.03, 0.2) * shorter });
+        if i % 2 == 1 {
+            walls[0] = between(0.03, 0.45) * shorter;
+        }
+        let turn = format!(" | rot({}, {}, {})", between(0.0, 360.0), between(0.0, 360.0), between(0.0, 360.0));
+        let made = tube(size, walls);
+        let (whole, hole) = made.split_once(" | cut(").expect("a cut");
+        let hole = hole.strip_suffix(')').expect("the end of the cut");
+        let made = if i % 4 < 2 { format!("{made}{turn}") } else { format!("{whole}{turn} | cut({hole}{turn})") };
+        let script = format!("{made} | move({}, 20, -5) | subsurf({})", 3 * i, 1 + i % 3);
+        let mesh = part(&script).unwrap_or_else(|error| panic!("seed {SEED}, tube {i}: {error}"));
+        assert_eq!(crossings(&mesh), 0, "seed {SEED}, tube {i}: {script}");
+    }
+}
+
+#[test]
+fn smoothing_a_square_tube_keeps_what_its_faces_are() {
+    // The second one is between a tube and a plate.
+    for wall in [0.1, 0.58] {
+        let mut before = part(&format!("{} | mat(\"steel\", color=(0.5, 0.6, 0.8))", tube([2.0, 2.0, 3.0], [wall; 4]))).expect("a tube");
+        // Red goes from 0 at the lower end to 1 at the upper one.
+        for face in &mut before.faces {
+            face.colors = face.verts.iter().map(|&v| [(before.verts[v].z / 3.0 + 0.5) as f32, 0.0, 0.0, 1.0]).collect();
+        }
+        let after = alchemesh_core::ops::subsurf_catmull_clark(&before, 2, 9);
+        let names = |mesh: &PolyMesh| {
+            let mut names: Vec<String> = mesh.faces.iter().flat_map(|f| f.tags.iter().map(|t| t.as_str().to_owned())).collect();
+            names.sort();
+            names.dedup();
+            names
+        };
+        assert_eq!(names(&before), names(&after));
+        for (fi, face) in after.faces.iter().enumerate() {
+            assert_eq!(face.mat_id, before.faces[0].mat_id, "face {fi}");
+            assert_eq!(face.colors.len(), face.verts.len(), "face {fi}");
+            for (&v, color) in face.verts.iter().zip(&face.colors) {
+                let height = after.verts[v].z / 3.0 + 0.5;
+                assert!((f64::from(color[0]) - height).abs() < 0.2, "a wall of {wall}: red {} at a height of {height:.3}", color[0]);
+            }
+        }
+    }
+    // With creases it keeps its edges.
+    let mesh = part(&format!("{} | subsurf(2, crease=true)", tube([2.0, 2.0, 3.0], [0.1; 4]))).expect("a creased tube");
+    assert!((mesh.aabb().size() - Vec3::new(2.0, 2.0, 3.0)).len() < 1e-9);
+}

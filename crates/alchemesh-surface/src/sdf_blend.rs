@@ -35,7 +35,7 @@ fn aabb_contains(bb: &Aabb, p: Vec3) -> bool {
         && p.z <= bb.max.z
 }
 
-struct SdfMesh {
+pub(crate) struct SdfMesh {
     tris: Vec<[Vec3; 3]>,
     /// The face that each triangle comes from.
     faces: Vec<u32>,
@@ -45,7 +45,7 @@ struct SdfMesh {
 }
 
 impl SdfMesh {
-    fn build(mesh: &PolyMesh) -> Result<Self, String> {
+    pub(crate) fn build(mesh: &PolyMesh) -> Result<Self, String> {
         let mut tris = Vec::with_capacity(mesh.faces.len() * 2);
         let mut faces = Vec::with_capacity(mesh.faces.len() * 2);
         let mut tri_aabbs = Vec::with_capacity(mesh.faces.len() * 2);
@@ -88,6 +88,11 @@ impl SdfMesh {
     /// bound that turns out too small falls back to the unbounded search.
     fn unsigned_dist_within(&self, p: Vec3, bound: f64) -> f64 {
         self.nearest_within(p, bound).0
+    }
+
+    /// The face that is nearest to `p`.
+    pub(crate) fn nearest_face(&self, p: Vec3) -> usize {
+        self.nearest_within(p, f64::INFINITY).1
     }
 
     /// The distance from `p` to the nearest face, and that face. `bound` works as in

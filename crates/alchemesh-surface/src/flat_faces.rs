@@ -7,7 +7,8 @@
 //! its strips gets new triangles, and subdivision never moves those.
 //!
 //! A hollow box has no hole to hold in place, and becomes round as a whole. It is written again with one
-//! face for each side, so that it does not matter in which pieces a boolean left them.
+//! face for each side, so that it does not matter in which pieces a boolean left them. A square tube is one
+//! with two openings.
 //!
 //! The web module has little room left, so this is written with plain loops and few types.
 
@@ -40,6 +41,12 @@ const FEW: usize = 4096;
 /// A wall of a hollow box takes at most this part of the box, unless all its walls are equally thick.
 /// A thicker one is a block with a pocket.
 const WALL: f64 = 0.25;
+/// A box with a hole through it is a tube when the hole takes at least this part of it in both directions.
+const TUBE: f64 = 1.0 / 2.0;
+/// It is a plate when the hole takes at most this part in one of them, and between the two the shape goes over from
+/// one to the other. A cut leaves points on the outline beside the corners of the hole. They pull a tube in at its
+/// middle, and do no harm at a third of the side, where they are when the hole takes the third in the middle.
+const PLATE: f64 = 1.0 / 3.0;
 
 const NONE: usize = usize::MAX;
 
@@ -140,6 +147,9 @@ struct Net<'a> {
     /// Whether at most four faces meet at each point. Where a cut leaves a flat face in uneven pieces,
     /// there are five or more somewhere.
     is_even: bool,
+    /// Whether a box with a hole through it is a plate whatever the hole, and how much of one it is.
+    is_plate: bool,
+    plate: f64,
     out: &'a mut PolyMesh,
 }
 
@@ -296,16 +306,17 @@ impl Net<'_> {
         turns.iter().all(|t| is_inside(t) == inside)
     }
 
-    /// How wide the rim of a hollow box is where it is narrowest: a side between two outlines with the
-    /// same directions, from which everything goes down. Each piece of it goes from an edge of the outer
-    /// one to the edge across from that. `None` when it is no such rim.
+    /// The rim of a hollow box: how wide it is where it is narrowest, whether it is too wide for a hollow box, and
+    /// the part of the box that the opening takes in the direction where that is smallest. It is a side between two
+    /// outlines with the same directions, from which everything goes down. Each piece of it goes from an edge of
+    /// the outer one to the edge across from that. `None` when it is no such rim.
     #[inline(never)]
-    fn rim(&self, outer: &[Turn], inner: &[Turn], pieces: &mut Vec<[usize; 4]>) -> Option<f64> {
+    fn rim(&self, outer: &[Turn], inner: &[Turn], pieces: &mut Vec<[usize; 4]>) -> Option<(f64, bool, f64)> {
         let n = outer.len();
         if n != inner.len() || !self.bends(outer, true) || !self.bends(inner, false) {
             return None;
         }
-        let (mut narrow, mut wide, mut is_thin) = (f64::INFINITY, 0.0_f64, true);
+        let (mut narrow, mut wide, mut is_thin, mut open) = (f64::INFINITY, 0.0_f64, true, f64::INFINITY);
         for i in 0..n {
             let c = outer[i][1];
             let (start, inward) = (self.at(c), self.inward(c));
@@ -317,20 +328,26 @@ impl Net<'_> {
                 }
             }
             let width = (self.at(across) - start).dot(inward);
-            let mut size = 0.0_f64;
-            for turn in outer {
-                size = size.max((self.at(turn[1]) - start).dot(inward));
-            }
+            let reach = |turns: &[Turn]| turns.iter().map(|turn| (self.at(turn[1]) - start).dot(inward)).fold(0.0, f64::max);
+            let size = reach(outer);
             is_thin &= width <= WALL * size;
+            open = open.min((reach(inner) - width) / size);
             narrow = narrow.min(width);
             wide = wide.max(width);
             pieces.push([c, outer[(i + 1) % n][1], across, inner[(j + 1) % n][1]]);
         }
-        (narrow > 0.0 && (is_thin || wide < 1.001 * narrow)).then_some(narrow)
+        (narrow > 0.0).then_some((narrow, !is_thin && wide >= 1.001 * narrow, open))
+    }
+
+    /// Whether the edge from a turn to the next one ends at a rim, which is a side with two outlines.
+    #[inline(never)]
+    fn is_rim(&self, turn: &Turn) -> bool {
+        let side = &self.sides[self.side(self.mate(turn[1]))];
+        self.outline(side.border)[0] < side.edges
     }
 
     /// Write a box, hollow or not, as what it is, in whatever pieces its sides were: one face for each
-    /// side, and four around an opening. Below an opening the walls are divided once more, as far from
+    /// side, and four around an opening. Beside an opening the walls are divided once more, as far from
     /// it as they are thick: that keeps them thick up to the rim. `None` when the part is no such box, and
     /// `false` when somebody gave it more points, which say how round it becomes. When walls of different
     /// thickness make that cross itself, its rim gets strips in the next try.
@@ -339,10 +356,13 @@ impl Net<'_> {
         let mut seen = vec![false; self.corners.len()];
         let mut plain = Vec::new();
         let mut openings = Vec::new();
+        let mut rims = Vec::new();
         let mut pieces = Vec::new();
         // What the outlines do at each point: 1 when one turns, 2 when one goes straight on, and 4 on a rim.
         let mut marks = vec![0u8; self.spots.len()];
         let mut is_split = false;
+        // Whether a wall is too thick for a hollow box, and the smallest part of the box that an opening takes.
+        let (mut is_thick, mut open) = (false, f64::INFINITY);
         for side in 0..self.sides.len() {
             let mut outlines = Vec::new();
             let mut c = self.sides[side].border;
@@ -363,9 +383,12 @@ impl Net<'_> {
                 [turns] if self.bends(turns, true) => plain.push(turns.clone()),
                 [a, b] => {
                     let (outer, inner) = if self.bends(a, true) { (a, b) } else { (b, a) };
-                    let width = self.rim(outer, inner, &mut pieces)?;
+                    let (width, is_wide, part) = self.rim(outer, inner, &mut pieces)?;
+                    is_thick |= is_wide;
+                    open = open.min(part);
                     openings.push(([&outer[..], &inner[..]].concat(), width));
-                    if is_retry {
+                    rims.push(side);
+                    if is_retry && !is_thick {
                         self.sides[side].odd = 2;
                     }
                 }
@@ -373,10 +396,7 @@ impl Net<'_> {
             }
         }
         if (0..seen.len()).any(|c| !self.corners[self.fans[c]].is_end) {
-            return if openings.is_empty() { None } else { Some(false) };
-        }
-        if is_retry {
-            return None;
+            return if openings.is_empty() || is_thick { None } else { Some(false) };
         }
         for (turns, _) in &openings {
             for turn in turns {
@@ -397,20 +417,35 @@ impl Net<'_> {
         // The edge that goes down from each corner of a rim, between the same two walls, and how far down
         // the point on it is.
         let mut downs = Vec::new();
+        let mut is_tube = false;
         for (turns, width) in &openings {
             let mut depth = *width;
             for turn in turns {
                 let down = self.after(self.mate(turn[1]));
-                let is_between = self.side(self.mate(down)) == self.side(self.mate(turn[0]));
-                // A wall that ends at another opening is one of a tube.
-                if !is_between || marks[self.corners[self.next(down)].vert] & 4 != 0 {
+                if self.side(self.mate(down)) != self.side(self.mate(turn[0])) {
                     return None;
                 }
-                depth = depth.min(0.5 * self.along(down).len());
+                // A wall that ends at another opening is one of a tube, and is divided at both ends.
+                let ends_open = marks[self.corners[self.next(down)].vert] & 4 != 0;
+                is_tube |= ends_open;
+                depth = depth.min(self.along(down).len() * if ends_open { 1.0 / 3.0 } else { 0.5 });
             }
             for turn in turns {
                 downs.push((self.after(self.mate(turn[1])), depth));
             }
+        }
+        let is_block = if is_tube { self.is_plate || open < PLATE + 1e-6 } else { is_thick };
+        if is_block {
+            return None;
+        }
+        if is_tube {
+            self.plate = ((TUBE - open) / (TUBE - PLATE)).max(0.0);
+        }
+        if is_retry {
+            for side in rims {
+                self.sides[side].odd = 2;
+            }
+            return None;
         }
         let mut below = vec![NONE; self.spots.len()];
         for (down, depth) in downs {
@@ -421,21 +456,24 @@ impl Net<'_> {
             self.write(piece[0], &quad);
         }
         for mut turns in plain {
-            let below = |turn: &Turn| below[self.corners[turn[1]].vert];
             let n = turns.len();
-            let top = (0..n).find(|&i| below(&turns[i]) != NONE && below(&turns[(i + 1) % n]) != NONE);
+            let top = turns.iter().position(|turn| self.is_rim(turn));
             turns.rotate_left(top.unwrap_or(0));
             let mut points: Vec<Point> = turns.iter().map(|t| Point { vert: self.corners[t[1]].vert, corner: t[1], along: 0.0 }).collect();
-            if top.is_some() {
+            for i in 0..n {
+                let j = (i + 1) % n;
+                if !self.is_rim(&turns[i]) {
+                    continue;
+                }
                 // The edge before the opening goes up to it, and the one after it goes down.
-                let [up, down] = [turns[0][0], turns[1][1]];
-                let low = [below(&turns[0]), below(&turns[1])];
+                let [up, down] = [turns[i][0], turns[j][1]];
+                let low = [i, j].map(|k| below[self.corners[turns[k][1]].vert]);
                 let share = |c: usize, from: usize, low: usize| (self.out.verts[low] - self.at(from)).len() / self.along(c).len();
-                let left = Point { vert: low[0], corner: up, along: 1.0 - share(up, turns[0][1], low[0]) };
+                let left = Point { vert: low[0], corner: up, along: 1.0 - share(up, turns[i][1], low[0]) };
                 let right = Point { vert: low[1], corner: down, along: share(down, down, low[1]) };
-                self.write(turns[0][1], &[points[0], points[1], right, left]);
-                points[0] = left;
-                points[1] = right;
+                self.write(turns[i][1], &[points[i], points[j], right, left]);
+                points[i] = left;
+                points[j] = right;
             }
             self.write(turns[0][1], &points);
         }
@@ -856,8 +894,11 @@ impl Net<'_> {
 /// when it has no flat face that smoothing would pull out of shape: this is the only place that
 /// decides it. What came of it may cross itself. The next try gives long edges a point beside each round
 /// corner, and a hollow box strips, and `None` when that changes nothing.
+///
+/// The last number is how much of a plate a square tube is: 0 for a tube, and close to 1 when its hole takes little
+/// more than a third of it. With a smaller hole, and with `is_plate`, it is no tube.
 #[inline(never)]
-pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool) -> Option<(PolyMesh, usize)> {
+pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool, is_plate: bool) -> Option<(PolyMesh, usize, f64)> {
     // Quick, because every smoothed part pays for it: most are even, or have no two faces side by side in
     // one plane.
     let mut faces_at = vec![0u32; mesh.verts.len()];
@@ -890,9 +931,12 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool)
         web: Vec::new(),
         longest: 0,
         is_even,
+        is_plate,
+        plate: 0.0,
         out: &mut out,
     };
     let first_fixed = net.even_out(half_edges, is_retry);
+    let plate = net.plate;
     drop(net);
-    first_fixed.map(|first| (out, first))
+    first_fixed.map(|first| (out, first, plate))
 }
