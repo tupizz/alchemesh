@@ -1,4 +1,5 @@
 import { TRIAL_PORT } from "../../playwright.config.ts";
+import { squares } from "./dropping.ts";
 import { expect, test } from "./playground.ts";
 
 const say = (text: string) => ({ blocks: [{ text }] });
@@ -28,8 +29,10 @@ test("a demo from its address leaves the only message of the day to the visitor"
   await expect(playground.conversation).toContainText("A stool from anthropic/claude-haiku-5.5.");
 });
 
-test("when the free messages end, the message waits for a connection and then goes", async ({ playground, page, claude }) => {
+test("when the free messages end, the message waits for a connection, and then goes with the words and the picture of before", async ({ playground, page, claude }) => {
   claude.willAnswer(say("Four legs now."));
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Add a picture" }).click()]);
+  await chooser.setFiles([{ name: "stool.png", mimeType: "image/png", buffer: squares(120, 80) }]);
   await playground.ask("A stool");
   await expect(playground.conversation).toContainText("A stool from");
   await expect(playground.send).toBeVisible();
@@ -38,7 +41,13 @@ test("when the free messages end, the message waits for a connection and then go
   await playground.ask("Another stool");
   await expect(playground.conversation.getByRole("alert")).toContainText(/The free messages of this network are used up for today\. They come back (tomorrow )?at 0?9:00\sPM\./);
   await expect(playground.conversation.getByRole("link", { name: "Continue with OpenRouter" })).toBeVisible();
-  await playground.giveKey();
+  // Before anything goes out, in each place that can send it.
+  await expect(playground.conversation.getByRole("checkbox", { name: "Also send the earlier messages and your picture to Claude at OpenRouter" })).toBeChecked();
+  await page.getByRole("button", { name: "Anthropic API key" }).click();
+  await expect(playground.connect.getByRole("checkbox", { name: "Also send the earlier messages and your picture to Anthropic" })).toBeChecked();
+  await playground.connect.getByLabel("Anthropic API key", { exact: true }).fill("sk-ant-test");
+  expect(claude.received).toHaveLength(0);
+  await page.getByRole("button", { name: "Use key" }).click();
   await expect(playground.conversation).toContainText("Four legs now.");
 
   const [{ host, body }] = claude.received;
@@ -46,9 +55,10 @@ test("when the free messages end, the message waits for a connection and then go
   expect(body.messages).toHaveLength(1);
   expect(JSON.stringify(body.messages)).toContain("Another stool");
   expect(JSON.stringify(body.messages)).toContain("seat = cyl(150, 20)");
-  // The words of before went to the free messages, and the person did not send them on.
-  expect(JSON.stringify(body.messages)).not.toContain("A stool from");
-  await expect(playground.conversation).toContainText("Sent without the messages above");
+  // The words of before, and the picture once.
+  expect(JSON.stringify(body.messages)).toContain("A stool from");
+  expect(JSON.stringify(body.messages).split('"type":"image"')).toHaveLength(2);
+  await expect(playground.conversation).not.toContainText("Sent without the messages above");
 });
 
 test("a message that Claude could not take is not lost: the only one of the day is answered at the next try", async ({ playground, page }) => {

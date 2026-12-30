@@ -21,7 +21,7 @@ export default function Privacy() {
         </p>
 
         <h2>What you ask a model</h2>
-        <p>Each message goes out with the conversation so far, your script and pictures of the scene. Who gets it depends on how you connect. When you change the account, or the company that made the model, the next message goes with the script and the name of the part you selected last. The earlier messages, with the pictures in them, only go there if you choose that for it.</p>
+        <p>Each message goes out with the conversation so far, your script and pictures of the scene. Who gets it depends on how you connect. When you change the account, or the company that made the model, the next message goes with the script and the name of the part you selected last. A box says whether the earlier messages and the pictures that you added go there too, and you can change it before anything is sent. It is ticked when you connect an account, and empty when you choose a model of another company or go back to the free messages.</p>
         <p>A picture that you add to a message goes to the same company as the message, and again with the next ones. Before that your browser draws it anew and smaller, so what the camera wrote into the file, such as the place, stays with you. The picture is in this tab until you close it, and is never kept with the project.</p>
         <ul>
           <li>
