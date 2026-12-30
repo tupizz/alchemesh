@@ -22,7 +22,7 @@ export const ACCEPTED = [...KINDS.keys(), ...BESIDE].map((ending) => `.${ending}
 
 const endingOf = (name: string) => /.\.([^.]+)$/.exec(name)?.[1].toLowerCase();
 
-/** The most that the engine reads. */
+/** The most that the page keeps in the browser, and gives to the engine. */
 export const LARGEST_FILE = 32 * 2 ** 20;
 export const TOO_LARGE = `this file has more than ${LARGEST_FILE / 2 ** 20} MB.`;
 

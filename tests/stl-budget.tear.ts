@@ -3,7 +3,11 @@ import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 type Action = { op: "triangle" | "over-budget" | "mismatch" };
 const reader = host<AlchemeshSession, Action, boolean>({
-  async open() { return (await loadAlchemesh()).createSession(); },
+  async open() {
+    const engine = await loadAlchemesh();
+    engine.useServerLimits();
+    return engine.createSession();
+  },
   act(s, { op }) {
     const count = op === "over-budget" ? 200_001 : 1;
     const bytes = Buffer.alloc(84 + count * 50);

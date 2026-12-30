@@ -234,3 +234,30 @@ fn a_list_of_meshes_is_not_copied_for_free_by_a_function() {
     let error = refusal(&format!("def twice(l) = [l, l]\nx = [box(1, 1, 1)]\n{}", "x = twice(x)\n".repeat(60)));
     assert!(error.contains("work budget"), "{error}");
 }
+
+// A cube divided 7 times has 6 * 4^7 = 98,304 faces and 98,306 corners: 3 * 98,304 + 4 * 98,306 + 40 = 688,176 units.
+// 80,000,000 has room for 116 of them.
+const LARGE: &str = "_a = box(1, 1, 1) | subsurf(4) | subsurf(3)\n";
+
+#[test]
+fn an_operation_pays_for_the_larger_of_what_goes_in_and_what_comes_out() {
+    for step in ["_b = _a | move(1, 0, 0)\n", "_b = move(_a, 1, 0, 0)\n"] {
+        run(&format!("{LARGE}{}", step.repeat(110)));
+        let error = refusal(&format!("{LARGE}{}", step.repeat(120)));
+        assert!(error.contains("work budget"), "{error}");
+    }
+}
+
+#[test]
+fn a_question_about_a_large_part_still_pays_for_reading_it() {
+    let ask = "x = section_area(_a, 0)\n";
+    run(&format!("{LARGE}{}", ask.repeat(110)));
+    assert!(refusal(&format!("{LARGE}{}", ask.repeat(120))).contains("work budget"));
+}
+
+#[test]
+fn a_division_that_does_not_fit_stops_before_it_is_made() {
+    // Nine divisions make 1,572,864 faces: 11 million units each. The seventh one does not fit, and nobody makes it.
+    let error = refusal("_a = box(1, 1, 1) | subsurf(4) | subsurf(4)\n_x = [_a | subsurf(1) for i in range(20)]");
+    assert!(error.starts_with("line 2: ") && error.contains("work budget"), "{error}");
+}

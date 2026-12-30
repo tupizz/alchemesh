@@ -17,6 +17,7 @@ const FOR_THE_PAGE = "alchemesh/editor";
 const { version } = JSON.parse(await readFile(new URL("../../../package.json", import.meta.url), "utf-8"));
 const page = await readFile(new URL("./button.html", import.meta.url), "utf-8");
 const engine = await loadAlchemesh(module, { fresh: true });
+engine.useServerLimits();
 const language = engine.spec({ dialect: "pipe", gbnf: false });
 
 const INSTRUCTIONS =

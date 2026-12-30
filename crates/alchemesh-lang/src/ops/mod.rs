@@ -62,7 +62,7 @@ impl<'a> Work<'a> {
     }
 
     /// How many faces a part may have, or 0 for no limit.
-    pub(crate) fn max_faces(&self) -> usize {
+    pub(crate) fn max_faces_per_part(&self) -> usize {
         self.scene.max_faces_per_part
     }
 

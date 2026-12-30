@@ -579,9 +579,11 @@ impl<'a> Evaluator<'a> {
             None => (certs, checks),
         };
         if !self.plays() {
+            let given = units_given(&base, &positional, &named);
+            self.budget.spend(given, line)?;
             let (mesh, certs, checks) =
                 self.apply_pipe_op_certified(base, certs, checks, name, positional, named, line, head, Some(step))?;
-            self.budget.spend(mesh_units(&mesh), line)?;
+            self.budget.spend(mesh_units(&mesh).saturating_sub(given), line)?;
             return Ok((Val::Mesh(Arc::new(mesh)), certs, checks));
         }
         let given = CallValues { positional, named, ..CallValues::default() };
@@ -590,9 +592,11 @@ impl<'a> Evaluator<'a> {
         self.at_this_moment(name, Some(&base), &given, is_passed_on, &|this, base| {
             let base = Arc::clone(base.unwrap_or(&before));
             let (pos, kw) = (given.positional.clone(), given.named.clone());
+            let given = units_given(&base, &pos, &kw);
+            this.budget.spend(given, line)?;
             let (mesh, certs, checks) =
                 this.apply_pipe_op_certified(base, certs, checks, name, pos, kw, line, head, Some(step))?;
-            this.budget.spend(mesh_units(&mesh), line)?;
+            this.budget.spend(mesh_units(&mesh).saturating_sub(given), line)?;
             Ok((Val::Mesh(Arc::new(mesh)), certs, checks))
         })
     }
@@ -1002,6 +1006,11 @@ impl<'a> Evaluator<'a> {
         self.script = caller;
         result
     }
+}
+
+/// What an operation reads. It pays for this first, and then for how much more it makes.
+fn units_given(mesh: &PolyMesh, positional: &[Val], named: &HashMap<String, Val>) -> usize {
+    mesh_units(mesh) + positional.iter().chain(named.values()).map(units_in).sum::<usize>()
 }
 
 /// `None` for a floor division or a remainder by zero.

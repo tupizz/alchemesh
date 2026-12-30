@@ -326,11 +326,31 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | Animations of nodes (`animations`) | Dropped, with a warning | Yes, one for the scene | [`animate(...)`](../how-to/animate-a-scene.md) moves parts, copies, joints and cameras. |
 | Skeletons, skin weights (`JOINTS_0`/`WEIGHTS_0`), morph targets, lines and points | Dropped, with a warning | Not exported | Handled downstream in Blender for now. The [roadmap](https://github.com/tupizz/alchemesh/blob/main/ROADMAP.md#where-this-is-going) has them. |
 
-Import safety budgets (`crates/alchemesh-core/src/import.rs`): 32 MB max file size, 200,000 faces per import, 4,096 mesh instances, and 16,384 node visits.
+A part has at most 4,000,000 faces, and so has what `inst()` copies and what a file brings.
+A face is a triangle or a polygon, and a file such as STL or GLB counts its triangles.
+A cube divided 9 times has 1,572,864 faces, and 3,145,728 when it comes back from an STL.
+All parts of a scene together have at most 8,000,000, where a part that `inst()` copies counts once and a face with its own colours or a place in an image counts twice.
+A script that asks for more stops with an error that names the limit, and the scene of before stays.
+`subsurf` divides at most 4 times in a call. Repeat it for more: `| subsurf(4) | subsurf(4) | subsurf(1)` divides 9 times.
+In an MCP session, the scene, its checkpoints and the steps that `undo` can take back have at most 13,000,000 together.
+The oldest steps make room for a new part, and the answer of `undo` says so. The last change of a scene with more than 6,500,000 faces can then not be undone, because both scenes do not fit.
+A checkpoint is never forgotten: the scene that has no room beside it is refused.
+With these limits full, the web module takes up to 3.3 GB of the 4 GB that it can have.
+That module is also in the npm programs and in the online editor. It writes a scene of more than 4,000,000 faces only as a GLB, because the other formats need more memory for each face.
+Strict mode looks for faces that cross in a part of any size. Above 200,000 faces it compares up to 64 pairs for each triangle, and refuses a part that needs more.
+`ALCHEMESH_MAX_FACES` and `--max-faces` change the limit on your computer.
+`alchemesh-server` and `https://mcp.alchemesh.dev` stop at 200,000.
+In the online editor a click chooses a side of a part of up to 400,000 triangles, and all of a larger one.
+
+A file has at most 200 MB, 4,096 mesh instances and 16,384 node visits.
+What comes out of a compressed one, such as a `.3mf` or an `.fbx`, has at most 400 MB.
+`ALCHEMESH_MAX_IMPORT_BYTES` and `--max-import-bytes` change the first number, and the second one is always twice as much.
+`alchemesh-server` and the online editor stop at 32 MB.
 
 Each evaluation of Alchemesh-Pipe has a work budget of 80,000,000 units.
 A value that is calculated costs 1, and so does each list item that is made or copied.
-A mesh that goes in or out of an operation costs 3 for each face, 4 for each vertex and 40 for itself, and a line that a call adds to the answer, such as a `section()` report, costs 1,000.
+A mesh costs 3 for each face, 4 for each vertex and 40 for itself.
+An operation pays for what goes in or for what comes out, whichever is more, and a line that a call adds to the answer, such as a `section()` report, costs 1,000.
 A mesh that goes in or out of a function of the script (`def`) costs only the 40: it is the same mesh, and the operations in the function count what they read and make.
 Loops, macro calls, joined lists, `scatter()` and `fn=` formulas share this budget and have no limit of their own: 20,000 grass blades that each have their own turn and size need about 1,000,000 units.
 The count does not depend on the computer, so a script that fits runs everywhere.
