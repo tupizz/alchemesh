@@ -205,6 +205,9 @@ function says() {
   const cut = made('hero = load("kinds.glb", clip="Jumps") | cut(box(1, 1, 1))\n', "cut.glb", "--no-strict");
   assert.match(cut.said, /'hero' has another shape than its file, so it stands still, without the skeleton and the clips/);
   assert.equal(cut.json.skins, undefined);
+  // The file has one colour for each piece, and its own place for an image.
+  for (const paint of ['mat("red", color=(1, 0, 0), faces="top")', "vcolor(color=(1, 0, 0))", "box_uv(size=0.2)"]) assert.match(run(`hero = load("kinds.glb", clip="Jumps") | ${paint}\n`).said, /'hero' has colors or a place for an image that its file does not have/, paint);
+  assert.doesNotMatch(run('hero = load("kinds.glb", clip="Jumps") | color(1, 0, 0)\n').said, /WARN/);
   // The answer says it before there is a file, so it is also there when the file has no place for a movement.
   assert.match(run('hero = load("kinds.glb", clip="Jumps")\n', "still.stl").said, /hero plays "Jumps", which only a \.glb or a \.gltf keeps/);
 }

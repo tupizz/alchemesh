@@ -1,22 +1,20 @@
 /** The points that the page draws of a file that moves, against the same file in three.js. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AnimationMixer, Box3, BufferGeometry, type Mesh, Vector3 } from "three";
+import { AnimationMixer, Box3, BufferGeometry, type Mesh, type Object3D, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { openPerson } from "../../../../lib/motion.mjs";
-import { kinds, KINDS } from "../../../../tests/clip_files.mjs";
+import { grows, kinds, KINDS } from "../../../../tests/clip_files.mjs";
 import { Session } from "../../src/engine/session.ts";
 import { clipIn, edit } from "../../src/language/change.ts";
 import { Skin } from "../../src/viewer/skin.ts";
 
-const FILE = kinds();
 const session = new Session((await loadAlchemesh()) as never);
-session.give("hero.glb", new Uint8Array(FILE));
-const { scene, animations } = await new GLTFLoader().parseAsync(new Uint8Array(FILE).buffer, "");
+const open = (file: Buffer) => new GLTFLoader().parseAsync(new Uint8Array(file).buffer, "");
 
 /** Every point of the original, in the axes of a script. */
-function original(second: number, mixer: AnimationMixer): Vector3[] {
+function original(scene: Object3D, second: number, mixer: AnimationMixer): Vector3[] {
   mixer.setTime(second);
   scene.updateMatrixWorld(true);
   const points: Vector3[] = [];
@@ -35,15 +33,23 @@ const pointsOf = (all: Float32Array) => Array.from({ length: all.length / 3 }, (
 /** How far the point of `a` that is furthest from all of `b` is from them. */
 const apart = (a: Vector3[], b: Vector3[]) => Math.max(...a.map((one) => Math.min(...b.map((other) => one.distanceTo(other)))));
 
-for (const [index, name] of ["Jumps", "Bends", "clip 2", "Walk", "Walk (2)"].entries()) {
-  test(`"${name}" is on the page where three.js has it`, () => {
-    const result = session.run(`hero = load("hero.glb", clip="${name}")`);
+const CLIPS = ["Jumps", "Bends", "clip 2", "Walk", "Walk (2)"];
+
+for (const [file, clips, index, takes] of [
+  ...CLIPS.map((_, i) => [kinds, CLIPS, i, KINDS.seconds[i]] as const),
+  // It has no size when it starts, so the page knows it from a moment after that.
+  [grows, ["Grow"], 0, 2] as const,
+]) {
+  test(`"${clips[index]}" is on the page where three.js has it`, async () => {
+    session.give("hero.glb", new Uint8Array(file()));
+    const { scene, animations } = await open(file());
+    const result = session.run(`hero = load("hero.glb", clip="${clips[index]}")`);
     assert.ok(result.ok, "message" in result ? result.message : "");
     const [source] = result.geometries;
     const { seconds, people } = result.moving!.data;
     const [data] = people!;
-    assert.ok(Math.abs(seconds - KINDS.seconds[index]) < 1e-6);
-    assert.deepEqual(data.recorded!.clips, ["Jumps", "Bends", "clip 2", "Walk", "Walk (2)"]);
+    assert.ok(Math.abs(seconds - takes) < 1e-6);
+    assert.deepEqual(data.recorded!.clips, clips);
     const person = openPerson(data, source);
     const skin = new Skin(data, source, new BufferGeometry());
     const mixer = new AnimationMixer(scene);
@@ -54,14 +60,12 @@ for (const [index, name] of ["Jumps", "Bends", "clip 2", "Walk", "Walk (2)"].ent
       const second = ((step + 0.37) * seconds) / 40;
       person.at(second);
       skin.bend(second);
-      const [is, was] = [pointsOf(person.positions), original(second, mixer)];
+      const [is, was] = [pointsOf(person.positions), original(scene, second, mixer)];
       worst = Math.max(worst, apart(is, was), apart(was, is));
       way = Math.max(way, apart(is, pointsOf(source.positions)));
       const exact = new Box3().setFromPoints(is);
       box = Math.max(box, ...[exact.min.sub(skin.box.min), exact.max.sub(skin.box.max)].flatMap((side) => side.toArray().map(Math.abs)));
     }
-    mixer.stopAllAction();
-    mixer.uncacheRoot(scene);
     assert.ok(way > 0.02, "it has to move, or this measures nothing");
     assert.ok(worst < 1e-3, `a point is ${1000 * worst} mm from where it should be`);
     assert.ok(box < 0.02, `the box is off by ${1000 * box} mm`);

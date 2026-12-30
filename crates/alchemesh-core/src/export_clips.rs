@@ -228,7 +228,7 @@ fn add_meshes<'a>(root: &mut Value, added: &mut Added, copied: &mut Copied<'a>, 
             known.push((old, face.mat_id, material));
             new["material"] = material.into();
         }
-        if piece.is_painted && face.colors.is_empty() {
+        if piece.is_painted() && face.colors.is_empty() {
             new["attributes"] = without(&one["attributes"], "COLOR_0");
         }
         *one = new;

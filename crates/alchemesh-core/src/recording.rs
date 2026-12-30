@@ -10,7 +10,7 @@
 use crate::import::{matrix_of, node_local_matrix, parts_of, Rows};
 use crate::instancing::{mat3_to_quat, Trs};
 use crate::math::Vec3;
-use crate::mesh::{FileBytes, Material, PolyMesh, CLIP};
+use crate::mesh::{Face, FileBytes, Material, PolyMesh, CLIP};
 use crate::op_cache::OpKeyBuilder;
 use crate::rig::Motion;
 use crate::scene::{after, back, in_order, slerp};
@@ -191,7 +191,7 @@ struct Bone {
 }
 
 /// The shapes of a mesh, which come together with some of each.
-struct Face {
+struct Shapes {
     node: usize,
     first: usize,
     count: usize,
@@ -203,7 +203,14 @@ pub(crate) struct Piece {
     pub primitive: usize,
     pub faces: std::ops::Range<usize>,
     pub look: Option<Material>,
-    pub is_painted: bool,
+    /// The first of those faces, as the file has it
+    pub face: Option<Face>,
+}
+
+impl Piece {
+    pub fn is_painted(&self) -> bool {
+        self.face.as_ref().is_some_and(|face| !face.colors.is_empty())
+    }
 }
 
 /// What the points of a piece follow, and a name for each that two points share when they are the same everywhere.
@@ -231,7 +238,7 @@ pub(crate) struct Recording {
     nodes: Vec<Node>,
     pub channels: Vec<Channel>,
     bones: Vec<Bone>,
-    faces: Vec<Face>,
+    faces: Vec<Shapes>,
     /// How much there is of each shape while no clip says it
     amounts: Vec<f64>,
     /// Each point in the space of its mesh
@@ -252,9 +259,14 @@ pub(crate) struct Recording {
 pub(crate) fn names_of(root: &Value) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for (at, clip) in list(root, "animations").iter().enumerate() {
-        // A text of a script has no way to write these.
-        let own: String = clip["name"].as_str().unwrap_or_default().chars().filter(|c| !c.is_control()).map(|c| if c == '"' { '\'' } else { c }).collect();
-        let own = if own.trim().is_empty() { format!("clip {at}") } else { own };
+        let mut own = String::new();
+        for c in clip["name"].as_str().unwrap_or_default().chars().filter(|c| !c.is_control()) {
+            // A text of a script has no way to write it.
+            own.push(if c == '"' { '\'' } else { c });
+        }
+        if own.trim().is_empty() {
+            own = format!("clip {at}");
+        }
         let mut name = own.clone();
         let mut next = 2;
         while names.contains(&name) {
@@ -267,7 +279,13 @@ pub(crate) fn names_of(root: &Value) -> Vec<String> {
 }
 
 pub(crate) fn quoted(names: &[String]) -> String {
-    names.iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(", ")
+    let mut all = String::new();
+    for name in names {
+        all += if all.is_empty() { "\"" } else { ", \"" };
+        all += name;
+        all += "\"";
+    }
+    all
 }
 
 const UNREADABLE: &str = "its movement has numbers that nobody can read";
@@ -451,7 +469,7 @@ impl Recording {
         if let Some(face) = self.faces.iter().find(|face| face.node == node) {
             first_shape = face.first;
         } else if !targets.is_empty() {
-            self.faces.push(Face { node, first: first_shape, count: targets.len() });
+            self.faces.push(Shapes { node, first: first_shape, count: targets.len() });
             let own = &root["nodes"][node];
             let given = if own["weights"].is_array() { &own["weights"] } else { &root["meshes"][index(&own["mesh"])?]["weights"] };
             for at in 0..targets.len() {
@@ -528,7 +546,7 @@ impl Recording {
         for piece in &mut self.pieces {
             let face = mesh.faces.get(piece.faces.start).filter(|_| !piece.faces.is_empty());
             piece.look = face.and_then(|face| mesh.materials.get(usize::from(face.mat_id))).cloned();
-            piece.is_painted = face.is_some_and(|face| !face.colors.is_empty());
+            piece.face = face.cloned();
         }
     }
 
@@ -609,18 +627,25 @@ fn with_points(mesh: &PolyMesh, points: Vec<Vec3>) -> PolyMesh {
 /// the plane of the others. The first one again when there is no such point.
 fn corners(points: &[Vec3]) -> [usize; 4] {
     let mut all = [0; 4];
-    let mut sides: Vec<Vec3> = Vec::new();
-    let Some(start) = points.first().copied() else { return all };
+    let mut sides = [Vec3::ZERO; 3];
     let mut size = 0.0;
-    for corner in &mut all[1..] {
-        let beside = |at: usize| sides.iter().fold(points[at] - start, |left, side| left - *side * side.dot(left));
-        let Some((at, far)) = (0..points.len()).map(|at| (at, beside(at).len())).max_by(|a, b| a.1.total_cmp(&b.1)) else { break };
+    for corner in 0..3 {
+        let (mut far, mut way) = (0.0, Vec3::ZERO);
+        for (at, point) in points.iter().enumerate() {
+            let mut left = *point - points[0];
+            for side in &sides {
+                left = left - *side * side.dot(left);
+            }
+            if left.len() > far {
+                (far, way, all[corner + 1]) = (left.len(), left, at);
+            }
+        }
         size = f64::max(size, far);
         if far <= 1e-6 * size {
+            all[corner + 1] = 0;
             break;
         }
-        *corner = at;
-        sides.push(beside(at).normalized());
+        sides[corner] = way.normalized();
     }
     all
 }
@@ -705,7 +730,12 @@ impl crate::Scene {
         let (mut longest, mut said) = (None, Vec::new());
         for node in self.placed_nodes() {
             match recording_of(node.mesh) {
-                Some((recording, _)) => longest = Some(recording.seconds.max(longest.unwrap_or(0.0))),
+                Some((recording, _)) => {
+                    longest = Some(recording.seconds.max(longest.unwrap_or(0.0)));
+                    if recording.is_spotted(node.mesh) {
+                        said.push(format!("'{}' has colors or a place for an image that its file does not have, so the .glb has it without them. It keeps one material for each piece of the file", node.name));
+                    }
+                }
                 None if node.mesh.intents.iter().any(|intent| intent.starts_with(CLIP)) => said.push(format!("'{}' has another shape than its file, so it stands still, without the skeleton and the clips. Give the other shapes a name of their own", node.name)),
                 None => {}
             }
@@ -716,12 +746,22 @@ impl crate::Scene {
 }
 
 impl Recording {
+    /// Whether the script put something on the faces that one material for each piece cannot say.
+    fn is_spotted(&self, mesh: &PolyMesh) -> bool {
+        self.pieces.iter().any(|piece| {
+            let Some(old) = &piece.face else { return false };
+            let faces = &mesh.faces[piece.faces.clone()];
+            let first = &faces[0];
+            first.uvs != old.uvs || !first.colors.is_empty() && first.colors != old.colors || faces.iter().any(|face| face.mat_id != first.mat_id)
+        })
+    }
+
     /// The pieces that have another material in the part than in the file, by their place.
     pub fn changed(&self, mesh: &PolyMesh) -> Vec<usize> {
         (0..self.pieces.len()).filter(|at| {
             let piece = &self.pieces[*at];
             mesh.faces.get(piece.faces.start).is_some_and(|face| {
-                !piece.faces.is_empty() && (mesh.materials.get(usize::from(face.mat_id)) != piece.look.as_ref() || piece.is_painted && face.colors.is_empty())
+                !piece.faces.is_empty() && (mesh.materials.get(usize::from(face.mat_id)) != piece.look.as_ref() || piece.is_painted() && face.colors.is_empty())
             })
         }).collect()
     }

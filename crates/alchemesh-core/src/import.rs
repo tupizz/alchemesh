@@ -2495,7 +2495,7 @@ fn read_gltf_document(
                 }
             }
             if let Some(recording) = moving.as_deref_mut() {
-                recording.pieces.push(Piece { mesh: mesh_idx, primitive: prim_idx, faces: first_face..out.faces.len(), look: None, is_painted: false });
+                recording.pieces.push(Piece { mesh: mesh_idx, primitive: prim_idx, faces: first_face..out.faces.len(), look: None, face: None });
             }
         }
         if separate_parts {
