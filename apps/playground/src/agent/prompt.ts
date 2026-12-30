@@ -3,8 +3,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 /** What the reference says about other programs, and about files that a person cannot drop on this page, and what it has twice. */
 const ELSEWHERE = /^Alchemesh-Pipe \/\/ |^(?:Topics:|- (?:`features\(|.*(?:\bMCP\b|`scene: true`|\bdecal_anchor\()|`load\(|Automatic O\(V\)|Statements per eval|`at=\[\.\.\.\]` and boolean|Patterns:|Macros & nesting:)).*\n|, `(?:load_\w+|include)\([^)]*\)`| or "file\.asc"|; last exports, pass --scene\/scene=true for all/gm;
 
-/** How the engine does something, which changes nothing that a script can say. */
-const INSIDE = / sharing 1 `Arc<PolyMesh>` prototype \(O\(1\)[^)]*\)| \(extends \+\/-eps to avoid coplanar caps\)| A scene that uses part pivots keeps one mesh per part \(no deduplication\)\.|guaranteed WT=ok NM=0 B=0; |\. Loops, macro calls, joined lists.* no limit of their own| \(also emits glTF `TANGENT`\)| while keeping `clean: true`| polynomial SDF| deterministic fBM| \(safe on concave\/curved shapes\)| \(accepts `amp=` alias\)| \(`(?:sadd|scut|sintersect)`\)/g;
+/** How the engine does something, which changes nothing that a script can say, and the functions that its first line has too. */
+const INSIDE = / sharing 1 `Arc<PolyMesh>` prototype \(O\(1\)[^)]*\)| \(extends \+\/-eps to avoid coplanar caps\)| A scene that uses part pivots keeps one mesh per part \(no deduplication\)\.|guaranteed WT=ok NM=0 B=0; |\. Loops, macro calls, joined lists.* no limit of their own| \(also emits glTF `TANGENT`\)| while keeping `clean: true`| polynomial SDF| deterministic fBM| \(safe on concave\/curved shapes\)| \(accepts `amp=` alias\)| \(`(?:sadd|scut|sintersect)`\)|(?<=^- Also: )`abs\(x\)`, `sqrt\(x\)`, |(?<=`sign\(x\)`, )`sin\(radians\)`.*?`atan2\(y, x\)`, |`len\(list\)`, `sum\(list\)`, /gm;
 
 /** Stays the same for a whole conversation, so that it is read from the prompt cache. */
 export const systemPrompt = (reference: string): string => `You build 3D models in the Alchemesh playground, a 3D editor in the browser. You write a script in the Alchemesh-Pipe language, and the engine turns it into parts.
