@@ -61,7 +61,7 @@ The static Linux programs have their numbers in `.github/workflows/server-releas
 | Budget | Ceiling |
 | --- | --- |
 | Native `alchemesh` binary, built with `--profile cli` | 4.5 MB |
-| Each static Linux program of a release | 4.9 MB on x86_64, 4.3 MB on arm64 |
+| Each static Linux program of a release | 5.6 MB on x86_64, 4.5 MB on arm64 |
 | WebAssembly module after `wasm-opt` | 3.2 MB |
 | WebAssembly module for joints, which a page loads at the first drag | 120 KB |
 | WebAssembly module for people, which a page loads with its first person | 141 KB |
