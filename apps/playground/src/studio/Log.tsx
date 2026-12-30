@@ -91,7 +91,7 @@ function Item({ entry, studio, state }: { entry: Entry; studio: Studio | null; s
       return (
         <div className="beside">
           <Picture src={entry.beside} name="Your picture" className="result" />
-          <Picture src={entry.image} name="The scene after this answer" className="result" hasTools />
+          <Picture src={entry.image} name="The scene after this answer" className="result" />
         </div>
       );
     case "notice":
