@@ -4,6 +4,7 @@ import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
 import type { Material, Part, Rounding, Side } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
+import type { SceneNumber } from "../language/numbers.ts";
 import { paintedSides } from "../language/coat.ts";
 import { POINTS, type Worn } from "../language/person.ts";
 import { ColorField, css } from "./ColorField.tsx";
@@ -25,6 +26,8 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
   const plain = studio !== null && state.fields !== null && !piece;
   const [isOpen, setIsOpen] = useState(() => typeof window !== "undefined" && isKeptOpen("numbers"));
   const isAbove = (field: Field) => plain && state.worn !== null && (isOfColour(field, state.worn) || POINTS.some((point) => isOfPoint(field, point)));
+  /** It is open for this visit only. The part has the numbers that most people want. */
+  const [showsScene, setShowsScene] = useState(false);
   const numbers = useRef<HTMLDivElement>(null);
   const open = () => {
     setIsOpen(!isOpen);
@@ -77,7 +80,42 @@ export function Parts({ studio, state, materials }: { studio: Studio | null; sta
           </div>
         </section>
       )}
+      {!selected && studio && state.numbers.length > 0 && <SceneNumbers studio={studio} numbers={state.numbers} busy={state.busy} isOpen={showsScene} toggle={() => setShowsScene(!showsScene)} />}
     </div>
+  );
+}
+
+/** The numbers that more than one part can come from. They wait behind one line, below the list. */
+function SceneNumbers({ studio, numbers, busy, isOpen, toggle }: { studio: Studio; numbers: readonly SceneNumber[]; busy: boolean; isOpen: boolean; toggle: () => void }) {
+  // While a number changes, the text behind it moves. The change is about the text before that.
+  const taken = useRef<SceneNumber | null>(null);
+  return (
+    <section className="area properties" aria-label="Numbers">
+      <button type="button" className="all" aria-expanded={isOpen} aria-controls="scene-numbers" onClick={toggle}>
+        <Chevron />
+        Numbers
+      </button>
+      <dl id="scene-numbers" className="numbers" hidden={!isOpen}>
+        {numbers.map((number, i) => (
+          <div key={`${i} ${number.name}`}>
+            <dt title={number.name}>{number.name}</dt>
+            <dd>
+              <NumberField
+                label={number.name}
+                note={number.about ?? undefined}
+                value={number.value}
+                disabled={busy}
+                onStart={() => {
+                  taken.current = number;
+                }}
+                onChange={(value, moment) => studio.changeNumber(taken.current!, value, moment)}
+                onCancel={() => studio.cancelChange()}
+              />
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 

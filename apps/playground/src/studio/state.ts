@@ -7,6 +7,7 @@ import type { Work } from "../engine/engine.ts";
 import type { Extent, Material, Part, Rounding, ScriptError, Trouble, Vec3 } from "../engine/types.ts";
 import type { Worn } from "../language/person.ts";
 import type { Field } from "../language/change.ts";
+import type { SceneNumber } from "../language/numbers.ts";
 import type { ProjectState } from "../projects/open-project.ts";
 import type { NotKept } from "../projects/shelf.ts";
 import type { Mode, Shading } from "../viewer/viewer.ts";
@@ -128,6 +129,8 @@ export interface State {
   shared: string | null;
   /** The numbers and the words of the selected part. `null` when no statement makes it, so it cannot be changed. */
   fields: Field[] | null;
+  /** The numbers of the whole scene, while no part is selected and this person can change it. */
+  numbers: readonly SceneNumber[];
   /** The colours that the selected person wears. `null` for a part with one colour. */
   worn: Worn[] | null;
   /** How wide, deep and high the selected part is. `null` when nobody can change it by hand. */
@@ -265,6 +268,7 @@ export const INITIAL: State = {
   selected: null,
   shared: null,
   fields: null,
+  numbers: [],
   worn: null,
   extent: null,
   also: new Map(),
