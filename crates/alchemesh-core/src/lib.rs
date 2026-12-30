@@ -21,6 +21,7 @@ pub mod export_opts;
 pub(crate) mod formats;
 pub mod fs_roots;
 pub mod import;
+mod glb;
 pub mod instancing;
 pub mod limits;
 pub mod made;
