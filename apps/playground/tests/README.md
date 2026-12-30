@@ -133,6 +133,7 @@ Written before the code. Each line names the test that covers it.
 | Somebody flattens a box by hand, and the panel says that it is 1 high, so 0.2 makes it 0.02 | Color, width, depth and height come first, and they are those of the part. The base stays where it was | `unit/extent`, `e2e/panel` |
 | A wider cylinder becomes an oval, or a new width leaves a scale over the number that the script has | The number of the script changes, and what is round stays round | `unit/extent`, `e2e/panel` |
 | A new width makes an oval of a hole or of a round corner | The part grows by its own number. Without one, the measure is shown and nobody can write in it | `unit/extent`, `e2e/panel` |
+| Somebody chooses a plate with 100 holes, and nobody can change its measures for seconds | The page learns which number gives which side from the same plate with one hole. A hole that reaches a corner counts too | `unit/extent` |
 | A part that is turned shows the box around it, and a person gets a width | The measures are those of the part before it was turned, and a person has only a height | `unit/extent`, `e2e/panel` |
 | Somebody gives a heavy part a new width, and the field goes back to the old one until the engine is ready | The new number stays, from the moment the hand lets go. It goes back only when the part cannot have it | `e2e/panel` |
 | Zero, less than zero or a word takes the part away | The field goes back, and the script stays | `unit/extent`, `e2e/panel` |
@@ -164,6 +165,7 @@ Written before the code. Each line names the test that covers it.
 | A comparison with a spelling mistake counts as one that is false, and the model corrects a scene that is right | It says that it cannot tell, and why. The others keep their answer | `unit/session` |
 | A sharp edge is close to nothing thick, and the model "repairs" it | It is on a line of its own, which says that it is no fault | `unit/session` |
 | A panel with 200 holes fills the conversation, or a very fine part keeps the engine busy | Holes that are alike share a line, the answer has a limit, and what was not measured is named | `unit/session` |
+| The holes of a smoothed plate are not measured, or some of them are missing | Each one has its size and its place, also when the plate leans | `unit/session` |
 | Measuring changes the script, the scene or the history | It works on another scene, and one undo still takes back the whole turn | `unit/session`, `e2e/build` |
 | The model compares a number that was right before it changed anything, and says that the request is done | The answer says that it was true before the change too, and does not call that a mistake | `unit/effects`, `e2e/build` |
 | A change puts a part into another one, takes it off what holds it, or sinks it as it grows, and the model does not look | The report of the edit names the two parts. It says nothing when all is well | `unit/effects`, `e2e/build` |

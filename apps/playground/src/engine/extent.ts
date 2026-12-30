@@ -4,7 +4,7 @@
  */
 import { edit, type Field } from "../language/change.ts";
 import { carry } from "../language/parts.ts";
-import { heightOf, isDelicate, straight, withHeight } from "../language/shape.ts";
+import { heightOf, isDelicate, straight, withHeight, withOneHole } from "../language/shape.ts";
 import { corner, dot, minus, type Solid, spanOf, spotThrough, unmoved } from "./origin.ts";
 import type { Box, Extent, Side, Sized, Vec3 } from "./types.ts";
 import { lastOnWay } from "./way.ts";
@@ -40,6 +40,8 @@ interface Asked {
   metre: number;
   /** The part that a script makes, or `null`. */
   build: (script: string) => Solid | null;
+  /** The same with one hole for many, in a small share of the time. `null` when it has no such holes, or when a hole reaches a corner. */
+  light: (script: string) => Solid | null;
   /** Gives the answer of an earlier turn, or does the work. It may throw to give the turn to somebody else. */
   once: <T>(question: string, work: () => T) => T;
 }
@@ -61,8 +63,11 @@ export function extentOf(asked: Asked): (Omit<Extent, "also"> & { uses: (Field |
 }
 
 /** Where the sides of the part go once it is turned. */
-function waysOf({ script, part, build, once }: Asked, own: Box): Extent["ways"] {
+function waysOf(asked: Asked, own: Box): Extent["ways"] {
+  const { script, part, once } = asked;
   const { script: before, turns } = straight(script, part);
+  // Both from the same source, because the turn is found from corner to corner.
+  const build = isLightAsLarge(asked) ? asked.light : asked.build;
   // A number with a name can turn the part and shape it at once.
   if (!turns || /[a-z_]/i.test(turns.replace(/\b(?:rot|rotate|axis|angle|deg|[xyz])\b/g, ""))) return null;
   return once("ways", () => {
@@ -88,8 +93,9 @@ export function resized(asked: Asked, side: Side, length: number): string | null
   if (!own || !world) return null;
   const now = sizeOf(own)[side];
   const recipe = recipesOf(asked, fields, own)[side];
+  // The whole part has the last word on what a change does.
   const lengthOf = (text: string | null) => {
-    const box = text === null ? null : ownBox(asked, text);
+    const box = text === null ? null : wholeBox(asked, text);
     return box && sizeOf(box)[side];
   };
   const start = recipe?.field.value as number;
@@ -124,7 +130,7 @@ export function resizedTo(asked: Asked, side: Side, length: number): Omit<Sized,
 
 /** How wide, deep and high the part is after that. Whoever made the script has measured it already. */
 export function sizeAfter(asked: Asked, { script, length }: Omit<Sized, "size">, side: Side): Vec3 {
-  const size = sizeOf(ownBox(asked, script) ?? NOWHERE);
+  const size = sizeOf(wholeBox(asked, script) ?? NOWHERE);
   // The one that somebody asked for has their digits, and a person has a height of their own.
   size[side] = length;
   return size;
@@ -228,11 +234,40 @@ function isRound(solid: Solid): boolean {
 }
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-const ownBox = (asked: Asked, script: string) => around(asked, straight(script, asked.part).script);
+/** The part before somebody turned it. */
+const wholeBox = (asked: Asked, script: string) => around(asked, straight(script, asked.part).script);
+
+/** The same, and it comes from the part with one hole for many when that one is as large. */
+function ownBox(asked: Asked, script: string): Box | null {
+  const text = straight(script, asked.part).script;
+  // The part on the screen is there already.
+  return (text !== asked.script && isLightAsLarge(asked) ? lightBox(asked, text) : null) ?? around(asked, text);
+}
+
+/** Holes that reach no corner leave the part as large as it is. What comes after them can still change that, as smoothing does. */
+const isLightAsLarge = (asked: Asked): boolean =>
+  // A part without many holes has nothing to ask, and no turn goes into it.
+  withOneHole(asked.script, asked.part) !== null &&
+  asked.once("light", () => {
+    const light = lightBox(asked, asked.script);
+    const now = light && around(asked, asked.script);
+    if (!light || !now) return false;
+    const least = NOISE * Math.max(...sizeOf(now), ...now.min.map(Math.abs));
+    return SIDES.every((k) => Math.abs(light.min[k] - now.min[k]) <= least && Math.abs(light.max[k] - now.max[k]) <= least);
+  });
+
+const lightBox = ({ light, once }: Asked, script: string): Box | null => once(`light box ${script}`, () => boxOf(attempt(() => light(script))?.positions));
 
 const around = ({ build, once }: Asked, script: string): Box | null => once(`box ${script}`, () => boxOf(attempt(() => build(script))?.positions));
 
-function boxOf(positions: Solid["positions"] | undefined): Box | null {
+/** Whether a corner of the solid is in the box, or on a side of it. */
+export function hasCornerIn({ positions }: Solid, { min, max }: Box): boolean {
+  const least = NOISE * Math.max(...min.map(Math.abs), ...max.map(Math.abs));
+  for (let i = 0; i < positions.length; i += 3) if (SIDES.every((k) => positions[i + k] >= min[k] - least && positions[i + k] <= max[k] + least)) return true;
+  return false;
+}
+
+export function boxOf(positions: Solid["positions"] | undefined): Box | null {
   if (!positions?.length) return null;
   const box: Box = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
   positions.forEach((value, i) => {
