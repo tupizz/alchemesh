@@ -91,12 +91,18 @@ impl Numbers {
         }
 
         let start = self.bin.len();
-        let is_short = p.positions.len() < u16::MAX as usize;
-        for at in &p.indices {
-            let bytes = at.to_le_bytes();
-            self.bin.extend_from_slice(if is_short { &bytes[..2] } else { &bytes });
-        }
-        let triangles = self.list(start, p.indices.len(), if is_short { U16 } else { U32 }, "SCALAR", TRIANGLES);
+        let component = if p.positions.len() < u16::MAX as usize {
+            for at in &p.indices {
+                self.bin.extend_from_slice(&(*at as u16).to_le_bytes());
+            }
+            U16
+        } else {
+            for at in &p.indices {
+                self.bin.extend_from_slice(&at.to_le_bytes());
+            }
+            U32
+        };
+        let triangles = self.list(start, p.indices.len(), component, "SCALAR", TRIANGLES);
         self.align();
         (attributes, triangles)
     }
