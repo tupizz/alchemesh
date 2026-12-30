@@ -32,8 +32,9 @@ export function glb(write) {
   };
   /** Only some rows are in the file, and the others are zero. */
   const sparse = (count, rows) => {
+    const end = (pick) => [0, 1, 2].map((side) => Math.fround(pick(0, ...rows.map(([, row]) => row[side]))));
     const [indices, values] = [view(new Uint16Array(rows.map(([at]) => at))), view(new Float32Array(rows.flatMap(([, row]) => row)))];
-    accessors.push({ componentType: FLOAT, count, type: "VEC3", min: [-1, -1, -1], max: [1, 1, 1], sparse: { count: rows.length, indices: { bufferView: indices, componentType: SHORT }, values: { bufferView: values } } });
+    accessors.push({ componentType: FLOAT, count, type: "VEC3", min: end(Math.min), max: end(Math.max), sparse: { count: rows.length, indices: { bufferView: indices, componentType: SHORT }, values: { bufferView: values } } });
     return accessors.length - 1;
   };
   const json = write({ put, sparse });
