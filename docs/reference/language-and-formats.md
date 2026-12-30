@@ -75,7 +75,7 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 | `facets` | `facets(points, faces, t=, offset=0, tags=)` | Watertight faceted polyhedron or mitred thickened shell from explicit 3D corners and face index tuples. Validates consistent face winding across shared edges and optionally assigns one tag per face (`tags=["south", "north"]`). |
 | `thread` | `thread(r0, r1, pitch, turns)` | Helical screw thread solid (`r0`/`r_minor`, `r1`/`r_major`). |
 | `sweep` | `sweep(profile2d, path3d, scale_end=1.0, twist=0.0, closed=false)` | Parallel-transport 3D rail sweep with optional taper and twist. |
-| `text3d` | `text3d("TEXT", height=0.5, depth=0.1)` | Watertight 3D extruded vector text (`size=` alias; uppercase-only built-in font). |
+| `text3d` | `text3d("TEXT", height=0.5, depth=0.1, font="Name.ttf")` | Watertight 3D extruded text (`size=` alias). `font=` is a file. Without it no file is needed: the built-in letters are square capitals, and accents are left out. |
 
 > **Hollow `revolve()` bowl profile:** an open profile automatically caps to the `r = 0` axis, which fills the center. To build a hollow stadium bowl or open ring, trace both the outer and inner wall and repeat the starting `(r, z)` point to close the 2D loop:
 > ```text

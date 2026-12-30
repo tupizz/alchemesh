@@ -29,7 +29,7 @@ export type Entry =
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
   | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null; /** Which request of the model it came with. */ request: number; /** It was about the scene of before, because the script did not run. */ isEarlier: boolean }
   /** The scene after an answer that changed it. */
-  | { id: string; kind: "result"; image: string }
+  | { id: string; kind: "result"; image: string; /** The picture that it was made after. */ beside?: string }
   /** What the person should know, when nothing went wrong. */
   | { id: string; kind: "notice"; text: string }
   | ({ id: string; kind: "problem" } & Problem);
@@ -171,8 +171,10 @@ export interface State {
   spoken: boolean;
   /** The next message goes to another account or company than the ones before it. */
   moves: boolean;
-  /** Where the person lets those go too: to who is connected here, or to who gets connected this way. */
-  along: "here" | ProviderId | null;
+  /** Those go too, to who is connected here. */
+  along: boolean;
+  /** The same for the account that the person connects next. Once they take that back, it stays so until they connect one. */
+  alongNext: boolean;
   /** The pictures that go with the next message. */
   attached: readonly Attached[];
   /** Why one is not there. */
@@ -287,7 +289,8 @@ export const INITIAL: State = {
   scripted: false,
   spoken: false,
   moves: false,
-  along: null,
+  along: false,
+  alongNext: true,
   attached: [],
   attachProblem: null,
   shown: 0,
