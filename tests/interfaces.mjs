@@ -340,6 +340,11 @@ const COMMANDS = {
 /** What an MCP server answers to one line, with the fields and the folder of `COMMANDS`. */
 const LOAD_CUBE = toolCall("eval", { code: 'm = load("cube.obj")' });
 const TOO_MANY_FACES = /exceeds max face budget \(5\)/;
+const MUG_BESIDE_ITS_TABLE = `units("mm")
+floor = box(2000, 1600, 10, z0=-10)
+table = box(400, 400, 500, z0=0)
+mug = cyl(40, 95, z0=500, at=(660, 0, 0))
+mug_handle = torus(22, 5, at=(702, 0, 547), rot=(90, 0, 0))`;
 const CALLS = {
   "every file can have the other name of its format": {
     input: `${toolCall("eval", { code: "p = box(1, 1, 1)" })}\n${toolCall("export", { paths: ["a.stl", "b.vrml"] })}`,
@@ -371,6 +376,16 @@ const CALLS = {
       toolCall("tx", { action: "undo" }),
     ].join("\n"),
     out: /ERR: line 2: unexpected number '2'[^]*OK undo\\nOK \[[\d.]+ms\] parts=1\\n- base: [^]* vol=1\.000 /,
+  },
+  "parts that nothing holds are named once, and again when somebody asks for the whole report": {
+    input: [
+      toolCall("eval", { code: MUG_BESIDE_ITS_TABLE }),
+      toolCall("eval", { code: "rug = box(300, 300, 2, z0=0, at=(-500, 0, 0))" }),
+      toolCall("inspect", { lint: true }),
+      toolCall("eval", { code: "table = box(400, 400, 500, z0=0, at=(660, 0, 0))" }),
+      toolCall("inspect", { lint: true }),
+    ].join("\n"),
+    out: /^(?:(?!in the air).)*\\nin the air: nothing holds mug \+ mug_handle\. .*\n(?:(?!in the air).)*\n.*\\nin the air: nothing holds mug \+ mug_handle\. .*\n(?:(?!in the air).)*\n(?:(?!in the air).)*\n$/,
   },
   "a new material is a change, with the material before it": {
     input: [

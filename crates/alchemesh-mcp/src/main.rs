@@ -7,6 +7,7 @@
 //!   4. `export`  - Export any format that `convert` writes, or a 4-view `.png`
 
 use alchemesh_app::editor_link::{EditorLink, Mode, INSTRUCTIONS};
+use alchemesh_app::adrift::Told;
 use alchemesh_app::{arguments, has_extension, omitted_parts, tools, unsupported_path, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
 use alchemesh_core::{RenderMode, Scene};
@@ -421,6 +422,23 @@ fn handle_tool_call(scene: &mut Scene, name: &str, args: &Value) -> ToolCallResu
         Ok(ok) => ToolCallResult::ok_with_pngs(ok.text, ok.png_blocks),
         Err(msg) => ToolCallResult::err(msg),
     }
+}
+
+/// The answer of a tool, with a line about the parts that nothing holds when there is news.
+fn call_tool(scene: &mut Scene, told: &mut Told, name: &str, args: &Value) -> ToolCallResult {
+    let mut answer = handle_tool_call(scene, name, args);
+    let asks = name == "inspect" && args["lint"] == true && args["topic"].is_null();
+    if answer.is_error || !(asks || name == "eval") {
+        return answer;
+    }
+    if asks {
+        *told = Told::default();
+    }
+    if let Some(line) = told.news(scene, None) {
+        answer.text.push('\n');
+        answer.text.push_str(&line);
+    }
+    answer
 }
 
 fn export_paths(
@@ -851,6 +869,7 @@ fn main() {
         scene.enable_op_cache(OP_CACHE_BYTES);
     }
     scene.set_fs_import_roots(roots);
+    let mut told = Told::default();
     let mut rec_seq: u64 = 0;
     let mut journal_warning_shown = false;
     let mut prev_call_failed = false;
@@ -969,7 +988,7 @@ fn main() {
                 // Neither stdin nor stdout lock is held across handle_tool_call (avoids lock-order
                 // deadlock with scoped worker threads in boolean.rs), and panics are isolated.
                 let call_res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    handle_tool_call(&mut scene, name, &args)
+                    call_tool(&mut scene, &mut told, name, &args)
                 })) {
                     Ok(res) => res,
                     Err(payload) => {
