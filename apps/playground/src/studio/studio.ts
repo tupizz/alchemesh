@@ -350,6 +350,8 @@ export class Studio {
       typed: (isAll) => this.#editedByHand(isAll, true),
       restored: (isAll) => {
         this.#editedByHand(isAll, false);
+        // The hand can take a number again before the scene is there.
+        this.#set({ numbers: this.#numbersWith(this.#state.selected) });
         this.keys.hear(this.document.text);
       },
       cursor: (at) => this.#selectAt(at),
@@ -804,13 +806,18 @@ export class Studio {
     this.#choose(names.toSorted((a, b) => Number(a === selected) - Number(b === selected)), false);
   }
 
+  /** What the panel shows of the whole scene, without a selected part and for a person who can change it. */
+  #numbersWith(selected: string | null): SceneNumber[] {
+    return selected === null && this.#canEdit ? numbersOf(this.document.text) : [];
+  }
+
   #choose(selection: readonly string[], reveal: boolean): void {
     const selected = selection.at(-1) ?? null;
     const made = selection.map((part) => this.#statementOf(part));
     const shared = selection.find((_, i) => !made[i]) ?? null;
     const canChange = selected !== null && this.#canEdit;
     const isOwn = canChange && made.at(-1);
-    this.#set({ selection, selected, shared, numbers: selected === null && this.#canEdit ? numbersOf(this.document.text) : [], fields: isOwn ? this.#fieldsOf(selected) : null, worn: isOwn ? wornBy(this.document.text, selected) : null, ...(selected !== this.#state.selected && { also: new Map(), refusal: null }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
+    this.#set({ selection, selected, shared, numbers: this.#numbersWith(selected), fields: isOwn ? this.#fieldsOf(selected) : null, worn: isOwn ? wornBy(this.document.text, selected) : null, ...(selected !== this.#state.selected && { also: new Map(), refusal: null }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy, canChange && !shared && !this.#state.busy && !this.#heldByJoint(selection));
     this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
     if (this.#chosen && (selection.length !== 1 || selected !== this.#chosen.piece.part || !isOwn)) this.#leavePiece();
@@ -3132,7 +3139,7 @@ export class Studio {
     const { selection } = this.#state;
     this.#set({ ready: true, trouble: null, parts: scene.parts, isEarlier: false, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
     this.#paintLater();
-    if (!selection.length) return;
+    if (!selection.length) return this.#set({ numbers: this.#numbersWith(null) });
     const names = new Set(scene.parts.map(({ name }) => name));
     // The scene from before a new part can come after it, and the part is still on its way.
     const isLate = script !== this.document.text;
