@@ -15,6 +15,7 @@ use crate::convert::ConvertOptions;
 use crate::export::{unsupported_export_extension, write_part_bytes};
 use crate::features::{extract_features, MeshFeatures};
 use crate::formats::table::{Format, List, Loaded, PartInput, SceneInput, NO_FACES};
+use crate::glb::object;
 use crate::import::{read_format, Folder, GlbImportWarnings};
 use crate::limits::limits;
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
@@ -1770,25 +1771,18 @@ impl Scene {
                     .as_object_mut()
                     .and_then(|o| {
                         o.entry("cameras")
-                            .or_insert_with(|| serde_json::json!([]))
+                            .or_insert_with(|| serde_json::Value::Array(Vec::new()))
                             .as_array_mut()
                     });
                 let mut cam_indices = Vec::new();
                 if let Some(arr) = cams_arr {
                     for cam in &self.meta.cameras {
                         let idx = arr.len();
-                        let mut persp = serde_json::json!({
-                            "yfov": cam.fov_deg.to_radians(),
-                            "znear": (cam.znear * mpu).max(1e-4),
-                        });
+                        let mut persp = object(&mut [("yfov", cam.fov_deg.to_radians().into()), ("znear", (cam.znear * mpu).max(1e-4).into())]);
                         if let Some(zf) = cam.zfar {
-                            persp["zfar"] = serde_json::json!((zf * mpu).max(0.1));
+                            persp["zfar"] = (zf * mpu).max(0.1).into();
                         }
-                        arr.push(serde_json::json!({
-                            "name": cam.name,
-                            "type": "perspective",
-                            "perspective": persp,
-                        }));
+                        arr.push(object(&mut [("name", cam.name.as_str().into()), ("type", "perspective".into()), ("perspective", persp)]));
                         cam_indices.push((idx, cam));
                     }
                 }
@@ -1797,12 +1791,12 @@ impl Scene {
                         let p = to_yup(cam.eye) * mpu;
                         let q = look_quat_yup(cam.eye, cam.target, cam.up);
                         let nidx = nodes.len();
-                        nodes.push(serde_json::json!({
-                            "name": cam.name,
-                            "camera": cam_idx,
-                            "translation": [p.x, p.y, p.z],
-                            "rotation": q,
-                        }));
+                        nodes.push(object(&mut [
+                            ("name", cam.name.as_str().into()),
+                            ("camera", cam_idx.into()),
+                            ("translation", [p.x, p.y, p.z].into()),
+                            ("rotation", q.into()),
+                        ]));
                         extra_node_indices.push(nidx);
                     }
                 }
@@ -1810,31 +1804,31 @@ impl Scene {
             if !self.meta.lights.is_empty() {
                 let mut light_defs = Vec::with_capacity(self.meta.lights.len());
                 for lt in &self.meta.lights {
-                    let mut entry = serde_json::json!({
-                        "name": lt.name,
-                        "type": lt.kind.as_str(),
-                        "color": lt.color.map(|c| crate::export::srgb_to_linear(c as f32)),
-                        "intensity": lt.intensity,
-                    });
+                    let mut entry = object(&mut [
+                        ("name", lt.name.as_str().into()),
+                        ("type", lt.kind.as_str().into()),
+                        ("color", lt.color.map(|c| crate::export::srgb_to_linear(c as f32)).into()),
+                        ("intensity", lt.intensity.into()),
+                    ]);
                     if lt.kind == SceneLightKind::Spot {
-                        entry["spot"] = serde_json::json!({
-                            "innerConeAngle": lt.inner_cone_deg.to_radians(),
-                            "outerConeAngle": lt.outer_cone_deg.to_radians(),
-                        });
+                        entry["spot"] = object(&mut [
+                            ("innerConeAngle", lt.inner_cone_deg.to_radians().into()),
+                            ("outerConeAngle", lt.outer_cone_deg.to_radians().into()),
+                        ]);
                     }
                     light_defs.push(entry);
                 }
                 if let Some(obj) = root.as_object_mut() {
                     let exts = obj
                         .entry("extensions")
-                        .or_insert_with(|| serde_json::json!({}));
-                    exts["KHR_lights_punctual"] = serde_json::json!({ "lights": light_defs });
+                        .or_insert_with(|| object(&mut []));
+                    exts["KHR_lights_punctual"] = object(&mut [("lights", light_defs.into())]);
                     let used = obj
                         .entry("extensionsUsed")
-                        .or_insert_with(|| serde_json::json!([]));
+                        .or_insert_with(|| serde_json::Value::Array(Vec::new()));
                     if let Some(arr) = used.as_array_mut() {
                         if !arr.iter().any(|v| v.as_str() == Some("KHR_lights_punctual")) {
-                            arr.push(serde_json::json!("KHR_lights_punctual"));
+                            arr.push("KHR_lights_punctual".into());
                         }
                     }
                 }
@@ -1843,12 +1837,12 @@ impl Scene {
                         let p = to_yup(lt.pos) * mpu;
                         let q = look_quat_yup(lt.pos, lt.target, Vec3::Z);
                         let nidx = nodes.len();
-                        nodes.push(serde_json::json!({
-                            "name": lt.name,
-                            "translation": [p.x, p.y, p.z],
-                            "rotation": q,
-                            "extensions": { "KHR_lights_punctual": { "light": lidx } },
-                        }));
+                        nodes.push(object(&mut [
+                            ("name", lt.name.as_str().into()),
+                            ("translation", [p.x, p.y, p.z].into()),
+                            ("rotation", q.into()),
+                            ("extensions", object(&mut [("KHR_lights_punctual", object(&mut [("light", lidx.into())]))])),
+                        ]));
                         extra_node_indices.push(nidx);
                     }
                 }
@@ -1861,7 +1855,7 @@ impl Scene {
                     .and_then(|n| n.as_array_mut())
                 {
                     for nidx in extra_node_indices {
-                        scene_nodes.push(serde_json::json!(nidx));
+                        scene_nodes.push(nidx.into());
                     }
                 }
             }
@@ -1876,14 +1870,14 @@ impl Scene {
         inv: &MeshInvariants,
         yup: bool,
     ) -> serde_json::Value {
-        let mut alchemesh_meta = serde_json::json!({
-            "watertight": inv.watertight,
-            "non_manifold_edges": inv.non_manifold_edges,
-            "components": inv.components,
-            "tris": inv.tris,
-            "size": inv.size,
-            "pivot": local_mesh.pivot.unwrap_or(self.export_settings.pivot).label(),
-        });
+        let mut alchemesh_meta = object(&mut [
+            ("watertight", inv.watertight.into()),
+            ("non_manifold_edges", inv.non_manifold_edges.into()),
+            ("components", inv.components.into()),
+            ("tris", inv.tris.into()),
+            ("size", inv.size.into()),
+            ("pivot", local_mesh.pivot.unwrap_or(self.export_settings.pivot).label().into()),
+        ]);
         if !local_mesh.decal_anchors().is_empty() {
             let mpu = self.unit.meters_per_unit();
             let list: Vec<serde_json::Value> = local_mesh
@@ -1893,7 +1887,7 @@ impl Scene {
                 .collect();
             alchemesh_meta["decal_anchors"] = serde_json::Value::Array(list);
         }
-        serde_json::json!({ "alchemesh": alchemesh_meta })
+        object(&mut [("alchemesh", alchemesh_meta)])
     }
 
     /// glTF writer options for this scene: model unit plus the scene's export settings.
