@@ -8,7 +8,7 @@ use alchemesh_lang::{eval_script, Dialect};
 /// What `call` says after its name, without the usage that some operations add.
 fn error_of(call: &str) -> String {
     let script = format!("q = box(2, 2, 2)\np = {call}");
-    let error = eval_script(&mut Scene::new(), Dialect::Pipe, &script).err().unwrap_or_else(|| panic!("{call} is accepted")).to_string();
+    let error = eval_script(&mut Scene::new(), Dialect::Pipe, &script).err().unwrap_or_else(|| panic!("{call} is accepted"));
     let said = error.split_once("(): ").map_or(error.as_str(), |(_, said)| said);
     said.split(" (usage: ").next().unwrap_or(said).to_string()
 }

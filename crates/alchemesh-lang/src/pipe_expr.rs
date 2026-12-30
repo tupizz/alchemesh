@@ -1,5 +1,6 @@
 //! Expression and list-comprehension helpers for `Alchemesh-Pipe`.
 
+use crate::arguments::refused;
 use crate::pipeline::Val;
 use std::collections::HashMap;
 
@@ -57,7 +58,7 @@ pub(crate) fn range_items(
     ctx: &str,
 ) -> Result<impl ExactSizeIterator<Item = Val>, String> {
     if !kw.is_empty() {
-        return Err(format!("{ctx}: range() accepts positional arguments only"));
+        return Err(refused(ctx, "range() accepts positional arguments only"));
     }
     let (start, stop, step) = match pos.len() {
         1 => (0i64, whole_int(pos[0].as_num(ctx)?, ctx)?, 1i64),
@@ -74,7 +75,7 @@ pub(crate) fn range_items(
         n => return Err(format!("{ctx}: range() takes 1 to 3 arguments, got {n}")),
     };
     if step == 0 {
-        return Err(format!("{ctx}: range() step must not be 0"));
+        return Err(refused(ctx, "range() step must not be 0"));
     }
     let count: i64 = if step > 0 {
         if stop <= start {

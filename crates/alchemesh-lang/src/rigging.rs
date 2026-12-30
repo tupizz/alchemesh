@@ -1,6 +1,7 @@
 //! `joint(...)`, `aim(...)` and `reach(...)`: parts that turn together around a point, the point they look
 //! at, and the point that two of them bend to.
 
+use crate::arguments::refused;
 use crate::evaluate::{CallValues, Evaluator};
 use crate::pipeline::Val;
 use alchemesh_core::rig::{Aim, Joint, Limb, Tip};
@@ -39,7 +40,7 @@ impl Evaluator<'_> {
     pub(crate) fn reach(&mut self, given: &CallValues, ctx: &str, line: usize) -> Result<Val, String> {
         let joint = text(given, "joint", 0, ctx)?;
         let target = value(given, "target", 1, ctx)?.as_vec3(ctx)?.to_array();
-        let from = given.named.get("from").ok_or_else(|| format!("{ctx}: missing from=\"the joint of the shoulder\""))?.as_str(ctx)?;
+        let from = given.named.get("from").ok_or_else(|| refused(ctx, "missing from=\"the joint of the shoulder\""))?.as_str(ctx)?;
         let tip = match given.named.get("tip") {
             Some(Val::Str(name)) => Tip::Joint(name.to_string()),
             _ => Tip::At(point(given, "tip", ctx)?),
@@ -80,5 +81,5 @@ fn point(given: &CallValues, name: &str, ctx: &str) -> Result<[f64; 3], String> 
 }
 
 fn part_name<'a>(part: &'a Val, ctx: &str) -> Result<&'a str, String> {
-    part.as_str(ctx).map_err(|_| format!("{ctx}: parts takes names of parts, such as [\"shade\", \"bulb\"]"))
+    part.as_str(ctx).map_err(|_| refused(ctx, "parts takes names of parts, such as [\"shade\", \"bulb\"]"))
 }

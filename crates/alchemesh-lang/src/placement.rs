@@ -1,6 +1,7 @@
 //! `move`, `rot` and `scale`: where something is, how it is turned and how large it is. A part and a set
 //! of copies read them here, so they mean the same for both.
 
+use crate::arguments::refused;
 use crate::pipeline::Val;
 use alchemesh_core::instancing::Trs;
 use alchemesh_core::math::Vec3;
@@ -28,7 +29,7 @@ impl Placement {
             ("move" | "translate", _) => Self::Move(point()?),
             ("rot" | "rotate", _) => Self::Turn(point()?),
             _ => {
-                let x = number(0)?.ok_or(format!("{ctx}: missing scale"))?;
+                let x = number(0)?.ok_or(refused(ctx, "missing scale"))?;
                 let y = number(1)?.unwrap_or(x);
                 let z = number(2)?.unwrap_or(y);
                 if [x, y, z].iter().any(|size| !size.is_finite() || size.abs() <= 1e-9) {

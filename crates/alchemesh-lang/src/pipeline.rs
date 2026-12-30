@@ -121,20 +121,20 @@ impl Val {
             Val::Str(s) if is_bare_selector_kw(s) && !matches!(s.as_str(), "x" | "y" | "z") => {
                 Err(format!("{ctx}: expected number, got selector keyword '{s}'"))
             }
-            _ => Err(format!("{ctx}: expected number")),
+            _ => Err(refused(ctx, "expected number")),
         }
     }
     pub(crate) fn as_bool(&self, ctx: &str) -> Result<bool, String> {
         match self {
             Val::Bool(b) => Ok(*b),
             Val::Num(n) => Ok(*n != 0.0),
-            _ => Err(format!("{ctx}: expected bool")),
+            _ => Err(refused(ctx, "expected bool")),
         }
     }
     pub(crate) fn as_str(&self, ctx: &str) -> Result<&str, String> {
         match self {
             Val::Str(s) | Val::BareAxis(s) => Ok(s.as_str()),
-            _ => Err(format!("{ctx}: expected string")),
+            _ => Err(refused(ctx, "expected string")),
         }
     }
     fn as_pivot(&self, ctx: &str) -> Result<alchemesh_core::Pivot, String> {
@@ -142,14 +142,14 @@ impl Val {
             let p = self.as_vec3(ctx)?;
             Ok(alchemesh_core::Pivot::Point([p.x, p.y, p.z]))
         } else {
-            alchemesh_core::Pivot::parse(self.as_str(ctx)?).map_err(|e| refused(&ctx, e))
+            alchemesh_core::Pivot::parse(self.as_str(ctx)?).map_err(|e| refused(ctx, e))
         }
     }
     pub(crate) fn into_concat_text(self, ctx: &str) -> Result<String, String> {
         match self {
             Val::Str(s) => Ok(s),
             Val::Num(n) if n.is_finite() => Ok(pipe_expr::no_negative_zero(n).to_string()),
-            _ => Err(format!("{ctx}: expected number")),
+            _ => Err(refused(ctx, "expected number")),
         }
     }
     pub(crate) fn as_vec3(&self, ctx: &str) -> Result<Vec3, String> {
@@ -159,7 +159,7 @@ impl Val {
                 v[1].as_num(ctx)?,
                 v[2].as_num(ctx)?,
             )),
-            _ => Err(format!("{ctx}: expected 3-tuple (x, y, z)")),
+            _ => Err(refused(ctx, "expected 3-tuple (x, y, z)")),
         }
     }
     pub(crate) fn as_rgba(&self, ctx: &str) -> Result<[f32; 4], String> {
@@ -176,9 +176,7 @@ impl Val {
                 v[2].as_num(ctx)? as f32,
                 v[3].as_num(ctx)? as f32,
             ]),
-            _ => Err(format!(
-                "{ctx}: expected RGB (r, g, b) or RGBA (r, g, b, a) tuple"
-            )),
+            _ => Err(refused(ctx, "expected RGB (r, g, b) or RGBA (r, g, b, a) tuple")),
         }
     }
     pub(crate) fn as_vec3_list(&self, ctx: &str) -> Result<Vec<Vec3>, String> {
@@ -199,13 +197,13 @@ impl Val {
                 }
                 Ok(out)
             }
-            _ => Err(format!("{ctx}: expected (x,y,z) or [(x,y,z), ...]")),
+            _ => Err(refused(ctx, "expected (x,y,z) or [(x,y,z), ...]")),
         }
     }
     fn as_vec2(&self, ctx: &str) -> Result<(f64, f64), String> {
         match self {
             Val::List(p) if p.len() == 2 => Ok((p[0].as_num(ctx)?, p[1].as_num(ctx)?)),
-            _ => Err(format!("{ctx}: expected 2-tuple (x, y)")),
+            _ => Err(refused(ctx, "expected 2-tuple (x, y)")),
         }
     }
     fn as_vec2_list(&self, ctx: &str) -> Result<Vec<(f64, f64)>, String> {
@@ -217,12 +215,12 @@ impl Val {
                         Val::List(p) if p.len() == 2 => {
                             out.push((p[0].as_num(ctx)?, p[1].as_num(ctx)?));
                         }
-                        _ => return Err(format!("{ctx}: expected list of (a, b) pairs")),
+                        _ => return Err(refused(ctx, "expected list of (a, b) pairs")),
                     }
                 }
                 Ok(out)
             }
-            _ => Err(format!("{ctx}: expected list of (a, b) pairs")),
+            _ => Err(refused(ctx, "expected list of (a, b) pairs")),
         }
     }
     fn as_region_2d(&self, ctx: &str) -> Result<Vec<Vec<(f64, f64)>>, String> {
@@ -245,15 +243,13 @@ impl Val {
                 }
                 Ok(loops)
             }
-            _ => Err(format!(
-                "{ctx}: expected 2D loop [(x,y),...] or region [[(x,y),...], ...]"
-            )),
+            _ => Err(refused(ctx, "expected 2D loop [(x,y),...] or region [[(x,y),...], ...]")),
         }
     }
     pub(crate) fn as_part(&self, ctx: &str) -> Result<&Arc<PolyMesh>, String> {
         match self {
             Val::Mesh(m) => Ok(m),
-            _ => Err(format!("{ctx}: expected mesh")),
+            _ => Err(refused(ctx, "expected mesh")),
         }
     }
     fn as_mesh(&self, ctx: &str) -> Result<PolyMesh, String> {
@@ -282,7 +278,7 @@ pub(crate) const MAX_BATCH_POINTS: usize = limit!(batch);
 /// Every item of a non-empty list as a mesh (a list piped or passed where a mesh is expected).
 fn mesh_list(items: Vec<Val>, ctx: &str) -> Result<Vec<PolyMesh>, String> {
     if items.is_empty() {
-        return Err(format!("{ctx}: expected mesh, got an empty list"));
+        return Err(refused(ctx, "expected mesh, got an empty list"));
     }
     if items.len() > MAX_BATCH_POINTS {
         return Err(format!(
@@ -757,10 +753,10 @@ pub(crate) fn apply_slice(
 
 fn parse_curve_points(val: &Val, ctx: &str) -> Result<(Vec<Vec3>, bool), String> {
     let Val::List(items) = val else {
-        return Err(format!("{ctx}: expected list of 2D or 3D points"));
+        return Err(refused(ctx, "expected list of 2D or 3D points"));
     };
     if items.is_empty() {
-        return Err(format!("{ctx}: curve requires at least 2 control points"));
+        return Err(refused(ctx, "curve requires at least 2 control points"));
     }
     let is_2d = matches!(&items[0], Val::List(p) if p.len() == 2);
     let mut out = Vec::with_capacity(items.len());
@@ -803,7 +799,7 @@ fn curve_points_to_val(pts: Vec<Vec3>, is_2d: bool) -> Val {
 
 fn parse_revolve_profile(val: &Val, ctx: &str) -> Result<Vec<(f64, f64)>, String> {
     let Val::List(items) = val else {
-        return Err(format!("{ctx}: expected list of (r, z) pairs"));
+        return Err(refused(ctx, "expected list of (r, z) pairs"));
     };
     let mut out = Vec::with_capacity(items.len());
     for it in items {
@@ -820,7 +816,7 @@ fn parse_revolve_profile(val: &Val, ctx: &str) -> Result<Vec<(f64, f64)>, String
                 }
                 out.push((p[0].as_num(ctx)?, p[1].as_num(ctx)?));
             }
-            _ => return Err(format!("{ctx}: expected list of (r, z) pairs")),
+            _ => return Err(refused(ctx, "expected list of (r, z) pairs")),
         }
     }
     Ok(out)
@@ -838,13 +834,13 @@ fn collect_merge_meshes(val: &Val, out: &mut Vec<PolyMesh>, ctx: &str) -> Result
             }
             Ok(())
         }
-        _ => Err(format!("{ctx}: merge() expects meshes or lists of meshes")),
+        _ => Err(refused(ctx, "merge() expects meshes or lists of meshes")),
     }
 }
 
 fn merge_mesh_list(meshes: &[PolyMesh], ctx: &str) -> Result<PolyMesh, String> {
     if meshes.is_empty() {
-        return Err(format!("{ctx}: merge() requires at least one mesh"));
+        return Err(refused(ctx, "merge() requires at least one mesh"));
     }
     let mut combined = meshes[0].clone();
     for m in &meshes[1..] {
@@ -879,9 +875,7 @@ fn collect_hull_points(val: &Val, out: &mut Vec<Vec3>, ctx: &str) -> Result<(), 
             }
             Ok(())
         }
-        _ => Err(format!(
-            "{ctx}: hull() expects meshes, 3D points (x, y, z), or lists of them"
-        )),
+        _ => Err(refused(ctx, "hull() expects meshes, 3D points (x, y, z), or lists of them")),
     }
 }
 
@@ -1163,7 +1157,7 @@ impl Evaluator<'_> {
         let mut points = Vec::new();
         collect_hull_points(items, &mut points, ctx)?;
         let op_id = self.scene.next_op();
-        let hull = alchemesh_core::ops::convex_hull_points(&points, op_id).map_err(|e| refused(&ctx, e))?;
+        let hull = alchemesh_core::ops::convex_hull_points(&points, op_id).map_err(|e| refused(ctx, e))?;
         Ok(Val::Mesh(Arc::new(hull)))
     }
 
@@ -1180,9 +1174,7 @@ impl Evaluator<'_> {
                     ))
                 }
             }
-            _ => Err(format!(
-                "{ctx}: fn= expects a lambda like `(p, n) -> ...` or a `def` function name"
-            )),
+            _ => Err(refused(ctx, "fn= expects a lambda like `(p, n) -> ...` or a `def` function name")),
         }
     }
 
@@ -1381,7 +1373,7 @@ impl Evaluator<'_> {
                 let e1 = get_num_any(1, &["edge1", "e1"], None)?;
                 let x = get_num(2, "x", None)?;
                 if (e1 - e0).abs() <= 1e-15 {
-                    return Err(format!("{ctx}: edge0 and edge1 must differ"));
+                    return Err(refused(&ctx, "edge0 and edge1 must differ"));
                 }
                 let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
                 return finite_result(t * t * (3.0 - 2.0 * t), &ctx);
@@ -1402,7 +1394,7 @@ impl Evaluator<'_> {
                 let stop = get_num_any(1, &["stop", "b"], None)?;
                 let n = whole_count(get_num_any(2, &["n", "count"], None)?, &ctx)?;
                 if n == 0 {
-                    return Err(format!("{ctx}: count must be at least 1"));
+                    return Err(refused(&ctx, "count must be at least 1"));
                 }
                 self.budget.check(n, line)?;
                 let items = if n == 1 {
@@ -1426,14 +1418,14 @@ impl Evaluator<'_> {
                         return Ok(Val::List(out));
                     }
                     Val::Str(s) => return Ok(Val::Str(s.chars().rev().collect())),
-                    _ => return Err(format!("{ctx}: expected a list or string")),
+                    _ => return Err(refused(&ctx, "expected a list or string")),
                 }
             }
             "concat" => {
                 let mut out = Vec::new();
                 for arg in pos {
                     let Val::List(items) = arg else {
-                        return Err(format!("{ctx}: concat() expects list arguments"));
+                        return Err(refused(&ctx, "concat() expects list arguments"));
                     };
                     self.budget.check(out.len() + items.len(), line)?;
                     out.extend(items);
@@ -1466,13 +1458,13 @@ impl Evaluator<'_> {
                     .or_else(|| kw.get("mesh"))
                     .or_else(|| kw.get("p"))
                     .or_else(|| pos.first())
-                    .ok_or(format!("{ctx}: missing part/mesh argument"))?;
+                    .ok_or(refused(&ctx, "missing part/mesh argument"))?;
                 let target_mesh = target_val.as_mesh(&ctx)?;
                 let count = whole_count(
                     kw.get("count")
                         .or_else(|| kw.get("n"))
                         .or_else(|| pos.get(1))
-                        .ok_or(format!("{ctx}: missing point count"))?
+                        .ok_or(refused(&ctx, "missing point count"))?
                         .as_num(&ctx)?,
                     &ctx,
                 )?;
@@ -1501,15 +1493,15 @@ impl Evaluator<'_> {
                 let v = pos
                     .first()
                     .or_else(|| kw.values().next())
-                    .ok_or_else(|| format!("{ctx}: missing argument 'xs' (pos 0)"))?;
+                    .ok_or_else(|| refused(&ctx, "missing argument 'xs' (pos 0)"))?;
                 let items = match v {
                     Val::List(items) if name == "len" => return Ok(Val::Num(items.len() as f64)),
                     Val::List(items) => items,
                     Val::Str(s) | Val::BareAxis(s) if name == "len" => {
                         return Ok(Val::Num(s.chars().count() as f64));
                     }
-                    _ if name == "len" => return Err(format!("{ctx}: expected list or string")),
-                    _ => return Err(format!("{ctx}: expected list of numbers")),
+                    _ if name == "len" => return Err(refused(&ctx, "expected list or string")),
+                    _ => return Err(refused(&ctx, "expected list of numbers")),
                 };
                 let mut total = 0.0;
                 for item in items {
@@ -1543,7 +1535,7 @@ impl Evaluator<'_> {
                             .iter()
                             .map(|it| it.as_num(&ctx))
                             .collect::<Result<Vec<_>, _>>(),
-                        _ => Err(format!("{ctx}: weights must be list of numbers")),
+                        _ => Err(refused(&ctx, "weights must be list of numbers")),
                     })
                     .transpose()?;
                 let pts =
@@ -1577,7 +1569,7 @@ impl Evaluator<'_> {
                         arg_names.kw.get("a").map(String::as_str).unwrap_or("a"),
                     )
                 } else {
-                    return Err(format!("{ctx}: missing part a"));
+                    return Err(refused(&ctx, "missing part a"));
                 };
                 let (mb, b_name) = if let Some(v) = pos.get(1) {
                     (
@@ -1594,7 +1586,7 @@ impl Evaluator<'_> {
                         arg_names.kw.get("b").map(String::as_str).unwrap_or("b"),
                     )
                 } else {
-                    return Err(format!("{ctx}: missing part b"));
+                    return Err(refused(&ctx, "missing part b"));
                 };
                 let analytic = args.yes(&["analytic"], BY_NAME, false)?;
                 if analytic {
@@ -1646,7 +1638,7 @@ impl Evaluator<'_> {
                         arg_names.kw.get("p").map(String::as_str).unwrap_or("part"),
                     )
                 } else {
-                    return Err(format!("{ctx}: missing part"));
+                    return Err(refused(&ctx, "missing part"));
                 };
                 match kw.get("z").or(pos.get(1)) {
                     Some(Val::List(items)) => {
@@ -1680,7 +1672,7 @@ impl Evaluator<'_> {
                 } else if let Some(v) = kw.get("p") {
                     (v, arg_names.kw.get("p").map(String::as_str))
                 } else {
-                    return Err(format!("{ctx}: missing part"));
+                    return Err(refused(&ctx, "missing part"));
                 };
                 if let Some(name) = part_name {
                     if let Ok((_, rep)) = self.scene.features(Some(name)) {
@@ -1699,14 +1691,14 @@ impl Evaluator<'_> {
             }
             "checkpoint" => {
                 let tag = pos.first().or(kw.get_any(&["name", "tag"]))
-                    .ok_or(format!("{ctx}: missing tag"))?
+                    .ok_or(refused(&ctx, "missing tag"))?
                     .as_str(&ctx)?;
                 self.scene.checkpoint(tag);
                 return Ok(Val::Bool(true));
             }
             "rollback" => {
                 let tag = pos.first().or(kw.get_any(&["name", "tag"]))
-                    .ok_or(format!("{ctx}: missing tag"))?
+                    .ok_or(refused(&ctx, "missing tag"))?
                     .as_str(&ctx)?;
                 self.scene
                     .rollback(tag)
@@ -1776,7 +1768,7 @@ impl Evaluator<'_> {
                 };
                 let intensity = args.number(&["intensity"], pos_shift + 3, 1.0)?;
                 if !intensity.is_finite() || intensity < 0.0 {
-                    return Err(format!("{ctx}: intensity must be finite and >= 0"));
+                    return Err(refused(&ctx, "intensity must be finite and >= 0"));
                 }
                 let mut cone = |name: &str, default: f64, lo: f64, hi: f64| -> Result<f64, String> {
                     let Some(value) = kw.get(name) else {
@@ -1819,7 +1811,7 @@ impl Evaluator<'_> {
             }
             "units" | "unit" => {
                 let name = pos.first().or(kw.get_any(&["unit", "name"]))
-                    .ok_or(format!("{ctx}: missing unit name (m, cm, mm, um, in, ft)"))?
+                    .ok_or(refused(&ctx, "missing unit name (m, cm, mm, um, in, ft)"))?
                     .as_str(&ctx)?;
                 let parsed =
                     alchemesh_core::Unit::parse(name).map_err(|e| refused(&ctx, e))?;
@@ -1835,7 +1827,7 @@ impl Evaluator<'_> {
             }
             "chord_tol" => {
                 let tol = pos.first().or(kw.get_any(&["tol", "tolerance", "error"]))
-                    .ok_or(format!("{ctx}: missing chord error budget"))?
+                    .ok_or(refused(&ctx, "missing chord error budget"))?
                     .as_num(&ctx)?;
                 if !tol.is_finite() || tol <= 0.0 {
                     return Err(format!(
@@ -1861,7 +1853,7 @@ impl Evaluator<'_> {
             }
             "del" | "remove" => {
                 let target = pos.first().or(kw.get_any(&["name", "tag"]))
-                    .ok_or(format!("{ctx}: missing part name"))?
+                    .ok_or(refused(&ctx, "missing part name"))?
                     .as_str(&ctx)?;
                 self.scene
                     .remove_part(target)
@@ -1874,11 +1866,9 @@ impl Evaluator<'_> {
                 check_scene_default(name, pos.len(), &kw, &ctx)?;
                 match name {
                     "pivot" => {
-                        let v = pos.first().or(kw.get("mode")).ok_or(format!(
-                            "{ctx}: missing pivot mode (\"origin\", \"center\", \"base\")"
-                        ))?;
+                        let v = pos.first().or(kw.get("mode")).ok_or(refused(&ctx, "missing pivot mode (\"origin\", \"center\", \"base\")"))?;
                         if kw.contains_key("at") || matches!(v, Val::List(_)) {
-                            return Err(format!("{ctx}: a point pivot applies to one part: `part | pivot((x, y, z))`"));
+                            return Err(refused(&ctx, "a point pivot applies to one part: `part | pivot((x, y, z))`"));
                         }
                         self.scene.export_settings.pivot =
                             alchemesh_core::Pivot::parse(v.as_str(&ctx)?)
@@ -1886,7 +1876,7 @@ impl Evaluator<'_> {
                     }
                     "smooth" => {
                         if kw.contains_key("weighted") || pos.len() > 1 {
-                            return Err(format!("{ctx}: the scene default takes only an angle; use `part | smooth(angle, weighted)` per part"));
+                            return Err(refused(&ctx, "the scene default takes only an angle; use `part | smooth(angle, weighted)` per part"));
                         }
                         let angle = args.number(&["angle"], 0, alchemesh_core::mesh::DEFAULT_SMOOTH_ANGLE_DEG)?;
                         warn_if_clamped_f64(self.scene, "smooth", "angle", angle, 0.0, 180.0);
@@ -1899,9 +1889,7 @@ impl Evaluator<'_> {
             }
             "group" => {
                 let path = pos.first().or(kw.get_any(&["path", "name"]))
-                    .ok_or(format!(
-                        "{ctx}: missing group path (e.g. group(\"pavilion/drum\", [\"a\", \"b\"]))"
-                    ))?
+                    .ok_or(refused(&ctx, "missing group path (e.g. group(\"pavilion/drum\", [\"a\", \"b\"]))"))?
                     .as_str(&ctx)?
                     .to_string();
                 let parts_val = args.needed(&["parts", "children"], 1, "parts list (e.g. [\"a\", \"b\"])")?;
@@ -1923,9 +1911,7 @@ impl Evaluator<'_> {
                         }
                     }
                     _ => {
-                        return Err(format!(
-                            "{ctx}: parts must be a part name string or list of part name strings"
-                        ))
+                        return Err(refused(&ctx, "parts must be a part name string or list of part name strings"))
                     }
                 }
                 if let Some(v) = kw.get("pivot") {
@@ -1946,7 +1932,7 @@ impl Evaluator<'_> {
                 };
                 let n = positions.len();
                 if n == 0 {
-                    return Err(format!("{ctx}: at list must not be empty"));
+                    return Err(refused(&ctx, "at list must not be empty"));
                 }
                 let rots: Vec<Vec3> = if let Some(rv) = kw.get_any(&["rot", "rotate"]).or(pos.get(2))
                 {
@@ -1977,7 +1963,7 @@ impl Evaluator<'_> {
                     } else {
                         let sv = v.as_vec3(&ctx)?;
                         if sv.x <= 1e-9 || sv.y <= 1e-9 || sv.z <= 1e-9 {
-                            return Err(format!("{ctx}: scale components must be positive"));
+                            return Err(refused(&ctx, "scale components must be positive"));
                         }
                         Ok(sv)
                     }
@@ -1987,9 +1973,7 @@ impl Evaluator<'_> {
                         // A flat triple is also one number per instance at n = 3.
                         // Scalars and equal triples give the same result either way.
                         if n == 3 && (one.x != one.y || one.y != one.z) {
-                            return Err(format!(
-                                "{ctx}: three scale numbers for 3 instances are ambiguous. Use [(s, s, s), ...] for one scale per instance or [(sx, sy, sz)] for one shared scale"
-                            ));
+                            return Err(refused(&ctx, "three scale numbers for 3 instances are ambiguous. Use [(s, s, s), ...] for one scale per instance or [(sx, sy, sz)] for one shared scale"));
                         }
                         vec![one; n]
                     } else if let Val::List(items) = sv {
@@ -2008,7 +1992,7 @@ impl Evaluator<'_> {
                             ));
                         }
                     } else {
-                        return Err(format!("{ctx}: invalid scale value"));
+                        return Err(refused(&ctx, "invalid scale value"));
                     }
                 } else {
                     vec![Vec3::new(1.0, 1.0, 1.0); n]
@@ -2380,7 +2364,7 @@ impl Evaluator<'_> {
                             explicit_holes.push(h.as_vec2_list(&ctx)?);
                         }
                     } else {
-                        return Err(format!("{ctx}: holes must be list of 2D polygons"));
+                        return Err(refused(&ctx, "holes must be list of 2D polygons"));
                     }
                 }
                 if loops.len() == 1 && explicit_holes.is_empty() {
@@ -2432,12 +2416,10 @@ impl Evaluator<'_> {
                                 continue;
                             }
                         }
-                        return Err(format!(
-                            "{ctx}: each loft section must be (z, [(x,y), ...])"
-                        ));
+                        return Err(refused(&ctx, "each loft section must be (z, [(x,y), ...])"));
                     }
                 } else {
-                    return Err(format!("{ctx}: sections must be a list"));
+                    return Err(refused(&ctx, "sections must be a list"));
                 }
                 let exact = args.yes(&["exact"], BY_NAME, false)?;
                 let k0 = sections.first().map(|(_, p)| p.len()).unwrap_or(0);
@@ -2482,24 +2464,20 @@ impl Evaluator<'_> {
                         grid.push(rv.as_vec3_list(&ctx)?);
                     }
                 } else {
-                    return Err(format!("{ctx}: rows must be a list of 3D point lists"));
+                    return Err(refused(&ctx, "rows must be a list of 3D point lists"));
                 }
                 let open = args.yes(&["open"], BY_NAME, false)?;
                 let thickness = get_num_any(1, &["thickness", "t", "wall"], Some(if open { 0.0 } else { 0.02 }))?;
                 let wrap_u = args.yes(&["wrap_u", "closed"], 2, false)?;
                 if open {
                     if thickness > 1e-6 {
-                        return Err(format!(
-                            "{ctx}: open=true produces a single-sided zero-thickness sheet (pass t=0 or omit t)"
-                        ));
+                        return Err(refused(&ctx, "open=true produces a single-sided zero-thickness sheet (pass t=0 or omit t)"));
                     }
                     alchemesh_core::primitives::make_sheet_open(&grid, wrap_u, op_id)
                         .map_err(|e| refused(&ctx, e))?
                 } else {
                     if thickness.abs() <= 1e-6 {
-                        return Err(format!(
-                            "{ctx}: sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)"
-                        ));
+                        return Err(refused(&ctx, "sheet thickness must be > 0 (or pass open=true for a single-sided open sheet outside --strict)"));
                     }
                     alchemesh_core::primitives::make_sheet(&grid, thickness, wrap_u, op_id)
                         .map_err(|e| refused(&ctx, e))?
@@ -2510,9 +2488,7 @@ impl Evaluator<'_> {
                 let points = pts_val.as_vec3_list(&ctx)?;
                 let faces_val = args.needed(&["faces"], 1, "face index list [(i0,i1,i2,...), ...]")?;
                 let Val::List(face_rows) = faces_val else {
-                    return Err(format!(
-                        "{ctx}: faces must be a list of vertex-index tuples/lists"
-                    ));
+                    return Err(refused(&ctx, "faces must be a list of vertex-index tuples/lists"));
                 };
                 let mut face_indices: Vec<Vec<usize>> = Vec::with_capacity(face_rows.len());
                 for (fi, row) in face_rows.iter().enumerate() {
@@ -2539,7 +2515,7 @@ impl Evaluator<'_> {
                 let offset = args.number(&["offset"], BY_NAME, 0.0)?;
                 let face_tags = if let Some(tv) = kw.get("tags") {
                     let Val::List(items) = tv else {
-                        return Err(format!("{ctx}: tags must be a list of tag strings"));
+                        return Err(refused(&ctx, "tags must be a list of tag strings"));
                     };
                     let mut tags = Vec::with_capacity(items.len());
                     for item in items {
@@ -2592,7 +2568,7 @@ impl Evaluator<'_> {
                         (Some(rm), _) => rm,
                         (None, Some(rn)) => rn * 1.15,
                         (None, None) => {
-                            return Err(format!("{ctx}: missing thread major/minor radius or diameter"));
+                            return Err(refused(&ctx, "missing thread major/minor radius or diameter"));
                         }
                     };
                     let pitch = match kw.get("pitch").or_else(|| kw.get("p")).or_else(|| pos.get(2)) {
@@ -2852,18 +2828,14 @@ impl Evaluator<'_> {
                                     rows.push(row);
                                 }
                                 _ => {
-                                    return Err(format!(
-                                        "{ctx}: grid must be a 2D list of elevation numbers"
-                                    ))
+                                    return Err(refused(&ctx, "grid must be a 2D list of elevation numbers"))
                                 }
                             }
                         }
                         (rows, 1.0)
                     }
                     _ => {
-                        return Err(format!(
-                            "{ctx}: expected file path string or 2D list of elevation numbers"
-                        ))
+                        return Err(refused(&ctx, "expected file path string or 2D list of elevation numbers"))
                     }
                 };
                 let cell_x = kw
@@ -2949,7 +2921,7 @@ impl Evaluator<'_> {
                         .iter()
                         .map(|r| r.as_vec3_list(&ctx))
                         .collect::<Result<Vec<_>, _>>()?,
-                    _ => return Err(format!("{ctx}: control grid must be a list of point rows")),
+                    _ => return Err(refused(&ctx, "control grid must be a list of point rows")),
                 };
                 let weights: Option<Vec<Vec<f64>>> = kw
                     .get("weights")
@@ -2961,10 +2933,10 @@ impl Evaluator<'_> {
                                     .iter()
                                     .map(|w| w.as_num(&ctx))
                                     .collect::<Result<Vec<_>, _>>(),
-                                _ => Err(format!("{ctx}: weights must be a 2D list of numbers")),
+                                _ => Err(refused(&ctx, "weights must be a 2D list of numbers")),
                             })
                             .collect::<Result<Vec<_>, _>>(),
-                        _ => Err(format!("{ctx}: weights must be a 2D list of numbers")),
+                        _ => Err(refused(&ctx, "weights must be a 2D list of numbers")),
                     })
                     .transpose()?;
                 let deg_u = whole_count(get_num_any(1, &["degree_u", "deg_u"], Some(2.0))?, &ctx)?;
@@ -3115,7 +3087,7 @@ impl Evaluator<'_> {
                                 None,
                                 op_id,
                             )
-                            .map_err(|e| refused(&ctx, e))?;
+                            .map_err(|e| refused(ctx, e))?;
                         } else {
                             combined.append_mesh(&inst);
                         }
@@ -3177,7 +3149,7 @@ impl Evaluator<'_> {
                 {
                     (v.as_mesh(ctx)?, "moving")
                 } else {
-                    return Err(format!("{ctx}: missing moving part"));
+                    return Err(refused(ctx, "missing moving part"));
                 };
                 let (obs, o_name) = if let Some(v) = pos.get(1) {
                     (
@@ -3192,7 +3164,7 @@ impl Evaluator<'_> {
                 {
                     (v.as_mesh(ctx)?, "obstacle")
                 } else {
-                    return Err(format!("{ctx}: missing obstacle part"));
+                    return Err(refused(ctx, "missing obstacle part"));
                 };
                 let origin = args.point(&["origin", "pivot", "at"], 2, Vec3::ZERO)?;
                 let axis = if let Some(av) = kw.get("axis").or(pos.get(3)) {
@@ -3207,7 +3179,7 @@ impl Evaluator<'_> {
                 let rep = alchemesh_core::spatial::swing_clearance(
                     &moving, &obs, origin, axis, deg, steps, tol,
                 )
-                .map_err(|e| refused(&ctx, e))?;
+                .map_err(|e| refused(ctx, e))?;
                 self.scene
                     .push_note(rep.summary("swing_clear", m_name, o_name, "deg"));
                 Ok(Val::Num(rep.min_clearance))
@@ -3226,7 +3198,7 @@ impl Evaluator<'_> {
                 {
                     (v.as_mesh(ctx)?, "moving")
                 } else {
-                    return Err(format!("{ctx}: missing moving part"));
+                    return Err(refused(ctx, "missing moving part"));
                 };
                 let (obs, o_name) = if let Some(v) = pos.get(1) {
                     (
@@ -3241,7 +3213,7 @@ impl Evaluator<'_> {
                 {
                     (v.as_mesh(ctx)?, "obstacle")
                 } else {
-                    return Err(format!("{ctx}: missing obstacle part"));
+                    return Err(refused(ctx, "missing obstacle part"));
                 };
                 let dir = if let Some(dv) = kw.get_any(&["dir", "axis"]).or(pos.get(2))
                 {
@@ -3255,14 +3227,14 @@ impl Evaluator<'_> {
                 let tol = get_num(5, "tol", Some(0.0))?;
                 let rep =
                     alchemesh_core::spatial::slide_clearance(&moving, &obs, dir, dist, steps, tol)
-                        .map_err(|e| refused(&ctx, e))?;
+                        .map_err(|e| refused(ctx, e))?;
                 self.scene
                     .push_note(rep.summary("slide_clear", m_name, o_name, ""));
                 Ok(Val::Num(rep.min_clearance))
             }
             "grounded" => {
                 let m = pos.first().or(kw.get_any(&["part", "p"]))
-                    .ok_or_else(|| format!("{ctx}: missing part"))?
+                    .ok_or_else(|| refused(ctx, "missing part"))?
                     .as_mesh(ctx)?;
                 let z = get_num(1, "z", Some(0.0))?;
                 let tol = get_num(2, "tol", Some(1e-4))?;
@@ -3293,7 +3265,7 @@ impl Evaluator<'_> {
             }
             "section_loops" | "section_area" => {
                 let m = pos.first().or(kw.get_any(&["part", "p"]))
-                    .ok_or_else(|| format!("{ctx}: missing part"))?
+                    .ok_or_else(|| refused(ctx, "missing part"))?
                     .as_mesh(ctx)?;
                 let extract = |rep: &alchemesh_core::spatial::SectionReport| {
                     if name == "section_loops" {
@@ -3322,7 +3294,7 @@ impl Evaluator<'_> {
             }
             _ => {
                 let m = pos.first().or(kw.get_any(&["part", "p"]))
-                    .ok_or_else(|| format!("{ctx}: missing part"))?
+                    .ok_or_else(|| refused(ctx, "missing part"))?
                     .as_mesh(ctx)?;
                 let v = match name {
                     "volume" => alchemesh_core::MeshInvariants::compute(&m).signed_volume.abs(),
@@ -3418,7 +3390,7 @@ impl Evaluator<'_> {
                 alchemesh_core::sketch2d::regpoly_2d(n, r, at, rot)
             }
         }
-        .map_err(|e| refused(&ctx, e))?;
+        .map_err(|e| refused(ctx, e))?;
         Ok(loop_2d_to_val(pts))
     }
 
@@ -3433,7 +3405,7 @@ impl Evaluator<'_> {
     ) -> Result<Val, String> {
         let first_opt = pos.first().or(kw.get_any(&["points", "pts", "profile", "a"]))
             .cloned();
-        let first = first_opt.ok_or_else(|| format!("{ctx}: missing 2D profile"))?;
+        let first = first_opt.ok_or_else(|| refused(ctx, "missing 2D profile"))?;
         let rest = if !pos.is_empty() {
             pos[1..].to_vec()
         } else {
@@ -3507,7 +3479,7 @@ impl Evaluator<'_> {
             }
             "union2d" | "cut2d" | "intersect2d" => {
                 let other_val = pos.first().or(kw.get_any(&["other", "b"]))
-                    .ok_or_else(|| format!("{ctx}: missing second 2D profile"))?;
+                    .ok_or_else(|| refused(&ctx, "missing second 2D profile"))?;
                 let region_b = other_val.as_region_2d(&ctx)?;
                 let op = match op_name {
                     "union2d" => alchemesh_core::sketch2d::BoolOp2d::Union,
@@ -3529,7 +3501,7 @@ impl Evaluator<'_> {
                             explicit_holes.push(h.as_vec2_list(&ctx)?);
                         }
                     } else {
-                        return Err(format!("{ctx}: holes must be list of 2D polygons"));
+                        return Err(refused(&ctx, "holes must be list of 2D polygons"));
                     }
                 }
                 let op_id = self.scene.next_op();
@@ -3577,15 +3549,13 @@ impl Evaluator<'_> {
                 give_material(&mut meshes, &first, BoolOp::Union);
                 let op_id = self.scene.next_op();
                 let joined = alchemesh_core::boolean::boolean_batch(&first, &meshes, BoolOp::Union, None, op_id)
-                    .map_err(|e| refused(&ctx, e))?;
+                    .map_err(|e| refused(ctx, e))?;
                 self.scene.count_ops_of(&joined);
                 Ok(Arc::new(joined))
             }
             Val::Mesh(m) => Ok(m),
             // The likely one is the variable of a set of copies.
-            Val::Num(_) => Err(format!(
-                "{ctx}: expected mesh, got a number. A set of copies takes a step on the line of its inst(): inst(part, at=...) | move(...)"
-            )),
+            Val::Num(_) => Err(refused(ctx, "expected mesh, got a number. A set of copies takes a step on the line of its inst(): inst(part, at=...) | move(...)")),
             other => other.as_mesh(ctx).map(Arc::new),
         }
     }
@@ -3807,7 +3777,7 @@ impl Evaluator<'_> {
             "intersect" => BoolOp::Intersect,
             _ => BoolOp::Difference,
         };
-        let operand = pos.first().or(kw.get("other")).ok_or(format!("{ctx}: missing operand"))?;
+        let operand = pos.first().or(kw.get("other")).ok_or(refused(&ctx, "missing operand"))?;
         // A list operand stands for its union: add/cut take every mesh as a tool;
         // intersect keeps what lies inside any of them.
         let mut others: Vec<PolyMesh> = match operand {
@@ -3956,9 +3926,7 @@ impl Evaluator<'_> {
                             v[3].as_num(&ctx)?,
                         ]),
                         _ => {
-                            return Err(format!(
-                                "{ctx}: rect must be a 4-tuple (u0, v0, u1, v1)"
-                            ))
+                            return Err(refused(&ctx, "rect must be a 4-tuple (u0, v0, u1, v1)"))
                         }
                     }
                 } else {
@@ -3967,7 +3935,7 @@ impl Evaluator<'_> {
                 let size = kw.get("size").map(|v| match v {
                     Val::List(sides) if sides.len() == 2 => Ok([sides[0].as_num(&ctx)?, sides[1].as_num(&ctx)?]),
                     Val::Num(side) => Ok([*side; 2]),
-                    _ => Err(format!("{ctx}: size is the width of the image, or (width, height)")),
+                    _ => Err(refused(&ctx, "size is the width of the image, or (width, height)")),
                 }).transpose()?;
                 let faces = match kw.get("faces") {
                     Some(v) => Some(faces::select(&mesh, v.as_str(&ctx)?, &ctx)?.select(&mesh)),
@@ -3975,7 +3943,7 @@ impl Evaluator<'_> {
                 };
                 if size.is_none() && (faces.is_none() || rect.is_none()) {
                     if faces.is_some() {
-                        return Err(format!("{ctx}: faces needs size=(width, height) or rect=(0, 0, 1, 1)"));
+                        return Err(refused(&ctx, "faces needs size=(width, height) or rect=(0, 0, 1, 1)"));
                     }
                     alchemesh_core::uv::box_uv_project_ex(&mut mesh, scale, axis, rect)
                         .map_err(|e| refused(&ctx, e))?;
@@ -3983,9 +3951,9 @@ impl Evaluator<'_> {
                 }
                 let fit = match (size, rect) {
                     (Some(size), _) if size.iter().all(|side| side.is_finite() && *side > 0.0) => ImageFit::Size(size),
-                    (Some(_), _) => return Err(format!("{ctx}: size must be more than 0")),
+                    (Some(_), _) => return Err(refused(&ctx, "size must be more than 0")),
                     (None, Some(rect)) if rect[2] > rect[0] && rect[3] > rect[1] => ImageFit::Faces(rect),
-                    _ => return Err(format!("{ctx}: rect=(u0, v0, u1, v1) must have u1 > u0 and v1 > v0")),
+                    _ => return Err(refused(&ctx, "rect=(u0, v0, u1, v1) must have u1 > u0 and v1 > v0")),
                 };
                 let faces = faces.unwrap_or_else(|| (0..mesh.faces.len()).collect());
                 alchemesh_core::uv::box_uv_fit(&mut mesh, fit, &faces);
@@ -4000,7 +3968,7 @@ impl Evaluator<'_> {
                 let kw_sel = kw.get_any(&["edges", "select"]);
                 let sel_s = kw_sel
                     .or(pos.first())
-                    .ok_or(format!("{ctx}: missing edges selector"))?
+                    .ok_or(refused(&ctx, "missing edges selector"))?
                     .as_str(&ctx)?;
                 let sel = EdgeSelector::parse_simple(sel_s).map_err(|e| refused(&ctx, e))?;
                 // When edges/select is passed by keyword (e.g. `bevel(4, select="vertical")`),
@@ -4061,9 +4029,7 @@ impl Evaluator<'_> {
                             }
                             Val::Num(deg) if deg.is_finite() && *deg <= 0.0 => (None, false),
                             _ => {
-                                return Err(format!(
-                                    "{ctx}: invalid crease value (expected bool or finite angle in degrees)"
-                                ))
+                                return Err(refused(&ctx, "invalid crease value (expected bool or finite angle in degrees)"))
                             }
                         }
                     } else {
@@ -4137,7 +4103,7 @@ impl Evaluator<'_> {
             }
             "on" | "place_on" => {
                 let base = pos.first().or(kw.get("base"))
-                    .ok_or(format!("{ctx}: missing base part"))?
+                    .ok_or(refused(&ctx, "missing base part"))?
                     .as_mesh(&ctx)?;
                 let gap = args.number(&["gap"], 1, 0.0)?;
                 alchemesh_core::spatial::place_on_mesh(&mut mesh, &base, gap);
@@ -4248,15 +4214,15 @@ impl Evaluator<'_> {
                 } else {
                     let r = pos
                         .first()
-                        .ok_or(format!("{ctx}: missing r"))?
+                        .ok_or(refused(&ctx, "missing r"))?
                         .as_num(&ctx)? as f32;
                     let g = pos
                         .get(1)
-                        .ok_or(format!("{ctx}: missing g"))?
+                        .ok_or(refused(&ctx, "missing g"))?
                         .as_num(&ctx)? as f32;
                     let b = pos
                         .get(2)
-                        .ok_or(format!("{ctx}: missing b"))?
+                        .ok_or(refused(&ctx, "missing b"))?
                         .as_num(&ctx)? as f32;
                     let a = pos
                         .get(3)
@@ -4401,9 +4367,7 @@ impl Evaluator<'_> {
                     }
                 }
                 if labels.is_empty() {
-                    return Err(format!(
-                        "{ctx}: missing intent (\"seated\", \"reveal\", \"display\", or \"sheet\")"
-                    ));
+                    return Err(refused(&ctx, "missing intent (\"seated\", \"reveal\", \"display\", or \"sheet\")"));
                 }
                 for label in &labels {
                     mesh.add_intent(label).map_err(|e| refused(&ctx, e))?;
@@ -4437,7 +4401,7 @@ impl Evaluator<'_> {
                 match mode.to_lowercase().as_str() {
                     "curve" => {
                         let path = kw.get("path").or(pos.get(1))
-                            .ok_or(format!("{ctx}: deform('curve') missing path=[(x,y,z),...]"))?
+                            .ok_or(refused(&ctx, "deform('curve') missing path=[(x,y,z),...]"))?
                             .as_vec3_list(&ctx)?;
                         let axis = axis_letter(kw.get("axis").or(pos.get(2)), &ctx)?;
                         let subdivs = if let Some(v) = kw.get("subdivs") {
@@ -4459,7 +4423,7 @@ impl Evaluator<'_> {
                     }
                     "lattice" => {
                         let pts = kw.get("corners").or(pos.get(1))
-                            .ok_or(format!("{ctx}: deform('lattice') missing 8 corner points"))?
+                            .ok_or(refused(&ctx, "deform('lattice') missing 8 corner points"))?
                             .as_vec3_list(&ctx)?;
                         let corners: [Vec3; 8] = pts.try_into().map_err(|pts: Vec<Vec3>| {
                             format!(
@@ -4475,7 +4439,7 @@ impl Evaluator<'_> {
                             .get("amount")
                             .or_else(|| kw.get("amp"))
                             .or_else(|| pos.get(1))
-                            .ok_or(format!("{ctx}: deform('noise') missing amount="))?
+                            .ok_or(refused(&ctx, "deform('noise') missing amount="))?
                             .as_num(&ctx)?;
                         let scale = kw
                             .get("scale")
@@ -4584,7 +4548,7 @@ impl Evaluator<'_> {
                             def_axis
                         };
                         if axis.len_sq() <= 1e-18 {
-                            return Err(format!("{ctx}: axis vector must be non-zero"));
+                            return Err(refused(&ctx, "axis vector must be non-zero"));
                         }
                         mesh.set_tangent_mode(Some(alchemesh_core::TangentMode::Radial {
                             origin,
@@ -4641,27 +4605,19 @@ impl Evaluator<'_> {
                     params.high = Some(c);
                 }
                 if params.low.is_some() != params.high.is_some() {
-                    return Err(format!(
-                        "{ctx}: gradient requires both low= and high= colors"
-                    ));
+                    return Err(refused(&ctx, "gradient requires both low= and high= colors"));
                 }
                 if let Some(rv) = kw.get("ramp") {
                     let Val::List(items) = rv else {
-                        return Err(format!(
-                            "{ctx}: ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"
-                        ));
+                        return Err(refused(&ctx, "ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"));
                     };
                     let mut stops = Vec::with_capacity(items.len());
                     for item in items {
                         let Val::List(pair) = item else {
-                            return Err(format!(
-                                "{ctx}: ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"
-                            ));
+                            return Err(refused(&ctx, "ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"));
                         };
                         if pair.len() != 2 {
-                            return Err(format!(
-                                "{ctx}: ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"
-                            ));
+                            return Err(refused(&ctx, "ramp= takes a list of (position, color) pairs, such as [(0, (0.3, 0.5, 0.2)), (8, (0.95, 0.95, 0.95))]"));
                         }
                         let stop_pos = pair[0].as_num(&ctx)?;
                         let col = pair[1].as_rgba(&ctx)?;
@@ -4710,7 +4666,7 @@ impl Evaluator<'_> {
             }
             "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => {
                 let other_val = pos.first().or(kw.get_any(&["other", "b"]))
-                    .ok_or_else(|| format!("{ctx}: missing operand mesh"))?;
+                    .ok_or_else(|| refused(&ctx, "missing operand mesh"))?;
                 let mut other = match other_val {
                     Val::List(items) => {
                         let m = self.mesh_or_union(Val::List(items.clone()), &ctx)?;
@@ -4769,9 +4725,7 @@ impl Evaluator<'_> {
             "imprint" => {
                 let src_val = kw.get_any(&["curves", "curve", "profile", "text"]).or(pos.first())
                     .ok_or_else(|| {
-                        format!(
-                            "{ctx}: missing curve points [(x,y[,z]), ...] or text(...) mesh to imprint"
-                        )
+                        refused(&ctx, "missing curve points [(x,y[,z]), ...] or text(...) mesh to imprint")
                     })?;
                 let explicit_closed = kw
                     .get("closed")
@@ -4797,9 +4751,7 @@ impl Evaluator<'_> {
             "grid_on" => {
                 let sel_s = kw.get_any(&["faces", "face", "sel", "tag"]).or(pos.first())
                     .ok_or_else(|| {
-                        format!(
-                            "{ctx}: missing face selector (e.g. | grid_on(front, du=1.5, dv=4.2, w=0.07, d=0.2))"
-                        )
+                        refused(&ctx, "missing face selector (e.g. | grid_on(front, du=1.5, dv=4.2, w=0.07, d=0.2))")
                     })?
                     .as_str(&ctx)?;
                 let sel = faces::select(&mesh, sel_s, &ctx)?;
@@ -4845,7 +4797,7 @@ fn parse_opt_scales(val: Option<&Val>, ctx: &str) -> Result<Option<Vec<f64>>, St
         return Ok(None);
     };
     let Val::List(items) = v else {
-        return Err(format!("{ctx}: scales must be a list of numbers"));
+        return Err(refused(ctx, "scales must be a list of numbers"));
     };
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -4930,7 +4882,7 @@ fn parse_decal_anchor_val(
         let reach = n_unit.x.abs() * half.x + n_unit.y.abs() * half.y + n_unit.z.abs() * half.z;
         c + n_unit * reach
     } else {
-        return Err(format!("{ctx}: missing at=(x,y,z) anchor position"));
+        return Err(refused(ctx, "missing at=(x,y,z) anchor position"));
     };
     let up = kw.get("up").or(pos.get(4))
         .map(|uv| parse_dir_vec(uv, ctx))
@@ -4939,7 +4891,7 @@ fn parse_decal_anchor_val(
         .map(|mv| mv.as_str(ctx).map(str::to_string))
         .transpose()?;
     alchemesh_core::DecalAnchor::try_new(name, origin, normal, up, size, mode)
-        .map_err(|e| refused(&ctx, e))
+        .map_err(|e| refused(ctx, e))
 }
 
 fn parse_imprint_curves(
@@ -4951,12 +4903,12 @@ fn parse_imprint_curves(
     match val {
         Val::Mesh(m) => {
             let segs = alchemesh_core::ops::extract_mesh_imprint_segments(m)
-                .map_err(|e| refused(&ctx, e))?;
+                .map_err(|e| refused(ctx, e))?;
             Ok(vec![ImprintCurve::Segments2D(segs)])
         }
         Val::List(items) => {
             if items.is_empty() {
-                return Err(format!("{ctx}: empty curve list"));
+                return Err(refused(ctx, "empty curve list"));
             }
             // Detect single polyline (list of 2D/3D points) vs list of polylines.
             let first_is_point = matches!(
@@ -4971,25 +4923,21 @@ fn parse_imprint_curves(
                     match item {
                         Val::Mesh(m) => {
                             let segs = alchemesh_core::ops::extract_mesh_imprint_segments(m)
-                                .map_err(|e| refused(&ctx, e))?;
+                                .map_err(|e| refused(ctx, e))?;
                             out.push(ImprintCurve::Segments2D(segs));
                         }
                         Val::List(sub) => {
                             out.push(parse_single_imprint_polyline(sub, explicit_closed, ctx)?);
                         }
                         _ => {
-                            return Err(format!(
-                                "{ctx}: expected polyline [(x,y[,z]), ...], list of polylines, or mesh"
-                            ))
+                            return Err(refused(ctx, "expected polyline [(x,y[,z]), ...], list of polylines, or mesh"))
                         }
                     }
                 }
                 Ok(out)
             }
         }
-        _ => Err(format!(
-            "{ctx}: expected polyline [(x,y[,z]), ...], list of polylines, or text(...) mesh"
-        )),
+        _ => Err(refused(ctx, "expected polyline [(x,y[,z]), ...], list of polylines, or text(...) mesh")),
     }
 }
 
@@ -5000,11 +4948,11 @@ fn parse_single_imprint_polyline(
 ) -> Result<alchemesh_core::ops::ImprintCurve, String> {
     use alchemesh_core::ops::ImprintCurve;
     if items.len() < 2 {
-        return Err(format!("{ctx}: imprint polyline requires at least 2 points"));
+        return Err(refused(ctx, "imprint polyline requires at least 2 points"));
     }
     let first_len = match &items[0] {
         Val::List(pt) => pt.len(),
-        _ => return Err(format!("{ctx}: expected (x, y) or (x, y, z) point in polyline")),
+        _ => return Err(refused(ctx, "expected (x, y) or (x, y, z) point in polyline")),
     };
     if first_len == 3 {
         let mut pts = Vec::with_capacity(items.len());
@@ -5022,10 +4970,10 @@ fn parse_single_imprint_polyline(
         let mut pts = Vec::with_capacity(items.len());
         for it in items {
             let Val::List(pair) = it else {
-                return Err(format!("{ctx}: expected (x, y) point in 2D polyline"));
+                return Err(refused(ctx, "expected (x, y) point in 2D polyline"));
             };
             if pair.len() != 2 {
-                return Err(format!("{ctx}: expected 2 coordinates in 2D polyline point"));
+                return Err(refused(ctx, "expected 2 coordinates in 2D polyline point"));
             }
             pts.push((pair[0].as_num(ctx)?, pair[1].as_num(ctx)?));
         }
@@ -5057,9 +5005,9 @@ fn json_to_val(v: &serde_json::Value, ctx: &str) -> Result<Val, String> {
         serde_json::Value::Number(n) => {
             let f = n
                 .as_f64()
-                .ok_or_else(|| format!("{ctx}: JSON number out of f64 range"))?;
+                .ok_or_else(|| refused(ctx, "JSON number out of f64 range"))?;
             if !f.is_finite() {
-                return Err(format!("{ctx}: non-finite JSON number"));
+                return Err(refused(ctx, "non-finite JSON number"));
             }
             Ok(Val::Num(f))
         }
@@ -5088,7 +5036,7 @@ fn load_texture_asset(
 ) -> Result<alchemesh_core::Texture, String> {
     let bytes = scene
         .read_sandboxed_asset_bytes(path_or_key)
-        .map_err(|e| refused(&ctx, e))?;
+        .map_err(|e| refused(ctx, e))?;
     let mime: &'static str = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         "image/png"
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {

@@ -5,6 +5,7 @@
 //! again. A part that moves keeps its mesh: `move` and `rot` write down which mesh they placed and where, and
 //! an operation on the same mesh gives back the result that it had.
 
+use crate::arguments::refused;
 use crate::evaluate::{CallValues, Evaluator};
 use crate::live::{bytes_of_value, Counts};
 use crate::pipeline::{CachedChecks, PipeVal, Val};
@@ -302,7 +303,7 @@ fn mix(from: &Val, to: &Val, part: f64, ctx: &str) -> Result<Val, String> {
             let (from, to) = (from.as_vec3(ctx)?, to.as_vec3(ctx)?);
             Ok(Val::List((from + (to - from) * part).to_array().map(Val::Num).to_vec()))
         }
-        _ => Err(format!("{ctx}: every value is a number, or every value is a point (x, y, z)")),
+        _ => Err(refused(ctx, "every value is a number, or every value is a point (x, y, z)")),
     }
 }
 
@@ -352,7 +353,7 @@ struct TimedKey {
 
 /// The keys of `keys=[(0, value), (1, value, "hold")]`. One without a word has the `ease` of all.
 fn read_keys(keys: &Val, ease: &str, ctx: &str) -> Result<Vec<TimedKey>, String> {
-    let wrong = || format!("{ctx}: keys needs two or more pairs of a second and a value, such as keys=[(0, 5), (2, 8)]");
+    let wrong = || refused(ctx, "keys needs two or more pairs of a second and a value, such as keys=[(0, 5), (2, 8)]");
     let Val::List(items) = keys else { return Err(wrong()) };
     let key = |item: &Val| match item {
         Val::List(key) if matches!(key.len(), 2 | 3) => {
@@ -367,11 +368,11 @@ fn read_keys(keys: &Val, ease: &str, ctx: &str) -> Result<Vec<TimedKey>, String>
         return Err(wrong());
     }
     if keys[0].second < 0.0 {
-        return Err(format!("{ctx}: the first key is before 0 seconds"));
+        return Err(refused(ctx, "the first key is before 0 seconds"));
     }
     match keys.is_sorted_by(|a, b| a.second < b.second) {
         true => Ok(keys),
-        false => Err(format!("{ctx}: the seconds of the keys are not in order. Each one comes after the one before")),
+        false => Err(refused(ctx, "the seconds of the keys are not in order. Each one comes after the one before")),
     }
 }
 
@@ -382,15 +383,15 @@ impl Evaluator<'_> {
         let ease = value("ease", 3).map_or(Ok("linear"), |ease| ease.as_str(ctx))?;
         let keys = match (given.named.get("keys"), value("from", 0), value("to", 1), value("seconds", 2)) {
             (Some(keys), None, None, None) => read_keys(keys, ease, ctx)?,
-            (Some(_), ..) => return Err(format!("{ctx}: keys already says every value and its second. Leave the others out")),
+            (Some(_), ..) => return Err(refused(ctx, "keys already says every value and its second. Leave the others out")),
             (None, Some(from), Some(to), Some(seconds)) => {
                 let seconds = seconds.as_num(ctx)?;
                 if seconds <= 0.0 {
-                    return Err(format!("{ctx}: seconds is more than 0"));
+                    return Err(refused(ctx, "seconds is more than 0"));
                 }
                 [(0.0, from), (seconds, to)].map(|(second, value)| TimedKey { second, value: value.clone(), ease: ease.to_string() }).into()
             }
-            _ => return Err(format!("{ctx}: say animate(from, to, seconds=2), or animate(keys=[(0, value), (2, value)])")),
+            _ => return Err(refused(ctx, "say animate(from, to, seconds=2), or animate(keys=[(0, value), (2, value)])")),
         };
         let last = keys[keys.len() - 1].second;
         if last > MAX_SECONDS {
