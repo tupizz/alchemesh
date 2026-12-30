@@ -180,6 +180,8 @@ Written before the code. Each line names the test that covers it.
 | The engine changes the words of a warning, and the page says nothing any more, or tells only the first one | A test asks the real engine for each of them | `unit/plain`, `e2e/drop` |
 | A key means one thing in the 3D view and another in the text | Typing in a field never moves a part | `e2e/hands` |
 | A download is empty or has the wrong format | A file that starts as its format says | `e2e/files` |
+| Somebody prints a sign, and the parts of the file stand on an edge, float or lie over each other | "3D printing, laid flat" has each one on its best side, on z = 0, with a gap. "As in the scene" has them in place, with another name of the file, and a hidden part is in neither | `e2e/laid-flat` |
+| A part is too large for the printer, and the person finds out there | The page says its name over the 3D view with either file, also beside an open script and on a phone, until the scene changes | `e2e/laid-flat` |
 | A link loses characters, is cut, or was made to fill the memory | The same scene opens, or the page says that the link is damaged | `e2e/files` |
 | Someone turns the scene to the part that they ask about, hides what is in front, and the link shows the whole scene from its usual side | The link opens from the same place, with the same parts hidden. A view that cannot be read is left out, and the scene opens | `unit/share`, `e2e/link-view` |
 | Claude builds a new scene, and its last part is cut off at the edge of the view | The camera makes room for it, also when it fits in the box around the other parts | `unit/camera`, `e2e/build` |
