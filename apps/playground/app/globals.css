@@ -3455,7 +3455,7 @@ kbd {
 
   /* The script has a tab. */
   header > .script-button,
-  [data-tab="Script"] .said {
+  [data-tab="Script"] .said:not([data-file]) {
     display: none;
   }
 

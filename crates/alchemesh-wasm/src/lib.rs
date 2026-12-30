@@ -937,7 +937,7 @@ pub unsafe extern "C" fn alchemesh_session_laid_flat(id: u32, names_ptr: *const 
                 if let Some(empty) = s.scene_mut(session) {
                     *empty = scene;
                 }
-                s.set_ok_str(&serde_json::json!({ "session": session, "warnings": Vec::from_iter(warning) }).to_string())
+                s.set_ok_str(serde_json::json!({ "session": session, "warnings": Vec::from_iter(warning) }).to_string())
             }
             Err(e) => s.set_err(e),
         }

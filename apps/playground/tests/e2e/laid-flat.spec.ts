@@ -100,8 +100,8 @@ test.describe("on a phone", () => {
   test("both lines fit in the menu, and the sentence about a large part is over the 3D view", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("tab", { name: "Script" }).click();
-    await page.getByRole("region", { name: "Script", exact: true }).getByRole("textbox").fill(LARGE);
-    await expect(page.getByRole("region", { name: "3D view" })).toContainText(/[56] parts/);
+    await page.getByRole("region", { name: "Script", exact: true }).getByRole("textbox").fill('units("mm")\npost = box(10, 10, 300)\n');
+    await expect(page.getByRole("region", { name: "3D view" })).toContainText("1 part");
 
     await openMenu(page);
     for (const name of [FLAT, IN_PLACE]) {

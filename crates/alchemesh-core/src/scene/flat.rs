@@ -69,7 +69,7 @@ impl Scene {
             let Some((turn, shift)) = moves.next() else { break };
             *part = Arc::new(part.moved(&turn, shift));
         }
-        for copy in laid.instances.values_mut().flat_map(|copies| Arc::make_mut(copies)) {
+        for copy in laid.instances.values_mut().flat_map(Arc::make_mut) {
             let Some((turn, shift)) = moves.next() else { break };
             copy.trs = copy.trs.then_turned_by(&turn).then_moved(shift);
             copy.track = None;
