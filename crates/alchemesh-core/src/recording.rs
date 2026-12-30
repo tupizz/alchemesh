@@ -736,7 +736,7 @@ impl crate::Scene {
                         said.push(format!("'{}' has colors or a place for an image that its file does not have, so the .glb has it without them. It keeps one material for each piece of the file", node.name));
                     }
                 }
-                None if node.mesh.intents.iter().any(|intent| intent.starts_with(CLIP)) => said.push(format!("'{}' has another shape than its file, so it stands still, without the skeleton and the clips. Give the other shapes a name of their own", node.name)),
+                None if node.mesh.intents.iter().any(|intent| intent.starts_with(CLIP)) => said.push(format!("'{}' has another shape than the file that moves, so it stands still, without the skeleton and the clips. Give the other shapes a name of their own", node.name)),
                 None => {}
             }
         }

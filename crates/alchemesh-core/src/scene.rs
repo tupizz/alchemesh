@@ -1915,7 +1915,12 @@ impl Scene {
                 }
                 // A file that moves has nodes and clips, which only a scene has.
                 if recording_of(mesh).is_some() {
-                    let others: Vec<&str> = self.placed_nodes().map(|node| node.name).filter(|other| *other != name).collect();
+                    let mut others = Vec::new();
+                    for node in self.placed_nodes() {
+                        if node.name != name {
+                            others.push(node.name);
+                        }
+                    }
                     return self.without(&others)?.export_scene_glb_bytes(true);
                 }
                 return write_glb_bytes_opts_named(mesh, &self.glb_options(true), name)
@@ -3065,8 +3070,16 @@ impl Scene {
                 (None, None) if self.proof_of(shape).is_clear => ALL_CLEAR,
                 known => known,
             };
-            let checks =
-                Self::validate_strict_solid(&name, "result", &mesh, &inv, si_ok, known_checks)?;
+            let checks = Self::validate_strict_solid(&name, "result", &mesh, &inv, si_ok, known_checks).map_err(|why| {
+                // What is wrong with the solid helps nobody here: a character is made of open pieces.
+                if mesh.recording.is_some() || !mesh.intents.iter().any(|intent| intent.starts_with(crate::mesh::CLIP)) {
+                    return why;
+                }
+                SceneError::InvariantViolation {
+                    part: name.clone(),
+                    reason: "a step gives a file that moves another shape, which has no skeleton and no clips, and is no closed solid. Take the step out, or turn strict mode off".into(),
+                }
+            })?;
             if checks == ALL_CLEAR {
                 self.keep_proof(shape, Proof { is_clear: true, ..self.proof_of(shape) });
             }

@@ -3889,8 +3889,10 @@ impl Evaluator<'_> {
         let mark = self.scene.op_mark();
         let placed = self.kept_when_placed(&mesh, known_certs, known_checks, op_name, &pos);
 
+        // Many steps make a new mesh, which knows nothing of the file. The name stays, so that the scene can say it.
+        let clip = mesh.intents.iter().find(|intent| intent.starts_with(alchemesh_core::mesh::CLIP)).cloned();
         let if_unchanged = operations::advice_if_unchanged(op_name).map(|advice| (advice, ShapePrint::of(&mesh)));
-        let (res, events) = alchemesh_core::boolean::with_tool_nudge_report(|| {
+        let (mut res, events) = alchemesh_core::boolean::with_tool_nudge_report(|| {
             if is_boolean_op(op_name) {
                 self.apply_boolean_op_certified(mesh, known_certs, op_name, pos, kw, line)
                     .map(|(m, certs)| (m, Some(certs), (None, None)))
@@ -3903,6 +3905,7 @@ impl Evaluator<'_> {
             }
         })
         .map_err(|err| attach_topic_usage_hint(op_name, err))?;
+        res.0.intents.extend(clip);
         self.scene.count_ops_of(&res.0);
         if let Some((advice, _)) = if_unchanged.filter(|(_, before)| before.is_same(&ShapePrint::of(&res.0))) {
             self.scene.push_warning(format!("line {line}: | {op_name}() {advice}"));

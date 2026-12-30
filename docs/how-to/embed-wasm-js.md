@@ -251,7 +251,7 @@ session.free();
 Without it, `run()` fails with an error that `personIn(error)` knows, so a page can wait for the first person before it loads this.
 `during()` works with `eval()` and `edit()` too.
 
-Someone with [`moves`](animate-a-scene.md#make-a-person-walk-sit-down-and-wave) is in `motion.people`, and `openPerson()` bends their skin:
+Someone with [`moves`](animate-a-scene.md#make-a-person-walk-sit-down-and-wave) and a [file that moves](animate-a-scene.md#bring-in-a-file-that-already-moves) are in `motion.people`, and `openPerson()` bends their skin:
 
 ```js
 import { loadAlchemesh } from "alchemesh";

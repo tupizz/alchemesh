@@ -203,8 +203,13 @@ function says() {
   assert(!/not kept|invalid solid|overlapping/.test(said), said);
   assert.equal(json.skins.length, 2);
   const cut = made('hero = load("kinds.glb", clip="Jumps") | cut(box(1, 1, 1))\n', "cut.glb", "--no-strict");
-  assert.match(cut.said, /'hero' has another shape than its file, so it stands still, without the skeleton and the clips/);
+  assert.match(cut.said, /'hero' has another shape than the file that moves, so it stands still, without the skeleton and the clips/);
+  // Also when a step makes a new mesh, and when the file goes into another part. What it only cuts has no movement to lose.
+  for (const line of ['hero = load("kinds.glb", clip="Jumps") | subsurf(1)', '_h = load("kinds.glb", clip="Jumps")\nhero = box(1, 1, 1) | add(_h)', '_h = load("kinds.glb", clip="Jumps")\nhero = union([box(1, 1, 1), _h])']) assert.match(made(`${line}\n`, "still.glb", "--no-strict").said, /'hero' has another shape than the file that moves/, line);
+  assert.doesNotMatch(made('_h = load("kinds.glb", clip="Jumps")\nhole = box(1, 1, 1) | cut(_h)\n', "still.glb", "--no-strict").said, /file that moves/);
   assert.equal(cut.json.skins, undefined);
+  // In strict mode it is refused, and the reason is not the cutter.
+  for (const step of ["cut(box(1, 1, 1))", "add(box(1, 1, 1))", "subsurf(1)"]) assert.match(run(`hero = load("kinds.glb", clip="Jumps") | ${step}\n`).said, /ERR.*'hero'.*gives a file that moves another shape, which has no skeleton and no clips/s, step);
   // The file has one colour for each piece, and its own place for an image.
   for (const paint of ['mat("red", color=(1, 0, 0), faces="top")', "vcolor(color=(1, 0, 0))", "box_uv(size=0.2)"]) assert.match(run(`hero = load("kinds.glb", clip="Jumps") | ${paint}\n`).said, /'hero' has colors or a place for an image that its file does not have/, paint);
   assert.doesNotMatch(run('hero = load("kinds.glb", clip="Jumps") | color(1, 0, 0)\n').said, /WARN/);

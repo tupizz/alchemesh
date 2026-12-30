@@ -6236,8 +6236,9 @@ fn boolean_op_unchecked_core(
     arrangement: bool,
 ) -> Result<(PolyMesh, Provenance, Option<SavedSplice>), String> {
     // The skin still touches itself, and who moved stands still now: the mark of the person says both. The one of a
-    // file says the second.
-    let people: Vec<String> = a_op.as_ref().intents.iter().chain(&b.intents).filter(|intent| intent.starts_with(PERSON) || intent.starts_with(CLIP)).cloned().collect();
+    // file says the second. What only cuts is not in the result.
+    let is_there = |intent: &&String| intent.starts_with(PERSON) || intent.starts_with(CLIP) && (op == BoolOp::Union || a_op.as_ref().intents.contains(*intent));
+    let people: Vec<String> = a_op.as_ref().intents.iter().chain(&b.intents).filter(is_there).cloned().collect();
     let mut made = boolean_op_at_scale(a_op, b, op, b_name, op_id, arrangement, false)?;
     made.0.intents.extend(people);
     Ok(made)
