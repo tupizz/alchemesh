@@ -110,6 +110,34 @@ jobs:
           "package/alchemesh$ext" eval --out person.glb person.alchemesh
           test -s person.glb
 
+      # The real scripts and the package of this run. Only the download is replaced.
+      - name: Install the package with install.sh
+        if: runner.os == 'macOS'
+        env:
+          ALCHEMESH_INSTALL_DIR: ${{ github.workspace }}/installed
+        run: |
+          mkdir network
+          printf '#!/bin/sh\ncp "%s/${2##*/}" "$4"\n' "$PWD" > network/curl
+          chmod +x network/curl
+          export PATH="$PWD/network:$PATH"
+          sh scripts/install.sh
+          # The second time is an update.
+          sh scripts/install.sh
+          installed/alchemesh eval --out installed.glb person.alchemesh
+          test -s installed.glb
+      - name: Install the package with install.ps1
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ALCHEMESH_INSTALL_DIR: ${{ github.workspace }}\installed
+        run: |
+          function Invoke-WebRequest { param($Uri, $OutFile, [switch]$UseBasicParsing) Copy-Item (Split-Path $Uri -Leaf) $OutFile }
+          ./scripts/install.ps1
+          # The second time is an update.
+          ./scripts/install.ps1
+          installed/alchemesh.exe eval --out installed.glb person.alchemesh
+          if ($LASTEXITCODE) { exit 1 }
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
