@@ -76,7 +76,7 @@ fn build_vcolor_blend_material() -> serde_json::Value {
     })
 }
 
-/// A number of a material as somebody wrote it. It has 32 bits and JSON has 64, so 0.3 would come out as 0.30000001192092896.
+/// A number of a material or of a node as somebody wrote it. It has 32 bits and JSON has 64, so 0.3 would come out as 0.30000001192092896.
 fn written(number: f32) -> f64 {
     number.to_string().parse().unwrap_or(f64::from(number))
 }
@@ -1851,10 +1851,10 @@ pub(crate) fn write_grouped_scene_glb(
                         .unwrap_or(crate::instancing::Trs::IDENTITY);
                     let trs = local(world, parent);
                     if trs.translation != [0.; 3] {
-                        node["translation"] = serde_json::json!(trs.translation.map(|v| v as f32));
+                        node["translation"] = serde_json::json!(trs.translation.map(|v| written(v as f32)));
                     }
                     if trs.has_rotation() {
-                        node["rotation"] = serde_json::json!(trs.rotation.map(|v| v as f32));
+                        node["rotation"] = serde_json::json!(trs.rotation.map(|v| written(v as f32)));
                     }
                 }
                 gltf_nodes.push(node);
@@ -1893,26 +1893,13 @@ pub(crate) fn write_grouped_scene_glb(
         |name: &str, mesh_idx: usize, trs: crate::instancing::Trs| -> serde_json::Value {
             let mut node_obj = serde_json::json!({"name": name, "mesh": mesh_idx});
             if trs.has_translation() {
-                node_obj["translation"] = serde_json::json!([
-                    trs.translation[0] as f32,
-                    trs.translation[1] as f32,
-                    trs.translation[2] as f32
-                ]);
+                node_obj["translation"] = serde_json::json!(trs.translation.map(|v| written(v as f32)));
             }
             if trs.has_rotation() {
-                node_obj["rotation"] = serde_json::json!([
-                    trs.rotation[0] as f32,
-                    trs.rotation[1] as f32,
-                    trs.rotation[2] as f32,
-                    trs.rotation[3] as f32
-                ]);
+                node_obj["rotation"] = serde_json::json!(trs.rotation.map(|v| written(v as f32)));
             }
             if trs.has_scale() {
-                node_obj["scale"] = serde_json::json!([
-                    trs.scale[0] as f32,
-                    trs.scale[1] as f32,
-                    trs.scale[2] as f32
-                ]);
+                node_obj["scale"] = serde_json::json!(trs.scale.map(|v| written(v as f32)));
             }
             node_obj
         };
