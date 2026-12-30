@@ -8,13 +8,12 @@
 //! step that keeps the shape keeps the movement.
 
 use crate::import::{matrix_of, node_local_matrix, parts_of};
-use crate::instancing::Trs;
+use crate::instancing::{mat3_to_quat, Trs};
 use crate::math::Vec3;
 use crate::mesh::{FileBytes, Material, PolyMesh, CLIP};
 use crate::op_cache::OpKeyBuilder;
 use crate::rig::Motion;
-use crate::scene::{after, back, slerp};
-use crate::sorting::SharedSort as _;
+use crate::scene::{after, back, in_order, slerp};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -23,7 +22,7 @@ pub const LONGEST: f64 = 120.0;
 /// A player goes straight from one place of a bone to the next, so there are at least this many in a second.
 const PLACES_PER_SECOND: f64 = 60.0;
 /// Two moments that are closer than this are one.
-const NEAR: f64 = 1e-6;
+const NEAR: f64 = 2e-5;
 /// The bones that a point follows, and how much of the whole is one, for a player.
 const MOST: usize = 4;
 pub(crate) const WHOLE: f64 = 65535.0;
@@ -46,45 +45,59 @@ pub(crate) fn chunks(file: &[u8]) -> Option<(Value, &[u8])> {
     Some((root, file.get(end + 8..)?.get(..word(end)?)?))
 }
 
+/// The number that some bytes are, by the kind that the format gives it. `is_share` is for one that goes from -1 to 1.
+fn number(kind: usize, raw: &[u8], is_share: bool) -> f64 {
+    let two = |k: usize| u16::from_le_bytes([raw[k], raw[k + 1]]);
+    let (number, whole) = match kind {
+        5120 => (f64::from(raw[0] as i8), 127.0),
+        5121 => (f64::from(raw[0]), 255.0),
+        5122 => (f64::from(two(0) as i16), 32767.0),
+        5123 => (f64::from(two(0)), 65535.0),
+        kind => {
+            let four = u32::from(two(0)) | u32::from(two(2)) << 16;
+            (if kind == 5125 { f64::from(four) } else { f64::from(f32::from_bits(four)) }, 1.0)
+        }
+    };
+    if is_share { (number / whole).max(-1.0) } else { number }
+}
+
+/// Adds the rows that an accessor, or a part of one, has in its buffer.
+#[inline(never)]
+fn read_rows(root: &Value, bin: &[u8], of: &Value, kind: &Value, count: usize, width: usize, is_share: bool) -> Option<Vec<f64>> {
+    let view = root["bufferViews"].get(index(&of["bufferView"])?)?;
+    let kind = index(kind)?;
+    let size = match kind { 5120 | 5121 => 1, 5122 | 5123 => 2, 5125 | 5126 => 4, _ => return None };
+    let stride = index(&view["byteStride"]).unwrap_or(size * width);
+    let mut at = index(&view["byteOffset"]).unwrap_or(0).checked_add(index(&of["byteOffset"]).unwrap_or(0))?;
+    let mut all = Vec::with_capacity(count * width);
+    for _ in 0..count {
+        for raw in bin.get(at..at.checked_add(size * width)?)?.chunks_exact(size) {
+            let number = number(kind, raw, is_share);
+            if !number.is_finite() {
+                return None;
+            }
+            all.push(number);
+        }
+        at = at.checked_add(stride)?;
+    }
+    Some(all)
+}
+
 /// The rows of numbers of an accessor, one after the other, as the format says that they are read.
-fn numbers(root: &Value, bin: &[u8], accessor: &Value, width: usize) -> Option<Vec<f64>> {
+#[inline(never)]
+pub(crate) fn numbers(root: &Value, bin: &[u8], accessor: &Value, width: usize) -> Option<Vec<f64>> {
     let accessor = root["accessors"].get(index(accessor)?)?;
     let count = index(&accessor["count"]).filter(|count| *count <= crate::import::max_import_faces().saturating_mul(3))?;
     let wide = match accessor["type"].as_str()? { "SCALAR" => 1, "VEC3" => 3, "VEC4" => 4, "MAT4" => 16, _ => 0 };
     if wide != width {
         return None;
     }
-    let is_share = accessor["normalized"] == true;
-    let read = |of: &Value, count: usize, width: usize| -> Option<Vec<f64>> {
-        let view = root["bufferViews"].get(index(&of["bufferView"])?)?;
-        let start = index(&view["byteOffset"]).unwrap_or(0).checked_add(index(&of["byteOffset"]).unwrap_or(0))?;
-        let kind = index(&of["componentType"])?;
-        let size = match kind { 5120 | 5121 => 1, 5122 | 5123 => 2, 5125 | 5126 => 4, _ => return None };
-        let stride = index(&view["byteStride"]).unwrap_or(size * width);
-        let mut all = Vec::with_capacity(count * width);
-        for row in 0..count {
-            let raw = bin.get(row.checked_mul(stride)?.checked_add(start)?..)?.get(..size * width)?;
-            for raw in raw.chunks_exact(size) {
-                let (number, whole) = match (kind, raw) {
-                    (5120, [a]) => (f64::from(*a as i8), 127.0),
-                    (5122, [a, b]) => (f64::from(i16::from_le_bytes([*a, *b])), 32767.0),
-                    (_, [a]) => (f64::from(*a), 255.0),
-                    (_, [a, b]) => (f64::from(u16::from_le_bytes([*a, *b])), 65535.0),
-                    (5125, [a, b, c, d]) => (f64::from(u32::from_le_bytes([*a, *b, *c, *d])), 1.0),
-                    (_, [a, b, c, d]) => (f64::from(f32::from_le_bytes([*a, *b, *c, *d])), 1.0),
-                    _ => return None,
-                };
-                all.push(if is_share { (number / whole).max(-1.0) } else { number });
-            }
-        }
-        all.iter().all(|number| number.is_finite()).then_some(all)
-    };
-    let mut all = if accessor["bufferView"].is_null() { vec![0.0; count * width] } else { read(accessor, count, width)? };
-    if let some @ Value::Object(_) = &accessor["sparse"] {
-        let changes = index(&some["count"]).filter(|changes| *changes <= count)?;
-        let mut values = some["values"].clone();
-        values["componentType"] = accessor["componentType"].clone();
-        for (at, row) in read(&some["indices"], changes, 1)?.iter().zip(read(&values, changes, width)?.chunks_exact(width)) {
+    let (kind, is_share) = (&accessor["componentType"], accessor["normalized"] == true);
+    let mut all = if accessor["bufferView"].is_null() { vec![0.0; count * width] } else { read_rows(root, bin, accessor, kind, count, width, is_share)? };
+    let some = &accessor["sparse"];
+    if let Some(changes) = index(&some["count"]).filter(|changes| *changes <= count) {
+        let rows = read_rows(root, bin, &some["values"], kind, changes, width, is_share)?;
+        for (at, row) in read_rows(root, bin, &some["indices"], &some["indices"]["componentType"], changes, 1, false)?.iter().zip(rows.chunks_exact(width)) {
             all.get_mut(*at as usize * width..)?.get_mut(..width)?.copy_from_slice(row);
         }
     }
@@ -144,27 +157,26 @@ impl Channel {
     /// The numbers at a second, as every player of the format calculates them.
     pub fn at(&self, second: f64) -> Vec<f64> {
         let Self { times, values, width, way, .. } = self;
-        let key = |at: usize, part: usize| {
-            let row = if *way == Way::Spline { 3 * at + part } else { at };
-            &values[row * width..][..*width]
-        };
         let next = times.partition_point(|time| *time <= second);
-        let mut now = if next == 0 || next == times.len() || *way == Way::Jumps {
-            key(next.saturating_sub(1), 1).to_vec()
-        } else {
-            let (from, span) = (next - 1, times[next] - times[next - 1]);
-            let part = (second - times[from]) / span;
-            match way {
-                Way::Spline => {
-                    let (two, three) = (part * part, part * part * part);
-                    let shares = [2.0 * three - 3.0 * two + 1.0, span * (three - 2.0 * two + part), 3.0 * two - 2.0 * three, span * (three - two)];
-                    let sides = [key(from, 1), key(from, 2), key(next, 1), key(next, 0)];
-                    (0..*width).map(|k| shares.iter().zip(sides).map(|(share, side)| share * side[k]).sum()).collect()
-                }
-                _ if self.what == What::Turn => slerp(four(key(from, 1)), four(key(next, 1)), part).to_vec(),
-                _ => key(from, 1).iter().zip(key(next, 1)).map(|(a, b)| a + (b - a) * part).collect(),
-            }
+        let (from, to) = (next.saturating_sub(1), next.min(times.len() - 1));
+        let span = times[to] - times[from];
+        let part = if span > 0.0 && *way != Way::Jumps { ((second - times[from]) / span).clamp(0.0, 1.0) } else { 0.0 };
+        // How much of each row there is: a spline has the slope before a key, the key and the slope after it.
+        let (two, three) = (part * part, part * part * part);
+        let rows = match way {
+            Way::Spline => [(3 * from + 1, 2.0 * three - 3.0 * two + 1.0), (3 * from + 2, span * (three - 2.0 * two + part)), (3 * to + 1, 3.0 * two - 2.0 * three), (3 * to, span * (three - two))],
+            _ => [(from, 1.0 - part), (to, part), (0, 0.0), (0, 0.0)],
         };
+        let mut now = vec![0.0; *width];
+        if self.what == What::Turn && *way == Way::Straight {
+            now.copy_from_slice(&slerp(four(&values[4 * from..]), four(&values[4 * to..]), part));
+            return now;
+        }
+        for (row, share) in rows {
+            for (side, now) in now.iter_mut().enumerate() {
+                *now += share * values[row * width + side];
+            }
+        }
         if self.what == What::Turn {
             let long = now.iter().map(|side| side * side).sum::<f64>().sqrt().max(1e-12);
             now.iter_mut().for_each(|side| *side /= long);
@@ -172,37 +184,39 @@ impl Channel {
         now
     }
 
-    /// The seconds that a player needs to go straight between them, up to the end of the clip.
-    #[inline(never)] fn seconds(&self, length: f64, step: f64) -> Vec<f64> {
-        let mut all: Vec<f64> = self.times.iter().copied().filter(|time| *time > 0.0 && *time < length).collect();
-        if self.way == Way::Spline {
-            all.extend((1..(length / step) as usize + 1).map(|at| at as f64 * step).filter(|time| *time < length));
-        }
-        all.sort_shared_by(f64::total_cmp);
-        all.dedup_by(|next, known| *next - *known < NEAR);
-        all
-    }
-
     /// The same clip again and again until a second, as keys to go straight between or to jump at.
-    #[inline(never)] pub fn repeated(&self, length: f64, seconds: f64) -> (Vec<f64>, Vec<f64>) {
+    #[inline(never)]
+    pub fn repeated(&self, length: f64, seconds: f64) -> (Vec<f64>, Vec<f64>) {
         /// The last key of a round comes this much before the first one of the next.
         const BEFORE: f64 = 5e-4;
-        let own = self.seconds(length, 1.0 / PLACES_PER_SECOND);
+        let own = seconds_of(std::slice::from_ref(self), length, if self.way == Way::Spline { 1.0 / PLACES_PER_SECOND } else { length });
         let (mut times, mut values) = (Vec::new(), Vec::new());
         let mut start = 0.0;
         while start < seconds - NEAR {
-            let left = seconds - start;
-            let mut round = vec![0.0];
-            round.extend(own.iter().copied().filter(|time| *time < left - NEAR && *time < length - 2.0 * BEFORE));
-            round.push(if left <= length + NEAR { left.min(length) } else { length - BEFORE });
-            for time in round {
+            let end = if seconds - start <= length + NEAR { seconds - start } else { length - BEFORE };
+            for time in [0.0].iter().chain(own.iter().filter(|time| **time < end - NEAR)).chain([&end]) {
                 times.push(start + time);
-                values.extend(self.at(time));
+                values.extend(self.at(*time));
             }
             start += length;
         }
         (times, values)
     }
+}
+
+/// The seconds of all keys, and one at every `step`, from after zero to the end.
+#[inline(never)]
+fn seconds_of(channels: &[Channel], length: f64, step: f64) -> Vec<f64> {
+    let mut all = vec![length];
+    let mut at = step;
+    while at < length {
+        all.push(at);
+        at += step;
+    }
+    for channel in channels {
+        all.extend_from_slice(&channel.times);
+    }
+    in_order(all)
 }
 
 fn four(numbers: &[f64]) -> [f64; 4] {
@@ -247,6 +261,8 @@ pub(crate) struct Recording {
     pub file: FileBytes,
     /// Whether its Y goes up, and not its Z
     pub is_yup: bool,
+    /// The name that the script gave
+    pub wanted: String,
     pub clips: Vec<String>,
     pub clip: usize,
     /// How long the clip takes
@@ -294,24 +310,24 @@ pub(crate) fn quoted(names: &[String]) -> String {
 const UNREADABLE: &str = "its movement has numbers that nobody can read";
 
 impl Recording {
-    /// Opens a `.glb` at a clip. The points come with [`Self::bind`].
-    #[inline(never)] pub fn open(file: &FileBytes, clip: &str) -> Result<Self, String> {
-        let (root, bin) = chunks(file).ok_or("it is not a .glb of glTF 2.0")?;
-        let clips = names_of(&root);
-        if clips.is_empty() {
+    /// Reads the skeleton and a clip of a file. The points come with [`Self::bind`].
+    #[inline(never)]
+    pub fn read(&mut self, root: &Value, bin: &[u8]) -> Result<(), String> {
+        self.clips = names_of(root);
+        let clip = &self.wanted;
+        if self.clips.is_empty() {
             return Err("it has no clips. Take clip= out".to_string());
         }
-        if list(&root, "extensionsRequired").iter().any(|name| name == "EXT_mesh_gpu_instancing") {
+        self.clip = self.clips.iter().position(|name| name == clip).ok_or_else(|| format!("it has no clip \"{clip}\". It has {}", quoted(&self.clips)))?;
+        if list(root, "extensionsRequired").iter().any(|name| name.as_str() == Some("EXT_mesh_gpu_instancing")) {
             return Err("it has copies that a graphics card makes, and clip= does not read those".to_string());
         }
-        let at = clips.iter().position(|name| name == clip).ok_or_else(|| format!("it has no clip \"{clip}\". It has {}", quoted(&clips)))?;
-        let mut all = Self { file: Arc::clone(file), clips, clip: at, ..Self::default() };
-        all.read_nodes(&root).ok_or("its nodes hang from each other in a circle")?;
-        all.read_clip(&root, bin).ok_or(UNREADABLE)?;
-        if all.seconds > LONGEST {
-            return Err(format!("\"{clip}\" takes {:.0} s, and a motion takes at most {LONGEST}", all.seconds));
+        self.read_nodes(root).ok_or("its nodes hang from each other in a circle")?;
+        self.read_clip(root, bin).ok_or(UNREADABLE)?;
+        if self.seconds > LONGEST {
+            return Err(format!("the clip takes {:.0} s, and a motion takes at most {LONGEST}", self.seconds));
         }
-        Ok(all)
+        Ok(())
     }
 
     #[inline(never)] fn read_nodes(&mut self, root: &Value) -> Option<()> {
@@ -362,14 +378,6 @@ impl Recording {
         Some(())
     }
 
-    /// Whether a jump is among what the clip does.
-    #[inline(never)] fn jumps(&self) -> Vec<f64> {
-        let mut all: Vec<f64> = self.channels.iter().filter(|channel| channel.way == Way::Jumps).flat_map(|channel| channel.times.iter().copied().filter(|time| *time > 0.0)).collect();
-        all.sort_shared_by(f64::total_cmp);
-        all.dedup_by(|next, known| *next - *known < NEAR);
-        all
-    }
-
     /// Where every bone is at a second, and how much there is of each shape.
     fn pose(&self, second: f64) -> (Vec<Motion>, Vec<f64>) {
         let mut parts: Vec<[f64; 10]> = self.nodes.iter().map(|node| node.parts).collect();
@@ -407,60 +415,61 @@ impl Recording {
 
     #[inline(never)] fn try_bind(&mut self, root: &Value, bin: &[u8], node: usize, piece: &Value, points: &[Vec3]) -> Option<Bound> {
         let count = points.len();
-        let mut follows = Vec::with_capacity(count);
+        // For each point the bones that it follows most, the largest share first.
+        let mut most: Vec<[(f64, u16); MOST]> = vec![[(0.0, 0); MOST]; count];
         if let Some(skin) = index(&root["nodes"][node]["skin"]) {
             let skin = root["skins"].get(skin)?;
-            let backs = match &skin["inverseBindMatrices"] {
-                Value::Null => None,
-                accessor => Some(numbers(root, bin, accessor, 16)?),
-            };
+            let has_backs = !skin["inverseBindMatrices"].is_null();
+            let backs = if has_backs { numbers(root, bin, &skin["inverseBindMatrices"], 16)? } else { Vec::new() };
             let mut bones = Vec::new();
             for (at, joint) in list(skin, "joints").iter().enumerate() {
-                let back = match &backs {
-                    Some(all) => {
-                        let all = all.get(16 * at..)?.get(..16)?;
-                        Motion { turn: std::array::from_fn(|row| std::array::from_fn(|column| all[4 * column + row])), shift: std::array::from_fn(|row| all[12 + row]) }
+                let mut back = Motion::REST;
+                if has_backs {
+                    let all = backs.get(16 * at..)?.get(..16)?;
+                    for row in 0..3 {
+                        for column in 0..3 {
+                            back.turn[row][column] = all[4 * column + row];
+                        }
+                        back.shift[row] = all[12 + row];
                     }
-                    None => Motion::REST,
+                }
+                bones.push(self.bone(index(joint).filter(|joint| *joint < self.nodes.len())?, back)?);
+            }
+            for set in 0.. {
+                let read = |name: &str| numbers(root, bin, &piece["attributes"][format!("{name}_{set}")], 4).filter(|all| all.len() == 4 * count);
+                let (Some(joints), Some(shares)) = (read("JOINTS"), read("WEIGHTS")) else {
+                    if set == 0 {
+                        return None;
+                    }
+                    break;
                 };
-                let joint = index(joint).filter(|joint| *joint < self.nodes.len())?;
-                bones.push(self.bone(joint, back)?);
-            }
-            let sets: Vec<[Vec<f64>; 2]> = (0..).map_while(|set| {
-                let read = |name: &str| numbers(root, bin, &piece["attributes"][format!("{name}_{set}")], 4);
-                Some([read("JOINTS")?, read("WEIGHTS")?])
-            }).collect();
-            if sets.is_empty() || sets.iter().flatten().any(|all| all.len() != 4 * count) {
-                return None;
-            }
-            for point in 0..count {
-                let mut all: Vec<(u16, f64)> = Vec::with_capacity(4 * sets.len());
-                for [joints, shares] in &sets {
-                    for side in 4 * point..4 * point + 4 {
-                        if shares[side] > 0.0 {
-                            all.push((*bones.get(joints[side] as usize)?, shares[side]));
+                for (at, share) in shares.iter().enumerate().filter(|(_, share)| **share > 0.0) {
+                    let mut one = (*share, *bones.get(joints[at] as usize)?);
+                    for known in &mut most[at / 4] {
+                        if one.0 > known.0 {
+                            std::mem::swap(&mut one, known);
                         }
                     }
                 }
-                all.sort_shared_by(|a, b| b.1.total_cmp(&a.1));
-                all.truncate(MOST);
-                if all.is_empty() {
-                    all.push((*bones.first()?, 1.0));
-                }
-                let sum: f64 = all.iter().map(|(_, share)| share).sum();
-                let mut own = [0; 2 * MOST];
-                let mut left = WHOLE;
-                for (side, (bone, share)) in all.iter().enumerate().rev() {
-                    // The largest one comes last and takes what the others leave.
-                    let share = if side == 0 { left } else { (WHOLE * share / sum).round() };
-                    left -= share;
-                    (own[side], own[MOST + side]) = (*bone, share as u16);
-                }
-                follows.push(own);
             }
+            // A point that follows nothing goes with the first bone.
+            let first = *bones.first()?;
+            most.iter_mut().filter(|all| all[0].0 == 0.0).for_each(|all| all[0] = (1.0, first));
         } else {
-            let own = [self.bone(node, Motion::REST)?, 0, 0, 0, u16::MAX, 0, 0, 0];
-            follows.resize(count, own);
+            most.fill([(1.0, self.bone(node, Motion::REST)?), (0.0, 0), (0.0, 0), (0.0, 0)]);
+        }
+        let mut follows = Vec::with_capacity(count);
+        for all in &most {
+            let sum: f64 = all.iter().map(|(share, _)| share).sum();
+            let mut own = [0; 2 * MOST];
+            let mut left = WHOLE;
+            // The largest one comes last and takes what the others leave.
+            for side in (0..MOST).rev() {
+                let share = if side == 0 { left } else { (WHOLE * all[side].0 / sum).round() };
+                left -= share;
+                (own[side], own[MOST + side]) = (all[side].1, share as u16);
+            }
+            follows.push(own);
         }
 
         let targets = list(piece, "targets");
@@ -480,19 +489,25 @@ impl Recording {
         if first_shape + targets.len() > self.shapes.len() {
             return None;
         }
-        let shapes = targets.iter().map(|target| match &target["POSITION"] {
-            Value::Null => Some(Vec::new()),
-            accessor => numbers(root, bin, accessor, 3).filter(|all| all.len() == 3 * count),
-        }).collect::<Option<Vec<_>>>()?;
-
-        let names = (0..count).map(|at| {
+        let mut shapes = Vec::new();
+        for target in targets {
+            let accessor = &target["POSITION"];
+            shapes.push(if accessor.is_null() { vec![0.0; 3 * count] } else { numbers(root, bin, accessor, 3).filter(|all| all.len() == 3 * count)? });
+        }
+        let mut names = Vec::with_capacity(count);
+        for (at, follows) in follows.iter().enumerate() {
             let mut name = OpKeyBuilder::default();
             name.word(node as u64);
-            points[at].to_array().iter().chain(shapes.iter().flat_map(|shape| shape.get(3 * at..3 * at + 3).unwrap_or_default())).for_each(|number| name.word(number.to_bits()));
-            follows[at].iter().for_each(|number: &u16| name.word(u64::from(*number)));
+            for side in points[at].to_array() {
+                name.word(side.to_bits());
+            }
+            for shape in &shapes {
+                shape[3 * at..][..3].iter().for_each(|side| name.word(side.to_bits()));
+            }
+            follows.iter().for_each(|number| name.word(u64::from(*number)));
             let name = name.content();
-            (name as i64, (name >> 64) as i64, 0)
-        }).collect();
+            names.push((name as i64, (name >> 64) as i64, 0));
+        }
         let (bones, _) = self.pose(0.0);
         let [x, y, z] = bones[usize::from(follows.first()?[0])].turn.map(Vec3::from_array);
         Some(Bound { names, is_mirrored: x.dot(y.cross(z)) < 0.0, follows, shapes, first_shape })
@@ -575,30 +590,32 @@ impl Recording {
 
     /// What a player needs: the seconds, and then for each of them the matrix of every bone, row by row, and the
     /// amount of every shape. Between two of them it goes straight. Returns how many bones there are, and seconds.
-    #[inline(never)] pub fn numbers(&self, place: &Motion, out: &mut Vec<f32>) -> [usize; 2] {
+    #[inline(never)]
+    pub fn numbers(&self, place: &Motion, out: &mut Vec<f32>) -> [usize; 2] {
         let home = back(place).unwrap_or(Motion::REST);
-        let width = 12 * self.bones.len() + self.shapes.len();
         // A long clip of many bones takes at most 64 MB, with fewer places in a second.
+        let width = 12 * self.bones.len() + self.shapes.len();
         let step = (self.seconds * width as f64 / 16e6).max(1.0 / PLACES_PER_SECOND);
-        let mut seconds: Vec<(f64, f64)> = (0..=(self.seconds / step) as usize).map(|at| at as f64 * step).chain([self.seconds]).map(|second| (second, second)).collect();
-        if self.channels.iter().map(|channel| channel.times.len()).max().unwrap_or(0) * width < 16_000_000 {
-            seconds.extend(self.channels.iter().flat_map(|channel| channel.times.iter().map(|second| (*second, *second))));
+        let mut seconds = vec![(0.0, 0.0)];
+        for second in seconds_of(&self.channels, self.seconds, step) {
+            // Right before a jump everything is where it was, at the same second.
+            if self.channels.iter().any(|channel| channel.way == Way::Jumps && channel.times.iter().any(|time| (time - second).abs() <= NEAR)) {
+                seconds.push((second, second - NEAR));
+                seconds.push((second, second + NEAR));
+            } else {
+                seconds.push((second, second));
+            }
         }
-        let jumps = self.jumps();
-        seconds.extend(jumps.iter().map(|jump| (*jump, *jump)));
-        seconds.sort_shared_by(|a, b| a.0.total_cmp(&b.0));
-        seconds.dedup_by(|next, known| next.0 - known.0 < NEAR);
-        // Right before a jump everything is where it was, at the same second.
-        seconds.extend(jumps.iter().map(|jump| (*jump, jump - NEAR)));
-        seconds.sort_shared_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
         out.extend(seconds.iter().map(|(second, _)| *second as f32));
         for (_, second) in &seconds {
             let (bones, amounts) = self.pose(*second);
             for bone in &bones {
                 let Motion { turn, shift } = after(&after(place, bone), &home);
-                turn.iter().zip(shift).for_each(|(row, shift)| out.extend(row.iter().chain([&shift]).map(|number| *number as f32)));
+                for row in 0..3 {
+                    turn[row].iter().chain([&shift[row]]).for_each(|number| out.push(*number as f32));
+                }
             }
-            out.extend(amounts.iter().map(|amount| *amount as f32));
+            amounts.iter().for_each(|amount| out.push(*amount as f32));
         }
         [self.bones.len(), seconds.len()]
     }
@@ -662,25 +679,27 @@ pub(crate) fn recording_of(mesh: &PolyMesh) -> Option<(&Recording, Motion)> {
     // The turn that comes first leaves three ways that stay square to each other. It is found two of them at a time.
     let mut ways: [Vec3; 3] = std::array::from_fn(|side| Vec3::new(place.turn[0][side], place.turn[1][side], place.turn[2][side]));
     let mut first = Motion::REST.turn.map(Vec3::from_array);
-    for _ in 0..30 {
-        for (a, b) in [(0, 1), (0, 2), (1, 2)] {
-            let (x, y) = (ways[a], ways[b]);
-            let angle = 0.5 * (2.0 * x.dot(y)).atan2(x.len_sq() - y.len_sq());
-            let (sin, cos) = angle.sin_cos();
-            for all in [&mut ways, &mut first] {
-                (all[a], all[b]) = (all[a] * cos + all[b] * sin, all[b] * cos - all[a] * sin);
-            }
+    for round in 0..90 {
+        let (a, b) = [(0, 1), (0, 2), (1, 2)][round % 3];
+        let angle = 0.5 * (2.0 * ways[a].dot(ways[b])).atan2(ways[a].len_sq() - ways[b].len_sq());
+        let (sin, cos) = angle.sin_cos();
+        for all in [&mut ways, &mut first] {
+            (all[a], all[b]) = (all[a] * cos + all[b] * sin, all[b] * cos - all[a] * sin);
         }
     }
-    let mut scale = ways.map(Vec3::len);
-    let mut turn: [Vec3; 3] = std::array::from_fn(|side| ways[side] * (1.0 / scale[side].max(1e-12)));
-    if turn[0].cross(turn[1]).dot(turn[2]) < 0.0 {
-        // Inside out
-        (scale[2], turn[2]) = (-scale[2], turn[2] * -1.0);
+    let mut scale = [0.0; 3];
+    let mut turn = [[0.0; 3]; 3];
+    // Inside out is a size below zero.
+    let is_mirrored = ways[0].cross(ways[1]).dot(ways[2]) < 0.0;
+    for side in 0..3 {
+        scale[side] = if is_mirrored && side == 2 { -ways[side].len() } else { ways[side].len() };
+        let way = (ways[side] * (1.0 / scale[side])).to_array();
+        for row in 0..3 {
+            turn[row][side] = way[row];
+        }
     }
-    let columns = |all: [Vec3; 3]| [[all[0].x, all[1].x, all[2].x], [all[0].y, all[1].y, all[2].y], [all[0].z, all[1].z, all[2].z]];
-    let outer = Trs { translation: place.shift, rotation: crate::instancing::mat3_to_quat(&columns(turn)), scale };
-    (outer, Some(crate::instancing::mat3_to_quat(&first.map(Vec3::to_array))))
+    let outer = Trs { translation: place.shift, rotation: mat3_to_quat(&turn), scale };
+    (outer, Some(mat3_to_quat(&first.map(Vec3::to_array))))
 }
 
 impl crate::Scene {
@@ -692,7 +711,7 @@ impl crate::Scene {
     pub fn load_clip(&self, path: &str, yup: Option<bool>, clip: &str) -> Result<(PolyMesh, Option<String>), String> {
         let file = self.glb_of(path)?;
         let mut warnings = crate::import::GlbImportWarnings::default();
-        let mut recording = Recording::open(&file, clip).map_err(|why| format!("{path}: {why}"))?;
+        let mut recording = Recording { file: Arc::clone(&file), wanted: clip.to_string(), ..Recording::default() };
         let mut mesh = crate::import::read_glb_that_moves(&file, yup, &mut recording, &mut warnings).map_err(|why| format!("{path}: {why}"))?;
         let size = 1.0 / self.unit.meters_per_unit();
         let turn = if recording.is_yup { [[size, 0.0, 0.0], [0.0, 0.0, -size], [0.0, size, 0.0]] } else { [[size, 0.0, 0.0], [0.0, size, 0.0], [0.0, 0.0, size]] };

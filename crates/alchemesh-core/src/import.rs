@@ -1442,14 +1442,21 @@ impl GlbImportWarnings {
 
     /// The same for a file whose clips and skeleton stay. What else it has is in a `.glb` again, and nowhere else.
     #[inline(never)] pub(crate) fn message_of_clip(&mut self) -> Option<String> {
-        const KEPT: [&str; 3] = ["animations", "skeletons and skin weights", "morph targets"];
-        const GONE: [&str; 2] = ["cameras", "lights"];
-        self.kinds.retain(|kind| !KEPT.contains(kind));
-        let only: Vec<&str> = self.kinds.iter().copied().filter(|kind| !GONE.contains(kind)).collect();
-        if !only.is_empty() {
-            self.note(&format!("features that only a .glb keeps, and nothing here shows: {}", only.join(", ")));
+        let (mut gone, mut only) = (Vec::new(), String::new());
+        for kind in std::mem::take(&mut self.kinds) {
+            match kind {
+                "animations" | "skeletons and skin weights" | "morph targets" => {}
+                "cameras" | "lights" => gone.push(kind),
+                kind => {
+                    only += if only.is_empty() { "" } else { ", " };
+                    only += kind;
+                }
+            }
         }
-        self.kinds.retain(|kind| GONE.contains(kind));
+        self.kinds = gone;
+        if !only.is_empty() {
+            self.note(&format!("features that only a .glb keeps, and nothing here shows: {only}"));
+        }
         self.message()
     }
 
@@ -1603,6 +1610,10 @@ fn read_glb_geometry_with_quads(
     let bin = bin_slice.ok_or("GLB missing BIN chunk")?;
     let gltf: Value =
         serde_json::from_slice(json_bytes).map_err(|e| format!("GLB JSON parse: {e}"))?;
+    let mut moving = moving;
+    if let Some(recording) = moving.as_deref_mut() {
+        recording.read(&gltf, bin)?;
+    }
     let buffers = [bin];
     let sources = GltfSources {
         buffers: &buffers,

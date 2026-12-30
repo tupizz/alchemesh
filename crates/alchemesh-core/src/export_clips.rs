@@ -84,9 +84,36 @@ fn renumbered(value: &Value, by: Option<usize>, first: &[usize; 11], keeps_exten
     root[name].as_array_mut().expect("it is a list now")
 }
 
-/// What is written as text takes less code than one value at a time.
-fn parsed(text: &str) -> Value {
-    serde_json::from_str(text).unwrap_or(Value::Null)
+/// What is written as text takes less code than one value at a time. Returns its place in the list.
+#[inline(never)]
+fn push(root: &mut Value, name: &str, text: &str) -> usize {
+    let all = array(root, name);
+    all.push(serde_json::from_str(text).unwrap_or(Value::Null));
+    all.len() - 1
+}
+
+/// Puts the things of a list behind those that another one has.
+#[inline(never)]
+fn append_to(root: &mut Value, name: &str, new: &[Value]) {
+    let all = array(root, name);
+    for one in new {
+        all.push(one.clone());
+    }
+}
+
+/// The same thing without one of its words. Nothing else in the engine takes a word out, and the code for that is large.
+#[inline(never)]
+fn without(value: &Value, word: &str) -> Value {
+    let mut new = Map::new();
+    if let Some(all) = value.as_object() {
+        for (name, one) in all {
+            // An empty list is not allowed in a file.
+            if name != word && one.as_array().is_none_or(|all| !all.is_empty()) {
+                new.insert(name.clone(), one.clone());
+            }
+        }
+    }
+    Value::Object(new)
 }
 
 /// Says once that the file uses an extension.
@@ -155,16 +182,18 @@ struct Copied<'a> {
         (&look.emissive_tex, before.map(|before| &before.emissive_tex), "/emissiveTexture"),
     ] {
         let Some(image) = image else { continue };
-        let kept = old.filter(|_| known.is_some_and(|known| known.as_ref() == Some(image))).and_then(|old| root["materials"][old].pointer(path).cloned());
-        let texture = kept.unwrap_or_else(|| {
+        let mut texture = Value::Null;
+        if known.is_some_and(|known| known.as_ref() == Some(image)) {
+            texture = root["materials"][old.unwrap_or(usize::MAX)].pointer(path).cloned().unwrap_or_default();
+        }
+        if texture.is_null() {
             let start = added.raw(&image.data);
-            let [view, at, texture] = ["bufferViews", "images", "textures"].map(|name| list(root, name).len());
-            array(root, "bufferViews").push(parsed(&format!(r#"{{"buffer":0,"byteOffset":{start},"byteLength":{}}}"#, image.data.len())));
-            array(root, "images").push(parsed(&format!(r#"{{"bufferView":{view},"mimeType":"{}"}}"#, image.mime)));
-            array(root, "textures").push(parsed(&format!(r#"{{"source":{at}}}"#)));
-            parsed(&format!(r#"{{"index":{texture}}}"#))
-        });
-        if path.starts_with("/p") { material["pbrMetallicRoughness"]["baseColorTexture"] = texture } else { material["emissiveTexture"] = texture }
+            let view = push(root, "bufferViews", &format!(r#"{{"buffer":0,"byteOffset":{start},"byteLength":{}}}"#, image.data.len()));
+            let at = push(root, "images", &format!(r#"{{"bufferView":{view},"mimeType":"{}"}}"#, image.mime));
+            texture["index"] = push(root, "textures", &format!(r#"{{"source":{at}}}"#)).into();
+        }
+        let owner = if path == "/emissiveTexture" { &mut material } else { &mut material["pbrMetallicRoughness"] };
+        owner[path.rsplit('/').next().unwrap_or(path)] = texture;
     }
     let all = array(root, "materials");
     all.push(material);
@@ -187,31 +216,25 @@ struct Copied<'a> {
         let piece = &cast.recording.pieces[at];
         let face = &cast.mesh.faces[piece.faces.start];
         let one = &mut meshes[piece.mesh]["primitives"][piece.primitive];
-        let mut new = Map::new();
-        for (name, value) in one.as_object().into_iter().flatten().filter(|(name, _)| *name != "material") {
-            new.insert(name.clone(), value.clone());
-        }
+        let mut new = without(one, "material");
         if let Some(look) = cast.mesh.materials.get(usize::from(face.mat_id)) {
             let old = index(&one["material"]);
-            let at = match known.iter().find(|(before, now, _)| (*before, *now) == (old, face.mat_id)) {
-                Some((.., at)) => *at,
-                None => add_look(root, added, look, piece.look.as_ref(), old),
-            };
-            known.push((old, face.mat_id, at));
-            new.insert("material".into(), at.into());
+            let mut material = None;
+            for (before, now, at) in &known {
+                if (*before, *now) == (old, face.mat_id) {
+                    material = Some(*at);
+                }
+            }
+            let material = material.unwrap_or_else(|| add_look(root, added, look, piece.look.as_ref(), old));
+            known.push((old, face.mat_id, material));
+            new["material"] = material.into();
         }
         if piece.is_painted && face.colors.is_empty() {
-            let mut kept = Map::new();
-            for (name, value) in one["attributes"].as_object().into_iter().flatten().filter(|(name, _)| *name != "COLOR_0") {
-                kept.insert(name.clone(), value.clone());
-            }
-            new.insert("attributes".into(), Value::Object(kept));
+            new["attributes"] = without(&one["attributes"], "COLOR_0");
         }
-        *one = Value::Object(new);
+        *one = new;
     }
-    if let Value::Array(meshes) = meshes {
-        array(root, "meshes").extend(meshes);
-    }
+    append_to(root, "meshes", meshes.as_array().map_or(&[], Vec::as_slice));
     copied.looks.push((cast.mesh, first));
     first
 }
@@ -235,34 +258,26 @@ pub(crate) fn add_files(glb: &[u8], casts: &[Cast<'_>], seconds: f64) -> Result<
             lists[MESHES] = add_meshes(root, added, copied, cast);
             (lists[SKINS], lists[NODES], lists[SAMPLERS]) = (list(root, "skins").len(), list(root, "nodes").len(), 0);
             for name in &LISTS[SKINS..CLIPS] {
-                for one in list(&copied.root, name) {
-                    let one = renumbered(one, None, &lists, false);
-                    array(root, name).push(one);
-                }
+                let new = renumbered(&copied.root[*name], None, &lists, false);
+                append_to(root, name, new.as_array().map_or(&[], Vec::as_slice));
             }
             let scene = &copied.root["scenes"][index(&copied.root["scene"]).unwrap_or(0)];
             let mut children = renumbered(&scene["nodes"], Some(lists[NODES]), &lists, false);
-            let nodes = array(root, "nodes");
             if let Some(turn) = cast.inner {
-                let mut node = parsed(&format!(r#"{{"name":"turn","rotation":{turn:?}}}"#));
-                node["children"] = children;
-                children = parsed(&format!("[{}]", nodes.len()));
-                nodes.push(node);
+                let at = push(root, "nodes", &format!(r#"{{"name":"turn","rotation":{turn:?}}}"#));
+                root["nodes"][at]["children"] = children;
+                children = Value::Array(vec![at.into()]);
             }
-            let mut node = Map::new();
-            for (name, value) in nodes[cast.node].as_object().into_iter().flatten().filter(|(name, _)| *name != "mesh") {
-                node.insert(name.clone(), value.clone());
-            }
-            node.insert("children".into(), children);
-            nodes[cast.node] = Value::Object(node);
+            let node = &mut root["nodes"][cast.node];
+            *node = without(node, "mesh");
+            node["children"] = children;
 
             // Every clip of a file moves all of its copies.
             let clips = renumbered(&copied.root["animations"], None, &lists, false);
-            if copied.clips.is_empty() {
-                copied.clips.extend(clips.as_array().into_iter().flatten().cloned());
-            } else {
-                for (clip, more) in copied.clips.iter_mut().zip(clips.as_array().into_iter().flatten()) {
-                    array(clip, "channels").extend(list(more, "channels").iter().cloned());
+            for (at, clip) in clips.as_array().into_iter().flatten().enumerate() {
+                match copied.clips.get_mut(at) {
+                    Some(known) => append_to(known, "channels", list(clip, "channels")),
+                    None => copied.clips.push(clip.clone()),
                 }
             }
             places.push((at, lists));
@@ -273,29 +288,29 @@ pub(crate) fn add_files(glb: &[u8], casts: &[Cast<'_>], seconds: f64) -> Result<
         if root["animations"].is_null() && is_one {
             all.push(files[0].clips.remove(casts[0].recording.clip));
         } else {
-            let mut motion = match list(root, "animations") {
-                [known, ..] => known.clone(),
-                [] => parsed(r#"{"name":"motion"}"#),
-            };
+            let mut motion = Value::Null;
+            if let Some(known) = root["animations"].get(0) {
+                motion = known.clone();
+            } else {
+                motion["name"] = "motion".into();
+            }
             for (cast, (file, lists)) in casts.iter().zip(&mut places) {
                 let recording = cast.recording;
-                let samplers = list(&motion, "samplers").len();
+                lists[SAMPLERS] = list(&motion, "samplers").len();
                 if (recording.seconds - seconds).abs() < 1e-6 {
-                    lists[SAMPLERS] = samplers;
                     let clip = renumbered(&files[*file].root["animations"][recording.clip], None, lists, false);
-                    for name in ["samplers", "channels"] {
-                        array(&mut motion, name).extend(list(&clip, name).iter().cloned());
-                    }
+                    append_to(&mut motion, "samplers", list(&clip, "samplers"));
+                    append_to(&mut motion, "channels", list(&clip, "channels"));
                     continue;
                 }
-                for (at, channel) in recording.channels.iter().enumerate() {
+                for channel in &recording.channels {
                     let (times, values) = channel.repeated(recording.seconds, seconds);
                     let path = channel.path();
                     let input = added.seconds(&times, root);
                     let output = added.numbers(if path == "weights" { 1 } else { channel.width }, &values, root, "");
                     let way = if channel.way == Way::Jumps { "STEP" } else { "LINEAR" };
-                    array(&mut motion, "channels").push(parsed(&format!(r#"{{"sampler":{},"target":{{"node":{},"path":"{path}"}}}}"#, samplers + at, lists[NODES] + channel.node)));
-                    array(&mut motion, "samplers").push(parsed(&format!(r#"{{"input":{input},"output":{output},"interpolation":"{way}"}}"#)));
+                    let sampler = push(&mut motion, "samplers", &format!(r#"{{"input":{input},"output":{output},"interpolation":"{way}"}}"#));
+                    push(&mut motion, "channels", &format!(r#"{{"sampler":{sampler},"target":{{"node":{},"path":"{path}"}}}}"#, lists[NODES] + channel.node));
                 }
             }
             all.push(motion);
@@ -304,14 +319,8 @@ pub(crate) fn add_files(glb: &[u8], casts: &[Cast<'_>], seconds: f64) -> Result<
             all.extend(file.clips);
         }
         root["animations"] = Value::Array(all);
-        // An empty list is not allowed.
-        let mut new = Map::new();
-        for (name, value) in root.as_object().into_iter().flatten() {
-            if !matches!(value, Value::Array(all) if all.is_empty()) || matches!(name.as_str(), "accessors" | "bufferViews") {
-                new.insert(name.clone(), value.clone());
-            }
-        }
-        *root = Value::Object(new);
+        // Without what the file has none of.
+        *root = without(root, "");
         Ok(())
     })
 }
