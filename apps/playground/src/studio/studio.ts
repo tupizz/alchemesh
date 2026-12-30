@@ -29,7 +29,7 @@ import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import { hasSides } from "../engine/sides.ts";
 import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
-import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, splice, steps, write } from "../language/change.ts";
+import { another, type Change, clipIn, type Field, fields, find, isYUp, patternOf, readsOf, splice, steps, write } from "../language/change.ts";
 import { findNumber, numbersOf, type SceneNumber } from "../language/numbers.ts";
 import { coatOf, materialOf, nameOfColor } from "../language/coat.ts";
 import { differences } from "../language/diff.ts";
@@ -277,6 +277,8 @@ export class Studio {
   #go: (wanted: Wanted) => void;
   /** What the script can load. */
   #files = new Map<string, Uint8Array>();
+  /** What the files of the scene that move can do, by their geometry. */
+  #clips = new Map<string, readonly string[]>();
   #read = new WeakMap<Uint8Array, Rows>();
   /** What each project of this page can load. */
   readonly kept: KeptFiles;
@@ -817,7 +819,7 @@ export class Studio {
     const shared = selection.find((_, i) => !made[i]) ?? null;
     const canChange = selected !== null && this.#canEdit;
     const isOwn = canChange && made.at(-1);
-    this.#set({ selection, selected, shared, numbers: this.#numbersWith(selected), fields: isOwn ? this.#fieldsOf(selected) : null, worn: isOwn ? wornBy(this.document.text, selected) : null, ...(selected !== this.#state.selected && { also: new Map(), refusal: null }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
+    this.#set({ selection, selected, shared, numbers: this.#numbersWith(selected), fields: isOwn ? this.#fieldsOf(selected) : null, worn: isOwn ? wornBy(this.document.text, selected) : null, ...(selected !== this.#state.selected && { also: new Map(), refusal: null }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, clip: isOwn ? this.#clipOf(selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy, canChange && !shared && !this.#state.busy && !this.#heldByJoint(selection));
     this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
     if (this.#chosen && (selection.length !== 1 || selected !== this.#chosen.piece.part || !isOwn)) this.#leavePiece();
@@ -836,6 +838,12 @@ export class Studio {
       if (this.#state.extent) this.#set({ extent: null });
     }
     void this.#findLimbs();
+  }
+
+  #clipOf(part: string): State["clip"] {
+    const now = clipIn(this.document.text, part);
+    const all = this.#clips.get(this.#state.parts.find(({ name }) => name === part)?.geometry ?? "") ?? [];
+    return now !== null && all.length > 1 ? { now, all } : null;
   }
 
   #fieldsOf(part: string, within?: number): Field[] {
@@ -3147,6 +3155,7 @@ export class Studio {
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
     if (this.#brush && this.#brush.dyed !== "scene") this.#brush.dyed = this.#brush.asked = null;
     this.#hold(scene.rig, script === this.#ahead);
+    this.#clips = new Map((scene.moving?.data.people ?? []).flatMap(({ mesh, recorded }) => (recorded ? [[mesh, recorded.clips]] : [])));
     this.#viewer?.show(scene.parts, scene.geometries, scene.images, scene.unit, hand, scene.moving && new Movement(scene.moving), scene.lights);
     this.#noteTime();
     this.#set({ hasCamera: hasCamera(script), hasKeys: hasKeys(script) });

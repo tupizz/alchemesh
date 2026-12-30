@@ -51,7 +51,7 @@ function shape(part: string, { kind, name, box }: Dropped, scene: Box | null, li
   const isLost = (like !== null || isGuess) && (size > room * large || size < room * small);
   const factor = (isLost ? round((room * SHARE) / size) : 1) * (isGuess ? metre : 1);
   if (!Number(text(factor))) throw new Error("its size is too far from the size of this scene.");
-  return { text: `${part} = load("${name}"${box.isYUp ? ", yup=true" : ""}${box.hasColors ? ", colors=true" : ""})${factor === 1 ? "" : ` | scale(${text(factor)})`}${(saysUp(name) ? move : align)(box, factor, scene)}`, factor };
+  return { text: `${part} = load("${name}"${box.isYUp ? ", yup=true" : ""}${box.hasColors ? ", colors=true" : ""}${box.clip === undefined ? "" : `, clip="${box.clip}"`})${factor === 1 ? "" : ` | scale(${text(factor)})`}${(saysUp(name) ? move : align)(box, factor, scene)}`, factor };
 }
 
 /** A thin plate that stands beside the scene, with the whole image on its front. */

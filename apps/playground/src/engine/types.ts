@@ -65,7 +65,10 @@ export interface Geometry {
   groups: { start: number; count: number; material: number }[];
   materials: Material[];
   /** For someone who moves, the bones that each vertex follows and how much, as `openPerson` takes them. */
-  follows: Uint8Array | null;
+  follows: Uint8Array | Uint16Array | null;
+  /** For a file that moves, the vertices before a bone takes them anywhere, and how far each of its shapes moves them. */
+  rest?: Float32Array;
+  shapes?: Float32Array;
 }
 
 /** What something fills, in the unit of the script. */
@@ -82,6 +85,8 @@ export interface Measured extends Box {
   isYUp?: boolean;
   /** A drawing that is more than its outline: its colors come in, each in its place. */
   hasColors?: boolean;
+  /** The first clip of a file that moves. This is what the file fills when the clip starts. */
+  clip?: string;
 }
 
 export interface Measures {

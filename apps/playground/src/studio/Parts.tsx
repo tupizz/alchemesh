@@ -240,6 +240,18 @@ function Look({ studio, state, part, materials, isPlain }: { studio: Studio; sta
     <dl className="look">
       {worn && materials.length > 0 ? <WornColors studio={studio} worn={worn} materials={materials} busy={busy} /> : coat && <Coat studio={studio} coat={coat} busy={busy} />}
       <ImageLine studio={studio} state={state} />
+      {state.clip && (
+        <div>
+          <dt>Clip</dt>
+          <dd>
+            <select aria-label="Clip" value={state.clip.now} disabled={busy} onChange={({ currentTarget }) => studio.change({ kind: "clip", clip: currentTarget.value }, "keep")}>
+              {state.clip.all.map((clip) => (
+                <option key={clip}>{clip}</option>
+              ))}
+            </select>
+          </dd>
+        </div>
+      )}
       {extent &&
         SIDES.map((name, side) => {
           const also = extent.also[side];
