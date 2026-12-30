@@ -791,7 +791,6 @@ None of these names can be used for a `def`, except the ones that are younger th
 
 In the last column, a slash joins the names that set one value, such as `r`/`radius`, so a call takes only one of them.
 A value also goes in only once, by position or by name.
-`pull`, `colors=` of `load` and `ease=\"hold\"` of `animate` come after 0.4.8, so the package on npm does not have them yet.
 Two names of `thread` set the value in another way: `major` and `minor` are diameters, and `length` gives the number of turns.
 
 [Language, units, and formats](language-and-formats.md) explains the core operations with examples.

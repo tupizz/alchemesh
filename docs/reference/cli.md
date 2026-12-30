@@ -1,6 +1,6 @@
 # CLI reference
 
-Alchemesh ships two command-line executables backed by the same `alchemesh-lang` and `alchemesh-core` crates (`v0.4.8`):
+Alchemesh ships two command-line executables backed by the same `alchemesh-lang` and `alchemesh-core` crates (`v0.4.9`):
 
 - `alchemesh`, native: Rust binary compiled from `crates/alchemesh-cli/src/main.rs`.
 - `alchemesh` of the npm package: Node.js (`>=18.0.0`) WebAssembly wrapper at `bin/alchemesh.mjs`.
@@ -18,7 +18,7 @@ Alchemesh ships two command-line executables backed by the same `alchemesh-lang`
 | `convert` | Yes | No | Convert 3D/2D files and `.alchemesh` scripts across 21 formats with unit scaling, axis conversion, 2D↔3D extrude/section, voxelization, ASCII/binary encoding, pivot/smoothing, and multi-part preservation (use `alchemesh-cad convert` when input is `.step`/`.stp`). |
 | `spec` | Yes | Yes | Print the compiled `Alchemesh-Pipe` or `Alchemesh-DSL` specification, a progressive `--topic` spec, or the `--gbnf` grammar. |
 | `mcp` | Separate binary (`alchemesh-mcp`) | Yes (`alchemesh mcp` / `alchemesh-mcp`) | Start the stdio JSON-RPC 2.0 MCP server. |
-| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.8`). |
+| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.9`). |
 | `help` / `--help` / `-h` | Yes | Yes | Print usage summary. |
 
 Run `alchemesh help <subcommand>` or `alchemesh <subcommand> --help` (also `-h`) for focused usage.
@@ -40,7 +40,7 @@ Run `alchemesh spec` for the language reference.
 | `--smooth <deg>` | `35` | Yes | Yes | Auto-smooth angle for parts that never call `smooth()` / `flat()` (`0` = flat). A script `smooth(...)` / `flat()` statement overrides it. |
 | `--editor-link` | Disabled | Yes | Yes | Print `editor: <link>`, which opens a copy of the scene in the online editor. The link has the whole script, with the options of this command, so it works on any computer. `drop in the editor: <names>` follows when the scene uses files. A scene that cannot travel gets a stderr `NOTE:` with the reason. With `--json`, the field `editor` has `link` and `files`, or `why`. |
 | `--scene` | Disabled | Yes | Yes | Export/render/draw ALL named parts together (`.glb`/`.blend` nodes, multi-object `.obj`/`.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg`). Without `--scene`, only the last-modified part exports (a stderr `NOTE:` warns when `parts > 1`). |
-| `--laid-flat` | Disabled | Yes | Yes | After 0.4.8. For a 3D printer: ALL named parts, each on its best side, beside the others on z = 0. The files, the pictures and the drawings of the command show them there. A stderr `NOTE:` names a part that is larger than a common bed. [What it does with each kind of part](../how-to/units-and-mesh-processing.md#lay-the-parts-flat-for-a-3d-printer). |
+| `--laid-flat` | Disabled | Yes | Yes | For a 3D printer: ALL named parts, each on its best side, beside the others on z = 0. The files, the pictures and the drawings of the command show them there. A stderr `NOTE:` names a part that is larger than a common bed. [What it does with each kind of part](../how-to/units-and-mesh-processing.md#lay-the-parts-flat-for-a-3d-printer). |
 | `--out`, `-o <path>` | None | Yes | Yes | Export mesh (`.glb`, `.obj`, `.stl`, `.3mf`, `.step`, `.blend` via Blender bridge). |
 | `--render <path.png>` | None | Yes | Yes | Render PNG preview alongside `eval`. |
 | `--view <view>` | `quad` | Yes | Yes | Camera view for `--render` / `render`: `quad`, `front`, `back`, `right`, `left`, `top`, `iso`. |
@@ -165,7 +165,7 @@ Use the opt-in native Rust addon [`alchemesh-print`](https://github.com/tupizz/a
 | `ALCHEMESH_MCP_ROOT` | Every MCP server | The start folder in `alchemesh-mcp`, unrestricted in the others | Folders the server may read and write, separated like `PATH`. Set and empty stops the server with exit code 2. |
 | `ALCHEMESH_MCP_LOG` | `alchemesh-mcp`, `alchemesh-print --mcp`, `alchemesh-cad --mcp` | No journal | Path of the JSONL session journal. |
 | `ALCHEMESH_PERSON` | Programs that run scripts with `person(...)` | `person/person.bin` beside the program | The file with the body of a person. |
-| `ALCHEMESH_LETTERS` | Programs that run scripts with `text3d(..., font="round")` or `font="plain"` (after 0.4.8) | `letters` beside the program | The folder with `round.ttf` and `plain.ttf`. |
+| `ALCHEMESH_LETTERS` | Programs that run scripts with `text3d(..., font="round")` or `font="plain"` | `letters` beside the program | The folder with `round.ttf` and `plain.ttf`. |
 | `ALCHEMESH_BIN` | `sandbox/alchemesh.py` | Auto-discovered | Explicit path to static `alchemesh` binary in air-gapped Python sandboxes. |
 
 ## Native vs WASM parity matrix

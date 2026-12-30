@@ -212,7 +212,7 @@ session.free();
 Give each node in `motion.nodes` its 16 numbers of `motion.matrices`, which are in the same space as `nodes[].matrix`.
 A run gives a new `motion`, so open that one after each run. A scene that stands still has none.
 
-A run calculates the whole motion. While a person drags a key, `session.at()` (after 0.4.8) gives only the second that they look at:
+A run calculates the whole motion. While a person drags a key, `session.at()` gives only the second that they look at:
 
 ```js
 import { loadAlchemesh } from "alchemesh";
@@ -278,8 +278,6 @@ The matrix of the node says where the person is, as for every other part.
 
 ### Drag a hand of a person
 
-This comes after 0.4.8, so the package on npm does not have it yet.
-
 `points()` says where the hands, the feet, the hips and the head of a person are in the scene, and `{ point, at }` puts one of them somewhere else:
 
 ```js
@@ -304,8 +302,6 @@ session.free();
 When it is out of reach or in their body, `far` is `true` and the script has the place where the hand stops.
 
 ## Use the letters that come with Alchemesh
-
-This comes after 0.4.8, so the package on npm does not have it yet.
 
 The engine does not have the fonts of `font="round"` and `font="plain"`. `loadLetters()` gets one, and the session keeps it:
 

@@ -31,7 +31,7 @@ npx -y alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh
 ## Lay the parts flat for a 3D printer
 
 A scene has its parts where they stand: one on the other, some in the air, some on an edge.
-After 0.4.8, `--laid-flat` writes all of them on the bed, with their names and colors:
+`--laid-flat` writes all of them on the bed, with their names and colors:
 
 ```bash
 alchemesh eval --laid-flat --out sign.3mf --render bed.png sign.alchemesh
