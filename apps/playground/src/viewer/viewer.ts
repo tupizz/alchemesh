@@ -7,6 +7,7 @@ import {
   BufferGeometry,
   Color,
   EdgesGeometry,
+  Frustum,
   Group,
   InstancedMesh,
   LineBasicMaterial,
@@ -156,10 +157,10 @@ const UNSEEN = 2;
 
 /**
  * What the camera goes after by itself: a scene while it is being built, only the changes that end
- * out of sight, a scene that was whole in the view and would not be any more, or nothing, because a
- * person is working on what they see.
+ * out of sight, a scene that was whole in the view and would not be any more, the next scene when most
+ * of what was in the view would be gone, or nothing, because a person is working on what they see.
  */
-export type Following = "scene" | "changes" | "whole" | "nothing";
+export type Following = "scene" | "changes" | "whole" | "most" | "nothing";
 
 interface Shape {
   source: Geometry;
@@ -439,6 +440,7 @@ export class Viewer {
     const before = this.#shown;
     // A part that is new, or was in sight, must not end up out of sight.
     const away = new Set([...before.keys()].filter((name) => !this.#sees(name)));
+    const share = this.#following === "most" ? this.#share() : 0;
     this.#shown = new Map();
     for (const part of parts) {
       const old = before.get(part.name);
@@ -477,6 +479,10 @@ export class Viewer {
     if (this.#following === "scene") this.#followScene();
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
     else if (this.#following === "whole" && !away.size && parts.some(({ name }) => !this.#sees(name))) this.#fit(false);
+    else if (this.#following === "most") {
+      if (this.#share() < share / 2) this.#fit(false);
+      this.#following = "nothing";
+    }
   }
 
   /**
@@ -1661,6 +1667,19 @@ export class Viewer {
       if (Math.abs(corner.x) > 1 || Math.abs(corner.y) > 1) return false;
     }
     return true;
+  }
+
+  /** How much of the box around the scene is in the view, from 0 to 1. Nothing is missing from an empty one. */
+  #share(): number {
+    const box = this.#bounds();
+    if (box.isEmpty()) return 1;
+    const { min, max } = box;
+    const { projectionMatrix, matrixWorldInverse } = this.#camera.active;
+    const view = new Frustum().setFromProjectionMatrix(projectionMatrix.clone().multiply(matrixWorldInverse));
+    const steps = Array.from({ length: 9 }, (_, i) => i / 8);
+    const point = new Vector3();
+    const isSeen = (x: number, y: number, z: number) => view.containsPoint(point.set(x, y, z).multiply(max.clone().sub(min)).add(min));
+    return steps.flatMap((x) => steps.flatMap((y) => steps.filter((z) => isSeen(x, y, z)))).length / steps.length ** 3;
   }
 
   #followScene(): void {

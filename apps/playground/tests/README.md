@@ -19,6 +19,7 @@ Written before the code. Each line names the test that covers it.
 | The disk is slow, the person closes the list before it is there, and it opens after that | It opens at once and fills up later, so `Escape` closes it at any time | `e2e/projects` |
 | A mistake is saved, and after a reload "Undo" has nothing to take back | The list has the scene from before a paste over everything, from before and after each answer, and from every two minutes of work by hand | `e2e/versions` |
 | Someone goes back, and the newer scenes are gone, or the one of a moment ago | The one of now becomes a version first, no version leaves, and "Undo" works too | `e2e/versions` |
+| Someone goes back to a much larger scene and sees a corner of it, or loses the view that they had for a small change | The view moves only when less than half of what it showed is left | `e2e/versions` |
 | The disk is full of old versions, and the scene of now does not fit | The older half of all versions leaves until it fits. When the disk takes no version at all, going back still works, and so does "Undo" | `e2e/versions`, `unit/versions` |
 | The browser refuses the versions, or never opens them | The projects open and are saved as before, and there are no versions to choose | `e2e/versions` |
 | A version names a file that the script of now does not name, and the file was deleted | A file stays while the script or a version names it, and counts once for all of them | `e2e/versions`, `unit/versions` |

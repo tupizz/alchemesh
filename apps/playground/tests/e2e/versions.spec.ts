@@ -2,6 +2,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { drop, filesOnDisk, LOGO } from "./dropping.ts";
 import { openLate } from "./late.ts";
+import { Picture } from "./picture.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 const STOOL = "stool = cyl(150, 20)\n";
@@ -227,6 +228,36 @@ test("the camera stays where the person had it", async ({ playground, page }) =>
   await expect(playground.partNames).toHaveText(["leg", "stool"]);
   expect((await seen()).equals(before)).toBe(true);
 });
+
+/** A post that is in the same place in every scene, before the body, so it says whether the camera moved. */
+const post = (size: number) => `units("mm")\npost = box(10, 10, 60, z0=0) | color(0.9, 0, 0)\nbody = box(${size}, ${size}, ${size}, at=(${-size / 2 - 20}, ${size / 2 + 20}, 0), z0=0)\n`;
+
+for (const [what, size, moves] of [["much larger", 600, true], ["a little larger", 75, false]] as const)
+  test(`going back to a scene that is ${what} ${moves ? "shows all of it" : "keeps the camera"}`, async ({ playground, page }) => {
+    const seen = async () => {
+      await page.mouse.move(5, 5);
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await playground.cameraStops();
+      return Picture.take(page);
+    };
+    const redAt = async () => {
+      const at = (await seen()).find((r, g, b) => r > 110 && g < r / 2.5 && b < r / 2.5);
+      const [columns, rows] = [at.map(([x]) => x), at.map(([, y]) => y)];
+      return [Math.min(...columns), Math.max(...columns), Math.min(...rows), Math.max(...rows)];
+    };
+    await make(playground, post(size), "body", "post");
+    await make(playground, post(60), "body", "post");
+    await playground.fit();
+    const before = await redAt();
+    const versions = new Versions(page);
+    await versions.open();
+    await versions.goBackTo(1);
+    await expect(playground.script).toContainText(`box(${size}`);
+    if (!moves) return expect(await redAt()).toEqual(before);
+    const after = await seen();
+    await page.getByRole("button", { name: "Frame all" }).click();
+    expect((await seen()).apart(after, 8)).toBeLessThan(3);
+  });
 
 test("only the pictures that somebody sees are read from the disk", async ({ playground, page }) => {
   await make(playground, STOOL, "stool");
