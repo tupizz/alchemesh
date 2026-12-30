@@ -101,6 +101,7 @@ pub fn laid_flat(scene: &Scene, without: &[String]) -> Result<(Scene, Option<Str
         [] => return Ok((laid, None)),
         [one] => format!("{one} is"),
         [one, two] => format!("{one} and {two} are"),
+        [one, two, three] => format!("{one}, {two} and {three} are"),
         [one, two, more @ ..] => format!("{one}, {two} and {} more are", more.len()),
     };
     Ok((laid, Some(format!("{who} larger than a common bed ({COMMON_BED_MM} x {COMMON_BED_MM} mm)"))))
