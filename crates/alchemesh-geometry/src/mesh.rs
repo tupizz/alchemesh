@@ -879,7 +879,7 @@ pub struct PolyMesh {
     #[serde(skip)]
     pub placement_count: usize,
     /// Optional author-declared lint intents (`"seated"`, `"reveal"`, `"display"`, `"sheet"`) (#458, #396).
-    /// The mesh of a person also has one that starts with [`PERSON`].
+    /// The mesh of a person also has one that starts with [`PERSON`], and a file that moves one with [`CLIP`].
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub intents: BTreeSet<String>,
     next_lineage: LineageId,
@@ -899,6 +899,12 @@ pub struct PolyMesh {
 
 /// How the intent of a person begins. The rest of it is what the script asked for.
 pub const PERSON: &str = "person:";
+
+/// How the intent of a file that moves begins. The rest of it says which file, and which of its clips.
+pub const CLIP: &str = "clip:";
+
+/// Before the intent of a file that moved, until something was added to it or cut from it.
+pub const CUT: &str = "cut ";
 
 /// The quad that two triangles sharing an edge came from, with the corner of each vertex. `None`
 /// when they disagree on the texture at that edge or the quad would not be convex.
@@ -2981,6 +2987,16 @@ impl PolyMesh {
     /// Whether this is a person, whose skin touches itself when it bends and who has eyes and teeth inside.
     pub fn is_person(&self) -> bool {
         self.intents.iter().any(|intent| intent.starts_with(PERSON))
+    }
+
+    /// Whether this is a file that moves. It is drawn and not printed, so it can be open and go through itself.
+    pub fn is_recorded(&self) -> bool {
+        self.intents.iter().any(|intent| intent.starts_with(CLIP))
+    }
+
+    /// Whether nobody has to look for faces of this one that cross.
+    pub fn is_alive(&self) -> bool {
+        self.is_person() || self.is_recorded()
     }
 
     /// Record an author-declared lint intent (`"seated"`, `"reveal"`, `"display"`, or `"sheet"`)

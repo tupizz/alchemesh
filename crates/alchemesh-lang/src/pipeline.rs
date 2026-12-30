@@ -3191,7 +3191,13 @@ impl Evaluator<'_> {
                     .transpose()?
                     .unwrap_or(false);
                 let colors = kw.get("colors").map(|v| v.as_bool(&ctx)).transpose()?;
-                let (mut mesh, said) = self.scene.load_shape(path_or_key, yup, colors).map_err(|e| format!("{ctx}: {e}"))?;
+                let clip = kw.get("clip").map(|clip| clip.as_str(&ctx)).transpose()?;
+                let loaded = match clip {
+                    Some(_) if do_union || colors.is_some() => Err("clip= does not go with union= or colors=".to_string()),
+                    Some(clip) => self.scene.load_clip(path_or_key, yup, clip),
+                    None => self.scene.load_shape(path_or_key, yup, colors),
+                };
+                let (mut mesh, said) = loaded.map_err(|e| format!("{ctx}: {e}"))?;
                 if let Some(w) = said {
                     self.scene.push_warning(format!("{ctx}: {w}"));
                 }

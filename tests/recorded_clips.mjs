@@ -90,17 +90,19 @@ const PLACES = {
 /** Every clip of the file that comes out has every point where the original has it, after what the script asked for. */
 async function follows(name, clips, places = Object.keys(PLACES)) {
   const source = await open(readFileSync(at(`${name}.glb`)));
+  // three.js gives a clip without a name one of its own.
+  const own = jsonOf(readFileSync(at(`${name}.glb`))).animations;
   for (const place of places) {
     const [unit, does, matrix] = PLACES[place];
     for (const [first, clip] of clips.entries()) {
       // One clip is enough for the way that the others go to the file.
       if (first > 0 && place !== "nothing") break;
-      const { file } = made(`units("${unit}")\nhero = load("${name}.glb", clip="${clip}")${does}\n`);
+      const { file, json } = made(`units("${unit}")\nhero = load("${name}.glb", clip="${clip}")${does}\n`);
       const result = await open(file);
       const whole = UP.clone().invert().multiply(matrix).multiply(UP);
       // The one that plays comes first, and the others keep their order.
       const order = [first, ...clips.keys()].filter((one, i, all) => all.indexOf(one) === i);
-      assert.deepEqual(result.animations.map(({ name }) => name), order.map((one) => source.animations[one].name), `the clips of ${name}`);
+      assert.deepEqual(json.animations.map(({ name }) => name), order.map((one) => own[one].name), `the clips of ${name}`);
       let [worst, way] = [0, 0];
       for (const [index, original] of order.entries()) {
         const { duration } = source.animations[original];

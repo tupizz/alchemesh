@@ -27,7 +27,7 @@ use crate::analytic::SurfaceRef;
 use crate::bvh4::Bvh4;
 use crate::fasthash::{FastMap, FastSet};
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{Face, LineageId, PolyMesh, Tag, PERSON};
+use crate::mesh::{Face, LineageId, PolyMesh, Tag, CLIP, CUT, PERSON};
 use crate::room::{ClosePair, Cuts};
 use smallvec::SmallVec;
 use std::f64::consts::PI;
@@ -6237,8 +6237,10 @@ fn boolean_op_unchecked_core(
 ) -> Result<(PolyMesh, Provenance, Option<SavedSplice>), String> {
     // The skin still touches itself, and who moved stands still now: the mark of the person says both.
     let people: Vec<String> = a_op.as_ref().intents.iter().chain(&b.intents).filter(|intent| intent.starts_with(PERSON)).cloned().collect();
+    // A file that moved is a shape like any other from here on, and the scene says so.
+    let still = a_op.as_ref().intents.iter().chain(&b.intents).find(|intent| intent.starts_with(CLIP)).map(|clip| format!("{CUT}{clip}"));
     let mut made = boolean_op_at_scale(a_op, b, op, b_name, op_id, arrangement, false)?;
-    made.0.intents.extend(people);
+    made.0.intents.extend(people.into_iter().chain(still));
     Ok(made)
 }
 

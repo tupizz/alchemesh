@@ -150,6 +150,75 @@ fn build_gltf_material(
     obj
 }
 
+/// Adds a material to a file that is written already, with its images, and gives its number.
+pub(crate) fn add_material(root: &mut serde_json::Value, added: &mut crate::export_motion::Added, mat: &Material, has_uvs: bool) -> usize {
+    let mut used = BTreeSet::new();
+    let mut material = build_gltf_material(mat, &mut used);
+    let mut textures = GlbTextures::default();
+    textures.attach(&mut material, mat, has_uvs);
+    let mut push = |name: &str, more: Vec<serde_json::Value>| {
+        if !root[name].is_array() {
+            root[name] = serde_json::json!([]);
+        }
+        let all = root[name].as_array_mut().expect("it is a list now");
+        let first = all.len();
+        all.extend(more);
+        first
+    };
+    if !textures.images.is_empty() {
+        let mut bytes = Vec::new();
+        let [views, images, samplers, texs] = textures.write(&mut bytes, push("bufferViews", Vec::new()));
+        let start = added.raw(&bytes);
+        let of = |list: serde_json::Value, change: &dyn Fn(&mut serde_json::Value)| -> Vec<serde_json::Value> {
+            let mut all: Vec<_> = list.as_array().into_iter().flatten().cloned().collect();
+            all.iter_mut().for_each(change);
+            all
+        };
+        let on = |value: &mut serde_json::Value, by: usize| {
+            if let Some(at) = value.as_u64() {
+                *value = (at as usize + by).into();
+            }
+        };
+        push("bufferViews", of(views, &|view| on(&mut view["byteOffset"], start)));
+        let image = push("images", of(images, &|_| {}));
+        let sampler = if textures.samplers.is_empty() { 0 } else { push("samplers", of(samplers, &|_| {})) };
+        let texture = push("textures", of(texs, &|texture| {
+            on(&mut texture["source"], image);
+            if texture.get("sampler").is_some() {
+                on(&mut texture["sampler"], sampler);
+            }
+        }));
+        for at in ["/pbrMetallicRoughness/baseColorTexture/index", "/emissiveTexture/index"] {
+            if let Some(index) = material.pointer_mut(at) {
+                on(index, texture);
+            }
+        }
+    }
+    for name in used {
+        if !push_is_known(root, name) {
+            root["extensionsUsed"].as_array_mut().expect("it is a list now").push(name.into());
+        }
+    }
+    let all = &mut root["materials"];
+    if !all.is_array() {
+        *all = serde_json::json!([]);
+    }
+    let all = all.as_array_mut().expect("it is a list now");
+    all.iter().position(|known| *known == material).unwrap_or_else(|| {
+        all.push(material);
+        all.len() - 1
+    })
+}
+
+/// Whether a file says that it uses this extension.
+fn push_is_known(root: &mut serde_json::Value, name: &str) -> bool {
+    let all = &mut root["extensionsUsed"];
+    if !all.is_array() {
+        *all = serde_json::json!([]);
+    }
+    all.as_array().is_some_and(|all| all.iter().any(|known| known == name))
+}
+
 /// The glTF `images`, `samplers` and `textures` of one GLB. Each distinct image is written once,
 /// as its stored PNG or JPEG bytes.
 #[derive(Default)]
@@ -1612,7 +1681,8 @@ pub(crate) fn write_grouped_scene_glb(
             let mut ptr_map: FastMap<usize, usize> = FastMap::default();
             let mut insts: Vec<DedupInstance<'_>> = Vec::with_capacity(nodes.len());
             for n in nodes {
-                if n.mesh.faces.is_empty() || n.mesh.verts.is_empty() {
+                // A file that moves gets its node here, and what is in it later.
+                if (n.mesh.faces.is_empty() || n.mesh.verts.is_empty()) && !n.mesh.is_recorded() {
                     continue;
                 }
                 let ptr = std::sync::Arc::as_ptr(n.mesh) as usize;
@@ -1890,7 +1960,7 @@ pub(crate) fn write_grouped_scene_glb(
         };
 
     let emit_trs_node =
-        |name: &str, mesh_idx: usize, trs: crate::instancing::Trs| -> serde_json::Value {
+        |name: &str, mesh_idx: Option<usize>, trs: crate::instancing::Trs| -> serde_json::Value {
             let mut node_obj = serde_json::json!({"name": name, "mesh": mesh_idx});
             if trs.has_translation() {
                 node_obj["translation"] = serde_json::json!(trs.translation.map(|v| written(v as f32)));
@@ -1962,9 +2032,10 @@ pub(crate) fn write_grouped_scene_glb(
 
     let mut emitted_gpu_proto = vec![false; prototypes.len()];
     for inst in &instances {
-        let Some(mesh_idx) = proto_to_gltf_mesh[inst.proto_idx] else {
+        let mesh_idx = proto_to_gltf_mesh[inst.proto_idx];
+        if mesh_idx.is_none() && !prototypes[inst.proto_idx].is_recorded() {
             continue;
-        };
+        }
         let strat = proto_strategies[inst.proto_idx];
         match strat {
             ScenePackStrategy::Standalone | ScenePackStrategy::DataInstance => {

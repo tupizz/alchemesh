@@ -79,6 +79,15 @@ pub(crate) struct Added {
 }
 
 impl Added {
+    /// Adds bytes that a file has already, and says where they begin.
+    pub(crate) fn raw(&mut self, bytes: &[u8]) -> usize {
+        self.bytes.resize((self.start + self.bytes.len()).next_multiple_of(4) - self.start, 0);
+        let at = self.start + self.bytes.len();
+        self.bytes.extend(bytes);
+        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
+        at
+    }
+
     /// Adds a list of `count` things, which `kind` describes, and gives the number of its accessor.
     pub(crate) fn bytes(&mut self, file: &Value, bytes: &[u8], count: usize, kind: &str) -> usize {
         let last = |name: &str| file[name].as_array().map_or(0, Vec::len) + self.views.len();
@@ -91,7 +100,7 @@ impl Added {
     }
 
     /// Adds a list of numbers, `width` for each moment.
-    fn numbers(&mut self, width: usize, numbers: &[f64], file: &Value, limits: &str) -> usize {
+    pub(crate) fn numbers(&mut self, width: usize, numbers: &[f64], file: &Value, limits: &str) -> usize {
         let kind = ["SCALAR", "", "VEC3", "VEC4"][width - 1];
         let bytes: Vec<u8> = numbers.iter().flat_map(|number| (*number as f32).to_le_bytes()).collect();
         self.bytes(file, &bytes, numbers.len() / width, &format!(r#""componentType":5126,"type":"{kind}"{limits}"#))
@@ -110,7 +119,7 @@ impl Added {
     }
 
     /// The seconds of an animation, which a sampler goes by.
-    fn seconds(&mut self, seconds: &[f64], root: &Value) -> usize {
+    pub(crate) fn seconds(&mut self, seconds: &[f64], root: &Value) -> usize {
         let end = seconds.last().copied().unwrap_or(0.0) as f32;
         self.numbers(1, seconds, root, &format!(r#","min":[0],"max":[{end}]"#))
     }

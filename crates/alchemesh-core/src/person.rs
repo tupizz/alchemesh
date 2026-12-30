@@ -389,7 +389,7 @@ impl Timeline {
 }
 
 impl crate::Scene {
-    /// Finds the people who move and makes the motion of the scene as long as theirs.
+    /// Finds the people and the files that move, and makes the motion of the scene as long as theirs.
     ///
     /// # Errors
     /// Asks the host for a person, as [`Self::made`] does.
@@ -417,7 +417,7 @@ impl crate::Scene {
         let (taken, lost) = self.things_in_hands()?;
         lost.into_iter().for_each(|words| self.push_warning(words));
         self.set_taken(taken);
-        Ok(())
+        self.gather_recordings()
     }
 
     /// How every thing goes that someone takes, and what to say of those that are not there any more.

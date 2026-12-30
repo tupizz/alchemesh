@@ -7,6 +7,7 @@ use crate::formats::weld::VertexWeld;
 use crate::formats::words::words;
 use crate::limits::{check_file_size, limits, set_limits, too_many_faces, Limits, ADVICE};
 use crate::math::{Aabb, Vec3};
+use crate::recording::{Piece, Recording};
 use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::units::Unit;
 use serde_json::Value;
@@ -825,7 +826,7 @@ fn mat4_det3(m: &[[f64; 4]; 4]) -> f64 {
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
 }
 
-fn node_local_matrix(node: &Value) -> [[f64; 4]; 4] {
+pub(crate) fn node_local_matrix(node: &Value) -> [[f64; 4]; 4] {
     if let Some(arr) = node.get("matrix").and_then(|v| v.as_array()) {
         if arr.len() == 16 {
             // glTF column-major matrix
@@ -880,7 +881,7 @@ fn node_local_matrix(node: &Value) -> [[f64; 4]; 4] {
     trs_matrix(t, q, s)
 }
 
-fn trs_matrix(t: [f64; 3], q: [f64; 4], s: [f64; 3]) -> [[f64; 4]; 4] {
+pub(crate) fn trs_matrix(t: [f64; 3], q: [f64; 4], s: [f64; 3]) -> [[f64; 4]; 4] {
     let qlen = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
     let (qx, qy, qz, qw) = if qlen > 1e-12 {
         (q[0] / qlen, q[1] / qlen, q[2] / qlen, q[3] / qlen)
@@ -1061,6 +1062,7 @@ pub fn read_glb_triangle_parts(
         None,
         &mut GlbImportWarnings::default(),
         false,
+        None,
     )?
     .into_iter()
     .map(|(name, _, mesh)| (name, mesh))
@@ -1383,11 +1385,13 @@ pub struct GlbImportWarnings {
     unknown: Counted,
     /// How the reader took something that the file leaves open.
     notes: Vec<String>,
+    /// The clips of a glTF file, as `clip=` calls them
+    pub(crate) clips: Vec<String>,
 }
 
 impl GlbImportWarnings {
     pub(crate) const fn of(format: &'static str) -> Self {
-        Self { format, kinds: Vec::new(), unknown: Counted { names: Vec::new(), has_others: false }, notes: Vec::new() }
+        Self { format, kinds: Vec::new(), unknown: Counted { names: Vec::new(), has_others: false }, notes: Vec::new(), clips: Vec::new() }
     }
 
     /// Say once how something that the file leaves open was read, and why.
@@ -1441,6 +1445,27 @@ impl GlbImportWarnings {
         } else {
             self.record(kind);
         }
+    }
+
+    /// Says which word of `load()` keeps the clips.
+    pub(crate) fn offer_clips(&mut self) {
+        if let [first, others @ ..] = &self.clips[..] {
+            let others = if others.is_empty() { String::new() } else { format!(". It also has {}", crate::recording::quoted(others)) };
+            self.note(&format!("has a movement, which clip=\"{first}\" in load() keeps{others}"));
+        }
+    }
+
+    /// The same for a file whose clips and skeleton stay. What else it has is in a `.glb` again, and nowhere else.
+    pub(crate) fn message_of_clip(&mut self) -> Option<String> {
+        const KEPT: [&str; 3] = ["animations", "skeletons and skin weights", "morph targets"];
+        const GONE: [&str; 2] = ["cameras", "lights"];
+        self.kinds.retain(|kind| !KEPT.contains(kind));
+        let only: Vec<&str> = self.kinds.iter().copied().filter(|kind| !GONE.contains(kind)).collect();
+        if !only.is_empty() {
+            self.note(&format!("features that only a .glb keeps, and nothing here shows: {}", only.join(", ")));
+        }
+        self.kinds.retain(|kind| GONE.contains(kind));
+        self.message()
     }
 
     /// Format one diagnostic after a successful import.
@@ -1534,7 +1559,13 @@ pub(crate) fn read_glb_geometry(
     frames: Option<&mut GroupFrames>,
     warnings: &mut GlbImportWarnings,
 ) -> Result<Vec<(String, String, PolyMesh)>, String> {
-    read_glb_geometry_with_quads(bytes, yup_override, separate_parts, frames, warnings, true)
+    read_glb_geometry_with_quads(bytes, yup_override, separate_parts, frames, warnings, true, None)
+}
+
+/// Reads a `.glb` at one of its clips. Each point is where it is in its mesh, and the recording knows what it follows.
+pub(crate) fn read_glb_that_moves(bytes: &[u8], yup: Option<bool>, recording: &mut Recording, warnings: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
+    let parts = read_glb_geometry_with_quads(bytes, yup, false, None, warnings, true, Some(recording))?;
+    parts.into_iter().next().map(|(_, _, mesh)| mesh).ok_or_else(|| "it has no triangles".to_string())
 }
 
 fn read_glb_geometry_with_quads(
@@ -1544,6 +1575,7 @@ fn read_glb_geometry_with_quads(
     frames: Option<&mut GroupFrames>,
     warnings: &mut GlbImportWarnings,
     restore_quads: bool,
+    moving: Option<&mut Recording>,
 ) -> Result<Vec<(String, String, PolyMesh)>, String> {
     if bytes.len() < 20 {
         return Err("GLB too short".into());
@@ -1600,6 +1632,7 @@ fn read_glb_geometry_with_quads(
         separate_parts,
         frames,
         warnings,
+        moving,
     )
 }
 
@@ -1647,6 +1680,7 @@ pub(crate) fn read_gltf_geometry(
         separate_parts,
         frames,
         warnings,
+        None,
     )
 }
 
@@ -1657,6 +1691,7 @@ fn read_gltf_document(
     separate_parts: bool,
     mut frames: Option<&mut GroupFrames>,
     warnings: &mut GlbImportWarnings,
+    mut moving: Option<&mut Recording>,
 ) -> Result<Vec<(String, String, PolyMesh)>, String> {
     let buffers = sources.buffers;
     let folder = sources.folder;
@@ -1703,6 +1738,10 @@ fn read_gltf_document(
             .any(|old| gen.starts_with(old))
     };
 
+    if let Some(recording) = moving.as_deref_mut() {
+        recording.is_yup = convert_yup;
+    }
+
     let accessors = gltf
         .get("accessors")
         .and_then(|v| v.as_array())
@@ -1719,6 +1758,7 @@ fn read_gltf_document(
 
     if gltf["animations"].as_array().is_some_and(|all| !all.is_empty()) {
         warnings.record("animations");
+        warnings.clips = crate::recording::names_of(gltf);
     }
 
     // Build node world transforms -> (mesh_idx, world_matrix) starting from active scene roots
@@ -1818,10 +1858,10 @@ fn read_gltf_document(
                     for transform in
                         gpu_instance_matrices(ext, accessors, buffer_views, buffers, remaining)?
                     {
-                        mesh_instances.push((mesh_idx, mat4_mul(&world, &transform), name, group));
+                        mesh_instances.push((mesh_idx, mat4_mul(&world, &transform), name, group, ni, Some(transform)));
                     }
                 } else {
-                    mesh_instances.push((mesh_idx, world, name, group));
+                    mesh_instances.push((mesh_idx, world, name, group, ni, None));
                 }
             }
             if let Some(ch) = nodes[ni].get("children").and_then(|v| v.as_array()) {
@@ -1882,6 +1922,8 @@ fn read_gltf_document(
                 mat4_identity(),
                 mesh.get("name").and_then(Value::as_str),
                 None,
+                0,
+                None,
             ));
         }
     }
@@ -1899,7 +1941,7 @@ fn read_gltf_document(
     let mut names = HashSet::new();
     let mut face_count = 0;
     let mut vertex_count = 0;
-    for (mesh_idx, world_m, name, group) in mesh_instances {
+    for (mesh_idx, world_m, name, group, node, inner) in mesh_instances {
         if separate_parts && name.is_some_and(is_helper_node) {
             continue;
         }
@@ -1909,10 +1951,12 @@ fn read_gltf_document(
         let Some(prims) = mobj.get("primitives").and_then(|v| v.as_array()) else {
             continue;
         };
-        let flip_winding = mat4_det3(&world_m) < 0.0;
-        let parsed_surfs = parse_glb_alchemesh_surfaces(mobj, &world_m, convert_yup);
+        let is_mirrored = mat4_det3(&world_m) < 0.0;
+        // What bends is no plane or cylinder any more.
+        let parsed_surfs = if moving.is_some() { Vec::new() } else { parse_glb_alchemesh_surfaces(mobj, &world_m, convert_yup) };
         let mut surf_id_map: Vec<Option<u32>> = vec![None; parsed_surfs.len()];
-        for prim in prims {
+        for (prim_idx, prim) in prims.iter().enumerate() {
+            let mut flip_winding = is_mirrored;
             // TRIANGLES (default), TRIANGLE_STRIP or TRIANGLE_FAN.
             let mode = prim.get("mode").and_then(|v| v.as_u64()).unwrap_or(4);
             if !matches!(mode, 4..=6) {
@@ -2036,8 +2080,9 @@ fn read_gltf_document(
                 if !x.is_finite() || !y.is_finite() || !z.is_finite() {
                     return Err("GLB contains non-finite vertex".into());
                 }
-                let wp_raw = mat4_transform_pt(&world_m, Vec3::new(x, y, z));
-                let wp = if convert_yup {
+                // What moves is read as it is in its mesh.
+                let wp_raw = if moving.is_some() { Vec3::new(x, y, z) } else { mat4_transform_pt(&world_m, Vec3::new(x, y, z)) };
+                let wp = if convert_yup && moving.is_none() {
                     Vec3::new(wp_raw.x, -wp_raw.z, wp_raw.y)
                 } else {
                     wp_raw
@@ -2047,12 +2092,26 @@ fn read_gltf_document(
             }
             let quant = *weld_quant.get_or_insert_with(|| weld_quant_from_aabb(&prim_bb));
             let mut local_v: Vec<usize> = Vec::with_capacity(pos_count);
-            for wp in world_pts {
-                let vi = *weld
-                    .entry(weld_key_q(wp, quant))
-                    .or_insert_with(|| out.add_vert(wp));
-                local_v.push(vi);
+            if let Some(recording) = moving.as_deref_mut() {
+                let bound = recording.bind(gltf, buffers[0], node, inner.as_ref(), prim, &mut world_pts)?;
+                flip_winding = bound.is_mirrored;
+                let mut new = Vec::new();
+                for (at, wp) in world_pts.iter().enumerate() {
+                    local_v.push(*weld.entry(bound.names[at]).or_insert_with(|| {
+                        new.push(at);
+                        out.add_vert(*wp)
+                    }));
+                }
+                recording.keep(&bound, &world_pts, &new);
+            } else {
+                for wp in world_pts {
+                    let vi = *weld
+                        .entry(weld_key_q(wp, quant))
+                        .or_insert_with(|| out.add_vert(wp));
+                    local_v.push(vi);
+                }
             }
+            let first_face = out.faces.len();
 
             // Optional per-vertex COLOR_0 (glTF 2.0 linear VEC3/VEC4 in FLOAT/UNSIGNED_SHORT/UNSIGNED_BYTE)
             let mut local_colors: Option<Vec<[f32; 4]>> = if let Some(col_acc_i) = prim
@@ -2661,6 +2720,9 @@ fn read_gltf_document(
                     }
                 }
             }
+            if let Some(recording) = moving.as_deref_mut() {
+                recording.pieces.push(Piece { mesh: mesh_idx, primitive: prim_idx, faces: first_face..out.faces.len(), look: None, is_painted: false });
+            }
         }
         if separate_parts {
             if !out.faces.is_empty() {
@@ -2696,7 +2758,9 @@ fn read_gltf_document(
     }
     if !separate_parts && !out.faces.is_empty() {
         drop_unused_default_slot(&mut out);
-        ensure_outward_winding_if_closed(&mut out);
+        if moving.is_none() {
+            ensure_outward_winding_if_closed(&mut out);
+        }
         parts.push((String::new(), String::new(), out));
     }
     if parts.is_empty() {
