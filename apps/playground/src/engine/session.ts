@@ -19,13 +19,22 @@ import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
 import { boxOf, extentOf, hasCornerIn, resized, resizedTo, sizeAfter } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, PrintFile, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
 /** One grey point. It takes the place of an image that the page does not have, so that the scene still opens. */
 const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAQAAqgCpFxm74wAAAABJRU5ErkJggg=="), (letter) => letter.charCodeAt(0));
 const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
+
+/** Which parts are too large for a common bed, as they stand. The file is ready by then, and a problem here does not take it away. */
+function tooLarge(scene: AlchemeshSession, without: readonly string[] = []): string | null {
+  try {
+    return scene.largerThanBed({ without });
+  } catch {
+    return null;
+  }
+}
 
 /** Ends a turn, and is no error. */
 const LATER = Symbol("later");
@@ -605,8 +614,23 @@ export class Session {
 
   /** `hidden` has names of the list of parts, where all the copies of a part are one line. */
   export(format: Format, hidden: readonly string[] = []): Uint8Array<ArrayBuffer> {
-    const without = [...this.#places].filter(([, { part }]) => hidden.includes(part)).map(([name]) => name);
-    return new Uint8Array(this.#current().exportSceneBytes(format, { without }));
+    return new Uint8Array(this.#current().exportSceneBytes(format, { without: this.#nodesOf(hidden) }));
+  }
+
+  /** The .3mf, and a sentence about the parts that are too large as they are in it. */
+  print(hidden: readonly string[], isFlat: boolean): PrintFile {
+    const without = this.#nodesOf(hidden);
+    if (!isFlat) return { bytes: this.export("3mf", hidden), warning: tooLarge(this.#current(), without) };
+    const laid = this.#current().laidFlat({ without });
+    try {
+      return { bytes: new Uint8Array(laid.exportSceneBytes("3mf")), warning: tooLarge(laid) };
+    } finally {
+      laid.free();
+    }
+  }
+
+  #nodesOf(parts: readonly string[]): string[] {
+    return [...this.#places].filter(([, { part }]) => parts.includes(part)).map(([name]) => name);
   }
 
   /** The cameras of the last scene that worked, as the script has them. */

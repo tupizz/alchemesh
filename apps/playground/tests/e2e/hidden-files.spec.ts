@@ -15,7 +15,7 @@ const openMenu = (page: Page) => page.getByRole("button", { name: "Download", ex
 
 async function download(page: Page, format: string): Promise<Buffer> {
   await openMenu(page);
-  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: `.${format}` }).click()]);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: format }).click()]);
   return readFile(await file.path());
 }
 
@@ -36,35 +36,35 @@ async function begin(playground: Playground): Promise<void> {
 
 test("a hidden part stays out of the file, and the hole that it cut stays in", async ({ playground, page }) => {
   await begin(playground);
-  expect(volume(await download(page, "stl"))).toBeCloseTo(960 + 120 + 3 * 20, 1);
+  expect(volume(await download(page, ".stl"))).toBeCloseTo(960 + 120 + 3 * 20, 1);
 
   await page.getByRole("button", { name: "Hide tool" }).click();
 
-  expect(volume(await download(page, "stl"))).toBeCloseTo(960 + 3 * 20, 1);
-  const glb = (await download(page, "glb")).toString("latin1");
+  expect(volume(await download(page, ".stl"))).toBeCloseTo(960 + 3 * 20, 1);
+  const glb = (await download(page, ".glb")).toString("latin1");
   expect(glb).toContain('"block"');
   expect(glb).not.toContain('"tool"');
-  expect((await download(page, "step")).toString("latin1")).not.toContain("'tool'");
-  const seen = await download(page, "3mf");
+  expect((await download(page, ".step")).toString("latin1")).not.toContain("'tool'");
+  const seen = await download(page, "as in the scene .3mf");
   await page.getByRole("button", { name: "Show tool" }).click();
-  const all = await download(page, "3mf");
+  const all = await download(page, "as in the scene .3mf");
   expect(seen.length).toBeLessThan(all.length);
 });
 
 test("copies and the part that they copy are hidden one without the other", async ({ playground, page }) => {
   await begin(playground);
   await page.getByRole("button", { name: "Hide leg", exact: true }).click();
-  expect(volume(await download(page, "stl"))).toBeCloseTo(960 + 120 + 2 * 20, 1);
+  expect(volume(await download(page, ".stl"))).toBeCloseTo(960 + 120 + 2 * 20, 1);
 
   await page.getByRole("button", { name: "Show leg", exact: true }).click();
   await page.getByRole("button", { name: "Hide leg copies" }).click();
-  expect(volume(await download(page, "stl"))).toBeCloseTo(960 + 120 + 20, 1);
+  expect(volume(await download(page, ".stl"))).toBeCloseTo(960 + 120 + 20, 1);
 });
 
 test("the menu says how many parts the file gets, only while something is hidden", async ({ playground, page }) => {
   await begin(playground);
   await openMenu(page);
-  await expect(page.getByRole("menuitem", { name: ".3mf" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "as in the scene .3mf" })).toBeVisible();
   await expect(line(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
 

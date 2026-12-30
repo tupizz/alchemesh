@@ -28,6 +28,30 @@ npx -y alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh
 - `.svg`: labels orthographic dimension callouts, size, and volume with your declared unit symbol (`mm`, `in`, `m`, etc.).
 - `.stl` and `.obj`: have no standard unit metadata field and are written in raw model units.
 
+## Lay the parts flat for a 3D printer
+
+A scene has its parts where they stand: one on the other, some in the air, some on an edge.
+After 0.4.8, `--laid-flat` writes all of them on the bed, with their names and colors:
+
+```bash
+alchemesh eval --laid-flat --out sign.3mf --render bed.png sign.alchemesh
+```
+
+In JavaScript it is `session.laidFlat()`, and in the online editor it is "3D printing, laid flat" in the Download menu.
+Without that word the file has the parts where the script puts them, as before.
+
+**The rule:** each part lies on the side that puts the most of it on the bed and leaves the least of it in the air, and low before high.
+When two sides are as good, the part stays as it is, or lies on its back: a letter shows its face.
+
+- **A part that somebody turned** lies flat all the same. A letter from a sign on a wall lands where you can read it, and a board that stands askew is straightened.
+- **A part without a flat side:** a ball is as good on every side, so it keeps its turn and comes down to the bed. A ring or an egg goes down on its low side.
+- **A part of loose pieces**, such as a word, stays one part. Its pieces keep their places, so one of them can still hang in the air when they are at different heights.
+- **A part larger than a common bed** is laid flat whole, and a note has its name: `NOTE: beam is larger than a common bed (220 x 220 mm)`. `--json` has it in `warnings`.
+
+The parts lie in rows, 5 mm from each other, in the smallest square that rows make.
+When that square is larger than your bed, let your slicer share the parts out over more plates: each one lies on its best side already.
+The rule looks at the shape alone. It does not know the direction in which a part has to be strong.
+
 ## Import, normalize, and decimate an existing mesh
 
 Load an existing `.glb`, `.obj`, or `.stl` mesh with `load(...)`, inspect its invariants, and chain standard modeling or mesh-processing operators:

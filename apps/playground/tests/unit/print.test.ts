@@ -1,0 +1,47 @@
+/** The file for a 3D printer with the parts in place is the one of before: nothing is laid flat for it, and what the page says about it can fail alone. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { AlchemeshSession, loadAlchemesh } from "../../../../lib/index.mjs";
+import { Session } from "../../src/engine/session.ts";
+
+const SCRIPT = 'units("mm")\nboard = box(180, 90, 4) | rot(90, 0, 0)\npost = box(10, 10, 300)\n';
+
+async function scene(): Promise<Session> {
+  const session = new Session((await loadAlchemesh()) as never);
+  assert.ok(session.run(SCRIPT).ok);
+  return session;
+}
+
+/** Takes a word away from the engine while something runs. */
+function without<T>(word: "laidFlat" | "largerThanBed", run: () => T): T {
+  const kept = AlchemeshSession.prototype[word];
+  AlchemeshSession.prototype[word] = () => {
+    throw new RangeError(`no memory for ${word}`);
+  };
+  try {
+    return run();
+  } finally {
+    AlchemeshSession.prototype[word] = kept as never;
+  }
+}
+
+test("the parts in place need no scene that is laid flat, and the sentence about the large one is there", async () => {
+  const session = await scene();
+  const before = session.export("3mf");
+
+  const { bytes, warning } = without("laidFlat", () => session.print([], false));
+
+  assert.deepEqual(bytes, before);
+  assert.equal(warning, "post is larger than a common bed (220 x 220 mm)");
+  assert.equal(without("laidFlat", () => session.print(["post"], false)).warning, null);
+});
+
+test("a problem with the sentence takes neither file away", async () => {
+  const session = await scene();
+  const whole = [true, false].map((isFlat) => session.print([], isFlat).bytes);
+
+  const files = [true, false].map((isFlat) => without("largerThanBed", () => session.print([], isFlat)));
+
+  assert.deepEqual(files.map(({ bytes }) => bytes), whole);
+  assert.deepEqual(files.map(({ warning }) => warning), [null, null]);
+});

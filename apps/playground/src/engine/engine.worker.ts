@@ -85,6 +85,8 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return on.cameras();
     case "export":
       return on.export(request.format, request.hidden);
+    case "print":
+      return on.print(request.hidden, request.isFlat);
   }
 }
 
