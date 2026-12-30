@@ -688,7 +688,7 @@ impl Scene {
                 }
             }
             if let Some((recording, _)) = recording.filter(|_| count <= SHOWN) {
-                reaches += &format!("; {} plays \"{}\"", node.name, recording.clips[recording.clip]);
+                reaches += &format!("; {} plays \"{}\", which only a .glb or a .gltf keeps", node.name, recording.clips[recording.clip]);
             }
             let Some(track) = track else { continue };
             let bounds = node.mesh.aabb();

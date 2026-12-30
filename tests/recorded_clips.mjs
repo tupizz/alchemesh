@@ -201,9 +201,11 @@ function says() {
   const { said, json } = made('hero = load("kinds.glb", clip="Jumps")\n');
   assert(!/not kept|invalid solid|overlapping/.test(said), said);
   assert.equal(json.skins.length, 2);
-  const cut = run('hero = load("kinds.glb", clip="Jumps") | cut(box(1, 1, 1))\n', "cut.glb", "--no-strict");
-  assert.match(cut.said, /hero.*skeleton|skeleton.*hero/s, cut.said);
-  assert.match(run('hero = load("kinds.glb", clip="Jumps")\n', "still.stl").said, /hero.*stands still|without.*movement/s);
+  const cut = made('hero = load("kinds.glb", clip="Jumps") | cut(box(1, 1, 1))\n', "cut.glb", "--no-strict");
+  assert.match(cut.said, /'hero' has another shape than its file, so it stands still, without the skeleton and the clips/);
+  assert.equal(cut.json.skins, undefined);
+  // The answer says it before there is a file, so it is also there when the file has no place for a movement.
+  assert.match(run('hero = load("kinds.glb", clip="Jumps")\n', "still.stl").said, /hero plays "Jumps", which only a \.glb or a \.gltf keeps/);
 }
 
 /** What the server for assistants says, without `strict: false`. */

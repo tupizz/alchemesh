@@ -4247,7 +4247,7 @@ impl Scene {
                     }
                 }
             }
-            if inv.degenerate_faces > 0 {
+            if inv.degenerate_faces > 0 && !entry.mesh.is_recorded() {
                 part_has_issue = true;
                 warnings.push(format!(
                     "part '{name}' has {} micro-sliver faces",
@@ -4442,6 +4442,10 @@ impl Scene {
             });
         }
         for &(name, entry) in &active_parts {
+            // It is drawn, and nobody asks it to be a solid.
+            if entry.mesh.is_recorded() {
+                continue;
+            }
             lint_part(
                 name,
                 &entry.inv,
@@ -4477,7 +4481,7 @@ impl Scene {
             }
         }
         for (inst_name, list) in &self.instances {
-            if let Some(first) = list.first() {
+            if let Some(first) = list.first().filter(|first| !first.mesh.is_recorded()) {
                 let inv = MeshInvariants::compute(&first.mesh);
                 let cavities = || crate::boolean::count_sealed_cavities(&first.mesh);
                 lint_part(
@@ -4490,7 +4494,7 @@ impl Scene {
                     opts,
                     &mut findings,
                 );
-                if inv.is_valid_solid() && !first.mesh.is_alive() {
+                if inv.is_valid_solid() && !first.mesh.is_person() {
                     let overlap = if inv.components > 1 {
                         crate::boolean::check_overlapping_components(&first.mesh)
                     } else {

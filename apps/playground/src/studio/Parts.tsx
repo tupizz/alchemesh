@@ -240,7 +240,7 @@ function Look({ studio, state, part, materials, isPlain }: { studio: Studio; sta
     <dl className="look">
       {worn && materials.length > 0 ? <WornColors studio={studio} worn={worn} materials={materials} busy={busy} /> : coat && <Coat studio={studio} coat={coat} busy={busy} />}
       <ImageLine studio={studio} state={state} />
-      {state.clip && (
+      {state.clip && state.clip.all.length > 1 && (
         <div>
           <dt>Clip</dt>
           <dd>
@@ -281,7 +281,7 @@ function Look({ studio, state, part, materials, isPlain }: { studio: Studio; sta
           );
         })}
       {worn && <Points studio={studio} state={state} />}
-      {part.measures && !part.measures.watertight && <Solid isClosed={false} />}
+      {part.measures && !part.measures.watertight && !state.clip && <Solid isClosed={false} />}
     </dl>
   );
 }

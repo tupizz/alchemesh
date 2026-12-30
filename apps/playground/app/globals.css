@@ -2955,6 +2955,7 @@ dl div:has(.refused) {
 .look select {
   width: 100%;
   min-width: 0;
+  height: 24px;
 }
 
 .look .point {

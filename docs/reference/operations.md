@@ -137,7 +137,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 |---|---|---|---|
 | `bisect` | step | `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)` | `normal`, `offset`, `clear_inner` |
 | `include` | function | `include("file.alchemesh")` | `path`/`file` |
-| `load`, `import` | function | `load("path.glb\|obj\|stl", yup=, union=false, colors=)` | `path`/`file`, `yup`, `union`, `colors`, `rot`/`rotate`, `at`/`center`, `z0` |
+| `load`, `import` | function | `load("path.glb\|obj\|stl", yup=, union=false, colors=, clip="Walk")` | `path`/`file`, `yup`, `union`, `colors`, `clip`, `rot`/`rotate`, `at`/`center`, `z0` |
 | `load_csv` | function | `load_csv("file.csv", header=false, sep=",")` | `path`/`file`, `header`, `sep`/`delimiter` |
 | `load_json` | function | `load_json("file.json", key="a.b")` | `path`/`file`, `key` |
 | `load_scene` | function | `load_scene("path.glb", yup=, frames=)` | `path`, `yup`, `frames` |

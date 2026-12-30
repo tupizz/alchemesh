@@ -843,7 +843,14 @@ export class Studio {
   #clipOf(part: string): State["clip"] {
     const now = clipIn(this.document.text, part);
     const all = this.#clips.get(this.#state.parts.find(({ name }) => name === part)?.geometry ?? "") ?? [];
-    return now !== null && all.length > 1 ? { now, all } : null;
+    return now !== null && all.length ? { now, all } : null;
+  }
+
+  /** Only a GLB has a place for a movement. */
+  #noteStill(): void {
+    const { parts, hidden } = this.#state;
+    const still = parts.filter(({ name, geometry }) => this.#clips.has(geometry) && !hidden.has(name)).map(({ name }) => name);
+    if (still.length) this.#log({ kind: "notice", text: `${still.join(", ")} ${still.length > 1 ? "stand" : "stands"} still in this file, as when the clip starts. The .glb keeps the skeleton and the clips.` });
   }
 
   #fieldsOf(part: string, within?: number): Field[] {
@@ -2273,6 +2280,7 @@ export class Studio {
     save(new Blob([await this.#engine.export(format, [...hidden])]), format);
     // The other formats have no images.
     if (format === "glb") this.#noteFiles("The downloaded file does not get", absent, "It is grey there. Drop it on this page and download again.");
+    else this.#noteStill();
     count("downloaded");
     return true;
   }
@@ -2284,6 +2292,7 @@ export class Studio {
     save(new Blob([bytes]), "3mf", isFlat ? "alchemesh-laid-flat" : undefined);
     // The scene can be another one by now.
     if (this.#state.parts === parts) this.#set({ aboutFile: warning });
+    this.#noteStill();
     count("downloaded");
     return true;
   }

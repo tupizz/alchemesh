@@ -319,7 +319,7 @@ const TOPICS: [(&str, &str); 8] = [
              - `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)` — welds vertices, removes degenerate and duplicate faces, splits T-junctions, prunes non-manifold fins, fixes winding and caps holes; sharp edges stay\n\
              - `remesh(voxel_size=0.0)` — Surface Nets voxel remesh (0 = auto diag/28; heals dirty/multi-shell meshes to watertight)\n\
              - `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)` — plane cut with a planar cap unless an existing opening survives\n\
-             - `load(\"path.glb|obj|stl\", union=false)` — import external 3D asset (pass `union=true` to union multi-shell imports into one solid)\n\
+             - `load(\"path.glb|obj|stl\", union=false)` — a 3D file; `union=true` joins its shells, `clip=\"Walk\"` plays a .glb and keeps its clips\n\
              - `load(\"drawing.svg\", colors=true)` — each color in its place, and a shape covers what is under it (without it, a shape inside another one is its hole)\n\
              - `features(part)` — compile & cache compact CAD facts (planes, bores/bosses, symmetry, wall thickness)"
         ),
