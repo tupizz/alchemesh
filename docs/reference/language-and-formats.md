@@ -161,6 +161,9 @@ When it takes a third or less in one direction, the box is a plate and keeps fla
 Smoothing makes a box smaller, to 88% of its size after two steps and 84% after four, and the wall may lose the same share.
 Write a thicker wall if it has to keep its measure, or `crease=true` to keep the box as it is.
 
+Round walls that something crosses keep their size, and their edges are rounded by the same width: a hole across a cylinder, two cylinders that are joined, a block with two round holes.
+The width follows the place with the least room, and a place with less than a quarter of the room of the others makes only its own edges finer.
+
 `mat(texture=...)` shows the colors of the image. `color=` multiplies them, so leave it out unless the image needs a tint.
 
 Each `inst()` places one set of copies, with the name of its part or the one in `name=`.
