@@ -1052,16 +1052,18 @@ test("a friend is asked for the file of the scene, also one who can only look, a
   await Promise.all([ana, bo, cy].map((guest) => guest.leave()));
 });
 
-test("whoever opens the link to edit in a second tab has the file of the first one", async ({ browser, claude }) => {
+for (const access of ["edit", "view"] as const) test(`whoever opens the link to ${access} in a second tab has the file of the first one`, async ({ browser, claude }) => {
   claude.willAnswer();
   const ana = await alone(browser);
   await drop(ana.page, { name: "logo.svg", body: LOGO });
   await expect(ana.partNames).toHaveText(["a", "logo"]);
   await expect.poll(() => filesOnDisk(ana.page)).toEqual(["logo.svg"]);
+  await ana.invite();
   const second = new Playground(await ana.page.context().newPage());
-  await second.page.goto(await ana.invite());
+  await second.page.goto(await ana.copy(access));
   await expect(second.partNames).toHaveText(["a", "logo"]);
   await expect(second.scriptError).toBeHidden();
+  await expect(second.page.getByRole("button", { name: "Edit a copy" })).toHaveCount(access === "view" ? 1 : 0);
   await ana.leave();
 });
 
