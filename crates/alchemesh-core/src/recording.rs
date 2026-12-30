@@ -14,14 +14,12 @@ use crate::mesh::{Face, FileBytes, Material, PolyMesh, CLIP};
 use crate::op_cache::OpKeyBuilder;
 use crate::person::to_file;
 use crate::rig::Motion;
-use crate::scene::{after, back, in_order, slerp};
+use crate::scene::{after, back, in_order, slerp, MAX_SECONDS};
 use serde_json::Value;
 use std::sync::Arc;
 
 /// The importer leaves out what hangs deeper than this. A circle has no end.
-const DEEPEST: usize = 66;
-/// How long a scene can be, in seconds.
-pub const LONGEST: f64 = 120.0;
+const DEEPEST: usize = 64;
 /// A player goes straight from one place of a bone to the next, so there are at least this many in a second.
 const PLACES_PER_SECOND: f64 = 60.0;
 /// Two moments that are closer than this are one.
@@ -50,9 +48,10 @@ pub(crate) fn numbers(root: &Value, bin: &[u8], accessor: &Value, width: usize) 
     }
     let (kind, is_share) = (&accessor["componentType"], accessor["normalized"] == true);
     let read = |of: &Value, kind: &Value, count: usize, width: usize| Rows::of(list(root, "bufferViews"), &[bin], of, kind, is_share, count, width);
+    // The file has to be as large as it says, before there is room for it.
+    let rows = if accessor["bufferView"].is_null() || count == 0 { None } else { Some(read(accessor, kind, count, width)?) };
     let mut all = vec![0.0; count * width];
-    if !accessor["bufferView"].is_null() && count > 0 {
-        let rows = read(accessor, kind, count, width)?;
+    if let Some(rows) = rows {
         for (at, row) in all.chunks_exact_mut(width).enumerate() {
             rows.fill(at, 0, row);
         }
@@ -152,7 +151,11 @@ impl Channel {
     pub fn repeated(&self, length: f64, seconds: f64) -> (Vec<f64>, Vec<f64>) {
         /// The last key of a round comes this much before the first one of the next.
         const BEFORE: f64 = 5e-4;
-        let own = seconds_of(std::slice::from_ref(self), length, if self.way == Way::Spline { 1.0 / PLACES_PER_SECOND } else { length });
+        // A pose takes no time, and nothing comes after it.
+        if length < 4.0 * BEFORE {
+            return (vec![0.0], self.at(0.0));
+        }
+        let own = seconds_of(std::slice::from_ref(self), length, if self.way == Way::Spline { 1.0 / PLACES_PER_SECOND } else { length }, false);
         let (mut times, mut values) = (Vec::new(), Vec::new());
         let mut start = 0.0;
         while start < seconds - NEAR {
@@ -167,17 +170,20 @@ impl Channel {
     }
 }
 
-/// The seconds of all keys, and one at every `step`, from after zero to the end.
-fn seconds_of(channels: &[Channel], length: f64, step: f64) -> Vec<f64> {
-    let mut all = vec![length];
+/// The seconds of all keys, and one at every `step`, from after zero to the end. Or only the seconds of the jumps.
+fn seconds_of(channels: &[Channel], length: f64, step: f64, is_for_jumps: bool) -> Vec<f64> {
+    let mut all = Vec::new();
     let mut at = step;
-    while at < length {
+    while at < length && !is_for_jumps {
         all.push(at);
         at += step;
     }
     for channel in channels {
-        all.extend_from_slice(&channel.times);
+        if !is_for_jumps || channel.way == Way::Jumps {
+            all.extend_from_slice(&channel.times);
+        }
     }
+    all.push(length);
     in_order(all)
 }
 
@@ -248,6 +254,7 @@ pub(crate) struct Recording {
     /// For each shape, the points that it moves
     pub shapes: Vec<Vec<(u32, Vec3)>>,
     pub pieces: Vec<Piece>,
+    faces_of_part: usize,
     /// When the part has the shape that the scene knows
     pub start: f64,
     /// Every point at that moment, in the space of the file, and four of them that are far apart
@@ -259,7 +266,8 @@ pub(crate) struct Recording {
 /// `Walk (2)` for the second `Walk`.
 pub(crate) fn names_of(root: &Value) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    for (at, clip) in list(root, "animations").iter().enumerate() {
+    // Every name is compared with the ones before it, and no person has as many.
+    for (at, clip) in list(root, "animations").iter().enumerate().take(4096) {
         let mut own = String::new();
         for c in clip["name"].as_str().unwrap_or_default().chars().filter(|c| !c.is_control()) {
             // A text of a script has no way to write it.
@@ -279,12 +287,16 @@ pub(crate) fn names_of(root: &Value) -> Vec<String> {
     names
 }
 
-pub(crate) fn quoted(names: &[String]) -> String {
+/// The names for a sentence. A file can have hundreds.
+pub(crate) fn quoted(names: &[String], most: usize) -> String {
     let mut all = String::new();
-    for name in names {
+    for name in names.iter().take(most) {
         all += if all.is_empty() { "\"" } else { ", \"" };
         all += name;
         all += "\"";
+    }
+    if names.len() > most {
+        all += &format!(", and {} more", names.len() - most);
     }
     all
 }
@@ -299,14 +311,14 @@ impl Recording {
         if self.clips.is_empty() {
             return Err("it has no clips. Take clip= out".to_string());
         }
-        self.clip = self.clips.iter().position(|name| name == clip).ok_or_else(|| format!("it has no clip \"{clip}\". It has {}", quoted(&self.clips)))?;
+        self.clip = self.clips.iter().position(|name| name == clip).ok_or_else(|| format!("it has no clip \"{clip}\". It has {}", quoted(&self.clips, 40)))?;
         if list(root, "extensionsRequired").iter().any(|name| name.as_str() == Some("EXT_mesh_gpu_instancing")) {
             return Err("it has copies that a graphics card makes, and clip= does not read those".to_string());
         }
         self.read_nodes(root).ok_or("its nodes hang from each other in a circle, or too deep")?;
         self.read_clip(root, bin).ok_or(UNREADABLE)?;
-        if self.seconds > LONGEST {
-            return Err(format!("the clip takes {:.0} s, and a motion takes at most {LONGEST}", self.seconds));
+        if self.seconds > MAX_SECONDS {
+            return Err(format!("the clip takes {:.0} s, and a motion takes at most {MAX_SECONDS} seconds", self.seconds));
         }
         Ok(())
     }
@@ -319,12 +331,17 @@ impl Recording {
                 self.nodes.get_mut(index(child)?)?.parent = Some(parent);
             }
         }
-        (0..nodes.len()).all(|node| self.carriers(node).count() < DEEPEST).then_some(())
-    }
-
-    /// A node, and then what it hangs from, up to the scene.
-    fn carriers(&self, node: usize) -> impl Iterator<Item = &Node> {
-        std::iter::successors(self.nodes.get(node), |node| self.nodes.get(node.parent?)).take(DEEPEST)
+        for node in &self.nodes {
+            let (mut carrier, mut deep) = (node.parent, 0);
+            while let Some(at) = carrier {
+                deep += 1;
+                if deep > DEEPEST {
+                    return None;
+                }
+                carrier = self.nodes[at].parent;
+            }
+        }
+        Some(())
     }
 
     fn read_clip(&mut self, root: &Value, bin: &[u8]) -> Option<()> {
@@ -390,7 +407,8 @@ impl Recording {
         if at == self.bones.len() {
             self.bones.push(Bone { node, back });
         }
-        u16::try_from(at).ok().map(f64::from)
+        // Each new one is compared with all of them.
+        (at < 4096).then_some(at as f64)
     }
 
     /// Finds what the points of a piece follow.
@@ -544,6 +562,7 @@ impl Recording {
             }
         }
         mesh.verts = self.first.iter().map(|point| to(space, *point)).collect();
+        self.faces_of_part = mesh.faces.len();
         for piece in &mut self.pieces {
             let face = mesh.faces.get(piece.faces.start).filter(|_| !piece.faces.is_empty());
             piece.look = face.and_then(|face| mesh.materials.get(usize::from(face.mat_id))).cloned();
@@ -553,7 +572,7 @@ impl Recording {
 
     /// From the space of the file to a part that was made from it. `None` when it has another shape.
     pub fn place_in(&self, mesh: &PolyMesh) -> Option<Motion> {
-        if mesh.verts.len() != self.first.len() {
+        if mesh.verts.len() != self.first.len() || mesh.faces.len() != self.faces_of_part {
             return None;
         }
         let place = after(&sides(&mesh.verts, self.corners)?, &back(&sides(&self.first, self.corners)?)?);
@@ -593,10 +612,15 @@ impl Recording {
         // A long clip of many bones takes at most 64 MB, with fewer places in a second.
         let width = 12 * self.bones.len() + self.shapes.len();
         let step = (self.seconds * width as f64 / 16e6).max(1.0 / PLACES_PER_SECOND);
+        let jumps = seconds_of(&self.channels, 0.0, step, true);
+        let mut next = 0;
         let mut seconds = vec![(0.0, 0.0)];
-        for second in seconds_of(&self.channels, self.seconds, step) {
+        for second in seconds_of(&self.channels, self.seconds, step, false) {
+            while jumps.get(next).is_some_and(|jump| *jump < second - NEAR) {
+                next += 1;
+            }
             // Right before a jump everything is where it was, at the same second.
-            if self.channels.iter().any(|channel| channel.way == Way::Jumps && channel.times.iter().any(|time| (time - second).abs() <= NEAR)) {
+            if jumps.get(next).is_some_and(|jump| *jump <= second + NEAR) {
                 seconds.push((second, second - NEAR));
                 seconds.push((second, second + NEAR));
             } else {
@@ -733,7 +757,7 @@ impl crate::Scene {
                 Some((recording, _)) => {
                     longest = Some(recording.seconds.max(longest.unwrap_or(0.0)));
                     if recording.is_spotted(node.mesh) {
-                        said.push(format!("'{}' has colors or a place for an image that its file does not have, so the .glb has it without them. It keeps one material for each piece of the file", node.name));
+                        said.push(format!("'{}' has colors or a place for an image that its file does not have, so the .glb has it without them", node.name));
                     }
                 }
                 None if node.mesh.intents.iter().any(|intent| intent.starts_with(CLIP)) => said.push(format!("'{}' has another shape than the file that moves, so it stands still, without the skeleton and the clips. Give the other shapes a name of their own", node.name)),

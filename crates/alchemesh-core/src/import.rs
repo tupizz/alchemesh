@@ -1385,7 +1385,7 @@ impl GlbImportWarnings {
     /// Says which word of `load()` keeps the clips.
     pub(crate) fn offer_clips(&mut self) {
         if let [first, others @ ..] = &self.clips[..] {
-            let others = if others.is_empty() { String::new() } else { format!(". It also has {}", crate::recording::quoted(others)) };
+            let others = if others.is_empty() { String::new() } else { format!(". It also has {}", crate::recording::quoted(others, 8)) };
             self.note(&format!("has a movement, which clip=\"{first}\" in load() keeps{others}"));
         }
     }

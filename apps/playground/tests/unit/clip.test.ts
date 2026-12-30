@@ -5,7 +5,7 @@ import { AnimationMixer, Box3, BufferGeometry, type Mesh, type Object3D, Vector3
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { openPerson } from "../../../../lib/motion.mjs";
-import { grows, kinds, KINDS } from "../../../../tests/clip_files.mjs";
+import { grows, kinds, KINDS, poses } from "../../../../tests/clip_files.mjs";
 import { Session } from "../../src/engine/session.ts";
 import { clipIn, edit } from "../../src/language/change.ts";
 import { Skin } from "../../src/viewer/skin.ts";
@@ -71,6 +71,16 @@ for (const [file, clips, index, takes] of [
     assert.ok(box < 0.02, `the box is off by ${1000 * box} mm`);
   });
 }
+
+test("a pose takes no time, and stays where it is while the scene goes on", () => {
+  session.give("hero.glb", new Uint8Array(poses(3)));
+  const result = session.run('t = animate(0, 1, seconds=2)\npost = box(1, 1, 1) | move(t, 0, 0)\nhero = load("hero.glb", clip="Pose 0")');
+  assert.ok(result.ok);
+  const [data] = result.moving!.data.people!;
+  const person = openPerson(data, result.geometries.find(({ id }) => id === data.mesh)!);
+  person.at(1.3);
+  assert.ok(Math.abs(Math.min(...pointsOf(person.positions).map(({ z }) => z)) - 0.5) < 1e-5);
+});
 
 test("a file that moves comes in with its first clip, and one that the engine cannot play comes in still, as before", () => {
   assert.equal(session.measure("a.glb", new Uint8Array(kinds())).clip, "Jumps");

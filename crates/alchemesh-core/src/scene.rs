@@ -49,7 +49,7 @@ pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
 pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
 pub use adrift::Adrift;
 pub use flat::COMMON_BED_MM;
-pub use timeline::{in_order, instants, second, start_and, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
+pub use timeline::{in_order, instants, second, start_and, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MAX_SECONDS, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
 /// `(overlap, self_ix)` verdicts of a mesh, when they are known.
@@ -2144,7 +2144,8 @@ impl Scene {
         }
         let mut nodes_of_files = Vec::new();
         let glb = crate::export_motion::add_animation(&glb, timeline, &mut |nodes| {
-            nodes_of_files = with_mesh(nodes);
+            // Only they have the word and no mesh. A part that is empty has no node at all.
+            nodes_of_files = (0..nodes.len()).filter(|at| nodes[*at].get("mesh").is_some_and(serde_json::Value::is_null)).collect();
             let mut tracks = crate::export_motion::Tracks { people: std::mem::take(&mut bones), nodes: Vec::new() };
             for (at, (node, track)) in with_mesh(nodes).into_iter().zip(self.nodes_in_time()) {
                 let Some(track) = track else { continue };

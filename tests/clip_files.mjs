@@ -73,6 +73,19 @@ export const grows = (seconds = 2) =>
     };
   });
 
+/** A tube with many clips. Each has one key, so it is a pose and takes no time. The first one puts it 0.5 m up. */
+export const poses = (count = 60) =>
+  glb(({ put }) => {
+    const { points, corners } = tube({ from: 0, to: 1.7, radius: 0.2 });
+    const animation = (_, i) => ({ name: `Pose ${i}`, samplers: [{ input: put([0], "SCALAR"), output: put([[0, 0.5 + i, 0]], "VEC3") }], channels: [{ sampler: 0, target: { node: 0, path: "translation" } }] });
+    return {
+      scenes: [{ nodes: [0] }],
+      nodes: [{ name: "pole", mesh: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: put(points, "VEC3") }, indices: put(corners, "SCALAR", SHORT) }] }],
+      animations: Array.from({ length: count }, animation),
+    };
+  });
+
 const still = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 /** Takes a point back to a bone that stands at a place. */
 const back = ([x, y, z]) => [...still, -x, -y, -z, 1];

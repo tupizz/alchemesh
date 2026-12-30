@@ -28,7 +28,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AnimationMixer, Matrix4, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { grows, kinds, KINDS } from "./clip_files.mjs";
+import { grows, kinds, KINDS, poses } from "./clip_files.mjs";
 
 const [ENGINE, EDIT, MCP] = ["alchemesh", "alchemesh-edit", "alchemesh-mcp"].map((name) => resolve(process.argv[2] ?? "target/debug", name));
 /** A tenth of a millimetre, for somebody of 1.7 m. */
@@ -39,7 +39,8 @@ const at = (name) => join(folder, name);
 
 /** Runs a script and gives the file. Strict, because nothing is lost. */
 function run(script, out = "out.glb", ...more) {
-  const { status, stdout, stderr } = spawnSync(ENGINE, ["eval", "--scene", "--out", at(out), ...more, "-"], { cwd: folder, input: script, encoding: "utf8" });
+  // Only what never ends takes this long.
+  const { status, stdout, stderr } = spawnSync(ENGINE, ["eval", "--scene", "--out", at(out), ...more, "-"], { cwd: folder, input: script, encoding: "utf8", timeout: 60_000 });
   return { ok: status === 0, said: stdout + stderr, file: status === 0 ? readFileSync(at(out)) : null };
 }
 function made(script, ...more) {
@@ -217,6 +218,26 @@ function says() {
   assert.match(run('hero = load("kinds.glb", clip="Jumps")\n', "still.stl").said, /hero plays "Jumps", which only a \.glb or a \.gltf keeps/);
 }
 
+/** What stands beside it, or is done to it, neither stops the program nor moves it. */
+async function beside() {
+  // A pose takes no time, and the scene goes on for 2 s.
+  const { file, json } = made('units("m")\nt = animate(0, 1, seconds=2)\npost = box(0.1, 0.1, 1) | move(2 + t, 0, 0)\nhero = load("poses.glb", clip="Pose 0")\n');
+  assert.equal(json.animations.length, 61);
+  const all = await open(file);
+  all.play(0);
+  for (const second of [0, 1.3, 1.99]) assert(Math.abs(Math.min(...all.points(second, all.scene.getObjectByName("hero")).map((p) => p.y)) - 0.5) < 1e-6, "the pose is somewhere else");
+  // A part that has nothing left has no node in the file.
+  const empty = made('gone = box(1, 1, 1) | cut(box(2, 2, 2))\nhero = load("kinds.glb", clip="Jumps")\nzero = box(1, 1, 1)\n', "empty.glb", "--no-strict").json;
+  assert(empty.nodes.find(({ name }) => name === "hero").children.length > 0, "the skeleton hangs from another part");
+  // The points stay, and there are fewer faces.
+  for (const step of ["repair()", "decimate(0.9)"]) assert.match(run(`hero = load("kinds.glb", clip="Jumps") | ${step}\n`, "less.glb", "--no-strict").said, /^OK/, step);
+  // Nobody reads sixty names in every answer.
+  const { said } = run('hero = load("poses.glb")\n');
+  assert.match(said, /It also has "Pose 1".*and \d+ more/);
+  assert(!said.includes("Pose 20"), said);
+  assert.match(run('hero = load("poses.glb", clip="Run")\n').said, /"Pose 0".*"Pose 39", and 20 more/);
+}
+
 /** What the server for assistants says, without `strict: false`. */
 function server() {
   const ask = (id, method, params) => JSON.stringify({ jsonrpc: "2.0", id, method, params });
@@ -247,7 +268,7 @@ function example(name) {
 const CHARACTERS = { fig: ["Over the step", "Play bow", "Shake"], moss: ["Lift the pears", "Catch a breath"], tuck: ["Jump to the far pad", "Croak", "Wave from the pad"] };
 
 const TESTS = {
-  stays, names, says, server, colours, plays_first, twice,
+  stays, names, says, beside, server, colours, plays_first, twice,
   kinds: () => follows("kinds", KINDS.clips.map((name, i) => (name === undefined ? `clip ${i}` : i === 4 ? "Walk (2)" : name))),
   grows: () => follows("grows", ["Grow"]),
   ...Object.fromEntries(Object.entries(CHARACTERS).map(([name, clips]) => [name, () => (example(name), follows(name, clips))])),
@@ -256,6 +277,7 @@ const TESTS = {
 try {
   writeFileSync(at("kinds.glb"), kinds());
   writeFileSync(at("grows.glb"), grows());
+  writeFileSync(at("poses.glb"), poses());
   writeFileSync(at("still.glb"), execFileSync(ENGINE, ["eval", "--out", at("still.glb"), "-"], { input: 'part = box(1, 1, 1) | cut(cyl(0.2, 2)) | mat("clay", color=(0.7, 0.4, 0.3))\n' }) && readFileSync(at("still.glb")));
   execFileSync(ENGINE, ["eval", "--out", at("part.stl"), "-"], { input: "part = box(1, 1, 1)\n" });
   const asked = process.argv.slice(3);

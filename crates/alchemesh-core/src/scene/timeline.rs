@@ -20,6 +20,9 @@ use std::sync::Arc;
 /// How often the places are calculated. Between two of them, a node goes straight.
 pub const MOMENTS_PER_SECOND: f64 = 30.0;
 
+/// How long a motion can be: two minutes are 3600 moments.
+pub const MAX_SECONDS: f64 = 120.0;
+
 /// Where every moment takes a node from the first one, in the world. After the last one it waits there.
 pub type Track = Arc<[Trs]>;
 

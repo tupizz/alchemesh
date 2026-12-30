@@ -241,13 +241,13 @@ fn add_meshes<'a>(root: &mut Value, added: &mut Added, copied: &mut Copied<'a>, 
     first
 }
 
-/// Puts the files in a scene that takes `seconds`. `nodes` has the ones of the parts and the copies, which are there already.
+/// Puts the files in a scene that takes `seconds`. `nodes` has one for each of them, which is there already.
 pub(crate) fn add_files(glb: &[u8], casts: &[Cast<'_>], nodes: &[usize], seconds: f64) -> Result<Vec<u8>, String> {
     append(glb, &mut |root, added| {
         let mut files: Vec<Copied<'_>> = Vec::new();
         // For each part, its file and its first node.
         let mut places = Vec::new();
-        for cast in casts {
+        for (cast, carrier) in casts.iter().zip(nodes) {
             let at = match files.iter().position(|known| known.recording.file == cast.recording.file) {
                 Some(at) => at,
                 None => {
@@ -270,7 +270,7 @@ pub(crate) fn add_files(glb: &[u8], casts: &[Cast<'_>], nodes: &[usize], seconds
                 root["nodes"][at]["children"] = children;
                 children = Value::Array(vec![at.into()]);
             }
-            let node = &mut root["nodes"][nodes[cast.at]];
+            let node = &mut root["nodes"][*carrier];
             *node = without(node, "mesh");
             node["children"] = children;
 
