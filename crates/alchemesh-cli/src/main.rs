@@ -29,6 +29,15 @@ pub(crate) fn write_stdout_line(line: &str) -> bool {
     }
 }
 
+/// Says why nothing was made: in JSON for `--json`, and to a person otherwise.
+pub(crate) fn say_error(as_json: bool, why: &str) {
+    if as_json {
+        write_stdout_line(&serde_json::json!({ "ok": false, "error": why }).to_string());
+    } else {
+        eprintln!("ERR: {why}");
+    }
+}
+
 const SCRIPT_OPTIONS: &str = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--chord-tol LEN] [--strict|--no-strict] [--no-fs] [--allow-import-dir|--fs-root DIR] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--contact-tolerance LEN] [--report-disjoint] [--scene] [--laid-flat] [--pivot origin|center|base] [--smooth DEG] [--editor-link]";
 const PREVIEW_OPTIONS: &str =
     "[--size PX] [--view quad|front|back|right|left|top|iso] [--mode shaded|section|wire|scale] [--aa]";
@@ -459,11 +468,7 @@ fn main() {
                     }
                 }
                 Err(e) => {
-                    if as_json {
-                        write_stdout_line(&serde_json::json!({ "ok": false, "error": e }).to_string());
-                    } else {
-                        eprintln!("ERR: {e}");
-                    }
+                    say_error(as_json, &e);
                     process::exit(1);
                 }
             }
@@ -592,13 +597,7 @@ fn main() {
                     }
                 }
                 Err(e) => {
-                    if as_json {
-                        write_stdout_line(
-                            &serde_json::json!({ "ok": false, "error": e }).to_string(),
-                        );
-                    } else {
-                        eprintln!("ERR: {e}");
-                    }
+                    say_error(as_json, &e);
                     process::exit(1);
                 }
             }
@@ -990,11 +989,7 @@ fn main() {
     }
 
     let fail_io = |msg: String| -> ! {
-        if as_json {
-            write_stdout_line(&serde_json::json!({ "ok": false, "error": msg }).to_string());
-        } else {
-            eprintln!("ERR: {msg}");
-        }
+        say_error(as_json, &msg);
         process::exit(1);
     };
 
@@ -1253,11 +1248,7 @@ fn main() {
         }
         Err(e) => {
             let msg = e.to_string();
-            if as_json {
-                write_stdout_line(&serde_json::json!({ "ok": false, "error": msg }).to_string());
-            } else {
-                eprintln!("ERR: {msg}");
-            }
+            say_error(as_json, &msg);
             if strict && e.is_invariant_violation() {
                 process::exit(3);
             }

@@ -3,10 +3,12 @@
 use crate::sorting::SharedSort as _;
 use crate::analytic::ortho_ref_dir;
 use crate::fasthash::FastMap;
+use crate::glb::{object, Numbers};
 use crate::formats::table::{write_glb_part, Format, List, PartInput};
 use crate::math::Vec3;
 use crate::mesh::{AlphaRule, Material, PolyMesh, TangentMode, Texture};
 use crate::units::Unit;
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
 use std::fs::File;
@@ -64,16 +66,9 @@ pub(crate) fn prim_has_translucent_vcolor(p: &PackedGlbPrim) -> bool {
 
 /// Neutral glTF 2.0 material with `alphaMode: "BLEND"` for primitives that carry
 /// translucent `COLOR_0` vertex colors without an explicit `Material`.
-fn build_vcolor_blend_material() -> serde_json::Value {
-    serde_json::json!({
-        "name": "vcolor_blend",
-        "pbrMetallicRoughness": {
-            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
-            "metallicFactor": 0.0,
-            "roughnessFactor": 0.55
-        },
-        "alphaMode": "BLEND"
-    })
+fn build_vcolor_blend_material() -> Value {
+    let surface = object(&mut [("baseColorFactor", [1.0; 4].into()), ("metallicFactor", 0.0.into()), ("roughnessFactor", 0.55.into())]);
+    object(&mut [("name", "vcolor_blend".into()), ("pbrMetallicRoughness", surface), ("alphaMode", "BLEND".into())])
 }
 
 /// A number of a material or of a node as somebody wrote it. It has 32 bits and JSON has 64, so 0.3 would come out as 0.30000001192092896.
@@ -97,55 +92,45 @@ fn written_linear(srgb: f32) -> f64 {
 pub(crate) fn build_gltf_material(
     mat: &Material,
     used_extensions: &mut BTreeSet<&'static str>,
-) -> serde_json::Value {
+) -> Value {
     let [r, g, b, a] = mat.color;
     let base_color = [written_linear(r), written_linear(g), written_linear(b), written(a.clamp(0.0, 1.0))];
-    let mut obj = serde_json::json!({
-        "name": mat.name,
-        "pbrMetallicRoughness": {
-            "baseColorFactor": base_color,
-            "metallicFactor": written(mat.metallic.clamp(0.0, 1.0)),
-            "roughnessFactor": written(mat.roughness.clamp(0.0, 1.0))
-        }
-    });
+    let surface = object(&mut [
+        ("baseColorFactor", base_color.into()),
+        ("metallicFactor", written(mat.metallic.clamp(0.0, 1.0)).into()),
+        ("roughnessFactor", written(mat.roughness.clamp(0.0, 1.0)).into()),
+    ]);
+    let mut obj = object(&mut [("name", mat.name.as_str().into()), ("pbrMetallicRoughness", surface)]);
     if mat.is_alpha_blended() {
-        obj["alphaMode"] = serde_json::json!("BLEND");
+        obj["alphaMode"] = "BLEND".into();
     } else if let Some(AlphaRule::Mask(cutoff)) = mat.alpha_rule {
-        obj["alphaMode"] = serde_json::json!("MASK");
-        obj["alphaCutoff"] = serde_json::json!(written(cutoff));
+        obj["alphaMode"] = "MASK".into();
+        obj["alphaCutoff"] = written(cutoff).into();
     }
     if mat.double_sided {
-        obj["doubleSided"] = serde_json::json!(true);
+        obj["doubleSided"] = true.into();
     }
-    let mut mat_exts = serde_json::Map::new();
+    let mut mat_exts = Vec::new();
+    let mut extend = |name: &'static str, word: &str, number: f32| {
+        used_extensions.insert(name);
+        mat_exts.push((name, object(&mut [(word, written(number).into())])));
+    };
     if mat.has_emissive() {
-        obj["emissiveFactor"] = serde_json::json!(mat.emissive.map(written_linear));
+        obj["emissiveFactor"] = mat.emissive.map(written_linear).into();
         if (mat.emissive_strength - 1.0).abs() > 1e-4 {
-            used_extensions.insert("KHR_materials_emissive_strength");
-            mat_exts.insert(
-                "KHR_materials_emissive_strength".into(),
-                serde_json::json!({ "emissiveStrength": written(mat.emissive_strength.max(0.0)) }),
-            );
+            extend("KHR_materials_emissive_strength", "emissiveStrength", mat.emissive_strength.max(0.0));
         }
     }
     let trans = mat.transmission.clamp(0.0, 1.0);
     if trans > 1e-4 {
-        used_extensions.insert("KHR_materials_transmission");
-        mat_exts.insert(
-            "KHR_materials_transmission".into(),
-            serde_json::json!({ "transmissionFactor": written(trans) }),
-        );
+        extend("KHR_materials_transmission", "transmissionFactor", trans);
     }
     let ior = mat.ior.clamp(1.0, 3.0);
     if (ior - 1.5).abs() > 1e-4 {
-        used_extensions.insert("KHR_materials_ior");
-        mat_exts.insert(
-            "KHR_materials_ior".into(),
-            serde_json::json!({ "ior": written(ior) }),
-        );
+        extend("KHR_materials_ior", "ior", ior);
     }
     if !mat_exts.is_empty() {
-        obj["extensions"] = serde_json::Value::Object(mat_exts);
+        obj["extensions"] = object(&mut mat_exts);
     }
     obj
 }
@@ -163,16 +148,16 @@ struct GlbTextures<'a> {
 impl<'a> GlbTextures<'a> {
     /// Point `obj` (a glTF material) at the material's images. A primitive without `TEXCOORD_0`
     /// has nothing to sample them with, so it gets the material without them.
-    fn attach(&mut self, obj: &mut serde_json::Value, mat: &'a Material, has_uvs: bool) {
+    fn attach(&mut self, obj: &mut Value, mat: &'a Material, has_uvs: bool) {
         if !has_uvs {
             return;
         }
         if let Some(t) = &mat.base_color_tex {
             obj["pbrMetallicRoughness"]["baseColorTexture"] =
-                serde_json::json!({ "index": self.index(t) });
+                object(&mut [("index", self.index(t).into())]);
         }
         if let Some(t) = &mat.emissive_tex {
-            obj["emissiveTexture"] = serde_json::json!({ "index": self.index(t) });
+            obj["emissiveTexture"] = object(&mut [("index", self.index(t).into())]);
         }
     }
 
@@ -198,26 +183,23 @@ impl<'a> GlbTextures<'a> {
         find_or_push(&mut self.textures, (image, sampler))
     }
 
-    /// Append the image bytes to `bin` (bufferViews numbered from `first_bv`) and return those
+    /// Append the image bytes to the file, with bufferViews after those of `numbers`, and return those
     /// bufferViews with the `images`, `samplers` and `textures` arrays.
-    fn write(&self, bin: &mut Vec<u8>, first_bv: usize) -> [serde_json::Value; 4] {
+    fn write(&self, numbers: &mut Numbers) -> [Value; 4] {
+        let first_bv = numbers.count();
         let mut views = Vec::with_capacity(self.images.len());
         let mut images = Vec::with_capacity(self.images.len());
         for (i, t) in self.images.iter().enumerate() {
-            while bin.len() % 4 != 0 {
-                bin.push(0);
-            }
-            views.push(serde_json::json!({ "buffer": 0, "byteOffset": bin.len(), "byteLength": t.data.len() }));
-            bin.extend_from_slice(&t.data);
-            let mut img = serde_json::json!({ "bufferView": first_bv + i, "mimeType": t.mime });
+            numbers.align();
+            views.push(object(&mut [("buffer", 0.into()), ("byteOffset", numbers.bin.len().into()), ("byteLength", t.data.len().into())]));
+            numbers.bin.extend_from_slice(&t.data);
+            let mut img = object(&mut [("bufferView", (first_bv + i).into()), ("mimeType", t.mime.into())]);
             if !t.name.is_empty() {
-                img["name"] = serde_json::json!(t.name);
+                img["name"] = t.name.as_str().into();
             }
             images.push(img);
         }
-        while bin.len() % 4 != 0 {
-            bin.push(0);
-        }
+        numbers.align();
         let samplers = self.samplers.iter().map(|s| {
             let mut o = serde_json::Map::new();
             for (k, &v) in ["magFilter", "minFilter", "wrapS", "wrapT"].iter().zip(s) {
@@ -225,14 +207,17 @@ impl<'a> GlbTextures<'a> {
                     o.insert((*k).into(), v.into());
                 }
             }
-            serde_json::Value::Object(o)
+            Value::Object(o)
         });
         let textures = self
             .textures
             .iter()
-            .map(|&(source, sampler)| match sampler {
-                Some(sampler) => serde_json::json!({ "source": source, "sampler": sampler }),
-                None => serde_json::json!({ "source": source }),
+            .map(|&(source, sampler)| {
+                let mut texture = object(&mut [("source", source.into())]);
+                if let Some(sampler) = sampler {
+                    texture["sampler"] = sampler.into();
+                }
+                texture
             });
         [
             views.into(),
@@ -313,15 +298,15 @@ pub(crate) struct PackedGlbPrim {
     pub(crate) positions: Vec<[f32; 3]>,
     pub(crate) normals: Vec<[f32; 3]>,
     pub(crate) uvs: Vec<[f32; 2]>,
-    tangents: Vec<[f32; 4]>,
+    pub(crate) tangents: Vec<[f32; 4]>,
     pub(crate) colors: Vec<[u16; 4]>,
     pub(crate) indices: Vec<u32>,
     /// The vertex of the mesh that each position is
     pub(crate) verts: Vec<u32>,
     tri_surfaces: Vec<Option<crate::analytic::SurfaceRef>>,
     quad_tri_starts: Vec<u32>,
-    bmin: [f32; 3],
-    bmax: [f32; 3],
+    pub(crate) bmin: [f32; 3],
+    pub(crate) bmax: [f32; 3],
 }
 
 fn build_glb_topology_extras(
@@ -329,7 +314,7 @@ fn build_glb_topology_extras(
     prims: &[PackedGlbPrim],
     yup: bool,
     scale: f64,
-) -> (Option<serde_json::Value>, Vec<Option<serde_json::Value>>) {
+) -> (Option<Value>, Vec<Option<Value>>) {
     use crate::analytic::AnalyticSurface;
 
     let conv_pt = |p: Vec3| -> [f64; 3] {
@@ -350,7 +335,7 @@ fn build_glb_topology_extras(
     };
 
     let mut surf_remap: FastMap<u32, i32> = FastMap::default();
-    let mut surf_json: Vec<serde_json::Value> = Vec::new();
+    let mut surf_json: Vec<Value> = Vec::new();
     for p in prims {
         for sr in p.tri_surfaces.iter().flatten() {
             if surf_remap.contains_key(&sr.id) {
@@ -367,64 +352,64 @@ fn build_glb_topology_extras(
                     origin,
                     normal,
                     ref_dir,
-                } => serde_json::json!({
-                    "k": "plane",
-                    "o": conv_pt(origin),
-                    "n": conv_dir(normal),
-                    "x": conv_dir(ref_dir),
-                }),
+                } => object(&mut [
+                    ("k", "plane".into()),
+                    ("o", conv_pt(origin).into()),
+                    ("n", conv_dir(normal).into()),
+                    ("x", conv_dir(ref_dir).into()),
+                ]),
                 AnalyticSurface::Cylinder {
                     origin,
                     axis,
                     ref_dir,
                     radius,
-                } => serde_json::json!({
-                    "k": "cyl",
-                    "o": conv_pt(origin),
-                    "a": conv_dir(axis),
-                    "x": conv_dir(ref_dir),
-                    "r": radius * scale,
-                }),
+                } => object(&mut [
+                    ("k", "cyl".into()),
+                    ("o", conv_pt(origin).into()),
+                    ("a", conv_dir(axis).into()),
+                    ("x", conv_dir(ref_dir).into()),
+                    ("r", (radius * scale).into()),
+                ]),
                 AnalyticSurface::Cone {
                     origin,
                     axis,
                     ref_dir,
                     base_radius,
                     semi_angle,
-                } => serde_json::json!({
-                    "k": "cone",
-                    "o": conv_pt(origin),
-                    "a": conv_dir(axis),
-                    "x": conv_dir(ref_dir),
-                    "r": base_radius * scale,
-                    "sa": semi_angle,
-                }),
+                } => object(&mut [
+                    ("k", "cone".into()),
+                    ("o", conv_pt(origin).into()),
+                    ("a", conv_dir(axis).into()),
+                    ("x", conv_dir(ref_dir).into()),
+                    ("r", (base_radius * scale).into()),
+                    ("sa", semi_angle.into()),
+                ]),
                 AnalyticSurface::Sphere {
                     center,
                     axis,
                     ref_dir,
                     radius,
-                } => serde_json::json!({
-                    "k": "sphere",
-                    "c": conv_pt(center),
-                    "a": conv_dir(axis),
-                    "x": conv_dir(ref_dir),
-                    "r": radius * scale,
-                }),
+                } => object(&mut [
+                    ("k", "sphere".into()),
+                    ("c", conv_pt(center).into()),
+                    ("a", conv_dir(axis).into()),
+                    ("x", conv_dir(ref_dir).into()),
+                    ("r", (radius * scale).into()),
+                ]),
                 AnalyticSurface::Torus {
                     center,
                     axis,
                     ref_dir,
                     major_radius,
                     minor_radius,
-                } => serde_json::json!({
-                    "k": "torus",
-                    "c": conv_pt(center),
-                    "a": conv_dir(axis),
-                    "x": conv_dir(ref_dir),
-                    "r": major_radius * scale,
-                    "r2": minor_radius * scale,
-                }),
+                } => object(&mut [
+                    ("k", "torus".into()),
+                    ("c", conv_pt(center).into()),
+                    ("a", conv_dir(axis).into()),
+                    ("x", conv_dir(ref_dir).into()),
+                    ("r", (major_radius * scale).into()),
+                    ("r2", (minor_radius * scale).into()),
+                ]),
             };
             let next_code = (surf_json.len() as i32) + 1;
             surf_json.push(val);
@@ -435,7 +420,7 @@ fn build_glb_topology_extras(
     let mesh_extras = if surf_json.is_empty() {
         None
     } else {
-        Some(serde_json::json!({ "alchemesh_surfaces": surf_json }))
+        Some(object(&mut [("alchemesh_surfaces", surf_json.into())]))
     };
 
     let mut prim_extras = Vec::with_capacity(prims.len());
@@ -463,7 +448,7 @@ fn build_glb_topology_extras(
                 }
             }
             if any_nonzero {
-                obj.insert("alchemesh_tri_surfaces".to_string(), serde_json::json!(rle));
+                obj.insert("alchemesh_tri_surfaces".to_string(), rle.into());
             }
         }
 
@@ -479,13 +464,13 @@ fn build_glb_topology_extras(
                     quad_runs.push([start, 1]);
                 }
             }
-            obj.insert("quad_tris".to_string(), serde_json::json!(quad_runs));
+            obj.insert("quad_tris".to_string(), quad_runs.into());
         }
 
         if obj.is_empty() {
             prim_extras.push(None);
         } else {
-            prim_extras.push(Some(serde_json::Value::Object(obj)));
+            prim_extras.push(Some(Value::Object(obj)));
         }
     }
 
@@ -1221,208 +1206,18 @@ pub(crate) fn write_named_glb_bytes(
     }
     let (mesh_extras, prim_extras) = build_glb_topology_extras(mesh, &prims, yup, scale);
 
-    let est_bytes: usize = prims
-        .iter()
-        .map(|p| {
-            p.positions.len() * if p.uvs.is_empty() { 24 } else { 32 } + p.indices.len() * 4 + 16
-        })
-        .sum();
-    let mut bin = Vec::with_capacity(est_bytes);
-    let mut bviews_json = String::new();
-    let mut accs_json = String::new();
-    let mut prims_json = String::new();
-    let mut bv_idx = 0usize;
-    let mut acc_idx = 0usize;
-
+    let mut numbers = Numbers::default();
+    let mut prims_json = Vec::with_capacity(prims.len());
     for (k, p) in prims.iter().enumerate() {
-        while (bin.len() & 3) != 0 {
-            bin.push(0);
-        }
-        let pos_off = bin.len();
-        for v in &p.positions {
-            bin.extend_from_slice(&v[0].to_le_bytes());
-            bin.extend_from_slice(&v[1].to_le_bytes());
-            bin.extend_from_slice(&v[2].to_le_bytes());
-        }
-        let pos_blen = p.positions.len() * 12;
-
-        let nrm_off = bin.len();
-        for n in &p.normals {
-            bin.extend_from_slice(&n[0].to_le_bytes());
-            bin.extend_from_slice(&n[1].to_le_bytes());
-            bin.extend_from_slice(&n[2].to_le_bytes());
-        }
-        let nrm_blen = p.normals.len() * 12;
-
-        let has_uvs = !p.uvs.is_empty();
-        let uv_slice = if has_uvs {
-            let uv_off = bin.len();
-            for uv in &p.uvs {
-                bin.extend_from_slice(&uv[0].to_le_bytes());
-                bin.extend_from_slice(&uv[1].to_le_bytes());
-            }
-            Some((uv_off, p.uvs.len() * 8))
-        } else {
-            None
-        };
-
-        let tan_slice = if !p.tangents.is_empty() {
-            let tan_off = bin.len();
-            for tan in &p.tangents {
-                for &ch in tan {
-                    bin.extend_from_slice(&ch.to_le_bytes());
-                }
-            }
-            Some((tan_off, p.tangents.len() * 16))
-        } else {
-            None
-        };
-
-        let col_slice = if !p.colors.is_empty() {
-            let col_off = bin.len();
-            for col in &p.colors {
-                for &ch in col {
-                    bin.extend_from_slice(&ch.to_le_bytes());
-                }
-            }
-            Some((col_off, p.colors.len() * 8))
-        } else {
-            None
-        };
-
-        let idx_off = bin.len();
-        let use_u16 = p.positions.len() < u16::MAX as usize;
-        let (idx_ctype, idx_blen) = if use_u16 {
-            for &ix in &p.indices {
-                bin.extend_from_slice(&(ix as u16).to_le_bytes());
-            }
-            (5123u32, p.indices.len() * 2)
-        } else {
-            for &ix in &p.indices {
-                bin.extend_from_slice(&ix.to_le_bytes());
-            }
-            (5125u32, p.indices.len() * 4)
-        };
-        while (bin.len() & 3) != 0 {
-            bin.push(0);
-        }
-
-        if k > 0 {
-            bviews_json.push(',');
-            accs_json.push(',');
-            prims_json.push(',');
-        }
-        let pos_bv = bv_idx;
-        let pos_acc = acc_idx;
-        let nrm_bv = bv_idx + 1;
-        let nrm_acc = acc_idx + 1;
-        bv_idx += 2;
-        acc_idx += 2;
-
-        bviews_json.push_str(&format!(
-            r#"{{"buffer":0,"byteOffset":{pos_off},"byteLength":{pos_blen},"target":34962}},{{"buffer":0,"byteOffset":{nrm_off},"byteLength":{nrm_blen},"target":34962}}"#
-        ));
-        accs_json.push_str(&format!(
-            r#"{{"bufferView":{pos_bv},"componentType":5126,"count":{},"type":"VEC3","min":[{},{},{}],"max":[{},{},{}]}},{{"bufferView":{nrm_bv},"componentType":5126,"count":{},"type":"VEC3"}}"#,
-            p.positions.len(),
-            p.bmin[0], p.bmin[1], p.bmin[2],
-            p.bmax[0], p.bmax[1], p.bmax[2],
-            p.normals.len(),
-        ));
-
-        let uv_acc_opt = if let Some((uv_off, uv_blen)) = uv_slice {
-            let uv_bv = bv_idx;
-            let uv_acc = acc_idx;
-            bv_idx += 1;
-            acc_idx += 1;
-            bviews_json.push_str(&format!(
-                r#",{{"buffer":0,"byteOffset":{uv_off},"byteLength":{uv_blen},"target":34962}}"#
-            ));
-            accs_json.push_str(&format!(
-                r#",{{"bufferView":{uv_bv},"componentType":5126,"count":{},"type":"VEC2"}}"#,
-                p.uvs.len(),
-            ));
-            Some(uv_acc)
-        } else {
-            None
-        };
-
-        let tan_acc_opt = if let Some((tan_off, tan_blen)) = tan_slice {
-            let tan_bv = bv_idx;
-            let tan_acc = acc_idx;
-            bv_idx += 1;
-            acc_idx += 1;
-            bviews_json.push_str(&format!(
-                r#",{{"buffer":0,"byteOffset":{tan_off},"byteLength":{tan_blen},"target":34962}}"#
-            ));
-            accs_json.push_str(&format!(
-                r#",{{"bufferView":{tan_bv},"componentType":5126,"count":{},"type":"VEC4"}}"#,
-                p.tangents.len(),
-            ));
-            Some(tan_acc)
-        } else {
-            None
-        };
-
-        let col_acc_opt = if let Some((col_off, col_blen)) = col_slice {
-            let col_bv = bv_idx;
-            let col_acc = acc_idx;
-            bv_idx += 1;
-            acc_idx += 1;
-            bviews_json.push_str(&format!(
-                r#",{{"buffer":0,"byteOffset":{col_off},"byteLength":{col_blen},"target":34962}}"#
-            ));
-            accs_json.push_str(&format!(
-                r#",{{"bufferView":{col_bv},"componentType":5123,"normalized":true,"count":{},"type":"VEC4"}}"#,
-                p.colors.len(),
-            ));
-            Some(col_acc)
-        } else {
-            None
-        };
-
-        let idx_bv = bv_idx;
-        let idx_acc = acc_idx;
-        bv_idx += 1;
-        acc_idx += 1;
-        bviews_json.push_str(&format!(
-            r#",{{"buffer":0,"byteOffset":{idx_off},"byteLength":{idx_blen},"target":34963}}"#
-        ));
-        accs_json.push_str(&format!(
-            r#",{{"bufferView":{idx_bv},"componentType":{idx_ctype},"count":{},"type":"SCALAR"}}"#,
-            p.indices.len(),
-        ));
-
-        let mut attrs = format!(r#"{{"POSITION":{pos_acc},"NORMAL":{nrm_acc}"#);
-        if let Some(uv_acc) = uv_acc_opt {
-            attrs.push_str(&format!(r#","TEXCOORD_0":{uv_acc}"#));
-        }
-        if let Some(tan_acc) = tan_acc_opt {
-            attrs.push_str(&format!(r#","TANGENT":{tan_acc}"#));
-        }
-        if let Some(col_acc) = col_acc_opt {
-            attrs.push_str(&format!(r#","COLOR_0":{col_acc}"#));
-        }
-        attrs.push('}');
-        let p_ext = match prim_extras.get(k).and_then(Option::as_ref) {
-            Some(ex) => format!(r#","extras":{ex}"#),
-            None => String::new(),
-        };
-        if has_mats {
-            prims_json.push_str(&format!(
-                r#"{{"attributes":{attrs},"indices":{idx_acc},"material":{},"mode":4{p_ext}}}"#,
-                p.gid
-            ));
-        } else if prim_has_translucent_vcolor(p) {
-            prims_json.push_str(&format!(
-                r#"{{"attributes":{attrs},"indices":{idx_acc},"material":0,"mode":4{p_ext}}}"#,
-            ));
-        } else {
-            prims_json.push_str(&format!(
-                r#"{{"attributes":{attrs},"indices":{idx_acc},"mode":4{p_ext}}}"#,
-            ));
-        }
+        let (attributes, triangles) = numbers.primitive(p);
+        let attributes: Vec<String> = attributes.iter().map(|(name, list)| format!(r#""{name}":{list}"#)).collect();
+        let material = if has_mats { Some(p.gid) } else { prim_has_translucent_vcolor(p).then_some(0) };
+        let material = material.map_or_else(String::new, |material| format!(r#","material":{material}"#));
+        let extras = prim_extras.get(k).and_then(Option::as_ref);
+        let extras = extras.map_or_else(String::new, |extras| format!(r#","extras":{extras}"#));
+        prims_json.push(format!(r#"{{"attributes":{{{}}},"indices":{triangles}{material},"mode":4{extras}}}"#, attributes.join(",")));
     }
+    let (mut views, accessors) = numbers.as_text();
 
     let mesh_ext = match mesh_extras {
         Some(ref ex) => format!(r#","extras":{ex}"#),
@@ -1443,7 +1238,7 @@ pub(crate) fn write_named_glb_bytes(
                 gid_vcolor_blend[p.gid] = true;
             }
         }
-        let mats: Vec<serde_json::Value> = mesh
+        let mats: Vec<Value> = mesh
             .materials
             .iter()
             .zip(&gid_uvs)
@@ -1451,18 +1246,16 @@ pub(crate) fn write_named_glb_bytes(
             .map(|((mat, uvs), &vcolor_blend)| {
                 let mut obj = build_gltf_material(mat, &mut used_extensions);
                 if vcolor_blend && obj.get("alphaMode").is_none() {
-                    obj["alphaMode"] = serde_json::json!("BLEND");
+                    obj["alphaMode"] = "BLEND".into();
                 }
                 textures.attach(&mut obj, mat, uvs.unwrap_or(false));
                 obj
             })
             .collect();
-        let mut json = format!(r#","materials":{}"#, serde_json::Value::Array(mats));
+        let mut json = format!(r#","materials":{}"#, Value::Array(mats));
         if !textures.images.is_empty() {
-            let [views, images, samplers, texs] = textures.write(&mut bin, bv_idx);
-            for v in views.as_array().into_iter().flatten() {
-                bviews_json.push_str(&format!(",{v}"));
-            }
+            let [own, images, samplers, texs] = textures.write(&mut numbers);
+            views.extend(own.as_array().into_iter().flatten().map(|view| view.to_string()));
             json.push_str(&format!(r#","images":{images},"textures":{texs}"#));
             if !textures.samplers.is_empty() {
                 json.push_str(&format!(r#","samplers":{samplers}"#));
@@ -1478,67 +1271,41 @@ pub(crate) fn write_named_glb_bytes(
         String::new()
     } else {
         let list: Vec<&str> = used_extensions.into_iter().collect();
-        format!(r#","extensionsUsed":{}"#, serde_json::json!(list))
+        format!(r#","extensionsUsed":{}"#, Value::from(list))
     };
 
-    let yup_flag = if yup { "true" } else { "false" };
-    let name_json = serde_json::json!(name);
+    let name_json = Value::from(name);
     let mpu = unit.meters_per_unit();
     let anchors = mesh.decal_anchors();
     let (asset_decals_json, node_extras_json) = if anchors.is_empty() {
         (String::new(), String::new())
     } else {
-        let local_list: Vec<serde_json::Value> = anchors
+        let local_list: Vec<Value> = anchors
             .iter()
             .map(|a| a.to_gltf_json(yup, mpu, None))
             .collect();
-        let asset_list: Vec<serde_json::Value> = anchors
+        let asset_list: Vec<Value> = anchors
             .iter()
             .map(|a| a.to_gltf_json(yup, mpu, Some(name)))
             .collect();
         (
             format!(
                 r#","alchemesh_decals":{}"#,
-                serde_json::Value::Array(asset_list)
+                Value::Array(asset_list)
             ),
             format!(
                 r#","extras":{{"alchemesh":{{"decal_anchors":{}}}}}"#,
-                serde_json::Value::Array(local_list)
+                Value::Array(local_list)
             ),
         )
     };
-    let mut json_bytes = format!(
-        r#"{{"asset":{{"version":"2.0","generator":"alchemesh-core 0.4","extras":{{"alchemesh_yup":{}{}}}}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":{name_json}{}}}],"meshes":[{{"name":{name_json},"primitives":[{}]{mesh_ext}}}]{}{},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[{}]}}"#,
-        yup_flag,
-        asset_decals_json,
-        node_extras_json,
-        prims_json,
-        mats_json,
-        exts_json,
-        bin.len(),
-        bviews_json,
-        accs_json,
-    )
-    .into_bytes();
-    while json_bytes.len() % 4 != 0 {
-        json_bytes.push(b' ');
-    }
-
-    let total_len = 12 + 8 + json_bytes.len() + 8 + bin.len();
-    let mut out = Vec::with_capacity(total_len);
-    // GLB Header
-    out.extend_from_slice(&0x46546C67u32.to_le_bytes()); // "glTF"
-    out.extend_from_slice(&2u32.to_le_bytes()); // version 2
-    out.extend_from_slice(&(total_len as u32).to_le_bytes());
-    // JSON Chunk
-    out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
-    out.extend_from_slice(&0x4E4F534Au32.to_le_bytes()); // "JSON"
-    out.extend_from_slice(&json_bytes);
-    // BIN Chunk
-    out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-    out.extend_from_slice(&0x004E4942u32.to_le_bytes()); // "BIN\0"
-    out.extend_from_slice(&bin);
-    Ok(out)
+    Ok(numbers.file(format!(
+        r#"{{"asset":{{"version":"2.0","generator":"alchemesh-core 0.4","extras":{{"alchemesh_yup":{yup}{asset_decals_json}}}}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":{name_json}{node_extras_json}}}],"meshes":[{{"name":{name_json},"primitives":[{}]{mesh_ext}}}]{mats_json}{exts_json},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[{}]}}"#,
+        prims_json.join(","),
+        numbers.bin.len(),
+        views.join(","),
+        accessors.join(","),
+    )))
 }
 
 /// Export a multi-object named scene graph to binary glTF 2.0 (`.glb`) with true mesh instancing.
@@ -1636,14 +1403,12 @@ pub(crate) fn write_grouped_scene_glb(
         return Err("scene had no non-empty meshes to export".into());
     }
 
-    let mut bin: Vec<u8> = Vec::new();
-    let mut bviews: Vec<serde_json::Value> = Vec::new();
-    let mut accessors: Vec<serde_json::Value> = Vec::new();
-    let mut gltf_materials: Vec<serde_json::Value> = Vec::new();
+    let mut numbers = Numbers::default();
+    let mut gltf_materials: Vec<Value> = Vec::new();
     let mut mat_dedup: HashMap<String, usize> = HashMap::new();
     let mut textures = GlbTextures::default();
     let mut used_extensions: BTreeSet<&'static str> = BTreeSet::new();
-    let mut gltf_meshes: Vec<serde_json::Value> = Vec::new();
+    let mut gltf_meshes: Vec<Value> = Vec::new();
     let mut proto_to_gltf_mesh: Vec<Option<usize>> = vec![None; prototypes.len()];
 
     let mut proto_clusters: Vec<Vec<usize>> = vec![Vec::new(); prototypes.len()];
@@ -1660,108 +1425,17 @@ pub(crate) fn write_grouped_scene_glb(
         }
         let (mesh_extras, prim_extras) = build_glb_topology_extras(mesh, &packed, opts.yup, k);
 
-        let mut prims: Vec<serde_json::Value> = Vec::with_capacity(packed.len());
+        let mut prims: Vec<Value> = Vec::with_capacity(packed.len());
         for (p_idx, p) in packed.iter().enumerate() {
-            while (bin.len() & 3) != 0 {
-                bin.push(0);
-            }
-            let pos_off = bin.len();
-            for v in &p.positions {
-                for c in v {
-                    bin.extend_from_slice(&c.to_le_bytes());
-                }
-            }
-            let pos_bv = bviews.len();
-            bviews.push(serde_json::json!({"buffer":0,"byteOffset":pos_off,"byteLength":p.positions.len()*12,"target":34962}));
-            let pos_acc = accessors.len();
-            accessors.push(serde_json::json!({"bufferView":pos_bv,"componentType":5126,"count":p.positions.len(),"type":"VEC3","min":p.bmin,"max":p.bmax}));
-
-            let nrm_off = bin.len();
-            for n in &p.normals {
-                for c in n {
-                    bin.extend_from_slice(&c.to_le_bytes());
-                }
-            }
-            let nrm_bv = bviews.len();
-            bviews.push(serde_json::json!({"buffer":0,"byteOffset":nrm_off,"byteLength":p.normals.len()*12,"target":34962}));
-            let nrm_acc = accessors.len();
-            accessors.push(serde_json::json!({"bufferView":nrm_bv,"componentType":5126,"count":p.normals.len(),"type":"VEC3"}));
-
-            let mut attrs = serde_json::json!({"POSITION": pos_acc, "NORMAL": nrm_acc});
-            if !p.uvs.is_empty() {
-                let uv_off = bin.len();
-                for uv in &p.uvs {
-                    for c in uv {
-                        bin.extend_from_slice(&c.to_le_bytes());
-                    }
-                }
-                let uv_bv = bviews.len();
-                bviews.push(serde_json::json!({"buffer":0,"byteOffset":uv_off,"byteLength":p.uvs.len()*8,"target":34962}));
-                let uv_acc = accessors.len();
-                accessors.push(serde_json::json!({"bufferView":uv_bv,"componentType":5126,"count":p.uvs.len(),"type":"VEC2"}));
-                attrs["TEXCOORD_0"] = serde_json::json!(uv_acc);
-            }
-            if !p.tangents.is_empty() {
-                let tan_off = bin.len();
-                for tan in &p.tangents {
-                    for c in tan {
-                        bin.extend_from_slice(&c.to_le_bytes());
-                    }
-                }
-                let tan_bv = bviews.len();
-                bviews.push(serde_json::json!({"buffer":0,"byteOffset":tan_off,"byteLength":p.tangents.len()*16,"target":34962}));
-                let tan_acc = accessors.len();
-                accessors.push(serde_json::json!({"bufferView":tan_bv,"componentType":5126,"count":p.tangents.len(),"type":"VEC4"}));
-                attrs["TANGENT"] = serde_json::json!(tan_acc);
-            }
-            if !p.colors.is_empty() {
-                let col_off = bin.len();
-                for col in &p.colors {
-                    for &c in col {
-                        bin.extend_from_slice(&c.to_le_bytes());
-                    }
-                }
-                let col_bv = bviews.len();
-                bviews.push(serde_json::json!({"buffer":0,"byteOffset":col_off,"byteLength":p.colors.len()*8,"target":34962}));
-                let col_acc = accessors.len();
-                accessors.push(serde_json::json!({"bufferView":col_bv,"componentType":5123,"normalized":true,"count":p.colors.len(),"type":"VEC4"}));
-                attrs["COLOR_0"] = serde_json::json!(col_acc);
-            }
-
-            let ioff = bin.len();
-            let use_u16 = p.positions.len() < u16::MAX as usize;
-            let (ictype, iblen) = if use_u16 {
-                for &ix in &p.indices {
-                    bin.extend_from_slice(&(ix as u16).to_le_bytes());
-                }
-                (5123u32, p.indices.len() * 2)
-            } else {
-                for &ix in &p.indices {
-                    bin.extend_from_slice(&ix.to_le_bytes());
-                }
-                (5125u32, p.indices.len() * 4)
-            };
-            while (bin.len() & 3) != 0 {
-                bin.push(0);
-            }
-            let ibv = bviews.len();
-            bviews.push(
-                serde_json::json!({"buffer":0,"byteOffset":ioff,"byteLength":iblen,"target":34963}),
-            );
-            let iacc = accessors.len();
-            accessors.push(serde_json::json!({"bufferView":ibv,"componentType":ictype,"count":p.indices.len(),"type":"SCALAR"}));
-
-            let mut prim = serde_json::json!({
-                "attributes": attrs,
-                "indices": iacc,
-                "mode": 4
-            });
+            let (attributes, triangles) = numbers.primitive(p);
+            let mut attributes: Vec<(&str, Value)> = attributes.into_iter().map(|(name, list)| (name, list.into())).collect();
+            let mut prim = object(&mut [("attributes", object(&mut attributes)), ("indices", triangles.into()), ("mode", 4.into())]);
             let vcolor_blend = prim_has_translucent_vcolor(p);
             if has_mats {
                 let mat = &mesh.materials[p.gid];
                 let mut obj = build_gltf_material(mat, &mut used_extensions);
                 if vcolor_blend && obj.get("alphaMode").is_none() {
-                    obj["alphaMode"] = serde_json::json!("BLEND");
+                    obj["alphaMode"] = "BLEND".into();
                 }
                 textures.attach(&mut obj, mat, !p.uvs.is_empty());
                 // Same factors but different alpha mode or images (or none) must stay separate materials.
@@ -1778,7 +1452,7 @@ pub(crate) fn write_grouped_scene_glb(
                     gltf_materials.push(obj);
                     idx
                 });
-                prim["material"] = serde_json::json!(mslot);
+                prim["material"] = mslot.into();
             } else if vcolor_blend {
                 let mslot = *mat_dedup
                     .entry("__alchemesh_vcolor_blend__".to_string())
@@ -1787,7 +1461,7 @@ pub(crate) fn write_grouped_scene_glb(
                         gltf_materials.push(build_vcolor_blend_material());
                         idx
                     });
-                prim["material"] = serde_json::json!(mslot);
+                prim["material"] = mslot.into();
             }
             if let Some(Some(pe)) = prim_extras.get(p_idx) {
                 prim["extras"] = pe.clone();
@@ -1800,7 +1474,7 @@ pub(crate) fn write_grouped_scene_glb(
             .map(|&ii| instances[ii].name)
             .unwrap_or("mesh");
         let mid = gltf_meshes.len();
-        let mut mesh_obj = serde_json::json!({"name": mesh_name, "primitives": prims});
+        let mut mesh_obj = object(&mut [("name", mesh_name.into()), ("primitives", prims.into())]);
         if let Some(me) = mesh_extras {
             mesh_obj["extras"] = me;
         }
@@ -1808,7 +1482,7 @@ pub(crate) fn write_grouped_scene_glb(
         proto_to_gltf_mesh[pi] = Some(mid);
     }
 
-    let mut gltf_nodes: Vec<serde_json::Value> = Vec::new();
+    let mut gltf_nodes: Vec<Value> = Vec::new();
     let mut root_node_indices: Vec<usize> = Vec::new();
     let mut group_node_map: HashMap<String, usize> = HashMap::new();
     let mut group_children: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
@@ -1823,7 +1497,7 @@ pub(crate) fn write_grouped_scene_glb(
     let local_trs = |inst: &DedupInstance<'_>| local(inst.trs, inst.group);
 
     let ensure_group = |group_path: &str,
-                        gltf_nodes: &mut Vec<serde_json::Value>,
+                        gltf_nodes: &mut Vec<Value>,
                         root_nodes: &mut Vec<usize>,
                         group_map: &mut HashMap<String, usize>,
                         children_map: &mut BTreeMap<usize, Vec<usize>>|
@@ -1843,7 +1517,7 @@ pub(crate) fn write_grouped_scene_glb(
                 existing
             } else {
                 let id = gltf_nodes.len();
-                let mut node = serde_json::json!({"name": seg});
+                let mut node = object(&mut [("name", seg.into())]);
                 if !frames.is_empty() {
                     let parent = cur_path.rsplit_once('/').map(|(path, _)| path);
                     let world = frames
@@ -1852,10 +1526,10 @@ pub(crate) fn write_grouped_scene_glb(
                         .unwrap_or(crate::instancing::Trs::IDENTITY);
                     let trs = local(world, parent);
                     if trs.translation != [0.; 3] {
-                        node["translation"] = serde_json::json!(trs.translation.map(|v| written(v as f32)));
+                        node["translation"] = trs.translation.map(|v| written(v as f32)).into();
                     }
                     if trs.has_rotation() {
-                        node["rotation"] = serde_json::json!(trs.rotation.map(|v| written(v as f32)));
+                        node["rotation"] = trs.rotation.map(|v| written(v as f32)).into();
                     }
                 }
                 gltf_nodes.push(node);
@@ -1873,9 +1547,9 @@ pub(crate) fn write_grouped_scene_glb(
     };
 
     let push_child_node =
-        |node_obj: serde_json::Value,
+        |node_obj: Value,
          group: Option<&str>,
-         gltf_nodes: &mut Vec<serde_json::Value>,
+         gltf_nodes: &mut Vec<Value>,
          root_nodes: &mut Vec<usize>,
          group_map: &mut HashMap<String, usize>,
          children_map: &mut BTreeMap<usize, Vec<usize>>| {
@@ -1891,16 +1565,16 @@ pub(crate) fn write_grouped_scene_glb(
         };
 
     let emit_trs_node =
-        |name: &str, mesh_idx: Option<usize>, trs: crate::instancing::Trs| -> serde_json::Value {
-            let mut node_obj = serde_json::json!({"name": name, "mesh": mesh_idx});
+        |name: &str, mesh_idx: Option<usize>, trs: crate::instancing::Trs| -> Value {
+            let mut node_obj = object(&mut [("name", name.into()), ("mesh", mesh_idx.into())]);
             if trs.has_translation() {
-                node_obj["translation"] = serde_json::json!(trs.translation.map(|v| written(v as f32)));
+                node_obj["translation"] = trs.translation.map(|v| written(v as f32)).into();
             }
             if trs.has_rotation() {
-                node_obj["rotation"] = serde_json::json!(trs.rotation.map(|v| written(v as f32)));
+                node_obj["rotation"] = trs.rotation.map(|v| written(v as f32)).into();
             }
             if trs.has_scale() {
-                node_obj["scale"] = serde_json::json!(trs.scale.map(|v| written(v as f32)));
+                node_obj["scale"] = trs.scale.map(|v| written(v as f32)).into();
             }
             node_obj
         };
@@ -2030,49 +1704,16 @@ pub(crate) fn write_grouped_scene_glb(
                         let any_rot = gtrs_list.iter().any(|t| t.has_rotation());
                         let any_scale = gtrs_list.iter().any(|t| t.has_scale());
 
-                        let mut inst_attrs = serde_json::Map::new();
-
-                        while (bin.len() & 3) != 0 {
-                            bin.push(0);
-                        }
-                        let t_off = bin.len();
-                        for t in &gtrs_list {
-                            for c in t.translation {
-                                bin.extend_from_slice(&(c as f32).to_le_bytes());
-                            }
-                        }
-                        let t_bv = bviews.len();
-                        bviews.push(serde_json::json!({"buffer":0,"byteOffset":t_off,"byteLength":gtrs_list.len()*12}));
-                        let t_acc = accessors.len();
-                        accessors.push(serde_json::json!({"bufferView":t_bv,"componentType":5126,"count":gtrs_list.len(),"type":"VEC3"}));
-                        inst_attrs.insert("TRANSLATION".into(), serde_json::json!(t_acc));
-
+                        numbers.align();
+                        let places: Vec<_> = gtrs_list.iter().map(|t| t.translation.map(|c| c as f32)).collect();
+                        let mut inst_attrs = vec![("TRANSLATION", Value::from(numbers.rows(&places, None)))];
                         if any_rot {
-                            let r_off = bin.len();
-                            for t in &gtrs_list {
-                                for c in t.rotation {
-                                    bin.extend_from_slice(&(c as f32).to_le_bytes());
-                                }
-                            }
-                            let r_bv = bviews.len();
-                            bviews.push(serde_json::json!({"buffer":0,"byteOffset":r_off,"byteLength":gtrs_list.len()*16}));
-                            let r_acc = accessors.len();
-                            accessors.push(serde_json::json!({"bufferView":r_bv,"componentType":5126,"count":gtrs_list.len(),"type":"VEC4"}));
-                            inst_attrs.insert("ROTATION".into(), serde_json::json!(r_acc));
+                            let turns: Vec<_> = gtrs_list.iter().map(|t| t.rotation.map(|c| c as f32)).collect();
+                            inst_attrs.push(("ROTATION", numbers.rows(&turns, None).into()));
                         }
-
                         if any_scale {
-                            let s_off = bin.len();
-                            for t in &gtrs_list {
-                                for c in t.scale {
-                                    bin.extend_from_slice(&(c as f32).to_le_bytes());
-                                }
-                            }
-                            let s_bv = bviews.len();
-                            bviews.push(serde_json::json!({"buffer":0,"byteOffset":s_off,"byteLength":gtrs_list.len()*12}));
-                            let s_acc = accessors.len();
-                            accessors.push(serde_json::json!({"bufferView":s_bv,"componentType":5126,"count":gtrs_list.len(),"type":"VEC3"}));
-                            inst_attrs.insert("SCALE".into(), serde_json::json!(s_acc));
+                            let sizes: Vec<_> = gtrs_list.iter().map(|t| t.scale.map(|c| c as f32)).collect();
+                            inst_attrs.push(("SCALE", numbers.rows(&sizes, None).into()));
                         }
 
                         let base_name = instances[batch[0]].name;
@@ -2082,15 +1723,11 @@ pub(crate) fn write_grouped_scene_glb(
                             format!("{base_name}_instances")
                         };
                         push_child_node(
-                            serde_json::json!({
-                                "name": node_name,
-                                "mesh": mesh_idx,
-                                "extensions": {
-                                    "EXT_mesh_gpu_instancing": {
-                                        "attributes": serde_json::Value::Object(inst_attrs)
-                                    }
-                                }
-                            }),
+                            object(&mut [
+                                ("name", node_name.into()),
+                                ("mesh", mesh_idx.into()),
+                                ("extensions", object(&mut [("EXT_mesh_gpu_instancing", object(&mut [("attributes", object(&mut inst_attrs))]))])),
+                            ]),
                             grp_opt,
                             &mut gltf_nodes,
                             &mut root_node_indices,
@@ -2106,68 +1743,47 @@ pub(crate) fn write_grouped_scene_glb(
 
     for (pidx, children) in group_children {
         if !children.is_empty() {
-            gltf_nodes[pidx]["children"] = serde_json::json!(children);
+            gltf_nodes[pidx]["children"] = children.into();
         }
     }
 
     if gltf_nodes.is_empty() || root_node_indices.is_empty() {
         return Err("scene had no non-empty meshes to export".into());
     }
-    let texture_json = (!textures.images.is_empty()).then(|| {
-        let [views, images, samplers, texs] = textures.write(&mut bin, bviews.len());
-        bviews.extend(views.as_array().into_iter().flatten().cloned());
-        (images, samplers, texs)
-    });
-    while bin.len() % 4 != 0 {
-        bin.push(0);
-    }
+    let (mut views, accessors) = numbers.as_values();
+    let own_textures = (!textures.images.is_empty()).then(|| textures.write(&mut numbers));
+    numbers.align();
 
-    let mut root = serde_json::json!({
-        "asset": {"version": "2.0", "generator": "alchemesh-core 0.4", "extras": {"alchemesh_yup": opts.yup}},
-        "scene": 0,
-        "scenes": [{"nodes": root_node_indices}],
-        "nodes": gltf_nodes,
-        "meshes": gltf_meshes,
-        "accessors": accessors,
-        "bufferViews": bviews,
-        "buffers": [{"byteLength": bin.len()}]
-    });
+    let extras = object(&mut [("alchemesh_yup", opts.yup.into())]);
+    let mut root = object(&mut [
+        ("asset", object(&mut [("version", "2.0".into()), ("generator", "alchemesh-core 0.4".into()), ("extras", extras)])),
+        ("scene", 0.into()),
+        ("scenes", [object(&mut [("nodes", root_node_indices.into())])].into()),
+        ("nodes", gltf_nodes.into()),
+        ("meshes", gltf_meshes.into()),
+        ("accessors", accessors.into()),
+        ("buffers", [object(&mut [("byteLength", numbers.bin.len().into())])].into()),
+    ]);
     if !gltf_materials.is_empty() {
-        root["materials"] = serde_json::json!(gltf_materials);
+        root["materials"] = gltf_materials.into();
     }
-    if let Some((images, samplers, texs)) = texture_json {
+    if let Some([own, images, samplers, texs]) = own_textures {
+        views.extend(own.as_array().into_iter().flatten().cloned());
         root["images"] = images;
         if samplers.as_array().is_some_and(|a| !a.is_empty()) {
             root["samplers"] = samplers;
         }
         root["textures"] = texs;
     }
+    root["bufferViews"] = views.into();
     if used_gpu_instancing {
         used_extensions.insert("EXT_mesh_gpu_instancing");
-        root["extensionsRequired"] = serde_json::json!(["EXT_mesh_gpu_instancing"]);
+        root["extensionsRequired"] = ["EXT_mesh_gpu_instancing"].into();
     }
     if !used_extensions.is_empty() {
-        let list: Vec<&str> = used_extensions.into_iter().collect();
-        root["extensionsUsed"] = serde_json::json!(list);
+        root["extensionsUsed"] = used_extensions.into_iter().collect::<Vec<_>>().into();
     }
-
-    let mut json_bytes = root.to_string().into_bytes();
-    while json_bytes.len() % 4 != 0 {
-        json_bytes.push(b' ');
-    }
-
-    let total_len = 12 + 8 + json_bytes.len() + 8 + bin.len();
-    let mut out = Vec::with_capacity(total_len);
-    out.extend_from_slice(&0x46546C67u32.to_le_bytes());
-    out.extend_from_slice(&2u32.to_le_bytes());
-    out.extend_from_slice(&(total_len as u32).to_le_bytes());
-    out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
-    out.extend_from_slice(&0x4E4F534Au32.to_le_bytes());
-    out.extend_from_slice(&json_bytes);
-    out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
-    out.extend_from_slice(&0x004E4942u32.to_le_bytes());
-    out.extend_from_slice(&bin);
-    Ok(out)
+    Ok(numbers.file(root.to_string()))
 }
 
 /// Export a PolyMesh to binary glTF 2.0 (.glb) with flat/smooth normals,

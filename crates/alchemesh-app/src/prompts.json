@@ -1,0 +1,23 @@
+[
+  {
+    "name": "print-ready-part",
+    "description": "Design and verify a watertight 3D-printable part in mm with wall-thickness, lint, and .3mf/.png output.",
+    "arguments": [
+      { "name": "part", "description": "Optional part description or name", "required": false }
+    ]
+  },
+  {
+    "name": "visual-review",
+    "description": "Inspect geometry invariants/features and render multi-angle quad, iso, and cutaway section previews.",
+    "arguments": [
+      { "name": "part", "description": "Optional target part name", "required": false }
+    ]
+  },
+  {
+    "name": "assembly-check",
+    "description": "Verify a multi-part assembly with clearance/grounded/connected assertions, full lint, and scene export.",
+    "arguments": [
+      { "name": "parts", "description": "Optional comma-separated part names", "required": false }
+    ]
+  }
+]
