@@ -28,7 +28,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AnimationMixer, Matrix4, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { grows, kinds, KINDS, poses } from "./clip_files.mjs";
+import { grows, kinds, KINDS, poses } from "../apps/playground/tests/clip_files.mjs";
 
 const [ENGINE, EDIT, MCP] = ["alchemesh", "alchemesh-edit", "alchemesh-mcp"].map((name) => resolve(process.argv[2] ?? "target/debug", name));
 /** A tenth of a millimetre, for somebody of 1.7 m. */

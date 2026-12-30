@@ -5,7 +5,7 @@ import { AnimationMixer, Box3, BufferGeometry, type Mesh, type Object3D, Vector3
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { openPerson } from "../../../../lib/motion.mjs";
-import { grows, kinds, KINDS, poses } from "../../../../tests/clip_files.mjs";
+import { grows, kinds, KINDS, poses } from "../clip_files.mjs";
 import { Session } from "../../src/engine/session.ts";
 import { clipIn, edit } from "../../src/language/change.ts";
 import { Skin } from "../../src/viewer/skin.ts";

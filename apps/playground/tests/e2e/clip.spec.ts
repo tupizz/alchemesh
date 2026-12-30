@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { Browser, Page } from "@playwright/test";
 import { AnimationMixer, type Mesh, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { kinds } from "../../../../tests/clip_files.mjs";
+import { kinds } from "../clip_files.mjs";
 import { drop, emptyIn } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
