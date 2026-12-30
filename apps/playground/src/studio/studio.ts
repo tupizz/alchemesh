@@ -29,7 +29,8 @@ import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import { hasSides } from "../engine/sides.ts";
 import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
-import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
+import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, splice, steps, write } from "../language/change.ts";
+import { findNumber, numbersOf, type SceneNumber } from "../language/numbers.ts";
 import { coatOf, materialOf, nameOfColor } from "../language/coat.ts";
 import { differences } from "../language/diff.ts";
 import { copiedFrom, imageOn, paintImage } from "../language/image.ts";
@@ -809,7 +810,7 @@ export class Studio {
     const shared = selection.find((_, i) => !made[i]) ?? null;
     const canChange = selected !== null && this.#canEdit;
     const isOwn = canChange && made.at(-1);
-    this.#set({ selection, selected, shared, fields: isOwn ? this.#fieldsOf(selected) : null, worn: isOwn ? wornBy(this.document.text, selected) : null, ...(selected !== this.#state.selected && { also: new Map(), refusal: null }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
+    this.#set({ selection, selected, shared, numbers: selected === null && this.#canEdit ? numbersOf(this.document.text) : [], fields: isOwn ? this.#fieldsOf(selected) : null, worn: isOwn ? wornBy(this.document.text, selected) : null, ...(selected !== this.#state.selected && { also: new Map(), refusal: null }), isYUp: isOwn ? isYUp(this.document.text, selected) : null, image: isOwn ? imageOn(this.document.text, selected) : null });
     this.#viewer?.select(selection, canChange && !shared && !this.#state.busy, canChange && !shared && !this.#state.busy && !this.#heldByJoint(selection));
     this.#viewer?.letAim(this.#canEdit && !this.#state.busy);
     if (this.#chosen && (selection.length !== 1 || selected !== this.#chosen.piece.part || !isOwn)) this.#leavePiece();
@@ -1440,6 +1441,25 @@ export class Studio {
     // The view already shows where a part goes. The engine is only asked for a new shape.
     if ((change.kind === "color" && change.color) || change.kind === "wear") this.#brushWith(change as Paint, parts, copies ? before : null);
     else if (isShape) void this.#run(script);
+    return "written";
+  }
+
+  /** Writes a number of the whole scene, as {@link change} does with one of a part. */
+  changeNumber(number: SceneNumber, value: number, moment: "preview" | "keep"): Answer {
+    if (this.#state.busy || !this.#canEdit) return "refused";
+    this.#viewer?.follow("nothing");
+    const { settled } = this.document;
+    // Somebody else can write while it is in the hand.
+    const at = findNumber(settled, number);
+    if (!at) return this.#giveUp();
+    const script = splice(settled, at, write(value));
+    if (this.#isTaken(script)) return "refused";
+    if (moment === "keep") {
+      void this.#write(script, [], false);
+      return "written";
+    }
+    this.document.preview(script);
+    void this.#run(script);
     return "written";
   }
 
