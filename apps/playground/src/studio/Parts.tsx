@@ -98,7 +98,7 @@ function SceneNumbers({ studio, numbers, busy, isOpen, toggle }: { studio: Studi
       <dl id="scene-numbers" className="numbers" hidden={!isOpen}>
         {numbers.map((number, i) => (
           <div key={`${i} ${number.name}`}>
-            <dt>{number.name}</dt>
+            <dt title={number.name}>{number.name}</dt>
             <dd>
               <NumberField
                 label={number.name}

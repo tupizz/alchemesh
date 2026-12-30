@@ -2796,6 +2796,14 @@ dd abbr {
   gap: 6px;
 }
 
+/* A person chose these names, and they can be long. */
+#scene-numbers dt {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .numbers code {
   overflow: hidden;
   text-overflow: ellipsis;
