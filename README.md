@@ -30,7 +30,7 @@ The time is processor time of the engine on an Apple M5 Max, in versions 0.4.8 a
 The first move after you open the drawing takes longer: 1.8 s now, and 3.3 s before.
 
 The npm package is a download of 2.0 MB, and takes 4.3 MB when installed.
-It opens 17 file formats and saves 19.
+Alchemesh opens 17 file formats and saves 19.
 
 ## What you can do
 
