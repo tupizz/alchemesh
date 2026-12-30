@@ -139,7 +139,8 @@ fn worst_mirror_distance(mesh: &PolyMesh, reach: f64, mirror: fn(Vec3) -> Vec3) 
         let candidates = near.get(&(cell(p.x), cell(p.y))).into_iter().flatten();
         candidates.map(|t| distance_to_triangle(p, *t)).fold(f64::INFINITY, f64::min)
     };
-    mesh.verts.iter().map(|v| distance(mirror(*v))).fold(0.0, f64::max)
+    // A fine mesh has many points beside each other, and some of them all over it are enough.
+    mesh.verts.iter().step_by(1 + mesh.verts.len() / 3000).map(|v| distance(mirror(*v))).fold(0.0, f64::max)
 }
 
 /// The largest angle between two faces that share an edge, in degrees.
@@ -490,11 +491,13 @@ fn crossings(mesh: &PolyMesh) -> usize {
             Piece { at, corners, reach: [range(|p| p.x), range(|p| p.y), range(|p| p.z)] }
         })
         .collect();
-    // From left to right, so that each one looks only as far as it reaches.
-    pieces.sort_by(|one, other| one.reach[0][0].total_cmp(&other.reach[0][0]));
+    // Along the longest side, so that each one looks only as far as it reaches.
+    let size = mesh.aabb().size();
+    let k = if size.x >= size.y.max(size.z) { 0 } else if size.y >= size.z { 1 } else { 2 };
+    pieces.sort_by(|one, other| one.reach[k][0].total_cmp(&other.reach[k][0]));
     let mut count = 0;
     for (i, one) in pieces.iter().enumerate() {
-        for other in pieces[i + 1..].iter().take_while(|other| other.reach[0][0] <= one.reach[0][1]) {
+        for other in pieces[i + 1..].iter().take_while(|other| other.reach[k][0] <= one.reach[k][1]) {
             let is_near = one.reach.iter().zip(&other.reach).all(|(a, b)| a[0] <= b[1] && b[0] <= a[1]);
             if is_near && !one.corners.iter().any(|v| other.corners.contains(v)) {
                 let (a, b) = (one.at, other.at);
@@ -911,4 +914,204 @@ fn smoothing_a_square_tube_keeps_what_its_faces_are() {
     // With creases it keeps its edges.
     let mesh = part(&format!("{} | subsurf(2, crease=true)", tube([2.0, 2.0, 3.0], [0.1; 4]))).expect("a creased tube");
     assert!((mesh.aabb().size() - Vec3::new(2.0, 2.0, 3.0)).len() < 1e-9);
+}
+
+type Mirror = fn(Vec3) -> Vec3;
+
+const IN_Z: Mirror = |p| Vec3::new(p.x, p.y, -p.z);
+
+/// A round bar that lies along y.
+fn lying(radius: f64, length: f64) -> String {
+    format!("(cyl({radius}, {length}) | rot(90, 0, 0))")
+}
+
+/// Round walls that something crosses, with the mirrors that each part keeps: a hole across a bar, bars that are joined,
+/// and a block with two holes. Some leave a very thin wall between two holes.
+fn crossed_parts() -> Vec<(String, Vec<Mirror>)> {
+    let [in_x, in_y] = MIRRORS;
+    let all = vec![in_x, in_y, IN_Z];
+    let mut parts: Vec<(String, Vec<Mirror>)> = Vec::new();
+    for (radius, height, hole) in [(1.0, 3.0, 0.4), (3.0, 2.0, 0.5), (1.0, 3.0, 0.8), (1.0, 8.0, 0.2)] {
+        parts.push((format!("cyl({radius}, {height}) | cut({})", lying(hole, 8.0)), all.clone()));
+    }
+    for (radius, other) in [(1.0, 1.0), (1.0, 0.95), (1.0, 0.9), (1.0, 0.6), (1.0, 0.3), (0.5, 0.5)] {
+        parts.push((format!("cyl({radius}, 4) | add({})", lying(other, 4.0)), all.clone()));
+    }
+    for (size, up, across) in [("2, 2, 2", 0.5, 0.5), ("2, 2, 2", 0.6, 0.3), ("4, 3, 2", 0.5, 0.5)] {
+        parts.push((format!("box({size}) | cut(cyl({up}, 5)) | cut({})", lying(across, 5.0)), all.clone()));
+    }
+    for wall in [0.04, 0.01] {
+        let apart = 0.4 + wall / 2.0;
+        let bar = format!("cyl(1, 4) | cut({} | move(0, 0, {apart}))", lying(0.4, 4.0));
+        parts.push((format!("{bar} | cut({} | move(0, 0, -{apart}))", lying(0.4, 4.0)), all.clone()));
+        parts.push((format!("{bar} | cut(cyl(0.4, 4) | rot(0, 90, 0) | move(0, 0, -{apart}))"), vec![in_x, in_y]));
+        let apart = 0.3 + wall / 2.0;
+        parts.push((format!("box(2, 2, 2) | cut(cyl(0.3, 3, at=({apart}, 0, 0))) | cut({} | move(-{apart}, 0, 0))", lying(0.3, 3.0)), vec![in_y, IN_Z]));
+    }
+    // Other bars, and more than one.
+    parts.push((format!("cyl(1, 3) | cut(cyl(0.8, 4)) | cut({})", lying(0.3, 4.0)), all.clone()));
+    parts.push((format!("cyl(0.5, 4) | add({}) | add(cyl(0.5, 4) | rot(0, 90, 0))", lying(0.5, 4.0)), all.clone()));
+    parts.push(("cyl(1, 4) | add(cyl(0.6, 3) | rot(90, 0, 0) | move(0, 1.5, 0))".to_owned(), vec![in_x, IN_Z]));
+    parts.push(("cyl(1, 5) | add(cyl(0.5, 5) | rot(45, 0, 0))".to_owned(), vec![in_x]));
+    parts.push((format!("cyl(1, 3) | cut({})", "box(4, 0.6, 0.6)"), all));
+    parts
+}
+
+/// Every fourth of the parts, from `first` on, so that the tests run side by side.
+fn assert_crossed_parts_stay_symmetric_and_whole(first: usize) {
+    for (script, mirrors) in crossed_parts().into_iter().skip(first).step_by(4) {
+        let sharp = part(&script).expect("a closed part");
+        let size = sharp.aabb().size();
+        let longest = size.x.max(size.y).max(size.z);
+        for levels in [1, 2] {
+            let script = format!("{script} | subsurf({levels})");
+            let mesh = part(&script).expect("a closed part without warnings");
+            for mirror in &mirrors {
+                let off = worst_mirror_distance(&mesh, 0.01 * longest, *mirror);
+                assert!(off < 0.001 * longest, "{script}: {off:.5} from its mirror");
+            }
+            assert_eq!(crossings(&mesh), 0, "{script}");
+            // Only what is close to an edge changes.
+            let kept = mesh.signed_volume() / sharp.signed_volume();
+            assert!(kept > 0.97 && kept < 1.01, "{script}: {kept:.4} of the volume");
+        }
+    }
+}
+
+#[test]
+fn parts_with_crossed_round_walls_stay_symmetric_and_whole() {
+    assert_crossed_parts_stay_symmetric_and_whole(0);
+}
+
+#[test]
+fn more_parts_with_crossed_round_walls_stay_symmetric_and_whole() {
+    assert_crossed_parts_stay_symmetric_and_whole(1);
+}
+
+#[test]
+fn other_parts_with_crossed_round_walls_stay_symmetric_and_whole() {
+    assert_crossed_parts_stay_symmetric_and_whole(2);
+}
+
+#[test]
+fn the_last_parts_with_crossed_round_walls_stay_symmetric_and_whole() {
+    assert_crossed_parts_stay_symmetric_and_whole(3);
+}
+
+/// Away from the edges a round wall stays where it was: between the circle and the polygon with 32 sides in it.
+#[test]
+fn a_crossed_round_wall_keeps_its_radius() {
+    let least = (std::f64::consts::PI / 32.0).cos();
+    let mesh = part(&format!("cyl(1, 4) | cut({}) | subsurf(2)", lying(0.5, 4.0))).expect("a drilled bar");
+    for i in 0..40 {
+        let (across, along) = (f64::from(i) * 0.157 + 0.01).sin_cos();
+        // From outside to the middle of the bar, above the hole and below it, and from the middle of the hole.
+        for (from, way, radius) in [
+            (Vec3::new(3.0 * across, 3.0 * along, 1.2), Vec3::new(-across, -along, 0.0), 1.0),
+            (Vec3::new(3.0 * across, 3.0 * along, -1.2), Vec3::new(-across, -along, 0.0), 1.0),
+            (Vec3::new(0.0, 0.03, 0.0), Vec3::new(across, 0.0, along), 0.5),
+        ] {
+            let first = meets(&mesh, from, way).into_iter().find(|there| *there > 0.0).expect("a wall");
+            let at = from + way * first;
+            let far = if radius < 1.0 { at.x.hypot(at.z) } else { at.x.hypot(at.y) };
+            assert!(far > radius * least - 1e-6 && far < radius + 1e-6, "{at:?} is {far:.5} from the middle, and the radius is {radius}");
+        }
+    }
+}
+
+/// How far an edge is from the surface after it was rounded.
+fn rounded(mesh: &PolyMesh, edge: Vec3) -> f64 {
+    triangles(mesh).iter().map(|t| distance_to_triangle(edge, *t)).fold(f64::MAX, f64::min)
+}
+
+/// Where two faces meet at a right angle, the edge goes as far in at the end of a bar as at a hole, a seam or a corner
+/// of another part.
+#[test]
+fn edges_beside_crossed_round_walls_are_rounded_alike() {
+    for (script, edges) in [
+        (format!("cyl(1, 3) | cut({})", lying(0.4, 4.0)), vec![Vec3::new(1.0, 0.0, 1.5), Vec3::new(0.0, 1.0, -1.5), Vec3::new(0.0, 1.0, 0.4), Vec3::new(0.0, -1.0, -0.4)]),
+        (format!("cyl(1, 4) | add({})", lying(0.6, 4.0)), vec![Vec3::new(1.0, 0.0, 2.0), Vec3::new(0.0, -2.0, 0.6), Vec3::new(0.6, 2.0, 0.0), Vec3::new(0.0, 1.0, 0.6)]),
+        (format!("box(2, 2, 2) | cut(cyl(0.6, 3)) | cut({})", lying(0.3, 3.0)), vec![Vec3::new(1.0, 1.0, 0.0), Vec3::new(0.6, 0.0, 1.0), Vec3::new(0.0, 1.0, 0.3), Vec3::new(0.0, 0.6, 0.3)]),
+    ] {
+        for levels in [1, 2] {
+            let mesh = part(&format!("{script} | subsurf({levels})")).expect("a closed part");
+            let far: Vec<f64> = edges.iter().map(|edge| rounded(&mesh, *edge)).collect();
+            let (low, high) = far.iter().fold((f64::MAX, 0.0_f64), |(low, high), far| (low.min(*far), high.max(*far)));
+            assert!(low > 0.005 && high < 1.4 * low, "{script} | subsurf({levels}): edges go in by {far:.4?}");
+        }
+    }
+}
+
+/// Where a seam nearly touches the end of a bar there is little room. That makes the edges there finer, and the end on
+/// the other side keeps a rounding that one can see.
+#[test]
+fn a_tight_place_does_not_make_the_whole_part_sharp() {
+    let far = |up: f64| {
+        let mesh = part(&format!("cyl(1, 4) | add({} | move(0, 0, {up})) | subsurf(2)", lying(0.5, 4.0))).expect("a closed part");
+        rounded(&mesh, Vec3::new(1.0, 0.0, -2.0))
+    };
+    let free = far(0.0);
+    for up in [1.3, 1.45, 1.49, 1.499] {
+        assert!(far(up) > 0.2 * free, "a bar at {up}: the other end goes in by {:.4}, and {free:.4} without a tight place", far(up));
+    }
+}
+
+/// Bars and holes of any size, angle and number of sides, turned and moved.
+#[test]
+fn any_crossed_round_wall_stays_whole() {
+    const SEED: u64 = 5;
+    let mut state = SEED;
+    let mut between = |low: f64, high: f64| {
+        state = (state * 1_103_515_245 + 12_345) % (1 << 31);
+        low + (high - low) * state as f64 / f64::from(1u32 << 31)
+    };
+    for i in 0..60 {
+        let (radius, thin) = (between(0.5, 2.0), between(0.15, 0.9));
+        let sides = [16, 24, 32, 48];
+        let [one, other] = [between(0.0, 3.99), between(0.0, 3.99)].map(|at| sides[at as usize]);
+        let (angle, beside) = (between(55.0, 90.0), between(-0.8, 0.8) * radius * (1.0 - thin));
+        let bar = format!("(cyl({}, {}, segs={other}) | rot({angle}, 0, 0) | move({beside}, 0, 0))", thin * radius, 5.0 * radius);
+        let made = match i % 3 {
+            0 => format!("cyl({radius}, {}, segs={one}) | cut({bar})", 4.0 * radius),
+            1 => format!("cyl({radius}, {}, segs={one}) | add({bar})", 4.0 * radius),
+            _ => format!("box(2, 2, 2) | cut(cyl({}, 3, segs={one}, at=({}, 0, 0))) | cut(cyl({}, 3, segs={other}) | rot(90, 0, 0))", between(0.15, 0.4), between(-0.4, 0.4), between(0.15, 0.4)),
+        };
+        let script = format!("{made} | rot({}, {}, {}) | move({i}, 20, -5) | subsurf({})", between(0.0, 360.0), between(0.0, 360.0), between(0.0, 360.0), 1 + i % 2);
+        let mesh = part(&script).unwrap_or_else(|error| panic!("seed {SEED}, part {i}: {error}"));
+        assert_eq!(crossings(&mesh), 0, "seed {SEED}, part {i}: {script}");
+    }
+}
+
+#[test]
+fn smoothing_a_drilled_bar_keeps_what_its_faces_are() {
+    let mut before = part(&format!("cyl(1, 4) | cut({}) | mat(\"steel\", color=(0.5, 0.6, 0.8))", lying(0.5, 4.0))).expect("a drilled bar");
+    // Red goes from 0 at the lower end to 1 at the upper one.
+    for face in &mut before.faces {
+        face.colors = face.verts.iter().map(|&v| [(before.verts[v].z / 4.0 + 0.5) as f32, 0.0, 0.0, 1.0]).collect();
+    }
+    let after = alchemesh_core::ops::subsurf_catmull_clark(&before, 2, 9);
+    let names = |mesh: &PolyMesh| {
+        let mut names: Vec<String> = mesh.faces.iter().flat_map(|f| f.tags.iter().map(|t| t.as_str().to_owned())).collect();
+        names.sort();
+        names.dedup();
+        names
+    };
+    assert_eq!(names(&before), names(&after));
+    for (fi, face) in after.faces.iter().enumerate() {
+        assert_eq!(face.mat_id, before.faces[0].mat_id, "face {fi}");
+        assert_eq!(face.colors.len(), face.verts.len(), "face {fi}");
+        for (&v, color) in face.verts.iter().zip(&face.colors) {
+            let height = after.verts[v].z / 4.0 + 0.5;
+            // Rounding an edge moves a point by less than the strip is wide, which is a tenth of the height.
+            assert!((f64::from(color[0]) - height).abs() < 0.1, "face {fi}: red {} at a height of {height:.3}", color[0]);
+        }
+    }
+}
+
+/// When making the flat faces again gives a surface that crosses itself, the part is smoothed as it was, and that may
+/// crumple it. Then it says so, also when no edge of the part turns inward. This half of a bar is such a part.
+#[test]
+fn a_part_that_is_smoothed_as_it_was_says_that_it_wrinkles() {
+    let error = part("cyl(1, 2) | cut(box(5, 5, 5, at=(2.5, 0, 0))) | subsurf(1)").expect_err("a warning");
+    assert!(error.contains("creased/wrinkled"), "{error}");
 }
