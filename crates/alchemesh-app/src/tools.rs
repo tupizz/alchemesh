@@ -5,13 +5,17 @@ use alchemesh_core::Format;
 use alchemesh_lang::{with_limits, SPEC_PIPE};
 use serde_json::Value;
 
+const TOOLS: &str = include_str!("tools.json");
+
 /// The answer to `tools/list`, which `tools.json` has. `CONTRIBUTING.md` limits its size, since every agent pays for it.
 pub fn schema() -> Value {
-    let mut tools = read(include_str!("tools.json"));
+    let mut tools = read(TOOLS);
+    // What only the program knows.
+    let formats = written_extensions().join("/.");
+    let language = format!("\n{}", with_limits(SPEC_PIPE));
     for tool in tools.as_array_mut().into_iter().flatten() {
-        // What only the program knows: the formats that it writes, and the language with its limits.
-        let text = tool["description"].as_str().unwrap_or_default().replace("{formats}", &written_extensions().join("/."));
-        tool["description"] = text.replace("{language}", &format!("\n{}", with_limits(SPEC_PIPE))).into();
+        let text = tool["description"].as_str().unwrap_or_default();
+        tool["description"] = text.replace("{formats}", &formats).replace("{language}", &language).into();
     }
     tools
 }
@@ -35,7 +39,7 @@ fn written_extensions() -> Vec<&'static str> {
 
 /// Refuse an argument that the tool does not have, so that a typo (`stirct`) is not ignored.
 pub fn check_arguments(tool: &str, args: &Value) -> Result<(), String> {
-    let tools = schema();
+    let tools = read(TOOLS);
     let declared = tools.as_array().into_iter().flatten().find(|declared| declared["name"] == tool);
     let Some(properties) = declared.and_then(|tool| tool["inputSchema"]["properties"].as_object()) else {
         return Ok(()); // the caller refuses an unknown tool
