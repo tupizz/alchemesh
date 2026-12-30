@@ -100,32 +100,6 @@ const SPEC_RESOURCE_TOPICS: &[(&str, &str)] = &[
     ("scene", "Multi-part hierarchy, assertions, lint intents, and instancing"),
 ];
 
-fn prompts_list() -> Value {
-    json!([
-        {
-            "name": "print-ready-part",
-            "description": "Design and verify a watertight 3D-printable part in mm with wall-thickness, lint, and .3mf/.png output.",
-            "arguments": [
-                { "name": "part", "description": "Optional part description or name", "required": false }
-            ]
-        },
-        {
-            "name": "visual-review",
-            "description": "Inspect geometry invariants/features and render multi-angle quad, iso, and cutaway section previews.",
-            "arguments": [
-                { "name": "part", "description": "Optional target part name", "required": false }
-            ]
-        },
-        {
-            "name": "assembly-check",
-            "description": "Verify a multi-part assembly with clearance/grounded/connected assertions, full lint, and scene export.",
-            "arguments": [
-                { "name": "parts", "description": "Optional comma-separated part names", "required": false }
-            ]
-        }
-    ])
-}
-
 fn prompt_get(name: &str, args: &Value) -> Result<Value, String> {
     let target = |key: &str, fallback: &str| -> String {
         args.get(key)
@@ -135,56 +109,44 @@ fn prompt_get(name: &str, args: &Value) -> Result<Value, String> {
             .unwrap_or(fallback)
             .to_string()
     };
-    match name {
+    let (description, text) = match name {
         "print-ready-part" => {
             let part = target("part", "the target part");
-            Ok(json!({
-                "description": "Build and verify a 3D-printable part in millimetres",
-                "messages": [{
-                    "role": "user",
-                    "content": {
-                        "type": "text",
-                        "text": format!(
-                            "Design {part} in Alchemesh-Pipe using units(\"mm\"). Enforce strict=true, verify WT=ok NM=0 B=0 and wall thickness via inspect(part=..., lint=true), and export both a studio preview PNG and a .3mf file in one eval(out=[...]) call."
-                        )
-                    }
-                }]
-            }))
+            (
+                "Build and verify a 3D-printable part in millimetres",
+                format!(
+                    "Design {part} in Alchemesh-Pipe using units(\"mm\"). Enforce strict=true, verify WT=ok NM=0 B=0 and wall thickness via inspect(part=..., lint=true), and export both a studio preview PNG and a .3mf file in one eval(out=[...]) call."
+                ),
+            )
         }
         "visual-review" => {
             let part = target("part", "the current scene");
-            Ok(json!({
-                "description": "Render diagnostic views and inspect invariants/features",
-                "messages": [{
-                    "role": "user",
-                    "content": {
-                        "type": "text",
-                        "text": format!(
-                            "Inspect {part} with inspect(lint=true), render a quad shaded preview and a section cutaway (mode=\"section\") via export(paths=[...]), and verify dimensions, features, and visual symmetry before final export."
-                        )
-                    }
-                }]
-            }))
+            (
+                "Render diagnostic views and inspect invariants/features",
+                format!(
+                    "Inspect {part} with inspect(lint=true), render a quad shaded preview and a section cutaway (mode=\"section\") via export(paths=[...]), and verify dimensions, features, and visual symmetry before final export."
+                ),
+            )
         }
         "assembly-check" => {
             let parts = target("parts", "all named parts");
-            Ok(json!({
-                "description": "Audit multi-part assembly contacts, clearances, and scene export",
-                "messages": [{
-                    "role": "user",
-                    "content": {
-                        "type": "text",
-                        "text": format!(
-                            "Verify {parts} as a multi-part assembly: check grounded(), connected(), and clearance() assertions, run inspect(lint=true) to confirm zero unintended PART_INTERSECTION or GRAZING_GAP findings, and export/render with scene=true."
-                        )
-                    }
-                }]
-            }))
+            (
+                "Audit multi-part assembly contacts, clearances, and scene export",
+                format!(
+                    "Verify {parts} as a multi-part assembly: check grounded(), connected(), and clearance() assertions, run inspect(lint=true) to confirm zero unintended PART_INTERSECTION or GRAZING_GAP findings, and export/render with scene=true."
+                ),
+            )
         }
-        _ => Err(format!(
-            "unknown prompt '{name}' (valid: print-ready-part, visual-review, assembly-check)"
-        )),
-    }
+        _ => {
+            return Err(format!(
+                "unknown prompt '{name}' (valid: print-ready-part, visual-review, assembly-check)"
+            ))
+        }
+    };
+    Ok(json!({
+        "description": description,
+        "messages": [{ "role": "user", "content": { "type": "text", "text": text } }]
+    }))
 }
 
 fn resources_list() -> Value {
@@ -207,26 +169,15 @@ fn resources_list() -> Value {
 
 fn resource_read(uri: &str) -> Result<Value, String> {
     let path = uri.strip_prefix("alchemesh://").unwrap_or_default();
-    if path == "spec" {
+    let topic = path.strip_prefix("spec/").filter(|topic| SPEC_RESOURCE_TOPICS.iter().any(|(known, _)| known == topic));
+    let text = match topic {
+        Some(topic) => Some(spec_topic(topic)?),
+        None => (path == "spec").then_some(SPEC_PIPE),
+    };
+    if let Some(text) = text {
         return Ok(json!({
-            "contents": [{
-                "uri": uri,
-                "mimeType": "text/plain",
-                "text": with_limits(SPEC_PIPE)
-            }]
+            "contents": [{ "uri": uri, "mimeType": "text/plain", "text": with_limits(text) }]
         }));
-    }
-    if let Some(topic) = path.strip_prefix("spec/") {
-        if SPEC_RESOURCE_TOPICS.iter().any(|&(t, _)| t == topic) {
-            let text = with_limits(spec_topic(topic)?);
-            return Ok(json!({
-                "contents": [{
-                    "uri": uri,
-                    "mimeType": "text/plain",
-                    "text": text
-                }]
-            }));
-        }
     }
     let mut valid: Vec<String> = vec!["alchemesh://spec".into()];
     valid.extend(
@@ -644,6 +595,15 @@ fn append_journal_record(log_path: &Path, rec: &JournalEntry<'_>) -> io::Result<
     writeln!(file, "{entry}")
 }
 
+/// An answer of JSON-RPC: the result, or the code and the words of a refusal.
+fn reply(id: Value, answer: Result<Value, (i32, String)>) -> Value {
+    let (name, value) = match answer {
+        Ok(result) => ("result", result),
+        Err((code, message)) => ("error", json!({ "code": code, "message": message })),
+    };
+    json!({ "jsonrpc": "2.0", "id": id, (name): value })
+}
+
 fn write_line(out: &io::Stdout, payload: &Value) -> bool {
     let mut lock = io::BufWriter::new(out.lock());
     writeln!(lock, "{payload}").is_ok() && lock.flush().is_ok()
@@ -886,14 +846,7 @@ fn main() {
         let line = match frame {
             Frame::Eof => break,
             Frame::TooLong => {
-                let err = json!({
-                    "jsonrpc": "2.0",
-                    "id": null,
-                    "error": {
-                        "code": -32600,
-                        "message": format!("request exceeds {MAX_FRAME_BYTES}-byte frame limit")
-                    }
-                });
+                let err = reply(Value::Null, Err((-32600, format!("request exceeds {MAX_FRAME_BYTES}-byte frame limit"))));
                 if !write_line(&stdout, &err) {
                     break;
                 }
@@ -908,11 +861,7 @@ fn main() {
         let req: Value = match serde_json::from_str(trimmed) {
             Ok(v) => v,
             Err(e) => {
-                let err = json!({
-                    "jsonrpc": "2.0",
-                    "id": null,
-                    "error": { "code": -32700, "message": format!("parse error: {e}") }
-                });
+                let err = reply(Value::Null, Err((-32700, format!("parse error: {e}"))));
                 if !write_line(&stdout, &err) {
                     break;
                 }
@@ -926,7 +875,7 @@ fn main() {
         };
         let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
 
-        let resp = match method {
+        let answer = match method {
             "initialize" => {
                 let mut result = json!({
                     "protocolVersion": "2024-11-05",
@@ -936,48 +885,22 @@ fn main() {
                 if link_mode != Mode::Off {
                     result["instructions"] = INSTRUCTIONS.into();
                 }
-                json!({ "jsonrpc": "2.0", "id": id, "result": result })
+                Ok(result)
             }
-            "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
-            "tools/list" => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": { "tools": tools::schema() }
-            }),
-            "prompts/list" => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": { "prompts": prompts_list() }
-            }),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({ "tools": tools::schema() })),
+            "prompts/list" => Ok(json!({ "prompts": tools::prompts() })),
             "prompts/get" => {
                 let params = req.get("params").cloned().unwrap_or(json!({}));
                 let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
-                match prompt_get(name, &args) {
-                    Ok(res) => json!({ "jsonrpc": "2.0", "id": id, "result": res }),
-                    Err(msg) => json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "error": { "code": -32602, "message": msg }
-                    }),
-                }
+                prompt_get(name, &args).map_err(|message| (-32602, message))
             }
-            "resources/list" => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": { "resources": resources_list() }
-            }),
+            "resources/list" => Ok(json!({ "resources": resources_list() })),
             "resources/read" => {
                 let params = req.get("params").cloned().unwrap_or(json!({}));
                 let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
-                match resource_read(uri) {
-                    Ok(res) => json!({ "jsonrpc": "2.0", "id": id, "result": res }),
-                    Err(msg) => json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "error": { "code": -32602, "message": msg }
-                    }),
-                }
+                resource_read(uri).map_err(|message| (-32602, message))
             }
             "tools/call" => {
                 let params = req.get("params").cloned().unwrap_or(json!({}));
@@ -1029,23 +952,12 @@ fn main() {
                 let editor_line = link.after(&scene, name, &args, call_res.is_error, elapsed_ms);
                 let (mut content, is_err) = tool_call_content(call_res);
                 content.extend(editor_line.map(|text| json!({ "type": "text", "text": text })));
-                json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "result": {
-                        "content": content,
-                        "isError": is_err
-                    }
-                })
+                Ok(json!({ "content": content, "isError": is_err }))
             }
-            _ => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": -32601, "message": format!("method not found: {method}") }
-            }),
+            _ => Err((-32601, format!("method not found: {method}"))),
         };
 
-        if !write_line(&stdout, &resp) {
+        if !write_line(&stdout, &reply(id, answer)) {
             break;
         }
     }
@@ -1081,7 +993,7 @@ mod tests {
         // tools/list stays at exactly 4 tools.
         assert_eq!(tools_schema().as_array().unwrap().len(), 4);
 
-        let prompts = prompts_list();
+        let prompts = tools::prompts();
         let pnames: Vec<&str> = prompts
             .as_array()
             .unwrap()

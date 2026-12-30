@@ -3,76 +3,26 @@
 use crate::arguments;
 use alchemesh_core::Format;
 use alchemesh_lang::{with_limits, SPEC_PIPE};
-use serde_json::{json, Value};
+use serde_json::Value;
 
-/// The answer to `tools/list`. `CONTRIBUTING.md` limits its size, since every agent pays for it.
+/// The answer to `tools/list`, which `tools.json` has. `CONTRIBUTING.md` limits its size, since every agent pays for it.
 pub fn schema() -> Value {
-    json!([
-        {
-            "name": "eval",
-            "description": format!("Run Alchemesh-Pipe (strict=true auto-rolls back; auto-lints; out[] exports; inline=false skips PNG embed).\n{}", with_limits(SPEC_PIPE)),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "code": { "type": "string" },
-                    "inline": { "type": "boolean" },
-                    "mode": { "type": "string", "enum": ["shaded", "section", "wire", "scale"] },
-                    "out": { "type": "array", "items": { "type": "string" }, "description": "Export/render paths." },
-                    "part": { "type": "string" },
-                    "scene": { "type": "boolean", "description": "All parts." },
-                    "size": { "type": "integer" },
-                    "strict": { "type": "boolean" },
-                    "view": { "type": "string", "enum": ["quad", "front", "back", "right", "left", "top", "iso"] }
-                },
-                "required": ["code"]
-            }
-        },
-        {
-            "name": "inspect",
-            "description": "Scene invariants, single-part features, full lint/contacts, or topic spec.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "lint": { "type": "boolean" },
-                    "part": { "type": "string" },
-                    "topic": {
-                        "type": "string",
-                        "enum": ["deform", "curves", "uv", "normals", "remesh", "scene", "stdlib", "limits"],
-                        "description": "Spec topic."
-                    }
-                }
-            }
-        },
-        {
-            "name": "tx",
-            "description": "CoW snapshot (eval strict=true auto-rolls back errors).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["checkpoint", "rollback", "undo", "reset"] },
-                    "tag": { "type": "string" }
-                },
-                "required": ["action"]
-            }
-        },
-        {
-            "name": "export",
-            "description": format!("Export .{} (inline=false skips PNG embed).", written_extensions().join("/.")),
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "inline": { "type": "boolean" },
-                    "part": { "type": "string" },
-                    "path": { "type": "string" },
-                    "paths": { "type": "array", "items": { "type": "string" } },
-                    "scene": { "type": "boolean", "description": "All parts." },
-                    "size": { "type": "integer", "description": "PNG px." },
-                    "view": { "type": "string", "description": "quad|front|back|right|left|top|iso" },
-                    "mode": { "type": "string", "enum": ["shaded", "section", "wire", "scale"] }
-                }
-            }
-        }
-    ])
+    let mut tools = read(include_str!("tools.json"));
+    for tool in tools.as_array_mut().into_iter().flatten() {
+        // What only the program knows: the formats that it writes, and the language with its limits.
+        let text = tool["description"].as_str().unwrap_or_default().replace("{formats}", &written_extensions().join("/."));
+        tool["description"] = text.replace("{language}", &format!("\n{}", with_limits(SPEC_PIPE))).into();
+    }
+    tools
+}
+
+/// The answer to `prompts/list`.
+pub fn prompts() -> Value {
+    read(include_str!("prompts.json"))
+}
+
+fn read(list: &str) -> Value {
+    serde_json::from_str(list).expect("tests/tool_list.rs reads the same file")
 }
 
 /// The formats of `export`. In WebAssembly the core cannot start Blender, but the npm server can, so
