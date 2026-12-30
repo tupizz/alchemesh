@@ -13,7 +13,7 @@ const REPO = fileURLToPath(new URL("../../..", import.meta.url));
 /** Runs in the copied folder, so nothing of the repository is there to help. */
 const ASK = `
 const { default: service } = await import("./apps/mcp/api/index.mjs");
-for (const script of ["a = box(1, 1, 1)", "ana = person()"]) {
+for (const script of ["a = box(1, 1, 1)", "ana = person()", 'sign = text3d("Ana", 1, 0.2, font="round")', 'sign = text3d("Ana", 1, 0.2, font="plain")']) {
   const response = await service.fetch(new Request("https://example.com/", {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
@@ -22,7 +22,7 @@ for (const script of ["a = box(1, 1, 1)", "ana = person()"]) {
   console.log(await response.text());
 }`;
 
-test("the deployed files are enough for a scene and for a person", async () => {
+test("the deployed files are enough for a scene, a person and the letters", async () => {
   const { fileList } = await nodeFileTrace([join(REPO, "apps/mcp/api/index.mjs")], { base: REPO });
   const files = [...fileList];
   const ours = files.filter((file) => !file.startsWith("node_modules/"));
@@ -35,5 +35,5 @@ test("the deployed files are enough for a scene and for a person", async () => {
   const said = execFileSync(process.execPath, ["ask.mjs"], { cwd: folder, encoding: "utf-8" });
   rmSync(folder, { recursive: true });
 
-  assert.equal([...said.matchAll(/editor: https:/g)].length, 2, said);
+  assert.equal([...said.matchAll(/editor: https:/g)].length, 4, said);
 });
