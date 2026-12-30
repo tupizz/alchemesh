@@ -24,6 +24,7 @@ use alchemesh_core::change::ShapePrint;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::mesh::Face;
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
+use alchemesh_core::ops::FlatFaces;
 use alchemesh_core::room::CloseFaces;
 use alchemesh_core::selector::{EdgeSelector, FaceSelector};
 use alchemesh_core::sorting::SharedSort as _;
@@ -4336,7 +4337,7 @@ impl Evaluator<'_> {
                 // A face costs three units, and at least a part of a corner. What does not fit is not made.
                 let max_paid = mesh.faces.len() + self.budget.left() / 4;
                 // Flat faces that were made again have no seam to wrinkle.
-                let (out, is_evened) =
+                let (out, flat_faces) =
                     alchemesh_core::ops::smooth_within(&mesh, lv, crease_deg, crease_seams, op_id, max_faces.min(max_paid)).map_err(|faces| {
                         if faces <= max_faces {
                             return WorkBudget::refusal(line);
@@ -4347,7 +4348,11 @@ impl Evaluator<'_> {
                         )
                     })?;
                 if let Some((conv_before, conc_before)) = before_sharp {
-                    if conc_before >= 4 && !is_evened && !alchemesh_core::ops::has_whole_sides(&mesh) {
+                    let may_wrinkle = match flat_faces {
+                        FlatFaces::MadeAgain => false,
+                        FlatFaces::GivenUp | FlatFaces::AsTheyWere => conc_before >= 4 && !alchemesh_core::ops::has_whole_sides(&mesh),
+                    };
+                    if may_wrinkle {
                         let (conv_after, _) =
                             alchemesh_core::ops::count_sharp_dihedral_edges(&out, 15.0);
                         if conv_after >= conv_before + 12

@@ -41,8 +41,18 @@ pub fn subsurf_catmull_clark_with_seam_creases(
     }
 }
 
-/// The smooth mesh, and whether its flat faces were made again first: without creases, that evens out
-/// what a boolean left. When it gives a surface that crosses itself, the mesh is smoothed as it was.
+/// What became of the flat faces before smoothing. Without creases they are made again where a boolean left them in
+/// uneven pieces.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FlatFaces {
+    /// Nothing had to be done.
+    AsTheyWere,
+    MadeAgain,
+    /// The surface would have crossed itself, so the mesh was smoothed as it was.
+    GivenUp,
+}
+
+/// The smooth mesh, and what became of its flat faces first.
 /// With creases, the points inside flat sides stay where they are when they would fold a narrow one.
 /// The error is how many faces there would be, when they are more than `max_faces`.
 pub fn smooth_within(
@@ -52,7 +62,7 @@ pub fn smooth_within(
     crease_seams: bool,
     op_id: u32,
     max_faces: usize,
-) -> Result<(PolyMesh, bool), usize> {
+) -> Result<(PolyMesh, FlatFaces), usize> {
     smooth_as(mesh, levels, crease_deg, crease_seams, op_id, max_faces, None)
 }
 
@@ -67,15 +77,16 @@ fn smooth_as(
     op_id: u32,
     max_faces: usize,
     mut plate: Option<&mut PolyMesh>,
-) -> Result<(PolyMesh, bool), usize> {
+) -> Result<(PolyMesh, FlatFaces), usize> {
     let levels = levels.min(4);
     if levels == 0 {
-        return Ok((mesh.clone(), false));
+        return Ok((mesh.clone(), FlatFaces::AsTheyWere));
     }
     let half_edges = sorted_half_edges(mesh);
     // Each corner becomes a face, and then each face four.
     let faces = |half_edges: &[HalfEdge]| half_edges.len().saturating_mul(1 << (2 * (levels - 1)));
     let is_clear = |mesh: &PolyMesh| check_self_intersections(mesh, self_intersection_budget(mesh)) == OverlapCheck::Clear;
+    let mut faces_became = FlatFaces::AsTheyWere;
     if crease_deg.is_none() {
         for is_retry in [false, true] {
             let Some((mut even, first_fixed, part)) = even_out(mesh, &half_edges, is_retry, plate.is_some()) else { break };
@@ -96,7 +107,7 @@ fn smooth_as(
                     go_over(&mut between, &flat, &smooth, &before, 1.0 - part);
                     if is_clear(&between) {
                         between.add_certificates(true, false);
-                        return Ok((between, true));
+                        return Ok((between, FlatFaces::MadeAgain));
                     }
                     go_over(&mut smooth, &before, &plate, &flat, part);
                 }
@@ -114,8 +125,9 @@ fn smooth_as(
                 }
                 if is_done {
                     smooth.add_certificates(true, false);
-                    return Ok((smooth, true));
+                    return Ok((smooth, FlatFaces::MadeAgain));
                 }
+                faces_became = FlatFaces::GivenUp;
             }
         }
     }
@@ -135,7 +147,7 @@ fn smooth_as(
             smooth = still;
         }
     }
-    Ok((smooth, false))
+    Ok((smooth, faces_became))
 }
 
 /// A mesh divided as often as a smooth one, with every point still on the faces that it comes from.
@@ -249,8 +261,13 @@ fn sorted_half_edges(mesh: &PolyMesh) -> Vec<HalfEdge> {
             corner += 1;
         }
     }
-    half_edges.sort_unstable_by_key(|&(key, _, _)| key);
+    sort_edges(&mut half_edges);
     half_edges
+}
+
+#[inline(never)]
+pub(crate) fn sort_edges(half_edges: &mut [HalfEdge]) {
+    half_edges.sort_unstable_by_key(|&(key, _, _)| key);
 }
 
 /// The sides of each edge together.
