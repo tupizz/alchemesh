@@ -244,7 +244,7 @@ export type Format = (typeof FORMATS)[number];
 /** A file for a 3D printer, and what the person has to know about it. */
 export interface PrintFile {
   bytes: Uint8Array<ArrayBuffer>;
-  warnings: string[];
+  warning: string | null;
 }
 
 export type Request =

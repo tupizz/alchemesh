@@ -27,6 +27,15 @@ const ORDER = new Intl.Collator("en", { numeric: true });
 const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAQAAqgCpFxm74wAAAABJRU5ErkJggg=="), (letter) => letter.charCodeAt(0));
 const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
 
+/** Which parts are too large for a common bed, as they stand. The file is ready by then, and a problem here does not take it away. */
+function tooLarge(scene: AlchemeshSession, without: readonly string[] = []): string | null {
+  try {
+    return scene.largerThanBed({ without });
+  } catch {
+    return null;
+  }
+}
+
 /** Ends a turn, and is no error. */
 const LATER = Symbol("later");
 
@@ -608,11 +617,13 @@ export class Session {
     return new Uint8Array(this.#current().exportSceneBytes(format, { without: this.#nodesOf(hidden) }));
   }
 
-  /** A part is too large for a printer whichever way the file has it, so both files say so. */
+  /** The .3mf, and a sentence about the parts that are too large as they are in it. */
   print(hidden: readonly string[], isFlat: boolean): PrintFile {
-    const { session: laid, warnings } = this.#current().laidFlat({ without: this.#nodesOf(hidden) });
+    const without = this.#nodesOf(hidden);
+    if (!isFlat) return { bytes: this.export("3mf", hidden), warning: tooLarge(this.#current(), without) };
+    const laid = this.#current().laidFlat({ without });
     try {
-      return { bytes: isFlat ? new Uint8Array(laid.exportSceneBytes("3mf")) : this.export("3mf", hidden), warnings };
+      return { bytes: new Uint8Array(laid.exportSceneBytes("3mf")), warning: tooLarge(laid) };
     } finally {
       laid.free();
     }

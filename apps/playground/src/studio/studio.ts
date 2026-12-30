@@ -2272,10 +2272,10 @@ export class Studio {
   /** The file for a 3D printer. `isFlat` lays every part on its best side, beside the others. */
   async print(isFlat: boolean): Promise<boolean> {
     const { hidden, parts } = this.#state;
-    const { bytes, warnings } = await this.#engine.print([...hidden], isFlat);
+    const { bytes, warning } = await this.#engine.print([...hidden], isFlat);
     save(new Blob([bytes]), "3mf", isFlat ? "alchemesh-laid-flat" : undefined);
     // The scene can be another one by now.
-    if (this.#state.parts === parts) this.#set({ aboutFile: warnings.join("\n") || null });
+    if (this.#state.parts === parts) this.#set({ aboutFile: warning });
     count("downloaded");
     return true;
   }
