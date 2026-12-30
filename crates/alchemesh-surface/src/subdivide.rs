@@ -5,7 +5,7 @@ use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{Face, PolyMesh};
 use smallvec::smallvec;
 
-use crate::flat_faces::even_out;
+use crate::flat_faces::{even_out, TURNS};
 
 /// Exact Catmull-Clark subdivision (`levels` iterations) on closed manifold polyhedral meshes.
 pub fn subsurf_catmull_clark(mesh: &PolyMesh, levels: usize, op_id: u32) -> PolyMesh {
@@ -57,8 +57,10 @@ pub fn smooth_within(
     let half_edges = sorted_half_edges(mesh);
     // Each corner becomes a face, and then each face four.
     let faces = |half_edges: &[HalfEdge]| half_edges.len().saturating_mul(1 << (2 * (levels - 1)));
+    let is_clear = |mesh: &PolyMesh| check_self_intersections(mesh, self_intersection_budget(mesh)) == OverlapCheck::Clear;
     if crease_deg.is_none() {
-        if let Some((mut even, first_fixed)) = even_out(mesh, &half_edges) {
+        for is_retry in [false, true] {
+            let Some((mut even, first_fixed)) = even_out(mesh, &half_edges, is_retry) else { break };
             let half_edges = sorted_half_edges(&even);
             if faces(&half_edges) <= max_faces {
                 let mut first_smooth = first_fixed;
@@ -68,7 +70,14 @@ pub fn smooth_within(
                 even.faces.drain(..first_fixed);
                 even.faces.extend_from_slice(&smooth.faces[..first_smooth]);
                 even.verts.clone_from(&smooth.verts);
-                if check_self_intersections(&even, self_intersection_budget(&even)) == OverlapCheck::Clear {
+                let mut is_done = is_clear(&even);
+                if !is_done && even.faces.len() == smooth.faces.len() && 2 * smooth.faces.len() <= max_faces {
+                    // No fixed face: a box. The two sides of a thin wall may touch where a face is bent
+                    // one way outside and the other way inside.
+                    bend_alike(&mut smooth);
+                    is_done = is_clear(&smooth);
+                }
+                if is_done {
                     smooth.add_certificates(true, false);
                     return Ok((smooth, true));
                 }
@@ -82,6 +91,20 @@ pub fn smooth_within(
     let crease_cos = crease_deg.map(|d| d.to_radians().cos());
     let mut first_fixed = usize::MAX;
     Ok((steps(mesh, half_edges, levels, crease_cos, crease_seams, &mut first_fixed, op_id), false))
+}
+
+/// Divide each face of a smooth mesh from the point it was made at to the middle of the face before. Without
+/// that, the shorter diagonal bends it, and two faces of nearly the same shape may differ in which that is.
+#[inline(never)]
+fn bend_alike(smooth: &mut PolyMesh) {
+    for face in std::mem::take(&mut smooth.faces) {
+        for corners in [[0, 1, 2], [0, 2, 3]] {
+            let mut half = face.clone();
+            half.verts = corners.iter().map(|&i| face.verts[i]).collect();
+            half.colors = corners.iter().filter_map(|&i| face.colors.get(i).copied()).collect();
+            smooth.faces.push(half);
+        }
+    }
 }
 
 #[inline(never)]
@@ -171,6 +194,16 @@ pub fn count_sharp_dihedral_edges(mesh: &PolyMesh, deg: f64) -> (usize, usize) {
         i = j;
     }
     (convex, concave)
+}
+
+/// Whether the part is a box, hollow or not, whose sides are one face each: all its edges are sharp, and no
+/// face has more than four corners. No seam of a cut runs through a side, and what turns after smoothing
+/// is the round shape itself.
+pub fn has_whole_sides(mesh: &PolyMesh) -> bool {
+    let normals = face_normals(mesh);
+    mesh.faces.iter().all(|f| f.verts.len() <= 4)
+        && edge_runs(&sorted_half_edges(mesh))
+            .all(|run| run.len() == 2 && normals[run[0].1 as usize].dot(normals[run[1].1 as usize]) < TURNS)
 }
 
 #[inline(never)]

@@ -1339,7 +1339,7 @@ fn issue_764_subsurf_boolean_seam_creases_and_wrinkle_hint() {
     use alchemesh_core::invariants::LintOptions;
     use alchemesh_core::ops::count_sharp_dihedral_edges;
 
-    // 1. Plain subsurf(1) on bars that cross emits seam-wrinkle warning + lint finding.
+    // 1. Plain subsurf(1) on round bars that cross emits seam-wrinkle warning + lint finding.
     let mut s_plain = Scene::new();
     s_plain.strict_manifold = true;
     let obs = eval_script(
@@ -1347,7 +1347,7 @@ fn issue_764_subsurf_boolean_seam_creases_and_wrinkle_hint() {
         Dialect::Pipe,
         r#"
 units("mm")
-a = box(5, 1, 1) | add(box(1, 5, 1)) | add(box(1, 1, 5)) | subsurf(1)
+a = cyl(2, 6) | add(cyl(1, 6) | rot(90, 0, 0)) | subsurf(1)
 "#,
     )
     .expect("plain subsurf is still manifold");
