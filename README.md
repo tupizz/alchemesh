@@ -6,6 +6,7 @@
 
 Alchemesh is a 3D modelling program in Rust, for the browser and the terminal.
 Every model is a short script: change it by hand, in code, or through an AI agent, and take it out as GLB, 3MF, STEP and more.
+It wants to be a Blender on steroids, friendly to developers from day 0.
 
 **[Try it in the browser](https://editor.alchemesh.dev)**, with no account and nothing to install.
 Or draw a cup in `cup.png` with one command, if you have Node.js 18 or newer:
@@ -22,7 +23,7 @@ echo 'cup = cyl(1, 2) | shell(0.1, open_top=true)' | npx -y alchemesh eval --ren
 
 | | Before | Now |
 |---|---:|---:|
-| [Move a drawing of 156,816 triangles](https://github.com/tupizz/alchemesh/blob/main/bench/move_drawing.mjs) | 3.2 s | 0.05 s |
+| [Move a drawing of 156,816 triangles](https://github.com/tupizz/alchemesh/blob/main/bench/move_drawing.mjs) | 3.2 s | 0.05 s, about 60 times faster |
 | [Rebuild the scene while you drag the colour of a part](https://github.com/tupizz/alchemesh/pull/251) | at every tone | once, at the end |
 | [Faces that one part can have](https://github.com/tupizz/alchemesh/pull/292) | 200,000 | 4,000,000 |
 
@@ -43,7 +44,7 @@ Everything else in the script stays as you wrote it.
 
 ### Put people in a scene, one line each
 
-![A woman carries a cup to a desk, two people talk at a café table, and the camera passes fifteen people of different heights, hair and clothes](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/people.webp)
+![Somebody carries a cup to a desk, two people talk at a café table, and the camera passes fifteen people of different heights, hair and clothes](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/people.webp)
 
 They walk, talk, sit, wave, and carry a thing by its name.
 Each one has a face, a body and clothes of their own:
