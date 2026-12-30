@@ -94,6 +94,17 @@ class Guest extends Playground {
     this.#wire!.server.onMessage(() => {});
   }
 
+  /** What this person writes stays on the way until the answer is called. What others write still comes. */
+  holdBack(): () => void {
+    const { page, server } = this.#wire!;
+    const late: (string | Buffer)[] = [];
+    page.onMessage((message) => void late.push(message));
+    return () => {
+      page.onMessage((message) => server.send(message));
+      for (const message of late) server.send(message);
+    };
+  }
+
   get inviteButton() {
     return this.page.getByRole("button", { name: "Invite" });
   }
@@ -518,6 +529,36 @@ test("a copy in the hand goes away with what it is a copy of, and moves nothing 
     await expect.poll(() => person.text).toBe(other);
   }
 });
+
+for (const [what, line, take, seen, written] of [
+  ["a copy", "leg = cyl(5, 57)", ["Shift+D", "x", "-", "4"], "move(-4, 0, 0)", "move(-40, 0, 0)"],
+  ["a part", "leg = cyl(5, 57) | move(10, 0, 0)", ["g", "x", "4"], "move(14, 0, 0)", "move(50, 0, 0)"],
+] as const)
+  test(`${what} in the hand leaves nothing in a script that a friend wrote before the last move came to them`, async ({ browser, claude }) => {
+    const ana = await Guest.outside(browser);
+    await ana.page.goto("/");
+    await ana.work(TABLE.replace("leg = cyl(5, 57)", line), "leg");
+    const bea = await Guest.arrive(browser, await ana.invite());
+    await expect(bea.faces).toHaveCount(1);
+    await ana.page.keyboard.press("Escape");
+    await ana.middle().then(({ x, y }) => ana.page.mouse.move(x, y));
+    for (const key of take) await ana.page.keyboard.press(key);
+    await expect(bea.script).toContainText(seen);
+
+    const letGo = ana.holdBack();
+    await ana.page.keyboard.press("0");
+    await expect(ana.script).toContainText(written);
+    const other = 'units("mm")\nball = sphere(8, at=(0, 0, 100))\n';
+    await bea.replaceScript(other);
+    await expect(ana.script).toContainText("sphere(8");
+    letGo();
+    await ana.page.keyboard.press("Enter");
+
+    for (const person of [ana, bea]) {
+      await expect.poll(() => person.text).toBe(other);
+      await expect(person.partNames).toHaveText(["ball"]);
+    }
+  });
 
 for (const order of [["leg", "leg_2"], ["leg_2", "leg"]]) {
   test(`copies of ${order.join(" and ")} go away when a friend deletes one of the two, and leave nothing behind`, async ({ browser, claude }) => {
