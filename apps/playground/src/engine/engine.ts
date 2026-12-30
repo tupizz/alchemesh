@@ -312,8 +312,9 @@ export class Engine {
     return this.#ask({ kind: "cameras" });
   }
 
-  export(format: Format): Promise<Uint8Array<ArrayBuffer>> {
-    return this.#ask({ kind: "export", format });
+  /** The file of the scene, without the parts of the list that are hidden. */
+  export(format: Format, hidden: readonly string[] = []): Promise<Uint8Array<ArrayBuffer>> {
+    return this.#ask({ kind: "export", format, hidden });
   }
 
   /** Gives up what it is doing. */

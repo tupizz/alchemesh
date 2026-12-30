@@ -7,6 +7,8 @@ interface Props {
   label: string;
   /** The id of what else there is to know about it. */
   about?: string;
+  /** What the script says about it. It is the tip of the field, and is read aloud after the name. */
+  note?: string;
   value: number;
   /** What one step of the hand adds. Without it, the value says how much. */
   step?: number;
@@ -30,7 +32,7 @@ interface Props {
 const DRAG_PX = 3;
 
 /** A number as in Blender: drag it sideways, or click it and type. */
-export function NumberField({ label, about, value, step = stepOf(value), onChange, onCancel, onStart, disabled, unit, isLength = false, isLive = false }: Props) {
+export function NumberField({ label, about, note, value, step = stepOf(value), onChange, onCancel, onStart, disabled, unit, isLength = false, isLive = false }: Props) {
   const [draft, setDraft] = useState<string | null>(null);
   const [isHeld, setHeld] = useState(false);
   const [isDragged, setDragged] = useState(false);
@@ -110,6 +112,8 @@ export function NumberField({ label, about, value, step = stepOf(value), onChang
       inputMode="decimal"
       aria-label={label}
       aria-describedby={about}
+      aria-description={note}
+      data-tip={note && ""}
       disabled={disabled}
       value={draft ?? String(tidy(shown))}
       onPointerDown={drag}

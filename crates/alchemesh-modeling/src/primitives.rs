@@ -2623,7 +2623,7 @@ pub fn make_text_3d(text: &str, height: f64, depth: f64, op_id: u32) -> Result<P
             })
             .collect();
         return Err(format!(
-            "text3d: unsupported character(s) {} (built-in 5x7 font supports ASCII A-Z, 0-9, punctuation, and Latin-1 accents; transliterate to ASCII)",
+            "text3d: unsupported character(s) {} (the built-in letters are A-Z, 0-9 and punctuation, and leave accents out. font=\"round\" and font=\"plain\" have small letters and accents, and font=\"file.ttf\" is a file of yours. Or transliterate to ASCII)",
             list.join(" ")
         ));
     }

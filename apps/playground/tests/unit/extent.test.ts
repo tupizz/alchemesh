@@ -239,11 +239,17 @@ for (const [name, bytes] of DRAWINGS) session.give(name, bytes);
 
 /** A page of its own, which counts how many scenes it calculates and how many meshes it reads. */
 async function counting() {
-  const work = { scenes: 0, meshes: 0 };
+  const work = { scenes: 0, meshes: 0, edits: 0, faces: 0 };
   const createSession = () => {
     const made = engine.createSession();
-    const { run, mesh } = made;
-    made.run = (...given) => (work.scenes++, run.apply(made, given));
+    const { run, mesh, edit } = made;
+    made.edit = (...given) => (work.edits++, edit.apply(made, given));
+    made.run = (...given) => {
+      work.scenes++;
+      const result = run.apply(made, given);
+      for (const { faces } of Object.values(result.parts)) work.faces += faces;
+      return result;
+    };
     made.mesh = (...given) => (work.meshes++, mesh.apply(made, given));
     return made;
   };
@@ -252,6 +258,7 @@ async function counting() {
   for (const [name, bytes] of DRAWINGS) own.give(name, bytes);
   /** Shows the script and measures the part, as the panel does: it asks again while the answer is "later". */
   const panel = (script: string, part = "a") => {
+    work.faces = 0;
     own.run(script);
     const before = { ...work };
     let asked = 0;
@@ -261,7 +268,7 @@ async function counting() {
       asked++;
     } while (found === "later");
     assert.ok(found, script);
-    return { found, asked, scenes: work.scenes - before.scenes, meshes: work.meshes - before.meshes };
+    return { found, asked, scenes: work.scenes - before.scenes, meshes: work.meshes - before.meshes, edits: work.edits - before.edits, faces: work.faces - before.faces, whole: before.faces };
   };
   return { own, panel };
 }
@@ -326,4 +333,73 @@ test("a part that something else in the scene moves has the measures of its own 
   own.run("a = box(1, 2, 3)\n");
   for (const other of ["a = box(4, 2, 3)\n", "a = box(1, 2, 3) \n"]) assert.deepEqual(own.extent(other, "a", fields(other, "a", OPERATIONS)), extent(other));
   assert.equal(own.extent("b = box(1, 2, 3)\n", "a", []), null);
+});
+
+const PLACES = Array.from({ length: 25 }, (_, i) => [2 * (i % 5) - 4, 2 * Math.floor(i / 5) - 4, 0]);
+const chained = (tool: (at: string) => string) => PLACES.map((at) => ` | cut(${tool(`(${at.join(", ")})`)})`).join("");
+const LISTED = "at=[(2*x - 4, 2*y - 4, 0) for x in range(5) for y in range(5)]";
+/** Plates with 25 holes, as people and models write them, and how large each one is. */
+const PLATES: [string, string, number[]][] = [
+  ["one hole after the other", `a = box(16, 14, 1)${chained((at) => `cyl(0.3, 2, at=${at})`)} | subsurf(1)\n`, [16, 14, 1]],
+  ["one list of places", `a = box(16, 14, 1) | cut(cyl(0.3, 2), ${LISTED}) | subsurf(1)\n`, [16, 14, 1]],
+  ["a list with a name", `_spots = [(2*x - 4, 2*y - 4, 0) for x in range(5) for y in range(5)]\na = box(16, 14, 1) | cut(cyl(0.3, 2), at=_spots) | subsurf(1)\n`, [16, 14, 1]],
+  ["a wide hole over each narrow one", `a = box(16, 14, 1) | cut(cyl(0.3, 2), ${LISTED}) | cut(cyl(0.6, 1, z0=0.2), ${LISTED}) | subsurf(1)\n`, [16, 14, 1]],
+  ["holes that lean", `a = box(16, 14, 1)${chained((at) => `cyl(0.3, 4) | rot(0, 20, 0) | move(${at.slice(1, -1)})`)}\n`, [16, 14, 1]],
+  ["a plate that somebody moved and turned", `a = box(16, 14, 1) | cut(cyl(0.3, 2), ${LISTED}) | subsurf(1) | rot(90, 0, 30) | move(5, 2, 9)\n`, [16, 14, 1]],
+  ["a part of it that has a name of its own", `_a = box(16, 14, 1) | cut(cyl(0.3, 2), ${LISTED}) | subsurf(1)\na = _a | move(1, 2, 3)\n`, [16, 14, 1]],
+  ["the width from a number with a name, and places from the width", `w = 16\na = box(w, 14, 1) | cut(cyl(0.3, 2), at=[(w/2 - 4 - 2*x, 2*y - 4, 0) for x in range(5) for y in range(5)]) | subsurf(1)\n`, [16, 14, 1]],
+];
+for (const [name, script, size] of PLATES)
+  test(`the measures of a plate with many holes take less work than the plate itself: ${name}`, async () => {
+    const { panel } = await counting();
+    const { found, faces, whole } = panel(script);
+    const { size: now, can } = found as Extent;
+    near(now, size);
+    assert.deepEqual(can, [true, true, true]);
+    assert.ok(faces < whole, `${faces} faces to measure a part of ${whole}`);
+    // What the panel promises is what the whole part does.
+    for (const side of [WIDTH, DEPTH, HEIGHT]) {
+      const wanted = size.map((was, k) => (k === side ? was * 1.5 : was));
+      near((extent(resize(script, side, wanted[side])!) as Extent).size, wanted, 1e-3);
+    }
+  });
+
+test("a hole that takes a part of the outline away counts, now or once the part is larger", () => {
+  /** A list of one is the same tool, and nothing in the page looks into such a list. */
+  const [plain, listed] = [(tool: string) => tool, (tool: string) => `[${tool}]`];
+  const three = (t: typeof plain) => `cut(${t("cyl(0.2, 3)")}, at=[(-1, 0, 0), (0, 0, 0), (1, 0, 0)])`;
+  const shapes: [(t: typeof plain) => string, boolean[] | null][] = [
+    // From 4.02 on the second cut takes the right side away.
+    [(t) => `box(4, 2, 1) | ${three(t)} | cut(${t("box(1, 4, 4, at=(2.51, 0, 0))")})`, [false, true, true]],
+    // The right side is not the one of the box.
+    [(t) => `box(4, 2, 1) | ${three(t)} | cut(${t("box(1, 4, 4, at=(2.3, 0, 0))")})`, [false, true, true]],
+    // The corners go, and the sides between them stay.
+    [(t) => `box(4, 2, 1) | ${three(t)} | cut(${t("box(0.4, 0.4, 3)")}, at=[(2, 1, 0), (-2, 1, 0), (2, -1, 0), (-2, -1, 0)])`, [true, true, true]],
+    // A turn brings the corners outside, and one of them is gone.
+    [(t) => `box(4, 2, 1) | ${three(t)} | cut(${t("box(0.8, 0.8, 3, at=(2, 1, 0))")}) | rot(0, 0, 30) | add(${t("box(0.1, 0.1, 0.1)")})`, null],
+    // Smooth, the square holes pull the sides in.
+    [(t) => `box(4, 2, 1) | cut(${t("box(0.4, 0.4, 3)")}, at=[(-1, 0, 0), (0, 0, 0), (1, 0, 0)]) | subsurf(1)`, null],
+    [(t) => `cyl(3, 1) | ${three(t)} | subsurf(1)`, null],
+    // Each half has holes of its own.
+    [(t) => `box(4, 2, 1) | ${three(t)} | mirror(z) | add(${t("box(1, 1, 3)")}) | ${three(t)}`, null],
+  ];
+  for (const [shape, can] of shapes) {
+    const script = `a = ${shape(plain)}\n`;
+    const now = extent(script);
+    assert.ok(now, script);
+    assert.deepEqual(now, extent(`a = ${shape(listed)}\n`), script);
+    if (can) assert.deepEqual(now.can, can, script);
+  }
+});
+
+test("a number that only this part reads needs no other scene to know that nothing goes with it", async () => {
+  const { panel } = await counting();
+  const plate = (rest: string) => `w = 16\na = box(w, 14, 1) | cut(cyl(0.3, 2), ${LISTED})\n${rest}`;
+  const width = (rest: string) => {
+    const { found, edits } = panel(plate(rest));
+    return { also: (found as Extent).also[WIDTH], edits };
+  };
+  for (const rest of ["", "b = box(3, 3, 3, at=(40, 0, 0))\n"]) assert.deepEqual(width(rest), { also: [], edits: 0 }, rest);
+  // The other part reads it from another line, from a definition, or from this part.
+  for (const rest of ["_wide = w * 2\nb = box(_wide, 3, 3, at=(40, 0, 0))\n", "def wall(x) = box(w, 3, 3, at=(x, 0, 0))\nb = wall(40)\n", "b = a | move(40, 0, 0)\n"]) assert.deepEqual(width(rest).also, ["b"], rest);
 });

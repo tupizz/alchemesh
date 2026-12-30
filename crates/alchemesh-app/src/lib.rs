@@ -11,7 +11,12 @@ pub mod arguments;
 pub mod edit;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod editor_link;
-pub mod people;
+#[cfg(not(target_arch = "wasm32"))]
+mod letters;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod made;
+#[cfg(not(target_arch = "wasm32"))]
+mod people;
 pub mod tools;
 
 /// A scene for a script from someone else: it cannot read this machine's files.
@@ -74,6 +79,15 @@ pub fn export_bytes(
         Selection::Part(name) => scene.posed().export_part_bytes(extension, name),
     }
     .map_err(|e| e.to_string())?;
+    scene.mark_exported();
+    Ok(bytes)
+}
+
+/// Export the scene to memory without some of its parts and copies.
+pub fn export_without(scene: &mut Scene, extension: &str, names: &[String]) -> Result<Vec<u8>, String> {
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    // The joints of a part that stays can hang from one that goes, so everything is in its place before.
+    let bytes = scene.posed().without(&names).and_then(|rest| rest.export_scene_bytes(extension)).map_err(|e| e.to_string())?;
     scene.mark_exported();
     Ok(bytes)
 }

@@ -75,17 +75,20 @@ const view = (id: ViewName, name: string, keys: string, words: string): Command 
 
 const shading = (id: Shading, name: string, about: string, words: string): Command => ({ name, words, about, run: (studio) => studio.shade(id) });
 
+/** A file and a picture have what the person sees. */
+const unseen = ({ parts, hidden }: State): string | null => (!parts.length ? "The scene is empty" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null);
+
 const download = (format: Format, purpose: string, words: string): Command => ({
   name: `Download for ${purpose}`,
   words: `save export file ${format} ${words}`,
-  blocked: ({ parts }) => (parts.length ? null : "The scene is empty"),
+  blocked: unseen,
   run: (studio) => studio.download(format),
 });
 
 const picture = (name: string, hasBackground: boolean, words: string): Command => ({
   name,
   words: `save export image photo png 4k render screenshot ${words}`,
-  blocked: ({ parts, hidden }) => (!parts.length ? "The scene is empty" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null),
+  blocked: unseen,
   run: (studio) => studio.savePicture(hasBackground),
 });
 

@@ -1,5 +1,5 @@
 import { Mark } from "../brand/Mark.tsx";
-import { FORMATS } from "../engine/types.ts";
+import { type Format, FORMATS } from "../engine/types.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
 import { Check, Code, Cross, Download, GitHub, Link, Projects, Redo, Search, Undo } from "./icons.tsx";
@@ -10,12 +10,22 @@ import type { Studio } from "./studio.ts";
 
 const SHARE = { waiting: COMMANDS.share.name, done: "Copied", failed: "Not copied" };
 const NOT_KEPT: Record<NotKept, string> = { full: "Not saved: no space left", newer: "Not saved: reload the page", lost: "Not saved" };
+const purpose = (format: Format) => COMMANDS[`download-${format}`].name.replace("Download for ", "");
 const DOWNLOAD = { waiting: "Download", done: "Saved", failed: "Failed" };
+
+/** What a file does not get, while a part is hidden. */
+function leftOut({ parts, hidden }: State): string | null {
+  const out = parts.filter(({ name }) => hidden.has(name)).length;
+  if (out === 0) return null;
+  if (out === parts.length) return "Every part is hidden";
+  return `${parts.length - out} of ${parts.length} parts, without the ${out === 1 ? "hidden one" : `${out} hidden ones`}`;
+}
 
 export function TopBar({ studio, state }: { studio: Studio | null; state: State }) {
   const { outcome } = state;
   const shared = outcome?.id === "share" ? outcome.state : null;
   const downloaded = outcome?.id.startsWith("download") ? outcome.state : null;
+  const left = leftOut(state);
   return (
     <header>
       <h1>
@@ -55,11 +65,12 @@ export function TopBar({ studio, state }: { studio: Studio | null; state: State 
           <Result state={downloaded} icon={<Download />} names={DOWNLOAD} />
         </button>
         <div id="formats" popover="auto" role="menu" aria-label="Download">
+          {left && <p role="note">{left}</p>}
           {FORMATS.map((format) => (
-            <button key={format} type="button" role="menuitem" popoverTarget="formats" onClick={() => studio?.perform(`download-${format}`)}>
-              <span>{COMMANDS[`download-${format}`].name.replace("Download for ", "")}</span>
+            <CommandButton key={format} id={`download-${format}`} studio={studio} state={state} role="menuitem" popoverTarget="formats" label={`${purpose(format)} .${format}`}>
+              <span>{purpose(format)}</span>
               <small>.{format}</small>
-            </button>
+            </CommandButton>
           ))}
           <CommandButton id="download-video" studio={studio} state={state} role="menuitem" popoverTarget="formats" label="Video">
             <span>Video</span>

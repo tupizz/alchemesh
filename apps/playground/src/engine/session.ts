@@ -1,12 +1,13 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
 import type { AlchemeshPeople } from "../../../../lib/person";
+import { lettersIn } from "../../../../lib/letters.mjs";
 import { personIn } from "../../../../lib/person.mjs";
 import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { another, type Field, roundAfter, steps } from "../language/change.ts";
 import { TRIAL, trials, tried } from "../language/coat.ts";
-import { isAlone, only } from "../language/shape.ts";
+import { isAlone, only, readersOf, withOneHole } from "../language/shape.ts";
 import { camerasIn, hasCamera, looking, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
@@ -16,7 +17,7 @@ import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } 
 import { canPull, pulled, pulledTo } from "./pull.ts";
 import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
-import { extentOf, resized, resizedTo, sizeAfter } from "./extent.ts";
+import { boxOf, extentOf, hasCornerIn, resized, resizedTo, sizeAfter } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
 import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
@@ -32,6 +33,8 @@ const LATER = Symbol("later");
 export class Session {
   /** Who makes the people of a script. Without them, a script with one fails in a way that `personIn` knows. */
   people: AlchemeshPeople | null = null;
+  /** The fonts that came, by the name that the engine asks for. Without one, `lettersIn` knows the error. */
+  letters = new Map<string, Uint8Array>();
   #engine: AlchemeshEngine;
   #scene: AlchemeshSession | null = null;
   /** Builds a part one step at a time. It keeps what it built, and the scene of the page stays as it is. */
@@ -156,7 +159,7 @@ export class Session {
         ms: performance.now() - start,
       };
     } catch (error) {
-      if (error instanceof WebAssembly.RuntimeError || (!this.people && personIn(error))) throw error;
+      if (error instanceof WebAssembly.RuntimeError || (!this.people && personIn(error)) || lettersIn(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
       const missing = /sandboxed mode; upload '(.+)' in request assets/.exec(message)?.[1];
@@ -508,7 +511,7 @@ export class Session {
       return known.get("now") as Solid | null;
     };
     const [, unit = "m"] = /\bunits?\(\s*["'](\w+)["']/.exec(script) ?? [];
-    return { script, part, fields, build, once, metre: IN_A_METRE[unit] ?? 1 };
+    return { script, part, fields, build, light: (text: string) => this.#withOneHole(text, part), once, metre: IN_A_METRE[unit] ?? 1 };
   }
 
   /** What the engine says about the width that one step gives to an edge. Other steps and other parts can have the same width, and their own words about it. */
@@ -540,6 +543,29 @@ export class Session {
     return this.#try(only(script, part), part);
   }
 
+  /**
+   * The part with one hole for many. As long as no tool reaches a corner of what it cuts, every corner stays, and
+   * the part goes as far as before. `null` when one does, or when the part has no such holes.
+   */
+  #withOneHole(script: string, part: string): Solid | null {
+    const less = withOneHole(only(script, part), part);
+    if (!less) return null;
+    const bench = this.#workbench;
+    const { nodes } = bench.run(`${less.script}\n`, { strict: false });
+    const shapes = new Map<string, Float32Array>();
+    const reach = ({ mesh, matrix }: AlchemeshRun["nodes"][number]) => {
+      if (!shapes.has(mesh)) shapes.set(mesh, bench.mesh(mesh).positions);
+      return boxOf(placed(shapes.get(mesh)!, matrix));
+    };
+    for (const { body, tools } of less.drilled) {
+      const solid = solidOf(bench, nodes, body);
+      if (!solid) return null;
+      const reached = nodes.filter(({ copy_of }) => copy_of !== null && tools.includes(copy_of)).map(reach);
+      if (reached.some((box) => !box || hasCornerIn(solid, box))) return null;
+    }
+    return solidOf(bench, nodes, part);
+  }
+
   /** The part that a script makes, in the scene. Fails with the words of the engine. */
   #try(script: string, part: string): Solid | null {
     const bench = this.#workbench;
@@ -549,6 +575,9 @@ export class Session {
 
   /** The other parts that change with the value that is written there. `other` is the script with another one. */
   shares(script: string, part: string, from: number, other: string): string[] {
+    const { script: shown, nodes } = this.#source;
+    // The lines of the other parts say it, unless one of them can come from another file.
+    if (script === shown && isAlone(script) && !/\binclude\b/.test(script) && readersOf(script, from, new Set(nodes.map(({ name, copy_of }) => copy_of ?? name))).every((name) => name === part)) return [];
     const numbers = this.#live.numbers(script, part);
     const number = numbers.findIndex((one) => one.from === from);
     if (number < 0) return this.#differences(script, other).filter((name) => name !== part);
@@ -574,8 +603,10 @@ export class Session {
     }
   }
 
-  export(format: Format): Uint8Array<ArrayBuffer> {
-    return new Uint8Array(this.#current().exportSceneBytes(format));
+  /** `hidden` has names of the list of parts, where all the copies of a part are one line. */
+  export(format: Format, hidden: readonly string[] = []): Uint8Array<ArrayBuffer> {
+    const without = [...this.#places].filter(([, { part }]) => hidden.includes(part)).map(([name]) => name);
+    return new Uint8Array(this.#current().exportSceneBytes(format, { without }));
   }
 
   /** The cameras of the last scene that worked, as the script has them. */
@@ -629,11 +660,22 @@ export class Session {
     return this.#bench;
   }
 
-  /** A session of the engine where each script gets its people. */
+  /** A session of the engine where each script gets its people and its letters. */
   #open(): AlchemeshSession {
     const session = this.#engine.createSession();
     const { run, at, edit, points } = session;
-    const during = <T>(work: () => T): T => (this.people ? this.people.during(session, work) : work());
+    const written = <T>(work: () => T): T => {
+      try {
+        return work();
+      } catch (error) {
+        const name = lettersIn(error);
+        const file = name && this.letters.get(name);
+        if (!file) throw error;
+        session.insertAsset(name, file);
+        return written(work);
+      }
+    };
+    const during = <T>(work: () => T): T => (this.people ? this.people.during(session, () => written(work)) : written(work));
     session.run = (...given) => during(() => run.apply(session, given));
     session.at = (...given) => during(() => at.apply(session, given));
     session.edit = (...given) => during(() => edit.apply(session, given));

@@ -59,6 +59,15 @@ Data from other projects
   License: Apache License 2.0, in assets/person/LICENSE
   assets/person/README.md says what we changed and how to make the file again.
 
+  assets/letters/round.ttf is a part of the typeface Fredoka.
+  Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
+  License: SIL Open Font License 1.1, in assets/letters/round-OFL.txt
+
+  assets/letters/plain.ttf is a part of the typeface Figtree.
+  Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+  License: SIL Open Font License 1.1, in assets/letters/plain-OFL.txt
+  assets/letters/README.md says what we changed in both and how to make them again.
+
 Code from other projects
   The playground asks meshoptimizer for the fewer triangles of what is far away.
   https://github.com/zeux/meshoptimizer

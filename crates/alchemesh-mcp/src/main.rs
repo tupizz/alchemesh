@@ -816,7 +816,7 @@ fn apply_mcp_limit_args() -> Result<(), String> {
 }
 
 fn main() {
-    alchemesh_app::people::invite();
+    alchemesh_app::made::invite();
     if let Err(e) = apply_mcp_limit_args() {
         eprintln!("ERR: {e}");
         std::process::exit(2);

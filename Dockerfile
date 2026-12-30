@@ -14,6 +14,7 @@ FROM scratch
 COPY --from=builder /src/target/static-release/alchemesh-server /alchemesh-server
 COPY --from=builder /src/target/static-release/alchemesh /alchemesh
 COPY assets/person /person
+COPY assets/letters /letters
 ENV ALCHEMESH_BIND=0.0.0.0:8080
 EXPOSE 8080
 ENTRYPOINT ["/alchemesh-server"]

@@ -423,9 +423,62 @@ pub fn make_text_3d_ttf(
         return Err(format!("text3d: depth must be finite and > 0 (got {depth})"));
     }
     let font = FontTables::parse(font_bytes)?;
-    let scale = height / font.units_per_em;
     let hz = depth * 0.5;
+    let mut combined = set_line(&font, text, height / font.units_per_em, [-hz, hz], op_id)?;
+    // Center horizontally in X around origin (matching built-in make_text_3d convention).
+    let bb = combined.aabb();
+    if bb.is_valid() {
+        let cx = 0.5 * (bb.min.x + bb.max.x);
+        let cy = 0.5 * (bb.min.y + bb.max.y);
+        combined.translate(Vec3::new(-cx, -cy, 0.0));
+    }
+    Ok(combined)
+}
 
+/// Letters of a font that comes with Alchemesh, in the place of the built-in ones: a capital is `capital` high
+/// with its middle on y = 0, and the letters rest on z = 0. `name` is what the script calls the font.
+///
+/// # Errors
+/// Names every letter that the font does not have.
+pub fn make_letters(text: &str, name: &str, font_bytes: &[u8], capital: f64, depth: f64, op_id: u32) -> Result<PolyMesh, String> {
+    if text.trim().is_empty() {
+        return Err("text3d requires non-empty text".into());
+    }
+    if !capital.is_finite() || !depth.is_finite() || capital <= 1e-5 || depth <= 1e-5 {
+        return Err("text3d height and depth must be positive".into());
+    }
+    let font = FontTables::parse(font_bytes)?;
+    let mut missing: Vec<char> = Vec::new();
+    for ch in text.chars().filter(|&ch| font.glyph_id(ch) == 0) {
+        if !missing.contains(&ch) {
+            missing.push(ch);
+        }
+    }
+    if !missing.is_empty() {
+        let list: Vec<String> = missing
+            .iter()
+            .map(|ch| if ch.is_control() { format!("'{}'", ch.escape_default()) } else { format!("'{ch}'") })
+            .collect();
+        return Err(format!("text3d: the font \"{name}\" has no {}. Use other letters, or a font file that has them: font=\"file.ttf\"", list.join(" ")));
+    }
+    // Round ends go a little below the line, so both ends of the capital count.
+    let (foot, head) = font
+        .extract_contours(font.glyph_id('H'), 0)
+        .iter()
+        .flatten()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(foot, head), &(_, y)| (foot.min(y), head.max(y)));
+    if head <= foot {
+        return Err(format!("text3d: the font \"{name}\" has no capitals"));
+    }
+    let scale = capital / (head - foot);
+    let mut line = set_line(&font, text, scale, [0.0, depth], op_id)?;
+    let bb = line.aabb();
+    line.translate(Vec3::new(-0.5 * (bb.min.x + bb.max.x), -0.5 * capital - foot * scale, 0.0));
+    Ok(line)
+}
+
+/// One line of text from x = 0, on y = 0, between two heights in z.
+fn set_line(font: &FontTables<'_>, text: &str, scale: f64, [low, high]: [f64; 2], op_id: u32) -> Result<PolyMesh, String> {
     let mut combined = PolyMesh::new();
     let mut pen_x = 0.0f64;
     let mut rendered_any = false;
@@ -476,7 +529,7 @@ pub fn make_text_3d_ttf(
                     .filter(|(_, h)| pt_in_poly_2d(h[0], &outer))
                     .map(|(_, h)| h.clone())
                     .collect();
-                let glyph_mesh = make_extrude_2d_with_holes(&outer, &my_holes, -hz, hz, op_id)?;
+                let glyph_mesh = make_extrude_2d_with_holes(&outer, &my_holes, low, high, op_id)?;
                 combined.append_mesh(&glyph_mesh);
                 rendered_any = true;
             }
@@ -487,12 +540,7 @@ pub fn make_text_3d_ttf(
     if !rendered_any {
         return Err(format!("text3d: font produced no outline geometry for '{text}'"));
     }
-    // Center horizontally in X around origin (matching built-in make_text_3d convention).
-    let bb = combined.aabb();
-    if bb.is_valid() {
-        let cx = 0.5 * (bb.min.x + bb.max.x);
-        let cy = 0.5 * (bb.min.y + bb.max.y);
-        combined.translate(Vec3::new(-cx, -cy, 0.0));
-    }
+    // The letters of a word do not touch, and that is no mistake.
+    combined.tag_all_faces("text");
     Ok(combined)
 }

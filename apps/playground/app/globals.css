@@ -307,6 +307,15 @@ header > .script-button[aria-pressed="true"] {
   border-radius: 3px;
 }
 
+#formats button[aria-disabled="true"] {
+  color: #6a6a6a;
+}
+
+#formats p {
+  padding: 6px 10px;
+  color: var(--text-quiet);
+}
+
 #formats span::first-letter {
   text-transform: uppercase;
 }
@@ -2811,6 +2820,14 @@ dd abbr {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+/* A person chose these names, and they can be long. */
+#scene-numbers dt {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .numbers code {

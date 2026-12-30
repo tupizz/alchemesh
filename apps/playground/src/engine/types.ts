@@ -265,7 +265,7 @@ export type Request =
   | { kind: "give"; name: string; bytes: Uint8Array }
   | { kind: "instant"; script: string; second: number; shown: string }
   | { kind: "cameras" }
-  | { kind: "export"; format: Format };
+  | { kind: "export"; format: Format; hidden: readonly string[] };
 
 /** Someone who stands still in a scene */
 export type Standing = AlchemeshStanding;

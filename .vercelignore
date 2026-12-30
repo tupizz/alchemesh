@@ -1,5 +1,5 @@
 # The playground and the service for assistants need their own folders, the engine's JavaScript and WebAssembly,
-# the body of a person, the pages about its language, the setups of the assistants, the code that the npm programs
+# the body of a person, the letters, the pages about its language, the setups of the assistants, the code that the npm programs
 # share with the service, and nothing else. CI builds the page from this list, and tests the service with it.
 /*
 !/apps
@@ -7,6 +7,7 @@
 !/assets
 /assets/*
 !/assets/person
+!/assets/letters
 !/lib
 !/wasm
 !/docs
