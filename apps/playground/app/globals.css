@@ -1545,6 +1545,8 @@ h2 {
 
 /* A line that is too long goes on under its own text, past its indent. */
 .cm-editor .cm-line {
+  position: relative;
+  overflow-x: clip;
   padding: 0 12px 0 calc(8px + var(--hang, 0ch));
   text-indent: calc(-1 * var(--hang, 0ch));
 }
@@ -3381,17 +3383,18 @@ kbd {
   margin: 0 -1px;
 }
 
+/* Out of the flow, so it moves no text. The line cuts a name that is longer than the room after it. */
 .caret-name::after {
   content: attr(data-name);
+  position: absolute;
   display: inline-block;
-  margin-left: 6px;
+  margin: 2px 0 0 6px;
   padding: 0 5px;
   border-radius: 3px;
   background: var(--person);
   color: var(--on-person);
   font: 600 10px / 15px var(--font-sans, system-ui), sans-serif;
   text-indent: 0;
-  vertical-align: middle;
   white-space: nowrap;
   pointer-events: none;
 }
