@@ -118,7 +118,7 @@ export class Skin {
     this.amounts = Array.from(amounts);
     this.bones = new Bones(bones);
     this.#outermost = outermost(rest.positions, start.follows!, data.bones);
-    this.#atStart = new Box3().setFromArray(start.positions);
+    this.#atStart = new Box3().setFromArray(positions);
     this.box = this.#atStart.clone();
     for (const [name, array] of [["position", positions], ["normal", normals]] as const) mesh.setAttribute(name, new BufferAttribute(array, 3).setUsage(DynamicDrawUsage));
     for (const [name, attribute] of Object.entries(mesh.attributes)) this.#still.setAttribute(name, attribute);

@@ -242,6 +242,8 @@ export interface AlchemeshPersonData {
     seconds: number;
     moments: number;
     shapes: number;
+    /** The second at which the vertices are where the mesh has them. It is 0, except for what has no size there. */
+    start: number;
     /** The clip that plays, and all of the file. */
     clip: string;
     clips: string[];

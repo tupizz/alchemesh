@@ -1,6 +1,6 @@
 //! A file that moves: `load("fig.glb", clip="Walk")`.
 //!
-//! The part has the shape of the first moment, so whatever measures or draws a scene needs to know nothing of
+//! The part has the shape of the first moment that has one, so whatever measures or draws a scene needs to know nothing of
 //! this. Beside it the scene keeps the file as it came, and what a point of the part follows. A player gets the
 //! matrices of the bones, and a `.glb` gets the skeleton, the weights and the clips of the file itself.
 //!
@@ -240,7 +240,9 @@ pub(crate) struct Recording {
     /// For each shape, the points that it moves
     pub shapes: Vec<Vec<(u32, Vec3)>>,
     pub pieces: Vec<Piece>,
-    /// Every point at the first moment, in the space of the file, and four of them that are far apart
+    /// When the part has the shape that the scene knows
+    pub start: f64,
+    /// Every point at that moment, in the space of the file, and four of them that are far apart
     first: Vec<Vec3>,
     corners: [usize; 4],
 }
@@ -511,10 +513,17 @@ impl Recording {
         points
     }
 
-    /// Gives the part the points of the first moment. `space` goes from the file to the script.
+    /// Gives the part the points of the first moment. `space` goes from the file to the script. What has no size there,
+    /// because it grows from nothing, is taken a little later: a single point does not say where the part goes.
     pub fn finish(&mut self, mesh: &mut PolyMesh, space: &Motion) {
-        self.first = self.points_at(0.0);
-        self.corners = corners(&self.first);
+        for step in 0..10 {
+            self.start = 0.1 * f64::from(step) * self.seconds;
+            self.first = self.points_at(self.start);
+            self.corners = corners(&self.first);
+            if self.corners[2] > 0 {
+                break;
+            }
+        }
         mesh.verts = self.first.iter().map(|point| to(space, *point)).collect();
         for piece in &mut self.pieces {
             let face = mesh.faces.get(piece.faces.start).filter(|_| !piece.faces.is_empty());

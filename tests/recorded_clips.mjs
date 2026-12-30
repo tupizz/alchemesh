@@ -8,6 +8,7 @@
  * What could fail, and where it is tested:
  * - a clip, a skeleton, a weight or a shape does not come out, or is another one: `follows`, for every clip
  * - two skins, an uneven scale in the skeleton, a jump, a spline, a node without a skin: the file `kinds`
+ * - something that has no size when its clip starts: the file `grows`
  * - metres and millimetres, Y up and Z up, a turn after an uneven scale, a mirror: the list PLACES
  * - the first animation is another one than the page plays, or lasts another time: `plays_first`
  * - the same character twice has its bytes twice: `twice`
@@ -27,7 +28,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AnimationMixer, Matrix4, Vector3 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { kinds, KINDS } from "./clip_files.mjs";
+import { grows, kinds, KINDS } from "./clip_files.mjs";
 
 const [ENGINE, EDIT, MCP] = ["alchemesh", "alchemesh-edit", "alchemesh-mcp"].map((name) => resolve(process.argv[2] ?? "target/debug", name));
 /** A tenth of a millimetre, for somebody of 1.7 m. */
@@ -240,11 +241,13 @@ const CHARACTERS = { fig: ["Over the step", "Play bow", "Shake"], moss: ["Lift t
 const TESTS = {
   stays, names, says, server, colours, plays_first, twice,
   kinds: () => follows("kinds", KINDS.clips.map((name, i) => (name === undefined ? `clip ${i}` : i === 4 ? "Walk (2)" : name))),
+  grows: () => follows("grows", ["Grow"]),
   ...Object.fromEntries(Object.entries(CHARACTERS).map(([name, clips]) => [name, () => (example(name), follows(name, clips))])),
 };
 
 try {
   writeFileSync(at("kinds.glb"), kinds());
+  writeFileSync(at("grows.glb"), grows());
   writeFileSync(at("still.glb"), execFileSync(ENGINE, ["eval", "--out", at("still.glb"), "-"], { input: 'part = box(1, 1, 1) | cut(cyl(0.2, 2)) | mat("clay", color=(0.7, 0.4, 0.3))\n' }) && readFileSync(at("still.glb")));
   execFileSync(ENGINE, ["eval", "--out", at("part.stl"), "-"], { input: "part = box(1, 1, 1)\n" });
   const asked = process.argv.slice(3);

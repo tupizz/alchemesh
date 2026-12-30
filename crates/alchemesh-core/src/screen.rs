@@ -213,6 +213,8 @@ pub struct Recorded {
     pub seconds: f64,
     pub moments: usize,
     pub shapes: usize,
+    /// The second at which the mesh is the part
+    pub start: f64,
     /// The one that plays, and all of the file, as `clip=` calls them
     pub clip: String,
     pub clips: Vec<String>,
@@ -311,7 +313,7 @@ impl Screen {
                 let moments;
                 [bones, moments] = recording.numbers(&place, &mut all.numbers);
                 let clips = recording.clips.clone();
-                recorded = Some(Recorded { seconds: recording.seconds, moments, shapes: recording.shapes.len(), clip: clips[recording.clip].clone(), clips });
+                recorded = Some(Recorded { start: recording.start, seconds: recording.seconds, moments, shapes: recording.shapes.len(), clip: clips[recording.clip].clone(), clips });
             }
             all.people.push(Performer { mesh: id.clone(), bones, numbers: [start, all.numbers.len() - start], recorded });
         }

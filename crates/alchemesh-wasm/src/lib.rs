@@ -493,8 +493,8 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
                 answer["motion"]["people"] = performance.people.iter().map(|person| {
                     let [first, count] = person.numbers;
                     let mut one = json!({"mesh": person.mesh, "bones": person.bones, "numbers": [start + 4 * first, count]});
-                    if let Some(alchemesh_core::screen::Recorded { seconds, moments, shapes, clip, clips }) = &person.recorded {
-                        one["recorded"] = json!({"seconds": seconds, "moments": moments, "shapes": shapes, "clip": clip, "clips": clips});
+                    if let Some(alchemesh_core::screen::Recorded { seconds, moments, shapes, start, clip, clips }) = &person.recorded {
+                        one["recorded"] = json!({"seconds": seconds, "moments": moments, "shapes": shapes, "start": start, "clip": clip, "clips": clips});
                     }
                     one
                 }).collect();
