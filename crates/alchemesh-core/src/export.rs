@@ -2533,27 +2533,7 @@ pub fn write_3mf_bytes_with_unit(mesh: &PolyMesh, unit: Unit) -> Result<Vec<u8>,
     if mesh.faces.is_empty() || mesh.verts.is_empty() {
         return Err("cannot export empty mesh to 3MF".into());
     }
-    let mut model = String::with_capacity(mesh.verts.len() * 48 + mesh.faces.len() * 40 + 512);
-    model.push_str(&format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?><model unit="{}" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources><object id="1" type="model"><mesh><vertices>"#,
-        unit.threemf_name()
-    ));
-    for v in &mesh.verts {
-        model.push_str(&format!(
-            r#"<vertex x="{:.6}" y="{:.6}" z="{:.6}"/>"#,
-            v.x, v.y, v.z
-        ));
-    }
-    model.push_str("</vertices><triangles>");
-    for fi in 0..mesh.faces.len() {
-        for [a, b, c] in mesh.triangulate_face(fi) {
-            model.push_str(&format!(r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#));
-        }
-    }
-    model.push_str(
-        r#"</triangles></mesh></object></resources><build><item objectid="1"/></build></model>"#,
-    );
-    Ok(package_3mf_zip(&model))
+    Ok(write_3mf_objects(&[(None, mesh)], unit))
 }
 
 /// Export a multi-object named scene to 3MF bytes with separate named `<object>` entries.
@@ -2561,29 +2541,106 @@ pub fn write_scene_3mf_bytes_with_unit(
     parts: &[(&str, &PolyMesh)],
     unit: Unit,
 ) -> Result<Vec<u8>, String> {
-    let non_empty: Vec<(&str, &PolyMesh)> = parts
+    let non_empty: Vec<(Option<&str>, &PolyMesh)> = parts
         .iter()
-        .copied()
         .filter(|(_, m)| !m.verts.is_empty() && !m.faces.is_empty())
+        .map(|&(name, mesh)| (Some(name), mesh))
         .collect();
     if non_empty.is_empty() {
         return Err("cannot export empty scene to 3MF".into());
     }
-    let est_v: usize = non_empty.iter().map(|(_, m)| m.verts.len()).sum();
-    let est_f: usize = non_empty.iter().map(|(_, m)| m.faces.len()).sum();
-    let mut model = String::with_capacity(est_v * 48 + est_f * 40 + 512 + non_empty.len() * 128);
+    Ok(write_3mf_objects(&non_empty, unit))
+}
+
+/// The color group of each material of an object, and the one that covers most of it.
+struct ObjectColors {
+    of_material: Vec<usize>,
+    main: usize,
+}
+
+/// Which material of the mesh a face has. A mesh without materials has one, the default.
+fn material_slot(mesh: &PolyMesh, face: usize) -> usize {
+    (mesh.faces[face].mat_id as usize).min(mesh.materials.len().saturating_sub(1))
+}
+
+/// Finds the colors that the faces use. Each one gets a group of its own, because some slicers
+/// keep a single color of each group and give a part the filament of that group.
+fn threemf_colors(meshes: &[(Option<&str>, &PolyMesh)], first_id: usize) -> (Vec<String>, Vec<ObjectColors>) {
+    let mut colors: Vec<String> = Vec::new();
+    let plain = [Material::default()];
+    let objects = meshes
+        .iter()
+        .map(|(_, mesh)| {
+            let materials = if mesh.materials.is_empty() { &plain[..] } else { &mesh.materials[..] };
+            let mut areas: Vec<Option<f64>> = vec![None; materials.len()];
+            for face in 0..mesh.faces.len() {
+                *areas[material_slot(mesh, face)].get_or_insert(0.0) += mesh.face_area(face);
+            }
+            let mut covered: Vec<(usize, f64)> = Vec::new();
+            let of_material = materials
+                .iter()
+                .zip(areas)
+                .map(|(material, area)| {
+                    let Some(area) = area else { return 0 };
+                    let color = threemf_color(material.color);
+                    let at = colors.iter().position(|known| *known == color).unwrap_or_else(|| {
+                        colors.push(color);
+                        colors.len() - 1
+                    });
+                    let id = first_id + at;
+                    match covered.iter_mut().find(|(group, _)| *group == id) {
+                        Some((_, sum)) => *sum += area,
+                        None => covered.push((id, area)),
+                    }
+                    id
+                })
+                .collect();
+            let main = covered.iter().copied().reduce(|best, next| if next.1 > best.1 { next } else { best });
+            ObjectColors { of_material, main: main.map_or(first_id, |(id, _)| id) }
+        })
+        .collect();
+    (colors, objects)
+}
+
+fn threemf_color(color: [f32; 4]) -> String {
+    let [r, g, b, a] = color.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
+    if a == 255 {
+        format!("#{r:02X}{g:02X}{b:02X}")
+    } else {
+        format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+    }
+}
+
+/// Objects with faces, in one model. A scene where nothing has a material says nothing about colors.
+fn write_3mf_objects(objects: &[(Option<&str>, &PolyMesh)], unit: Unit) -> Vec<u8> {
+    let is_colored = objects.iter().any(|(_, mesh)| !mesh.materials.is_empty());
+    // Objects have the first numbers, and the colors come after them.
+    let (colors, colors_of) = if is_colored { threemf_colors(objects, objects.len() + 1) } else { Default::default() };
+    let est_v: usize = objects.iter().map(|(_, m)| m.verts.len()).sum();
+    let est_f: usize = objects.iter().map(|(_, m)| m.faces.len()).sum();
+    let mut model = String::with_capacity(est_v * 48 + est_f * 40 + 512 + objects.len() * 128);
     model.push_str(&format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?><model unit="{}" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>"#,
+        r#"<?xml version="1.0" encoding="UTF-8"?><model unit="{}" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02""#,
         unit.threemf_name()
     ));
-    let mut ids: Vec<usize> = Vec::with_capacity(non_empty.len());
-    for (idx, &(name, mesh)) in non_empty.iter().enumerate() {
-        let oid = idx + 1;
-        ids.push(oid);
-        model.push_str(&format!(
-            r#"<object id="{oid}" name="{}" type="model"><mesh><vertices>"#,
-            xml_escape_attr(name)
-        ));
+    if is_colored {
+        model.push_str(r#" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02""#);
+    }
+    model.push_str("><resources>");
+    for (at, color) in colors.iter().enumerate() {
+        let id = objects.len() + 1 + at;
+        model.push_str(&format!(r#"<m:colorgroup id="{id}"><m:color color="{color}"/></m:colorgroup>"#));
+    }
+    for (at, &(name, mesh)) in objects.iter().enumerate() {
+        let colors = colors_of.get(at);
+        model.push_str(&format!(r#"<object id="{}""#, at + 1));
+        if let Some(name) = name {
+            model.push_str(&format!(r#" name="{}""#, xml_escape_attr(name)));
+        }
+        if let Some(colors) = colors {
+            model.push_str(&format!(r#" pid="{}" pindex="0""#, colors.main));
+        }
+        model.push_str(r#" type="model"><mesh><vertices>"#);
         for v in &mesh.verts {
             model.push_str(&format!(
                 r#"<vertex x="{:.6}" y="{:.6}" z="{:.6}"/>"#,
@@ -2592,18 +2649,23 @@ pub fn write_scene_3mf_bytes_with_unit(
         }
         model.push_str("</vertices><triangles>");
         for fi in 0..mesh.faces.len() {
+            let own = colors
+                .map(|colors| (colors.of_material[material_slot(mesh, fi)], colors.main))
+                .filter(|(group, main)| group != main)
+                .map(|(group, _)| format!(r#" pid="{group}" p1="0""#))
+                .unwrap_or_default();
             for [a, b, c] in mesh.triangulate_face(fi) {
-                model.push_str(&format!(r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#));
+                model.push_str(&format!(r#"<triangle v1="{a}" v2="{b}" v3="{c}"{own}/>"#));
             }
         }
         model.push_str("</triangles></mesh></object>");
     }
     model.push_str("</resources><build>");
-    for oid in ids {
-        model.push_str(&format!(r#"<item objectid="{oid}"/>"#));
+    for at in 0..objects.len() {
+        model.push_str(&format!(r#"<item objectid="{}"/>"#, at + 1));
     }
     model.push_str("</build></model>");
-    Ok(package_3mf_zip(&model))
+    package_3mf_zip(&model)
 }
 
 /// Export a PolyMesh to 3MF (3D Manufacturing Format: pure-Rust OPC ZIP + XML, zero crates).
