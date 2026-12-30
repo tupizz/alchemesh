@@ -120,7 +120,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7, addresses]
+        # GitHub gives this account 20 machines at once, and a run of this workflow needs 19.
+        # Two tests at once on each: with three, every test takes 1.6 times as long, and with four they fail.
+        tests: [1/10, 2/10, 3/10, 4/10, 5/10, 6/10, 7/10, 8/10, 9/10, 10/10, addresses]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
