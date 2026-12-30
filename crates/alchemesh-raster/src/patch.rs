@@ -84,7 +84,8 @@ impl Framebuffer {
             if let (Some(uvs), Some(image)) = (&patch.uvs, patch.surface.image) {
                 alpha *= image.sample(Patch::mix(uvs, weights), patch.area(&corners, x, y), patch.wrap, patch.sharp)[3];
             }
-            if alpha >= level {
+            // The weights can add up to a little less than 1.
+            if alpha > level - 1e-5 {
                 picture.zbuf[i] = depth;
                 picture.owners[i] = owner;
             }

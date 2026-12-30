@@ -154,15 +154,16 @@ fn a_leaf_shows_what_is_behind_it_where_its_file_says_that_it_is_not_there() {
 
 #[test]
 fn a_leaf_with_a_mask_looks_like_one_that_somebody_cut_with_scissors() {
-    let masked = leaf(&[1.0, 1.0, 0.0, 0.0], 1.0, [1.0; 2], &json!({"alphaMode": "MASK", "alphaCutoff": 0.5}));
     let cut = leaf(&[1.0, 1.0, 0.0, 0.0], 0.5, [1.0; 2], &json!({"alphaMode": "OPAQUE"}));
-    for camera in CAMERAS {
+    // At the highest level, what is there is just enough.
+    for (camera, level) in CAMERAS.into_iter().flat_map(|camera| [(camera, 0.5), (camera, 1.0)]) {
+        let masked = leaf(&[1.0, 1.0, 0.0, 0.0], 1.0, [1.0; 2], &json!({"alphaMode": "MASK", "alphaCutoff": level}));
         let [masked, cut] = [&masked, &cut].map(|leaf| picture(leaf, camera).expect("a picture"));
         // The whole card goes from 100 to 300, and the cut is in its middle. The outline of the picture is there, and nowhere else.
         let is_edge = |place: usize| [100, 200, 300].iter().any(|edge| place.abs_diff(*edge) <= 4);
         let places = (0..SIZE * SIZE).filter(|at| !is_edge(at % SIZE) && !is_edge(at / SIZE));
         let other: Vec<_> = places.filter(|&at| masked[at] != cut[at]).map(|at| (at % SIZE, at / SIZE, masked[at], cut[at])).collect();
-        assert!(other.is_empty(), "{} places differ, the first at {:?}", other.len(), other[0]);
+        assert!(other.is_empty(), "level {level}: {} places differ, the first at {:?}", other.len(), other[0]);
         // Where the card ends and nothing of it is left, there is no line either.
         let wall = masked[SIZE / 2 * SIZE + 350];
         assert!((290..310).all(|x| masked[SIZE / 2 * SIZE + x] == wall), "a line around what is not there");
