@@ -239,10 +239,11 @@ for (const [name, bytes] of DRAWINGS) session.give(name, bytes);
 
 /** A page of its own, which counts how many scenes it calculates and how many meshes it reads. */
 async function counting() {
-  const work = { scenes: 0, meshes: 0, faces: 0 };
+  const work = { scenes: 0, meshes: 0, edits: 0, faces: 0 };
   const createSession = () => {
     const made = engine.createSession();
-    const { run, mesh } = made;
+    const { run, mesh, edit } = made;
+    made.edit = (...given) => (work.edits++, edit.apply(made, given));
     made.run = (...given) => {
       work.scenes++;
       const result = run.apply(made, given);
@@ -267,7 +268,7 @@ async function counting() {
       asked++;
     } while (found === "later");
     assert.ok(found, script);
-    return { found, asked, scenes: work.scenes - before.scenes, meshes: work.meshes - before.meshes, faces: work.faces - before.faces, whole: before.faces };
+    return { found, asked, scenes: work.scenes - before.scenes, meshes: work.meshes - before.meshes, edits: work.edits - before.edits, faces: work.faces - before.faces, whole: before.faces };
   };
   return { own, panel };
 }
@@ -393,10 +394,12 @@ test("a hole that takes a part of the outline away counts, now or once the part 
 
 test("a number that only this part reads needs no other scene to know that nothing goes with it", async () => {
   const { panel } = await counting();
-  const plate = (rest: string) => `w = 16\na = box(w, 14, 1) | cut(cyl(0.3, 2), ${LISTED}) | subsurf(1)\n${rest}`;
-  const alone = panel(plate(""));
-  const beside = panel(plate("b = box(3, 3, 3, at=(40, 0, 0))\n"));
-  assert.deepEqual([alone.found, beside.found].map((one) => (one as Extent).also), [[[], [], []], [[], [], []]]);
-  assert.ok(beside.faces - alone.faces < 200, `${alone.faces} faces alone, and ${beside.faces} beside another part`);
-  assert.deepEqual((panel(plate("_wide = w * 2\nb = box(_wide, 3, 3, at=(40, 0, 0))\n")).found as Extent).also[WIDTH], ["b"]);
+  const plate = (rest: string) => `w = 16\na = box(w, 14, 1) | cut(cyl(0.3, 2), ${LISTED})\n${rest}`;
+  const width = (rest: string) => {
+    const { found, edits } = panel(plate(rest));
+    return { also: (found as Extent).also[WIDTH], edits };
+  };
+  for (const rest of ["", "b = box(3, 3, 3, at=(40, 0, 0))\n"]) assert.deepEqual(width(rest), { also: [], edits: 0 }, rest);
+  // The other part reads it from another line, from a definition, or from this part.
+  for (const rest of ["_wide = w * 2\nb = box(_wide, 3, 3, at=(40, 0, 0))\n", "def wall(x) = box(w, 3, 3, at=(x, 0, 0))\nb = wall(40)\n", "b = a | move(40, 0, 0)\n"]) assert.deepEqual(width(rest).also, ["b"], rest);
 });
