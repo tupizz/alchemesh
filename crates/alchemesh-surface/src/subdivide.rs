@@ -3,9 +3,11 @@
 use alchemesh_geometry::boolean::{check_self_intersections, self_intersection_budget, OverlapCheck};
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{Face, PolyMesh};
+use alchemesh_geometry::spatial::closest_barycentric_on_tri;
 use smallvec::smallvec;
 
 use crate::flat_faces::{even_out, SAME_WAY, TURNS};
+use crate::sdf_blend::SdfMesh;
 
 /// Exact Catmull-Clark subdivision (`levels` iterations) on closed manifold polyhedral meshes.
 pub fn subsurf_catmull_clark(mesh: &PolyMesh, levels: usize, op_id: u32) -> PolyMesh {
@@ -51,6 +53,21 @@ pub fn smooth_within(
     op_id: u32,
     max_faces: usize,
 ) -> Result<(PolyMesh, bool), usize> {
+    smooth_as(mesh, levels, crease_deg, crease_seams, op_id, max_faces, None)
+}
+
+/// [`smooth_within`]. With a `plate`, a box with a hole through it is no tube, and `plate` becomes the same mesh with
+/// every point where it was before smoothing moved it.
+#[inline(never)]
+fn smooth_as(
+    mesh: &PolyMesh,
+    levels: usize,
+    crease_deg: Option<f64>,
+    crease_seams: bool,
+    op_id: u32,
+    max_faces: usize,
+    mut plate: Option<&mut PolyMesh>,
+) -> Result<(PolyMesh, bool), usize> {
     let levels = levels.min(4);
     if levels == 0 {
         return Ok((mesh.clone(), false));
@@ -61,11 +78,28 @@ pub fn smooth_within(
     let is_clear = |mesh: &PolyMesh| check_self_intersections(mesh, self_intersection_budget(mesh)) == OverlapCheck::Clear;
     if crease_deg.is_none() {
         for is_retry in [false, true] {
-            let Some((mut even, first_fixed)) = even_out(mesh, &half_edges, is_retry) else { break };
+            let Some((mut even, first_fixed, part)) = even_out(mesh, &half_edges, is_retry, plate.is_some()) else { break };
             let half_edges = sorted_half_edges(&even);
             if faces(&half_edges) <= max_faces {
                 let mut first_smooth = first_fixed;
                 let mut smooth = steps(&even, half_edges, levels, None, false, false, &mut first_smooth, op_id);
+                if let Some(plate) = &mut plate {
+                    **plate = unmoved(&even, levels, op_id);
+                }
+                if part > 0.0 {
+                    // The mesh of the plate, so that nothing changes where the tube is one. With a thin wall
+                    // beside a thick one, only the mesh of the tube is as fine on the inside as on the outside.
+                    let mut flat = PolyMesh::new();
+                    let (plate, _) = smooth_as(mesh, levels, None, false, op_id, max_faces, Some(&mut flat))?;
+                    let before = unmoved(&even, levels, op_id);
+                    let mut between = plate.clone();
+                    go_over(&mut between, &flat, &smooth, &before, 1.0 - part);
+                    if is_clear(&between) {
+                        between.add_certificates(true, false);
+                        return Ok((between, true));
+                    }
+                    go_over(&mut smooth, &before, &plate, &flat, part);
+                }
                 // The fixed faces are the same surface before and after they were divided, and their
                 // points kept their numbers. Whole, they take much less time to look at.
                 even.faces.drain(..first_fixed);
@@ -89,6 +123,9 @@ pub fn smooth_within(
     if faces > max_faces {
         return Err(faces);
     }
+    if let Some(plate) = plate {
+        *plate = unmoved(mesh, levels, op_id);
+    }
     let crease_cos = crease_deg.map(|d| d.to_radians().cos());
     let mut first_fixed = usize::MAX;
     let mut smooth = steps(mesh, half_edges, levels, crease_cos, crease_seams, false, &mut first_fixed, op_id);
@@ -99,6 +136,30 @@ pub fn smooth_within(
         }
     }
     Ok((smooth, false))
+}
+
+/// A mesh divided as often as a smooth one, with every point still on the faces that it comes from.
+#[inline(never)]
+fn unmoved(mesh: &PolyMesh, levels: usize, op_id: u32) -> PolyMesh {
+    steps(mesh, sorted_half_edges(mesh), levels, None, false, false, &mut 0, op_id)
+}
+
+/// Move the points of a smooth mesh a `part` of the way to where another way to smooth the same solid takes
+/// them. Where they were on the solid says which point of the one is which of the other.
+#[inline(never)]
+fn go_over(smooth: &mut PolyMesh, before: &PolyMesh, other: &PolyMesh, before_other: &PolyMesh, part: f64) {
+    // In triangles that have the symmetry of the solid.
+    let mut places = before_other.clone();
+    bend_alike(&mut places);
+    let Ok(nearest) = SdfMesh::build(&places) else { return };
+    for (p, from) in smooth.verts.iter_mut().zip(&before.verts) {
+        let corners = &places.faces[nearest.nearest_face(*from)].verts;
+        let triangle = [0, 1, 2].map(|k| places.verts[corners[k]]);
+        if let Some((_, share)) = closest_barycentric_on_tri(*from, &triangle) {
+            let there = other.verts[corners[0]] * share[0] + other.verts[corners[1]] * share[1] + other.verts[corners[2]] * share[2];
+            *p += (there - *p) * part;
+        }
+    }
 }
 
 /// Whether smoothing turned over a part of a flat side that is in pieces. Its faces are in the order of
