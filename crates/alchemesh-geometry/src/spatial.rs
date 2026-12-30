@@ -618,6 +618,32 @@ fn has_contained_component(mesh: &PolyMesh, other: &[FastTri], bounds: &Aabb) ->
     false
 }
 
+/// The triangles of a part, ready to be compared with those of many others.
+pub struct Surface {
+    tris: Vec<FastTri>,
+    bvh: SpatialBvh,
+    bounds: Aabb,
+}
+
+impl Surface {
+    pub fn of(mesh: &PolyMesh) -> Self {
+        let tris = mesh_tris(mesh);
+        Self { bvh: SpatialBvh::build(&tris), tris, bounds: mesh.aabb() }
+    }
+
+    /// Whether two parts touch, go into each other, or leave no more than `reach` between them.
+    pub fn is_within(&self, reach: f64, other: &Self) -> bool {
+        let (few, many) = if self.tris.len() < other.tris.len() { (self, other) } else { (other, self) };
+        let (distance_sq, ..) = closest_surfaces_with_bvh(&few.tris, &many.tris, Some(&many.bvh), &many.bounds);
+        distance_sq <= reach * reach || few.is_around(many) || many.is_around(few)
+    }
+
+    /// Whether another part, which it does not touch, is inside of it.
+    fn is_around(&self, other: &Self) -> bool {
+        other.tris.first().is_some_and(|t| self.bounds.overlaps(&t.aabb, 0.0) && point_inside_tris(&self.tris, t.v[0]))
+    }
+}
+
 /// Minimum surface distance with flush-contact vs. volumetric-intersection detection,
 /// consistent with `classify_contact` (`lint`).
 pub fn clearance(a: &PolyMesh, b: &PolyMesh) -> ClearanceReport {

@@ -24,7 +24,8 @@ try {
   const session = engine.createSession();
   const { text } = await evalWithFiles(engine, session, script, { strict: true }, { allow: nothing });
   const { critique } = session.lint();
-  parentPort.postMessage({ outcome: "made", text: short(text) + (critique ? `\n${short(critique)}` : "") });
+  const said = [text, critique, session.adrift()].filter(Boolean);
+  parentPort.postMessage({ outcome: "made", text: said.map(short).join("\n") });
 } catch (error) {
   parentPort.postMessage(engine._trapped ? { outcome: "broke" } : { outcome: "mistake", text: `ERR: ${short(error.message)}` });
 }

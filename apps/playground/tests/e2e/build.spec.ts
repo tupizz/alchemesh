@@ -135,10 +135,33 @@ test("Claude hears what its edits did to the parts around, once for each answer,
   const heard = claude.received.slice(1).map(({ body }) => body.messages.at(-1)!.content.map(({ content }) => String(content)));
   // Between the two edits the seat was in the air as well, and that is over.
   expect(heard[0][0]).not.toContain("Since the message");
-  expect(heard[0][1]).toMatch(/Since the message: changed seat\. All other parts are as they were\..*\n- seat no longer touches post\.$/);
+  expect(heard[0][1]).toMatch(/Since the message: changed seat\. All other parts are as they were\..*\n- seat no longer touches post\.\nin the air: nothing holds seat\. .*$/);
   expect(heard[1][0]).toMatch(/Since the message: changed seat\. All other parts are as they were\.$/);
   expect(heard[1][1]).toBe("volume(seat) > 0: yes, as before the change\nAll of this was true before the change too. It shows what stayed, and not that the request came true.");
   expect(heard[2][0]).toMatch(/< 1: yes\nvolume\(seat\) > 0: yes, as before the change$/);
+});
+
+test("Claude hears that a mug is in the air because its table has no place, once, and nothing when the table is back", async ({ playground, claude }) => {
+  const scene = `units("mm")
+floor = box(2000, 1600, 10, z0=-10)
+chair = box(800, 820, 290, z0=0)
+table_top = cyl(260, 25, z0=500)
+pedestal = cyl(35, 500, z0=0)
+mug = cyl(40, 95, z0=525, at=(660, -40, 0)) | cut(cyl(34, 95, z0=540, at=(660, -40, 0)))
+mug_handle = torus(22, 5, at=(702, -40, 572), rot=(90, 0, 0))`;
+  const edit = (from: string, to: string) => ({ tool: "edit_script", input: { old_text: from, new_text: to } });
+  claude.willAnswer(
+    write(scene),
+    { blocks: [edit("chair = box(800", "chair = box(780")] },
+    { blocks: [edit("z0=500)", "z0=500, at=(660, -40, 0))"), edit("cyl(35, 500, z0=0)", "cyl(35, 500, z0=0, at=(660, -40, 0))")] },
+    say("A chair, and a table with a mug."),
+  );
+  await playground.ask("A chair beside a table with a mug");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("A chair, and a table with a mug.");
+
+  const heard = claude.received.slice(1).map(({ body }) => body.messages.at(-1)!.content.map(({ content }) => String(content)).join("\n"));
+  expect(heard.map((report) => /in the air: nothing holds (.*?)\. /.exec(report)?.[1])).toEqual(["mug + mug_handle", undefined, undefined]);
 });
 
 test("the scene before is the one that the person sent the message about, also after a change by hand", async ({ playground, claude }) => {

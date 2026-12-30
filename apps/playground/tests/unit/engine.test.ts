@@ -734,7 +734,7 @@ test("a script that never ends is no scene to compare with, and at most one ques
   const endless = `slow ${FOREVER}`;
   const engine = new Engine(() => {});
   const answers: string[] = [];
-  const ask = (before: string[]) => void engine.effects(before).then((said) => answers.push(said), () => answers.push("no answer"));
+  const ask = (before: string[]) => void engine.effects(before).then((said) => answers.push(String(said)), () => answers.push("no answer"));
   void engine.run("lamp 10", { isNew: true });
   await clock.pass(LOADING_MS + 100);
   // The person wrote it, and a change of the model took its place while it ran.

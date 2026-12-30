@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { FIRST_SCRIPT } from "../../src/demo/scenes.ts";
 import { Session } from "../../src/engine/session.ts";
 
 const engine = await loadAlchemesh();
@@ -11,7 +12,7 @@ const session = (script: string) => {
   assert.ok(result.ok, "message" in result ? result.message : "");
   return session;
 };
-const effects = (before: string, after: string) => session(after).effects([before]);
+const effects = (before: string, after: string) => session(after).effects([before])[0];
 
 /** A desk with a lamp that stands on it, a drawer under its top, a shelf on the wall and three books on the shelf. */
 const ROOM = `units("cm")
@@ -38,9 +39,9 @@ test("the parts that changed are named, and nothing else is said when all is wel
 test("the scene before is the newest one that runs", () => {
   const byHand = change("cyl(8, 40", "cyl(9, 40");
   const after = change("box(100, 20, 3", "box(90, 20, 3", byHand);
-  assert.match(session(after).effects([byHand, ROOM]), /changed shelf\. /);
-  assert.match(session(after).effects(["oops = ", ROOM]), /changed lamp, shelf\. /);
-  assert.equal(session(byHand).effects([byHand, ROOM]), "");
+  assert.match(session(after).effects([byHand, ROOM])[0], /changed shelf\. /);
+  assert.match(session(after).effects(["oops = ", ROOM])[0], /changed lamp, shelf\. /);
+  assert.equal(session(byHand).effects([byHand, ROOM])[0], "");
   assert.match(session(after).check(undefined, ["size_x(lamp) > 17"], [byHand, ROOM]), /yes, as before/);
   assert.match(session(after).check(undefined, ["size_x(lamp) > 17"], ["oops = ", ROOM]), /: yes$/m);
 });
@@ -162,4 +163,46 @@ test("the report does not call every part new", () => {
   assert.ok(result.ok);
   assert.doesNotMatch(result.report, /^diff:/m);
   assert.match(result.report, /^- lamp: /m);
+});
+
+/** A chair, and a table with a mug beside it. The parts of the table have no place, so it stands in the chair. */
+const CHAIR = `units("mm")
+floor = box(2000, 1600, 10, z0=-10)
+frame = box(800, 820, 180, z0=0)
+back = box(800, 180, 470, z0=180, at=(0, 320, 0))
+table_top = cyl(260, 25, z0=500)
+pedestal = cyl(35, 500, z0=0)
+mug = cyl(40, 95, z0=525, at=(660, -40, 0)) | cut(cyl(34, 95, z0=540, at=(660, -40, 0)))
+mug_handle = torus(22, 5, at=(702, -40, 572), rot=(90, 0, 0))
+`;
+const TABLE_BACK = change("z0=500)", "z0=500, at=(660, -40, 0))", change("cyl(35, 500, z0=0)", "cyl(35, 500, z0=0, at=(660, -40, 0))", CHAIR));
+/** What a model reads about parts in the air after each of these scripts, in one conversation that began with `before`. */
+const inTheAir = (before: string, ...scripts: string[]) => {
+  const page = session(before);
+  return scripts.map((script) => {
+    assert.ok(page.run(script).ok, script);
+    return /^in the air: nothing holds (.*?)\. /.exec(page.effects([before])[1])?.[1] ?? "";
+  });
+};
+
+test("parts that nothing holds are named once, also in the first scene, and again when a repair fails", () => {
+  const rug = `${CHAIR}rug = box(300, 300, 2, z0=0, at=(-700, 0, 0))\n`;
+  const moved = CHAIR.replaceAll("(660, -40, 0)", "(690, -40, 0)").replace("(702, -40", "(732, -40");
+  assert.deepEqual(inTheAir("", CHAIR, rug, moved, TABLE_BACK), ["mug + mug_handle", "", "mug + mug_handle", ""]);
+});
+
+test("what the person already had in the air is no news, until the model moves it", () => {
+  // The bulb of the lamp that the page starts with is in its shade, and touches nothing.
+  const blue = FIRST_SCRIPT.replace("color=(0.76, 0.2, 0.12)", "color=(0.1, 0.2, 0.8)");
+  const lower = blue.replace("tall*0.86 - 40)", "tall*0.86 - 50)");
+  assert.notEqual(lower, blue);
+  assert.deepEqual(inTheAir(FIRST_SCRIPT, blue, lower), ["", "bulb"]);
+});
+
+test("who asks what floats hears it each time", () => {
+  const page = session(CHAIR);
+  assert.match(page.effects([""])[1], /nothing holds mug \+ mug_handle\. /);
+  for (const _ of [1, 2]) assert.match(page.check(""), /\nin the air: nothing holds mug \+ mug_handle\. /);
+  page.run(TABLE_BACK);
+  assert.doesNotMatch(page.check(""), /in the air/);
 });
