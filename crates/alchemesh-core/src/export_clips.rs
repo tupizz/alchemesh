@@ -9,7 +9,8 @@
 use crate::export::build_gltf_material;
 use crate::export_motion::{append, Added};
 use crate::mesh::{Material, PolyMesh};
-use crate::recording::{chunks, index, list, Recording, Way};
+use crate::import::glb_chunks;
+use crate::recording::{index, list, Recording, Way};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -135,7 +136,8 @@ struct Copied<'a> {
 
 /// Copies what all the copies of a file have in common.
 #[inline(never)] fn copy<'a>(root: &mut Value, added: &mut Added, recording: &'a Recording) -> Result<Copied<'a>, String> {
-    let (old, bin) = chunks(&recording.file).ok_or("a file that moves is cut short")?;
+    let (text, bin) = glb_chunks(&recording.file)?;
+    let old: Value = serde_json::from_slice(text).map_err(|why| format!("glTF JSON: {why}"))?;
     let mut first = [0; 11];
     first[BYTES] = added.raw(bin);
     for (at, name) in LISTS.iter().enumerate() {

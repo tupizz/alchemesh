@@ -7,7 +7,7 @@
 //! The mesh of the part carries all of this along. Where it went is read from its points, as for a person, so every
 //! step that keeps the shape keeps the movement.
 
-use crate::import::{matrix_of, node_local_matrix, parts_of};
+use crate::import::{matrix_of, node_local_matrix, parts_of, Rows};
 use crate::instancing::{mat3_to_quat, Trs};
 use crate::math::Vec3;
 use crate::mesh::{FileBytes, Material, PolyMesh, CLIP};
@@ -37,52 +37,6 @@ pub(crate) fn list<'a>(of: &'a Value, name: &str) -> &'a [Value] {
     of[name].as_array().map_or(&[], Vec::as_slice)
 }
 
-/// The text of a `.glb` and its numbers.
-pub(crate) fn chunks(file: &[u8]) -> Option<(Value, &[u8])> {
-    let word = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?) as usize);
-    let end = word(12)?.checked_add(20)?;
-    let root = serde_json::from_slice(file.get(20..end)?).ok()?;
-    Some((root, file.get(end + 8..)?.get(..word(end)?)?))
-}
-
-/// The number that some bytes are, by the kind that the format gives it. `is_share` is for one that goes from -1 to 1.
-fn number(kind: usize, raw: &[u8], is_share: bool) -> f64 {
-    let two = |k: usize| u16::from_le_bytes([raw[k], raw[k + 1]]);
-    let (number, whole) = match kind {
-        5120 => (f64::from(raw[0] as i8), 127.0),
-        5121 => (f64::from(raw[0]), 255.0),
-        5122 => (f64::from(two(0) as i16), 32767.0),
-        5123 => (f64::from(two(0)), 65535.0),
-        kind => {
-            let four = u32::from(two(0)) | u32::from(two(2)) << 16;
-            (if kind == 5125 { f64::from(four) } else { f64::from(f32::from_bits(four)) }, 1.0)
-        }
-    };
-    if is_share { (number / whole).max(-1.0) } else { number }
-}
-
-/// Adds the rows that an accessor, or a part of one, has in its buffer.
-#[inline(never)]
-fn read_rows(root: &Value, bin: &[u8], of: &Value, kind: &Value, count: usize, width: usize, is_share: bool) -> Option<Vec<f64>> {
-    let view = root["bufferViews"].get(index(&of["bufferView"])?)?;
-    let kind = index(kind)?;
-    let size = match kind { 5120 | 5121 => 1, 5122 | 5123 => 2, 5125 | 5126 => 4, _ => return None };
-    let stride = index(&view["byteStride"]).unwrap_or(size * width);
-    let mut at = index(&view["byteOffset"]).unwrap_or(0).checked_add(index(&of["byteOffset"]).unwrap_or(0))?;
-    let mut all = Vec::with_capacity(count * width);
-    for _ in 0..count {
-        for raw in bin.get(at..at.checked_add(size * width)?)?.chunks_exact(size) {
-            let number = number(kind, raw, is_share);
-            if !number.is_finite() {
-                return None;
-            }
-            all.push(number);
-        }
-        at = at.checked_add(stride)?;
-    }
-    Some(all)
-}
-
 /// The rows of numbers of an accessor, one after the other, as the format says that they are read.
 #[inline(never)]
 pub(crate) fn numbers(root: &Value, bin: &[u8], accessor: &Value, width: usize) -> Option<Vec<f64>> {
@@ -93,15 +47,24 @@ pub(crate) fn numbers(root: &Value, bin: &[u8], accessor: &Value, width: usize) 
         return None;
     }
     let (kind, is_share) = (&accessor["componentType"], accessor["normalized"] == true);
-    let mut all = if accessor["bufferView"].is_null() { vec![0.0; count * width] } else { read_rows(root, bin, accessor, kind, count, width, is_share)? };
-    let some = &accessor["sparse"];
-    if let Some(changes) = index(&some["count"]).filter(|changes| *changes <= count) {
-        let rows = read_rows(root, bin, &some["values"], kind, changes, width, is_share)?;
-        for (at, row) in read_rows(root, bin, &some["indices"], &some["indices"]["componentType"], changes, 1, false)?.iter().zip(rows.chunks_exact(width)) {
-            all.get_mut(*at as usize * width..)?.get_mut(..width)?.copy_from_slice(row);
+    let read = |of: &Value, kind: &Value, count: usize, width: usize| Rows::of(list(root, "bufferViews"), &[bin], of, kind, is_share, count, width);
+    let mut all = vec![0.0; count * width];
+    if !accessor["bufferView"].is_null() && count > 0 {
+        let rows = read(accessor, kind, count, width)?;
+        for (at, number) in all.iter_mut().enumerate() {
+            *number = rows.at(at / width, at % width);
         }
     }
-    Some(all)
+    let some = &accessor["sparse"];
+    if let Some(changes) = index(&some["count"]).filter(|changes| (1..=count).contains(changes)) {
+        let (places, rows) = (read(&some["indices"], &some["indices"]["componentType"], changes, 1)?, read(&some["values"], kind, changes, width)?);
+        for at in 0..changes {
+            for (side, number) in all.get_mut(places.at(at, 0) as usize * width..)?.get_mut(..width)?.iter_mut().enumerate() {
+                *number = rows.at(at, side);
+            }
+        }
+    }
+    all.iter().all(|number| number.is_finite()).then_some(all)
 }
 
 #[inline(never)]
@@ -496,15 +459,15 @@ impl Recording {
         }
         let mut names = Vec::with_capacity(count);
         for (at, follows) in follows.iter().enumerate() {
+            let mut words = vec![node as u64];
+            for side in points[at].to_array().iter().chain(shapes.iter().flat_map(|shape| &shape[3 * at..][..3])) {
+                words.push(side.to_bits());
+            }
+            words.extend(follows.iter().map(|number| u64::from(*number)));
             let mut name = OpKeyBuilder::default();
-            name.word(node as u64);
-            for side in points[at].to_array() {
-                name.word(side.to_bits());
+            for word in words {
+                name.word(word);
             }
-            for shape in &shapes {
-                shape[3 * at..][..3].iter().for_each(|side| name.word(side.to_bits()));
-            }
-            follows.iter().for_each(|number| name.word(u64::from(*number)));
             let name = name.content();
             names.push((name as i64, (name >> 64) as i64, 0));
         }
