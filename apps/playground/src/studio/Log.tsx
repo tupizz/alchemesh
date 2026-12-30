@@ -139,7 +139,13 @@ function Item({ entry, studio, state, outcome, isHidden }: { entry: Exclude<Entr
     case "step":
       return <Step entry={entry} outcome={outcome} isHidden={isHidden} since={entry.state === "running" && entry === state.log.at(-1) ? state.since : null} />;
     case "result":
-      return <Picture src={entry.image} name="The scene after this answer" className="result" hasTools />;
+      if (!entry.beside) return <Picture src={entry.image} name="The scene after this answer" className="result" hasTools />;
+      return (
+        <div className="beside">
+          <Picture src={entry.beside} name="Your picture" className="result" />
+          <Picture src={entry.image} name="The scene after this answer" className="result" />
+        </div>
+      );
     case "notice":
       return <p className="notice">{entry.text}</p>;
     case "problem":

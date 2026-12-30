@@ -9,7 +9,7 @@
  * choose; the model loses it when the conversation starts again; the thumbnails push the button away.
  */
 import { truncate, writeFile } from "node:fs/promises";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { hold, holdAt, squares } from "./dropping.ts";
 import type { FakeClaude } from "./fake-claude.ts";
@@ -55,10 +55,9 @@ test("a picture goes with the message, waits for the key, stays for the next req
   await playground.giveKey();
   await answered(playground, "A stool.");
   expect((await field.boundingBox())!.height).toBe(height);
-  await expect(playground.conversation.getByRole("button", { name: "Your picture, open it large" })).toBeVisible();
+  await expect(playground.conversation.getByRole("button", { name: "Your picture, open it large" }).first()).toBeVisible();
   const result = playground.conversation.getByRole("img", { name: "The scene after this answer" });
   await expect(result).toBeVisible();
-  expect(await result.evaluate((image: HTMLImageElement) => image.naturalWidth / image.naturalHeight)).toBeCloseTo(1.5, 1);
 
   await playground.ask("Closer to the picture");
   await answered(playground, "Closer.");
@@ -67,6 +66,80 @@ test("a picture goes with the message, waits for the key, stays for the next req
   for (const request of [0, 1, 2]) expect(sent(claude, request)).toHaveLength(1);
   expect(words(claude, 0)).toContain("proportions");
 });
+
+/** Where the thing in a picture ends on each side, as a share of the picture. The light on the floor is grey and the thing is red. */
+const extent = (image: Locator) =>
+  image.evaluate(async (element: HTMLImageElement) => {
+    await element.decode();
+    const canvas = new OffscreenCanvas(element.naturalWidth, element.naturalHeight), paper = canvas.getContext("2d")!;
+    paper.drawImage(element, 0, 0);
+    const { data, width, height } = paper.getImageData(0, 0, canvas.width, canvas.height);
+    const [xs, ys]: number[][] = [[], []];
+    for (let i = 0; i < width * height; i++) if (data[4 * i] > 1.6 * data[4 * i + 1] && data[4 * i] > 40) xs.push(i % width), ys.push(Math.floor(i / width));
+    const span = (all: number[]) => all.reduce((most, one) => Math.max(most, one), 0) - all.reduce((least, one) => Math.min(least, one), Infinity);
+    return { wide: span(xs), high: span(ys) };
+  });
+
+for (const [name, viewport] of [["1280", { width: 1280, height: 800 }], ["390", { width: 390, height: 844 }]] as const)
+  test.describe(`at ${name}`, () => {
+    test.use({ viewport });
+    test("the last picture of the person stands beside the scene from its front, and an answer in a conversation without one ends as before", async ({ page, claude }) => {
+      const playground = new Playground(page);
+      await (name === "390" ? playground.openChat() : playground.open());
+      // A plate that is four times as wide as it is high and deep to the back, so only the front shows it like this.
+      const plate = (high: number) => `units("mm")\nplate = box(160, 200, ${high}, z0=0) | color(0.9, 0.05, 0.05)\n`;
+      claude.willAnswer(write(plate(40)), say("Without a picture."), write(plate(41)), say("With the first."), write(plate(42)), say("With the last."), write(plate(43)), look("front"), say("Still with it."));
+      const scene = playground.conversation.getByRole("img", { name: "The scene after this answer" });
+      const yours = playground.conversation.locator(".beside").getByRole("img", { name: "Your picture" });
+      await playground.ask("A plate");
+      await playground.giveKey();
+      await answered(playground, "Without a picture.");
+      await expect(scene).toHaveCount(1);
+      await expect(yours).toHaveCount(0);
+      expect(await scene.evaluate((image: HTMLImageElement) => image.naturalWidth / image.naturalHeight)).toBeCloseTo(1.5, 1);
+
+      await add(page, png("first.png", squares(120, 80)));
+      await playground.ask("Like this");
+      await answered(playground, "With the first.");
+      await add(page, png("second.png", squares(60, 60)), png("third.png", squares(50, 100)));
+      await playground.ask("Like these");
+      await answered(playground, "With the last.");
+      // No picture came with this one, and the last one still counts.
+      await playground.ask("A little higher");
+      await answered(playground, "Still with it.");
+      await expect(yours).toHaveCount(3);
+      const shapes = await yours.evaluateAll((images) => images.map((image) => ((image as HTMLImageElement).naturalWidth / (image as HTMLImageElement).naturalHeight)));
+      expect(shapes.map((shape) => shape.toFixed(1))).toEqual(["1.5", "0.5", "0.5"]);
+      // The look at the front is this picture already.
+      await expect(scene).toHaveCount(4);
+      await expect(playground.conversation.getByRole("img")).toHaveCount(4 + 3 + 3);
+
+      const { wide, high } = await extent(scene.last());
+      expect(wide / high).toBeCloseTo(160 / 43, 0);
+      const [left, right, log] = [(await yours.last().boundingBox())!, (await scene.last().boundingBox())!, (await playground.conversation.boundingBox())!];
+      expect([left.y, left.height, left.width]).toEqual([right.y, right.height, right.width]);
+      expect(left.x + left.width).toBeLessThan(right.x);
+      expect(right.x + right.width).toBeLessThanOrEqual(log.x + log.width);
+      await expect(scene.last()).toBeInViewport({ ratio: 0.9 });
+
+      // Nothing covers what is there to be compared, and the large one has the buttons, also for the keyboard.
+      const tools = (at: Locator) => at.getByRole("link", { name: "Download the picture" }).or(at.getByRole("button", { name: "Copy the picture" }));
+      await expect(tools(playground.conversation)).toHaveCount(2);
+      await expect(tools(playground.conversation.locator(".beside"))).toHaveCount(0);
+      for (const picture of ["Your picture", "The scene after this answer"]) {
+        await playground.conversation.locator(".beside").last().getByRole("button", { name: `${picture}, open it large` }).press("Enter");
+        const large = page.getByRole("dialog", { name: picture });
+        await expect(tools(large)).toHaveCount(2);
+        for (const tool of await tools(large).all()) {
+          await expect(tool).toBeInViewport({ ratio: 1 });
+          await tool.focus();
+          await expect(tool).toBeFocused();
+        }
+        await page.keyboard.press("Escape");
+        await expect(large).toBeHidden();
+      }
+    });
+  });
 
 test("a photo leaves the page small and without the place where it was taken", async ({ playground, page, claude }) => {
   claude.willAnswer(say("A field."));

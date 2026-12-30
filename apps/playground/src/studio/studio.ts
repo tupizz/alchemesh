@@ -2707,18 +2707,20 @@ export class Studio {
     const { log } = this.#state;
     const looked = log.findLast((entry) => entry.kind === "step" && (entry.tool !== "look" || entry.state === "done"));
     const { view, part } = (looked?.kind === "step" && looked.tool === "look" ? looked.input : {}) as { view?: string; part?: string };
-    const same = looked?.kind === "step" && view === "iso" && !part ? looked : null;
+    const beside = log.flatMap((entry) => (entry.kind === "person" ? (entry.pictures ?? []) : [])).at(-1)?.url;
+    const same = looked?.kind === "step" && view === (beside ? "front" : "iso") && !part ? looked : null;
     // The answer is there without it, so a card or a canvas that fails takes nothing else along.
-    const wide = await this.#takeWide().catch((error: unknown) => console.warn("no picture of the scene", error));
-    const image = wide ? toUrl(wide) : same?.image;
+    const taken = await this.#takeResult(!!beside).catch((error: unknown) => console.warn("no picture of the scene", error));
+    const image = taken ? toUrl(taken) : same?.image;
     if (!image || this.#disposed) return;
     // Twice the same picture says nothing more.
     if (same) this.#set({ log: this.#state.log.map((entry) => (entry.id === same.id ? { ...same, image: null } : entry)) });
-    this.#log({ kind: "result", image });
+    this.#log({ kind: "result", image, beside });
   }
 
-  async #takeWide(): Promise<Picture | null> {
-    const canvas = this.#viewer?.photographWide();
+  /** From the front to compare it with a picture, as most people take one, and otherwise from the corner. */
+  async #takeResult(isBeside: boolean): Promise<Picture | null> {
+    const canvas = isBeside ? this.#viewer?.photograph("front", null)?.canvas : this.#viewer?.photographWide();
     return canvas ? develop(this.#viewer!, canvas) : null;
   }
 

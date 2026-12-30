@@ -29,7 +29,7 @@ export type Entry =
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
   | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null; /** Which request of the model it came with. */ request: number; /** It was about the scene of before, because the script did not run. */ isEarlier: boolean }
   /** The scene after an answer that changed it. */
-  | { id: string; kind: "result"; image: string }
+  | { id: string; kind: "result"; image: string; /** The picture that it was made after. */ beside?: string }
   /** What the person should know, when nothing went wrong. */
   | { id: string; kind: "notice"; text: string }
   | ({ id: string; kind: "problem" } & Problem);
