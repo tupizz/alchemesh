@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bring } from "../handover/Bring.tsx";
-import { hold, lockOf } from "../projects/open-project.ts";
+import { hold, lockOf } from "../projects/locks.ts";
 import { type Project, type Removed, type Shelf, whyNotKept } from "../projects/shelf.ts";
 import { Cross, Duplicate, Plus, Trash } from "./icons.tsx";
 import type { State } from "./state.ts";

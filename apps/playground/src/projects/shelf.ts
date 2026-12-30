@@ -3,6 +3,8 @@ import type { Said } from "../agent/prompt.ts";
 import type { Given } from "../handover/words.ts";
 import { openDatabase, Opening, whenDone } from "./database.ts";
 import { FileShelf, type KeptFile } from "./file-shelf.ts";
+import { whenFree } from "./locks.ts";
+import { NAME as VERSIONS, type Version, VersionShelf } from "./versions.ts";
 
 export interface Project {
   id: string;
@@ -53,6 +55,14 @@ export interface Removed {
   files: KeptFile[];
 }
 
+/** What the page knows of a project that it has open. */
+export interface Opened {
+  /** The script as it is now, which the disk can still wait for. */
+  script: () => string;
+  /** The disk let go of these files. */
+  forget: (names: readonly string[]) => void;
+}
+
 /** `full` has no space for it. `newer` belongs to a later version of this page. */
 export type NotKept = "full" | "newer" | "lost";
 
@@ -67,6 +77,10 @@ export class Shelf {
   readonly #data: Opening<IDBDatabase>;
   /** `null` in it when this browser has no place for files. The page keeps the projects then, and asks for the files again. */
   readonly #place: Opening<FileShelf | null>;
+  /** Opens when somebody asks for a version, because nobody needs one to start. */
+  #versions: Opening<VersionShelf> | null = null;
+  /** The projects that this page has open. */
+  readonly opened = new Map<string, Opened>();
 
   /** What somebody writes before the browser has opened it waits for that. */
   constructor() {
@@ -102,6 +116,16 @@ export class Shelf {
   async #sweep(): Promise<void> {
     const files = await this.#files;
     for (const id of (await files?.owners()) ?? []) if (!(await this.read(id))) await files!.remove(id);
+    // To look must not make a place for them.
+    if (!(await indexedDB.databases?.())?.some(({ name }) => name === VERSIONS)) return;
+    const versions = await this.#earlier;
+    // A page that has the project is making it, or can still bring it back.
+    for (const id of await versions.owners()) if (!(await this.read(id))) await whenFree(id, async () => void ((await this.read(id)) ?? (await versions.removeAll(id))));
+  }
+
+  /** Fails while the browser is late with them. */
+  get #earlier(): Promise<VersionShelf> {
+    return (this.#versions ??= new Opening(VersionShelf.open())).soon();
   }
 
   async read(id: string): Promise<Project | undefined> {
@@ -118,24 +142,75 @@ export class Shelf {
     return this.#do("readonly", (_, pictures) => pictures.get(id));
   }
 
-  /** What the script of a project can load, as far as it is here. */
-  async files({ id, script }: Pick<Project, "id" | "script">): Promise<Map<string, Uint8Array>> {
+  /** What the script of a project can load, as far as it is here. Without a script, also what only its versions load. */
+  async files({ id, script }: Pick<Project, "id"> & Partial<Project>): Promise<Map<string, Uint8Array>> {
     const files = new Map<string, Uint8Array>();
     for (const { name, bytes } of (await this.#files.then((files) => files?.read(id)).catch(() => [])) ?? []) {
       // One that the disk lost is asked for again.
-      if (script.includes(name)) await bytes.arrayBuffer().then((buffer) => files.set(name, new Uint8Array(buffer)), () => {});
+      if (script?.includes(name) ?? true) await bytes.arrayBuffer().then((buffer) => files.set(name, new Uint8Array(buffer)), () => {});
     }
     return files;
   }
 
-  /** Lets go of the files that the script does not name any more. Only for the page that has the project. */
-  async tidy({ id, script }: Project): Promise<void> {
-    const files = await this.#files;
-    for (const { name } of (await files?.read(id)) ?? []) if (!script.includes(name)) await files!.remove(id, name);
+  /** The newest one comes first. Fails when this browser does not give them. */
+  async versions(id: string): Promise<Version[]> {
+    return (await this.#earlier).of(id);
+  }
+
+  async versionPicture(id: number): Promise<Blob | undefined> {
+    return (await this.#earlier).picture(id);
+  }
+
+  /** Only for the page that has the project. */
+  async keepVersion(version: Omit<Version, "id" | "bytes">, picture: Blob | undefined): Promise<void> {
+    const versions = await this.#earlier;
+    await this.#withRoom(() => versions.add(version, picture));
+    await this.#trim(version.project);
+  }
+
+  async removeVersions(id: string): Promise<void> {
+    await (await this.#earlier).removeAll(id);
+  }
+
+  /** Lets go of the versions that do not fit, and of the files that neither the project nor a version names. */
+  async #trim(id: string): Promise<void> {
+    const opened = this.opened.get(id);
+    // Another page can have it, with a script that the disk does not have yet.
+    if (!opened) return whenFree(id, async () => this.#trimTo(id, (await this.read(id))?.script));
+    await this.#trimTo(id, opened.script(), opened);
+  }
+
+  async #trimTo(id: string, script: string | undefined, opened?: Opened): Promise<void> {
+    if (script === undefined) return;
+    const place = await this.#files;
+    const files = (await place?.read(id)) ?? [];
+    const stay = await (await this.#earlier).trim(id, script, new Map(files.map(({ name, bytes }) => [name, bytes.size])));
+    // The person can have written more in the meantime.
+    const isNamed = (name: string) => (opened?.script() ?? script).includes(name) || stay.some((version) => version.script.includes(name));
+    const gone = files.map(({ name }) => name).filter((name) => !isNamed(name));
+    for (const name of gone) await place!.remove(id, name);
+    if (gone.length) opened?.forget(gone);
+  }
+
+  /** Does it again while old versions can make place for it. The scene of now is worth more than they are. */
+  async #withRoom<T>(work: () => Promise<T>): Promise<T> {
+    while (true)
+      try {
+        return await work();
+      } catch (error) {
+        if (whyNotKept(error) !== "full" || !(await this.#makeRoom().catch(() => false))) throw error;
+      }
+  }
+
+  async #makeRoom(): Promise<boolean> {
+    const projects = await (await this.#earlier).halve();
+    for (const id of projects) await this.#trim(id).catch(() => {});
+    return projects.size > 0;
   }
 
   async fill(id: string, name: string, bytes: Uint8Array): Promise<void> {
-    await (await this.#files)?.write([{ project: id, name, bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]) }]);
+    const files = await this.#files;
+    await this.#withRoom(async () => files?.write([{ project: id, name, bytes: new Blob([bytes as Uint8Array<ArrayBuffer>]) }]));
   }
 
   /** Keeps it at once, for a page that goes away before the disk has it. The next page writes it. */
@@ -165,7 +240,7 @@ export class Shelf {
         if ((await this.write(unsaved)) === null && (await this.read(project.id))) {
           const files = await this.#files;
           await this.write({ project: copyOf(project, copy), change: {} });
-          await files?.copy(project.id, copy).catch(() => {});
+          await files?.copy(project.id, copy, project.script).catch(() => {});
         }
         this.#throwAway(key);
       } catch {}
@@ -177,7 +252,11 @@ export class Shelf {
    * page knows now, or with `null` when it wrote nothing, because another page wrote the script or
    * deleted the project.
    */
-  async write({ project, change }: Unsaved): Promise<number | null> {
+  write(unsaved: Unsaved): Promise<number | null> {
+    return this.#withRoom(() => this.#write(unsaved));
+  }
+
+  async #write({ project, change }: Unsaved): Promise<number | null> {
     let version: number | null = null;
     await this.#edit(project.id, (now) => {
       if (!now) {
@@ -210,12 +289,21 @@ export class Shelf {
   /** Another project with the script that the disk has now. Resolves with its id, or with `null` when the first one is gone. */
   async duplicate(id: string): Promise<string | null> {
     const project = await this.read(id);
-    if (!project) return null;
-    const picture = await this.picture(id);
+    return project ? this.#copy(project, await this.picture(id)) : null;
+  }
+
+  /** Another project that goes on from an earlier version of this one. */
+  async branch({ id, project: from, script }: Version): Promise<string | null> {
+    const project = await this.read(from);
+    return project ? this.#copy({ ...project, script }, await this.versionPicture(id)) : null;
+  }
+
+  async #copy(project: Project, picture: Blob | undefined): Promise<string> {
     const copy = { ...copyOf(project), room: null, changed: Date.now() };
     await this.write({ project: copy, change: {} });
     try {
-      await (await this.#files)?.copy(id, copy.id);
+      const files = await this.#files;
+      await this.#withRoom(async () => files?.copy(project.id, copy.id, copy.script));
     } catch (error) {
       // A copy without its files would not be one.
       await this.remove(copy.id);
@@ -231,7 +319,7 @@ export class Shelf {
 
   /**
    * Resolves with what the disk had, or with `null` when it was gone already. Files that the browser is late
-   * with stay there for "Undo", and the next page deletes them.
+   * with stay there for "Undo", and the next page deletes them. Its versions stay until `removeVersions`.
    */
   async remove(id: string): Promise<Removed | null> {
     let removed: Omit<Removed, "files"> | null = null;
