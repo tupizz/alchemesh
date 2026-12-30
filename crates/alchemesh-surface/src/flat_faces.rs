@@ -6,6 +6,9 @@
 //! sides of each edge that turns, so that only the shape counts. What is left of a flat face inside
 //! its strips gets new triangles, and subdivision never moves those.
 //!
+//! A hollow box has no hole to hold in place, and becomes round as a whole. It is written again with one
+//! face for each side, so that it does not matter in which pieces a boolean left them.
+//!
 //! The web module has little room left, so this is written with plain loops and few types.
 
 use alchemesh_geometry::math::Vec3;
@@ -15,9 +18,9 @@ use alchemesh_geometry::polygon2d::{poly_area_2d, triangulate_polygon_with_holes
 use crate::subdivide::{edge_runs, face_normals, HalfEdge};
 
 /// Two faces look the same way when the cosine between them is above this (0.08 degrees).
-const SAME_WAY: f64 = 1.0 - 1e-6;
+pub(crate) const SAME_WAY: f64 = 1.0 - 1e-6;
 /// An edge that turns more than this (35 degrees) gets strips. The wall of a round hole has none.
-const TURNS: f64 = 0.819;
+pub(crate) const TURNS: f64 = 0.819;
 /// How far, squared, the inner side of a strip goes at a point where its edge turns by 50 degrees, in
 /// widths of the strip.
 const SHARP: f64 = 1.217;
@@ -30,6 +33,13 @@ const MOST_PAIRS: f64 = 25e6;
 /// The most points that strips join. The triangles beside a longer outline, as of text or from a
 /// drawing, reach over each other so much that looking for crossings takes seconds.
 const LONGEST: usize = 2048;
+/// The most faces of a mesh in which at most four meet at each point that may still be a box. `shell`
+/// makes such a one when the bottom is round. A larger one was divided before, and looking at it takes memory.
+const FEW: usize = 4096;
+
+/// A wall of a hollow box takes at most this part of the box, unless all its walls are equally thick.
+/// A thicker one is a block with a pocket.
+const WALL: f64 = 0.25;
 
 const NONE: usize = usize::MAX;
 
@@ -57,8 +67,6 @@ struct Corner {
     is_done: bool,
     /// The next corner of the border of its side, or [`NONE`].
     peer: usize,
-    /// How far the nearest thing in front of it is, on the side of its face.
-    gap: f64,
 }
 
 const BLANK: Corner = Corner {
@@ -76,8 +84,11 @@ const BLANK: Corner = Corner {
     share: 0.0,
     is_done: false,
     peer: NONE,
-    gap: f64::INFINITY,
 };
+
+/// Where an outline turns: the corner where the edge to that point starts, and the one where the next
+/// edge starts.
+type Turn = [usize; 2];
 
 /// A point of the mesh.
 #[derive(Clone)]
@@ -86,6 +97,8 @@ struct Spot {
     bend: Vec3,
     strips: usize,
     is_sharp: bool,
+    /// Whether a long edge that ends here would make a strip wider than the others.
+    is_pulled: bool,
     /// How wide the strips are that touch here, and how many points they join. Only the first point of
     /// a group knows.
     width: f64,
@@ -124,6 +137,9 @@ struct Net<'a> {
     web: Vec<usize>,
     /// The most points that strips join.
     longest: usize,
+    /// Whether at most four faces meet at each point. Where a cut leaves a flat face in uneven pieces,
+    /// there are five or more somewhere.
+    is_even: bool,
     out: &'a mut PolyMesh,
 }
 
@@ -256,32 +272,174 @@ impl Net<'_> {
         edges == self.sides[side].edges && turns <= 4
     }
 
-    /// Whether the part is a square bowl, as `shell` makes it of a box: the one flat side with a hole is a
-    /// rim as wide everywhere, its two outlines have four turns, and all around it goes down. It
-    /// becomes round as a whole without wrinkles.
+    /// The turns of the outline from `c` on, whose corners are marked as seen.
     #[inline(never)]
-    fn is_bowl(&self) -> bool {
-        let mut rim = NONE;
-        for side in &self.sides {
-            if side.border != NONE && self.outline(side.border)[0] != side.edges {
-                if rim != NONE {
-                    return false;
+    fn turns(&self, c: usize, seen: &mut [bool]) -> Vec<Turn> {
+        let mut turns = Vec::new();
+        let mut before = c;
+        while !seen[before] {
+            seen[before] = true;
+            let after = self.after(before);
+            if self.inward(before).dot(self.inward(after)) < SAME_WAY {
+                turns.push([before, after]);
+            }
+            before = after;
+        }
+        turns
+    }
+
+    /// Whether the side of an outline is on the inner side of each of its turns, or on the outer side of
+    /// each, as around a hole.
+    #[inline(never)]
+    fn bends(&self, turns: &[Turn], inside: bool) -> bool {
+        let is_inside = |t: &Turn| self.inward(t[0]).cross(self.inward(t[1])).dot(self.normals[self.corners[t[0]].face]) > 0.0;
+        turns.iter().all(|t| is_inside(t) == inside)
+    }
+
+    /// How wide the rim of a hollow box is where it is narrowest: a side between two outlines with the
+    /// same directions, from which everything goes down. Each piece of it goes from an edge of the outer
+    /// one to the edge across from that. `None` when it is no such rim.
+    #[inline(never)]
+    fn rim(&self, outer: &[Turn], inner: &[Turn], pieces: &mut Vec<[usize; 4]>) -> Option<f64> {
+        let n = outer.len();
+        if n != inner.len() || !self.bends(outer, true) || !self.bends(inner, false) {
+            return None;
+        }
+        let (mut narrow, mut wide, mut is_thin) = (f64::INFINITY, 0.0_f64, true);
+        for i in 0..n {
+            let c = outer[i][1];
+            let (start, inward) = (self.at(c), self.inward(c));
+            let j = inner.iter().position(|t| self.inward(t[1]).dot(inward) < -SAME_WAY)?;
+            let across = inner[j][1];
+            for c in [c, across] {
+                if self.normals[self.corners[self.mate(c)].face].dot(self.inward(c)) >= 0.0 {
+                    return None;
                 }
-                rim = side.border;
+            }
+            let width = (self.at(across) - start).dot(inward);
+            let mut size = 0.0_f64;
+            for turn in outer {
+                size = size.max((self.at(turn[1]) - start).dot(inward));
+            }
+            is_thin &= width <= WALL * size;
+            narrow = narrow.min(width);
+            wide = wide.max(width);
+            pieces.push([c, outer[(i + 1) % n][1], across, inner[(j + 1) % n][1]]);
+        }
+        (narrow > 0.0 && (is_thin || wide < 1.001 * narrow)).then_some(narrow)
+    }
+
+    /// Write a box, hollow or not, as what it is, in whatever pieces its sides were: one face for each
+    /// side, and four around an opening. Below an opening the walls are divided once more, as far from
+    /// it as they are thick: that keeps them thick up to the rim. `None` when the part is no such box, and
+    /// `false` when somebody gave it more points, which say how round it becomes. When walls of different
+    /// thickness make that cross itself, its rim gets strips in the next try.
+    #[inline(never)]
+    fn write_box(&mut self, is_retry: bool) -> Option<bool> {
+        let mut seen = vec![false; self.corners.len()];
+        let mut plain = Vec::new();
+        let mut openings = Vec::new();
+        let mut pieces = Vec::new();
+        // What the outlines do at each point: 1 when one turns, 2 when one goes straight on, and 4 on a rim.
+        let mut marks = vec![0u8; self.spots.len()];
+        let mut is_split = false;
+        for side in 0..self.sides.len() {
+            let mut outlines = Vec::new();
+            let mut c = self.sides[side].border;
+            while c != NONE {
+                if !seen[c] {
+                    outlines.push(self.turns(c, &mut seen));
+                    if outlines.len() > 2 || outlines[outlines.len() - 1].len() > 4 {
+                        return None;
+                    }
+                }
+                let after = self.after(c);
+                marks[self.corners[after].vert] |= if self.inward(c).dot(self.inward(after)) < SAME_WAY { 1 } else { 2 };
+                c = self.corners[c].peer;
+            }
+            is_split |= self.sides[side].is_split;
+            match &outlines[..] {
+                [] => {}
+                [turns] if self.bends(turns, true) => plain.push(turns.clone()),
+                [a, b] => {
+                    let (outer, inner) = if self.bends(a, true) { (a, b) } else { (b, a) };
+                    let width = self.rim(outer, inner, &mut pieces)?;
+                    openings.push(([&outer[..], &inner[..]].concat(), width));
+                    if is_retry {
+                        self.sides[side].odd = 2;
+                    }
+                }
+                _ => return None,
             }
         }
-        let (mut c, mut turns) = (rim, 0);
-        while c != NONE {
-            let corner = &self.corners[c];
-            let inward = self.inward(c);
-            let wall = self.normals[self.corners[corner.mate].face];
-            if (corner.gap / self.corners[rim].gap - 1.0).abs() > 1e-3 || wall.dot(inward) >= 0.0 {
-                return false;
-            }
-            turns += usize::from(inward.dot(self.inward(self.after(c))) < SAME_WAY);
-            c = corner.peer;
+        if (0..seen.len()).any(|c| !self.corners[self.fans[c]].is_end) {
+            return if openings.is_empty() { None } else { Some(false) };
         }
-        turns > 0 && turns <= 8
+        if is_retry {
+            return None;
+        }
+        for (turns, _) in &openings {
+            for turn in turns {
+                let mut c = turn[1];
+                while c != turn[1] || marks[self.corners[c].vert] & 4 == 0 {
+                    marks[self.corners[c].vert] |= 4;
+                    c = self.after(c);
+                }
+            }
+        }
+        // The pieces of a rim leave points in the middle of its edges, and those go. Others are there for a
+        // reason. Without an opening only sharp edges make a box: the pieces of something round may lie
+        // in one plane by chance.
+        let is_sharp = |c: usize| self.is_inside(c) || self.turn(c) < TURNS;
+        if marks.iter().any(|&m| m & 3 == 3 || m & 6 == 2) || (openings.is_empty() && !(is_split && (0..seen.len()).all(is_sharp))) {
+            return None;
+        }
+        // The edge that goes down from each corner of a rim, between the same two walls, and how far down
+        // the point on it is.
+        let mut downs = Vec::new();
+        for (turns, width) in &openings {
+            let mut depth = *width;
+            for turn in turns {
+                let down = self.after(self.mate(turn[1]));
+                let is_between = self.side(self.mate(down)) == self.side(self.mate(turn[0]));
+                // A wall that ends at another opening is one of a tube.
+                if !is_between || marks[self.corners[self.next(down)].vert] & 4 != 0 {
+                    return None;
+                }
+                depth = depth.min(0.5 * self.along(down).len());
+            }
+            for turn in turns {
+                downs.push((self.after(self.mate(turn[1])), depth));
+            }
+        }
+        let mut below = vec![NONE; self.spots.len()];
+        for (down, depth) in downs {
+            below[self.corners[down].vert] = self.out.add_vert(self.at(down) + self.along(down).normalized() * depth);
+        }
+        for piece in &pieces {
+            let quad = piece.map(|c| Point { vert: self.corners[c].vert, corner: c, along: 0.0 });
+            self.write(piece[0], &quad);
+        }
+        for mut turns in plain {
+            let below = |turn: &Turn| below[self.corners[turn[1]].vert];
+            let n = turns.len();
+            let top = (0..n).find(|&i| below(&turns[i]) != NONE && below(&turns[(i + 1) % n]) != NONE);
+            turns.rotate_left(top.unwrap_or(0));
+            let mut points: Vec<Point> = turns.iter().map(|t| Point { vert: self.corners[t[1]].vert, corner: t[1], along: 0.0 }).collect();
+            if top.is_some() {
+                // The edge before the opening goes up to it, and the one after it goes down.
+                let [up, down] = [turns[0][0], turns[1][1]];
+                let low = [below(&turns[0]), below(&turns[1])];
+                let share = |c: usize, from: usize, low: usize| (self.out.verts[low] - self.at(from)).len() / self.along(c).len();
+                let left = Point { vert: low[0], corner: up, along: 1.0 - share(up, turns[0][1], low[0]) };
+                let right = Point { vert: low[1], corner: down, along: share(down, down, low[1]) };
+                self.write(turns[0][1], &[points[0], points[1], right, left]);
+                points[0] = left;
+                points[1] = right;
+            }
+            self.write(turns[0][1], &points);
+        }
+        Some(true)
     }
 
     /// Point `i` of an edge or of the inner side of its strip. The edge and how far the point is along
@@ -467,7 +625,6 @@ impl Net<'_> {
                 points[at].1 = points[at].1.min(gap);
             }
             for (&c, (_, gap)) in border.iter().zip(&points) {
-                self.corners[c].gap = *gap;
                 self.limit(c, ROOM * gap);
             }
         }
@@ -478,30 +635,61 @@ impl Net<'_> {
         self.corners[self.fans[c]].moves
     }
 
+    /// How wide the strip at a smooth point has to be. Rounding a line of points moves each by a sixth of its
+    /// bend, and the middle of the strip with it, so a strip on that side takes at least half of the bend.
+    #[inline(never)]
+    fn bulge(&self, c: usize) -> f64 {
+        let Corner { vert, moves, .. } = self.corners[self.fans[c]];
+        if moves != Vec3::ZERO && self.is_smooth(vert) { 0.5 * self.spots[vert].bend.dot(moves) / moves.len_sq() } else { 0.0 }
+    }
+
+    /// Find the points where a long edge would make a strip wider than the others, and say whether there are
+    /// any.
+    #[inline(never)]
+    fn find_pulled(&mut self) -> bool {
+        let mut any = false;
+        for c in 0..self.corners.len() {
+            let vert = self.corners[c].vert;
+            if self.bulge(c) > self.spots[self.web[vert]].width {
+                self.spots[vert].is_pulled = true;
+                any = true;
+            }
+        }
+        any
+    }
+
     #[inline(never)]
     fn place(&mut self) {
+        // An edge has new points near a corner, and where it would pull at the beginning of a round one with
+        // much shorter edges. A long one would pull the first far along it, so a second one holds that.
+        for c in 0..self.corners.len() {
+            if self.corners[c].has_strip {
+                let (vert, along) = (self.corners[c].vert, self.along(c));
+                let is_smooth = self.is_smooth(vert);
+                let near = if is_smooth { (self.spots[vert].bend - along).len() } else { self.spots[self.web[vert]].width };
+                let share = near / along.len();
+                self.corners[c].share = share.min(0.25);
+                if !is_smooth || (self.spots[vert].is_pulled && share < 0.25) {
+                    self.corners[c].count[0] = 1 + usize::from(share < 0.125);
+                    // From here the edge goes to the first of them now. A round corner turns only half as much
+                    // where it begins, and the strip has to be as wide there as further on.
+                    let spot = &mut self.spots[vert];
+                    spot.bend = (spot.bend + along * (share - 1.0)) * 2.0;
+                }
+            }
+        }
+        for c in 0..self.corners.len() {
+            if self.corners[c].has_strip {
+                self.corners[c].count[1] = self.corners[self.mate(c)].count[0];
+            }
+        }
         for c in 0..self.corners.len() {
             let Corner { vert, moves, .. } = self.corners[c];
             if self.fans[c] == c && moves != Vec3::ZERO {
-                // Rounding a line of points moves each by a sixth of its bend, and the middle of the
-                // strip with it, so a strip on that side takes at least half of the bend.
-                let bulge = if self.is_smooth(vert) { 0.5 * self.spots[vert].bend.dot(moves) / moves.len_sq() } else { 0.0 };
-                let width = self.spots[self.web[vert]].width.max(bulge);
+                let width = self.spots[self.web[vert]].width.max(self.bulge(c));
                 self.corners[c].placed = self.out.add_vert(self.at(c) + moves * width);
             }
             self.corners[c].placed = self.corners[self.fans[c]].placed;
-        }
-        // An edge has new points near a corner. A long one would pull the first far along it, so a
-        // second one holds that.
-        for c in 0..self.corners.len() {
-            if self.corners[c].has_strip {
-                let (vert, next) = (self.corners[c].vert, self.next(c));
-                let share = (self.spots[self.web[vert]].width / self.along(c).len()).min(0.25);
-                let steps = 1 + usize::from(share < 0.125);
-                self.corners[c].share = share;
-                self.corners[c].count[0] = if self.is_smooth(vert) { 0 } else { steps };
-                self.corners[c].count[1] = if self.is_smooth(self.corners[next].vert) { 0 } else { steps };
-            }
         }
         for c in 0..self.corners.len() {
             if self.corners[c].has_strip {
@@ -604,9 +792,10 @@ impl Net<'_> {
         (triangles.len() + 2 == points.len() + 2 * holes.len()).then_some(())
     }
 
-    /// Put strips along the edges, when a flat side needs them. Gives the first face that must stay.
+    /// Write a box as what it is, or put strips along the edges when a flat side needs them. Gives the
+    /// first face that must stay.
     #[inline(never)]
-    fn even_out(&mut self, half_edges: &[HalfEdge]) -> Option<usize> {
+    fn even_out(&mut self, half_edges: &[HalfEdge], is_retry: bool) -> Option<usize> {
         for (face, f) in self.mesh.faces.iter().enumerate() {
             self.sides.push(Side { border: NONE, edges: 0, is_split: false, odd: 0 });
             let first = self.corners.len();
@@ -623,6 +812,13 @@ impl Net<'_> {
             self.corners[(b.2 / 2) as usize].mate = (a.2 / 2) as usize;
         }
         self.find_sides();
+        if let Some(is_written) = self.write_box(is_retry) {
+            self.out.compact_unused_verts();
+            return is_written.then_some(self.out.faces.len());
+        }
+        if self.is_even {
+            return None;
+        }
         let mut pairs = 0.0;
         for side in &self.sides {
             pairs += side.edges as f64 * side.edges as f64;
@@ -635,7 +831,7 @@ impl Net<'_> {
             return None;
         }
         self.find_widths();
-        if self.is_bowl() {
+        if is_retry && !self.find_pulled() && self.sides.iter().all(|side| side.odd != 2) {
             return None;
         }
         self.place();
@@ -658,11 +854,12 @@ impl Net<'_> {
 
 /// A mesh with strips along its edges, and the first of its faces that must stay as they are. `None`
 /// when it has no flat face that smoothing would pull out of shape: this is the only place that
-/// decides it.
+/// decides it. What came of it may cross itself. The next try gives long edges a point beside each round
+/// corner, and a hollow box strips, and `None` when that changes nothing.
 #[inline(never)]
-pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(PolyMesh, usize)> {
-    // Quick, because every smoothed part pays for it: where a cut leaves a flat face in uneven pieces,
-    // five faces or more meet at some point.
+pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool) -> Option<(PolyMesh, usize)> {
+    // Quick, because every smoothed part pays for it: most are even, or have no two faces side by side in
+    // one plane.
     let mut faces_at = vec![0u32; mesh.verts.len()];
     let mut most = 0;
     for f in &mesh.faces {
@@ -671,7 +868,8 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(Poly
             most = most.max(faces_at[v]);
         }
     }
-    if most < 5 {
+    let is_even = most < 5;
+    if is_even && mesh.faces.len() > FEW {
         return None;
     }
     let normals = face_normals(mesh);
@@ -685,15 +883,16 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge]) -> Option<(Poly
         mesh,
         normals,
         corners: Vec::new(),
-        spots: vec![Spot { bend: Vec3::ZERO, strips: 0, is_sharp: false, width: f64::INFINITY, joined: 0 }; mesh.verts.len()],
+        spots: vec![Spot { bend: Vec3::ZERO, strips: 0, is_sharp: false, is_pulled: false, width: f64::INFINITY, joined: 0 }; mesh.verts.len()],
         sides: Vec::new(),
         side_of: Vec::new(),
         fans: Vec::new(),
         web: Vec::new(),
         longest: 0,
+        is_even,
         out: &mut out,
     };
-    let first_fixed = net.even_out(half_edges);
+    let first_fixed = net.even_out(half_edges, is_retry);
     drop(net);
     first_fixed.map(|first| (out, first))
 }

@@ -155,6 +155,10 @@ When it has more, such as a person, the second part stays with the default gray:
 Give the second part a `mat` to choose.
 `subsurf` keeps the vertex colors, with the ones between two corners mixed.
 
+`subsurf` makes a hollow box round as a whole: `box(3, 2, 1) | shell(0.1) | subsurf(2)` is a round tray with a flat rim.
+Smoothing makes a box smaller, to 88% of its size after two steps and 84% after four, and the wall may lose the same share.
+Write a thicker wall if it has to keep its measure, or `crease=true` to keep the box as it is.
+
 `mat(texture=...)` shows the colors of the image. `color=` multiplies them, so leave it out unless the image needs a tint.
 
 Each `inst()` places one set of copies, with the name of its part or the one in `name=`.
