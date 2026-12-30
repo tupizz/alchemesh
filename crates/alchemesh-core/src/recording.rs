@@ -12,6 +12,7 @@ use crate::instancing::{mat3_to_quat, Trs};
 use crate::math::Vec3;
 use crate::mesh::{Face, FileBytes, Material, PolyMesh, CLIP};
 use crate::op_cache::OpKeyBuilder;
+use crate::person::to_file;
 use crate::rig::Motion;
 use crate::scene::{after, back, in_order, slerp};
 use serde_json::Value;
@@ -52,17 +53,17 @@ pub(crate) fn numbers(root: &Value, bin: &[u8], accessor: &Value, width: usize) 
     let mut all = vec![0.0; count * width];
     if !accessor["bufferView"].is_null() && count > 0 {
         let rows = read(accessor, kind, count, width)?;
-        for (at, number) in all.iter_mut().enumerate() {
-            *number = rows.at(at / width, at % width);
+        for (at, row) in all.chunks_exact_mut(width).enumerate() {
+            rows.fill(at, 0, row);
         }
     }
     let some = &accessor["sparse"];
     if let Some(changes) = index(&some["count"]).filter(|changes| (1..=count).contains(changes)) {
         let (places, rows) = (read(&some["indices"], &some["indices"]["componentType"], changes, 1)?, read(&some["values"], kind, changes, width)?);
         for at in 0..changes {
-            for (side, number) in all.get_mut(places.at(at, 0) as usize * width..)?.get_mut(..width)?.iter_mut().enumerate() {
-                *number = rows.at(at, side);
-            }
+            let mut place = [0.0];
+            places.fill(at, 0, &mut place);
+            rows.fill(at, 0, all.get_mut(place[0] as usize * width..)?.get_mut(..width)?);
         }
     }
     all.iter().all(|number| number.is_finite()).then_some(all)
@@ -715,9 +716,8 @@ impl crate::Scene {
         let mut warnings = crate::import::GlbImportWarnings::default();
         let mut recording = Recording { file: Arc::clone(&file), wanted: clip.to_string(), ..Recording::default() };
         let mut mesh = crate::import::read_glb_that_moves(&file, yup, &mut recording, &mut warnings).map_err(|why| format!("{path}: {why}"))?;
-        let size = 1.0 / self.unit.meters_per_unit();
-        let turn = if recording.is_yup { [[size, 0.0, 0.0], [0.0, 0.0, -size], [0.0, size, 0.0]] } else { [[size, 0.0, 0.0], [0.0, size, 0.0], [0.0, 0.0, size]] };
-        recording.finish(&mut mesh, &Motion { turn, shift: [0.0; 3] });
+        let space = back(&to_file(&Trs::IDENTITY, recording.is_yup, self.unit.meters_per_unit())).unwrap_or(Motion::REST);
+        recording.finish(&mut mesh, &space);
         let mut name = OpKeyBuilder::default();
         name.bytes(&file);
         mesh.intents.insert(format!("{CLIP}{:x} {}", name.content(), recording.clip));

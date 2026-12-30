@@ -7,7 +7,7 @@ use crate::formats::weld::VertexWeld;
 use crate::formats::words::words;
 use crate::limits::{check_file_size, limits, set_limits, too_many_faces, Limits, ADVICE};
 use crate::math::{Aabb, Vec3};
-use crate::recording::{Piece, Recording};
+use crate::recording::{index, Piece, Recording};
 use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::units::Unit;
 use serde_json::Value;
@@ -900,32 +900,37 @@ pub(crate) struct Rows<'a> {
 impl<'a> Rows<'a> {
     /// `None` when they do not fit in their buffer. `is_share` is for whole numbers that stand for -1 to 1.
     pub fn of(views: &[Value], buffers: &[&'a [u8]], of: &Value, kind: &Value, is_share: bool, count: usize, width: usize) -> Option<Self> {
-        let number = |value: &Value| value.as_u64().and_then(|number| usize::try_from(number).ok());
-        let given = |value: &Value, usual: usize| if value.is_null() { Some(usual) } else { number(value) };
-        let view = views.get(number(&of["bufferView"])?)?;
-        let kind = number(kind)?;
+        let given = |value: &Value, usual: usize| if value.is_null() { Some(usual) } else { index(value) };
+        let view = views.get(index(&of["bufferView"])?)?;
+        let kind = index(kind)?;
         let size = match kind { 5120 | 5121 => 1, 5122 | 5123 => 2, 5125 | 5126 => 4, _ => return None };
         let stride = given(&view["byteStride"], size * width)?;
         let start = given(&view["byteOffset"], 0)?.checked_add(given(&of["byteOffset"], 0)?)?;
         let bytes = buffers.get(given(&view["buffer"], 0)?)?.get(start..)?;
         let end = count.checked_sub(1)?.checked_mul(stride)?.checked_add(size * width)?;
-        (stride >= size * width && end <= bytes.len()).then_some(Self { bytes, stride, kind, size, is_share })
+        // One row has nothing to step to.
+        ((count == 1 || stride >= size * width) && end <= bytes.len()).then_some(Self { bytes, stride, kind, size, is_share })
     }
 
-    pub fn at(&self, row: usize, side: usize) -> f64 {
-        let raw = &self.bytes[row * self.stride + side * self.size..];
-        let two = |k: usize| u16::from_le_bytes([raw[k], raw[k + 1]]);
-        let (number, whole) = match self.kind {
-            5120 => (f64::from(raw[0] as i8), 127.0),
-            5121 => (f64::from(raw[0]), 255.0),
-            5122 => (f64::from(two(0) as i16), 32767.0),
-            5123 => (f64::from(two(0)), 65535.0),
-            kind => {
-                let four = u32::from(two(0)) | u32::from(two(2)) << 16;
-                return if kind == 5125 { f64::from(four) } else { f64::from(f32::from_bits(four)) };
-            }
-        };
-        if self.is_share { (number / whole).max(-1.0) } else { number }
+    /// Reads the numbers of a row, from one of them on. Each call costs time, and a file has millions of numbers.
+    pub fn fill(&self, row: usize, from: usize, all: &mut [f64]) {
+        let mut at = row * self.stride + from * self.size;
+        for value in all {
+            let raw = &self.bytes[at..at + self.size];
+            at += self.size;
+            let (number, whole) = match self.kind {
+                5120 => (f64::from(raw[0] as i8), 127.0),
+                5121 => (f64::from(raw[0]), 255.0),
+                5122 => (f64::from(i16::from_le_bytes([raw[0], raw[1]])), 32767.0),
+                5123 => (f64::from(u16::from_le_bytes([raw[0], raw[1]])), 65535.0),
+                kind => {
+                    let four = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+                    *value = if kind == 5126 { f64::from(f32::from_bits(four)) } else { f64::from(four) };
+                    continue;
+                }
+            };
+            *value = if self.is_share { (number / whole).max(-1.0) } else { number };
+        }
     }
 }
 
@@ -941,16 +946,9 @@ fn gpu_instance_matrices(
         .as_object()
         .ok_or("missing GPU instance attributes")?;
     let mut transforms = Vec::new();
-    for (semantic, index) in attrs {
-        let index = index
-            .as_u64()
-            .and_then(|v| usize::try_from(v).ok())
-            .ok_or("invalid instance accessor")?;
-        let acc = accessors.get(index).ok_or("missing instance accessor")?;
-        let count = acc["count"]
-            .as_u64()
-            .and_then(|v| usize::try_from(v).ok())
-            .ok_or("invalid instance count")?;
+    for (semantic, at) in attrs {
+        let acc = accessors.get(index(at).ok_or("invalid instance accessor")?).ok_or("missing instance accessor")?;
+        let count = index(&acc["count"]).ok_or("invalid instance count")?;
         if count == 0 || count > remaining {
             return Err("GLB instance count outside import budget".into());
         }
@@ -980,11 +978,9 @@ fn gpu_instance_matrices(
                 "ROTATION" => quaternion,
                 _ => scale,
             };
-            for (side, value) in values.iter_mut().enumerate() {
-                *value = rows.at(i, side);
-                if !value.is_finite() {
-                    return Err("non-finite GPU instance transform".into());
-                }
+            rows.fill(i, 0, values);
+            if values.iter().any(|value| !value.is_finite()) {
+                return Err("non-finite GPU instance transform".into());
             }
         }
     }
@@ -1125,30 +1121,21 @@ fn read_texcoord0(
         return Ok(None);
     };
     buffer_views.get(bv_i as usize).ok_or("GLB TEXCOORD_0 bufferView OOB")?;
-    let count = usize::try_from(acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0))
-        .map_err(|_| "GLB TEXCOORD_0 count overflow")?;
-    let normalized = acc
-        .get("normalized")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let kind = acc.get("componentType").and_then(|v| v.as_u64());
-    if !matches!((kind, normalized), (Some(5126), _) | (Some(5121 | 5123), true)) {
+    let is_share = acc["normalized"] == true;
+    let is_known = matches!((index(&acc["componentType"]), is_share), (Some(5126), _) | (Some(5121 | 5123), true));
+    if !is_known || index(&acc["count"]) != Some(pos_count) || acc["type"].as_str() != Some("VEC2") {
         return Ok(None);
     }
-    if count != pos_count || acc.get("type").and_then(|v| v.as_str()) != Some("VEC2") {
-        return Ok(None);
-    }
-    let Some(rows) = Rows::of(buffer_views, buffers, acc, &acc["componentType"], true, count, 2) else {
+    let Some(rows) = Rows::of(buffer_views, buffers, acc, &acc["componentType"], true, pos_count, 2) else {
         return Ok(None);
     };
-    let comp = |row: usize, side: usize| -> f32 {
-        let v = rows.at(row, side) as f32;
-        if v.is_finite() { v } else { 0.0 }
-    };
+    let comp = |value: f64| f64::from(if (value as f32).is_finite() { value as f32 } else { 0.0 });
     Ok(Some(
-        (0..count)
+        (0..pos_count)
             .map(|i| {
-                let (u, v) = (f64::from(comp(i, 0)), f64::from(comp(i, 1)));
+                let mut own = [0.0; 2];
+                rows.fill(i, 0, &mut own);
+                let [u, v] = own.map(comp);
                 let [u, v] = xf.map(|r| {
                     let t = (r[0] * u + r[1] * v + r[2]) as f32;
                     if t.is_finite() {
@@ -1926,9 +1913,8 @@ fn read_gltf_document(
             let pos_acc = accessors
                 .get(pos_acc_i as usize)
                 .ok_or("GLB POSITION accessor OOB")?;
-            let pos_count =
-                usize::try_from(pos_acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0))
-                    .map_err(|_| "GLB POSITION count overflow")?;
+            // What has more points than a list can have has no place in the buffer either.
+            let pos_count = index(&pos_acc["count"]).unwrap_or(0);
             // KHR_mesh_quantization stores positions as (normalized) 8- or 16-bit integers.
             let pos_ctype = pos_acc
                 .get("componentType")
@@ -1959,7 +1945,9 @@ fn read_gltf_document(
             let mut world_pts: Vec<Vec3> = Vec::with_capacity(pos_count);
             let mut prim_bb = Aabb::empty();
             for i in 0..pos_count {
-                let [x, y, z] = [0, 1, 2].map(|side| rows.at(i, side));
+                let mut own = [0.0; 3];
+                rows.fill(i, 0, &mut own);
+                let [x, y, z] = own;
                 if !x.is_finite() || !y.is_finite() || !z.is_finite() {
                     return Err("GLB contains non-finite vertex".into());
                 }
@@ -2025,10 +2013,18 @@ fn read_gltf_document(
                 rows.map(|rows| {
                     let mut cols = Vec::with_capacity(col_count);
                     for i in 0..col_count {
+                        // Most files with colors have one for each point, so this reads them without a step between.
+                        let raw = &rows.bytes[i * rows.stride..];
                         let mut lin = [1.0f32; 4];
                         for (side, channel) in lin.iter_mut().enumerate().take(num_comps) {
-                            let value = rows.at(i, side) as f32;
-                            *channel = if value.is_finite() { value.clamp(0.0, 1.0) } else { 1.0 };
+                            *channel = match ctype {
+                                5121 => f32::from(raw[side]) / 255.0,
+                                5123 => f32::from(u16::from_le_bytes([raw[2 * side], raw[2 * side + 1]])) / 65535.0,
+                                _ => {
+                                    let value = f32::from_le_bytes([raw[4 * side], raw[4 * side + 1], raw[4 * side + 2], raw[4 * side + 3]]);
+                                    if value.is_finite() { value.clamp(0.0, 1.0) } else { 1.0 }
+                                }
+                            };
                         }
                         cols.push(crate::export::linear_rgba_to_srgb(lin));
                     }
@@ -2201,9 +2197,7 @@ fn read_gltf_document(
                 let idx_acc = accessors
                     .get(idx_acc_i as usize)
                     .ok_or("GLB indices accessor OOB")?;
-                let count =
-                    usize::try_from(idx_acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0))
-                        .map_err(|_| "GLB indices count overflow")?;
+                let count = index(&idx_acc["count"]).unwrap_or(0);
                 let ctype = idx_acc
                     .get("componentType")
                     .and_then(|v| v.as_u64())
@@ -2211,18 +2205,23 @@ fn read_gltf_document(
                 if !matches!(ctype, 5121 | 5123 | 5125) {
                     return Err(format!("GLB unsupported index componentType {ctype}"));
                 }
-                // A list of none is no list, and has no place in the buffer.
-                let rows = Rows::of(buffer_views, buffers, idx_acc, &ctype.into(), false, count.max(1), 1).ok_or("GLB indices buffer out of bounds")?;
+                // They stand one after the other, so all of them are one row.
+                let rows = Rows::of(buffer_views, buffers, idx_acc, &ctype.into(), false, 1, count).ok_or("GLB indices buffer out of bounds")?;
                 if count > max_faces.saturating_mul(3).saturating_add(3) {
                     return Err(too_many_faces("GLB"));
                 }
                 let mut v = Vec::with_capacity(count);
-                for i in 0..count {
-                    let ix = rows.at(i, 0) as usize;
-                    if ix >= local_v.len() {
-                        return Err("GLB index exceeds POSITION count".into());
+                let mut some = [0.0; 64];
+                while v.len() < count {
+                    let next = (count - v.len()).min(some.len());
+                    rows.fill(0, v.len(), &mut some[..next]);
+                    for ix in &some[..next] {
+                        let ix = *ix as usize;
+                        if ix >= local_v.len() {
+                            return Err("GLB index exceeds POSITION count".into());
+                        }
+                        v.push(ix);
                     }
-                    v.push(ix);
                 }
                 v
             } else {

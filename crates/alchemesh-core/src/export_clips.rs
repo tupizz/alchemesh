@@ -8,6 +8,7 @@
 
 use crate::export::build_gltf_material;
 use crate::export_motion::{append, Added};
+use crate::instancing::Trs;
 use crate::mesh::{Material, PolyMesh};
 use crate::import::glb_chunks;
 use crate::recording::{index, list, Recording, Way};
@@ -15,10 +16,12 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// A part that is a file, by the node that the scene has for it.
+/// A part or a copy that is a file, by its place among all of them.
 pub(crate) struct Cast<'a> {
-    pub node: usize,
+    pub at: usize,
     pub recording: &'a Recording,
+    /// Where its node has to be
+    pub trs: Trs,
     /// A turn that comes before the placement of the node
     pub inner: Option<[f64; 4]>,
     pub mesh: &'a Arc<PolyMesh>,
@@ -177,12 +180,12 @@ fn add_look(root: &mut Value, added: &mut Added, look: &Material, before: Option
         add_name(root, "extensionsUsed", name);
     }
     for (image, known, path) in [
-        (&look.base_color_tex, before.map(|before| &before.base_color_tex), "/pbrMetallicRoughness/baseColorTexture"),
-        (&look.emissive_tex, before.map(|before| &before.emissive_tex), "/emissiveTexture"),
+        (&look.base_color_tex, before.and_then(|before| before.base_color_tex.as_ref()), "/pbrMetallicRoughness/baseColorTexture"),
+        (&look.emissive_tex, before.and_then(|before| before.emissive_tex.as_ref()), "/emissiveTexture"),
     ] {
         let Some(image) = image else { continue };
         let mut texture = Value::Null;
-        if known.is_some_and(|known| known.as_ref() == Some(image)) {
+        if known == Some(image) {
             texture = root["materials"][old.unwrap_or(usize::MAX)].pointer(path).cloned().unwrap_or_default();
         }
         if texture.is_null() {
@@ -238,8 +241,8 @@ fn add_meshes<'a>(root: &mut Value, added: &mut Added, copied: &mut Copied<'a>, 
     first
 }
 
-/// Puts the files in a scene that takes `seconds`. The nodes of the scene are there already.
-pub(crate) fn add_files(glb: &[u8], casts: &[Cast<'_>], seconds: f64) -> Result<Vec<u8>, String> {
+/// Puts the files in a scene that takes `seconds`. `nodes` has the ones of the parts and the copies, which are there already.
+pub(crate) fn add_files(glb: &[u8], casts: &[Cast<'_>], nodes: &[usize], seconds: f64) -> Result<Vec<u8>, String> {
     append(glb, &mut |root, added| {
         let mut files: Vec<Copied<'_>> = Vec::new();
         // For each part, its file and its first node.
@@ -267,7 +270,7 @@ pub(crate) fn add_files(glb: &[u8], casts: &[Cast<'_>], seconds: f64) -> Result<
                 root["nodes"][at]["children"] = children;
                 children = Value::Array(vec![at.into()]);
             }
-            let node = &mut root["nodes"][cast.node];
+            let node = &mut root["nodes"][nodes[cast.at]];
             *node = without(node, "mesh");
             node["children"] = children;
 

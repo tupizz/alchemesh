@@ -196,14 +196,6 @@ struct AtRest {
     mesh: Arc<PolyMesh>,
 }
 
-/// A file that moves, by its place among the parts and the copies, and the node that carries it.
-struct PlacedFile {
-    at: usize,
-    trs: Trs,
-    /// A turn that comes before
-    inner: Option<[f64; 4]>,
-}
-
 /// Lightweight scene-graph instance sharing an immutable `Arc<PolyMesh>` prototype with a TRS transform.
 #[derive(Debug, Clone)]
 pub struct SceneInstance {
@@ -2102,20 +2094,20 @@ impl Scene {
     }
 
     /// The files that move, with where a node has to carry them.
-    fn placed_files(&self, yup: bool) -> Vec<PlacedFile> {
+    fn placed_files(&self, yup: bool) -> Vec<Cast<'_>> {
         let out = crate::person::to_file(&Trs::IDENTITY, yup, self.unit.meters_per_unit());
         let mut files = Vec::new();
         for (at, node) in self.placed_nodes().enumerate() {
-            let Some((_, place)) = recording_of(node.mesh) else { continue };
+            let Some((recording, place)) = recording_of(node.mesh) else { continue };
             // A node takes a point from the axes of the file to the same axes, so what the file has goes there first.
             let (trs, inner) = split(&after(&motion_of(&node.trs), &after(&place, &out)));
-            files.push(PlacedFile { at, trs, inner: inner.map(|rotation| Trs { rotation, ..Trs::IDENTITY }.to_gltf_space(yup, 1.0).rotation) });
+            files.push(Cast { at, trs, recording, mesh: node.mesh, inner: inner.map(|rotation| Trs { rotation, ..Trs::IDENTITY }.to_gltf_space(yup, 1.0).rotation) });
         }
         files
     }
 
     /// The same file with the movement of the scene in it.
-    fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>, files: &[PlacedFile]) -> Result<Vec<u8>, String> {
+    fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>, files: &[Cast<'_>]) -> Result<Vec<u8>, String> {
         let Some(timeline) = self.timeline() else { return Ok(glb) };
         if timeline.near.is_some() {
             return Err("the scene knows only one second of its motion. Run the whole script first".to_string());
@@ -2174,14 +2166,7 @@ impl Scene {
         if files.is_empty() {
             return Ok(glb);
         }
-        let mut casts = Vec::new();
-        for (at, node) in self.placed_nodes().enumerate() {
-            let Some(file) = files.iter().find(|file| file.at == at) else { continue };
-            if let Some((recording, _)) = recording_of(node.mesh) {
-                casts.push(Cast { node: nodes_of_files[at], recording, inner: file.inner, mesh: node.mesh });
-            }
-        }
-        crate::export_clips::add_files(&glb, &casts, timeline.seconds)
+        crate::export_clips::add_files(&glb, files, &nodes_of_files, timeline.seconds)
     }
 
     /// Iterate named parts followed by lightweight instances, including each world placement.
