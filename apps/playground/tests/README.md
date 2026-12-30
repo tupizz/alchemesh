@@ -187,6 +187,12 @@ Written before the code. Each line names the test that covers it.
 | The view, the swatch and the engine's own render show three different colours | The mean colour of a face lies between the other two | `e2e/colour` |
 | The end of a long line is out of sight | It goes on in the next row, under its own text | `e2e/editor` |
 | Nobody can tell what the model did, or a step that failed looks done | Each step says what changed, opens its lines, and says when it did not work. The thinking stays | `e2e/chat`, `unit/diff` |
+| The scene disappears while a script is written again, because it starts with numbers and functions, or because it has an error | The scene of before stays until the new one has a part, says that it is the one of before, and is the one that gets downloaded. A script that ends empty leaves an empty scene | `e2e/scene-stays`, `e2e/rooms`, `unit/engine` |
+| A long wait looks like a stuck page, or the log says that the model thought for 1 second after a minute | The line says what is worked out and counts the seconds, which a screen reader does not read one by one. The log has the time that the person waited | `e2e/waits` |
+| The company that answers does not send titles for the thinking, or refuses to | The time alone is there, and an account that may not use them is asked again without them, once | `e2e/waits` |
+| One mistake looks like many, or one that the model corrected looks like a failure of the answer | The looks after a script that failed are one line with it, and it stops looking failed once a later step corrects it. A change that was never made stays a failure | `e2e/work` |
+| The steps push the answer out of sight | They fold into one line when it ends, except a failure that stayed, and the first words of the answer are in sight | `e2e/work` |
+| A list in an answer comes out as raw text | It is a list, also one inside of another. Nothing else from Markdown changes | `e2e/chat` |
 | A part goes along with the message, and the person does not know | The message shows it, and it can be left out | `e2e/chat` |
 | The demo passes for something that Claude wrote | It says that it is scripted for as long as it is on the screen | `e2e/demos` |
 | A demo stops building, says a number that is not true, or changes a part that it says it left alone | Each step of each demo runs in the engine, and each number and each part is compared. The page plays one to its end | `unit/demos`, `e2e/demos` |

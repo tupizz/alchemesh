@@ -57,8 +57,14 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
         </p>
       ) : (
         <p className="stats">
-          {state.parts.length} {state.parts.length === 1 ? "part" : "parts"}
-          <span>{triangles.toLocaleString("en")} triangles</span>
+          {state.isEarlier ? (
+            "Scene before this change"
+          ) : (
+            <>
+              {state.parts.length} {state.parts.length === 1 ? "part" : "parts"}
+              <span>{triangles.toLocaleString("en")} triangles</span>
+            </>
+          )}
         </p>
       )}
       <Waiting studio={studio} state={state} />

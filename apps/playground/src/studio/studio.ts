@@ -5,6 +5,7 @@ import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
 import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { base64 } from "../agent/base64.ts";
+import { isEdit } from "../agent/tools.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type Asked, Recorder, toFile } from "../agent/record.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
@@ -2648,11 +2649,13 @@ export class Studio {
     if (this.#typing) void this.#run(this.document.text);
     const built = (this.#built = new Built(this.document.text));
     this.document.lock(true);
-    this.#set({ busy: true });
+    this.#set({ busy: true, since: performance.now() });
+    this.#made = this.#scene.parts;
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
     this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew, pictures });
+    this.#log({ kind: "work", started: this.#state.since, seconds: null });
     const references = pictures.flatMap(({ reference }) => reference ?? []);
     const through: Asked["through"] = this.#state.scripted ? "demo" : (this.#connection?.provider ?? "free");
     this.#recorder.begin({ text, about: this.#state.selection, startsAnew, model, through, pictures: references.map(({ full }) => full) });
@@ -2680,7 +2683,7 @@ export class Studio {
     if (this.#disposed) return false;
     this.#set({
       busy: false,
-      log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : thoughtOut(entry))),
+      log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : timed(entry))),
     });
     this.#together?.show({ builds: false });
     this.document.lock(!this.#canEdit);
@@ -2742,6 +2745,8 @@ export class Studio {
   #hear(event: AgentEvent): void {
     const { log } = this.#state;
     const last = log.at(-1);
+    // A thought lasts since the end of what came before it. Its first words can arrive when it is over.
+    if (event.kind === "text" || event.kind === "tool" || event.kind === "result") this.#set({ since: performance.now() });
     switch (event.kind) {
       case "text":
         if (last?.kind === "answer") this.#set({ log: [...log.slice(0, -1), { ...last, text: last.text + event.delta }] });
@@ -2749,24 +2754,39 @@ export class Studio {
         break;
       case "thinking":
         if (last?.kind === "thinking" && last.seconds === null) this.#set({ log: [...log.slice(0, -1), { ...last, text: event.text }] });
-        else this.#log({ kind: "thinking", text: event.text, started: performance.now(), seconds: null });
-        if (event.done) this.#set({ log: this.#state.log.map(thoughtOut) });
+        else this.#log({ kind: "thinking", text: event.text, started: this.#state.since, seconds: null });
+        if (event.done) this.#set({ since: performance.now(), log: this.#state.log.map((entry) => (entry.kind === "thinking" ? timed(entry) : entry)) });
+        break;
+      case "asks":
+        this.#request++;
         break;
       case "tool": {
+        // All steps of a request arrive before the first of them runs, and then each one starts from what the last one left.
+        const before = this.#sceneBefore;
         const known = log.some((entry) => entry.id === event.id);
-        if (known) this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, input: event.input } : entry)) });
-        else this.#set({ log: [...log, { id: event.id, kind: "step", tool: event.name, input: event.input, state: "running", image: null, before: this.#scene, after: null }] });
+        if (known) this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, input: event.input, before } : entry)) });
+        else this.#set({ log: [...log, { id: event.id, kind: "step", tool: event.name, input: event.input, state: "running", image: null, before, after: null, request: this.#request, isEarlier: false }] });
         break;
       }
       case "result": {
         const image = event.image ? toUrl(event.image) : null;
-        this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene } : entry)) });
+        this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene, isEarlier: !isEdit(entry.tool) && !this.#isCurrent } : entry)) });
+        if (this.#isCurrent) this.#made = this.#scene.parts;
         break;
       }
       case "answered":
         // The free trial costs the person nothing.
         if (this.#connection) this.#set({ dollars: this.#state.dollars + event.dollars });
     }
+  }
+
+  /** How many requests the model had. */
+  #request = 0;
+  /** The parts of the last script that ran whole. The view can have a part of the next one. */
+  #made: string[] = [];
+  get #sceneBefore(): Scene {
+    const { script, parts } = this.#scene;
+    return { script, parts: this.#drawn === script ? parts : this.#made };
   }
 
   get #scene(): Scene {
@@ -2795,7 +2815,10 @@ export class Studio {
       selected: () => this.#state.selection,
       reference: () => this.#engine.reference(),
       writing: (script) => {
-        if (!this.#arriving) this.#viewer?.follow("scene");
+        if (!this.#arriving) {
+          this.#viewer?.follow("scene");
+          this.#noteEarlier();
+        }
         this.#arriving = "script";
         this.#built?.begins("script");
         document().preview(script, true);
@@ -2829,7 +2852,7 @@ export class Studio {
         if (lines !== null) built?.leaves(text);
         // A page that goes away stops the answer too, and never gets this far. It comes back to the scene from before.
         const played = this.#played;
-        this.#ending = this.#run(text).then((result) => {
+        this.#ending = this.#run(text, true, true, false).then((result) => {
           const isEmpty = result?.ok && !result.parts.length;
           if (lines !== null && result && (isEmpty || (!result.ok && !result.trouble && !this.#isWaiting))) built?.failed(text);
           if (!this.#disposed) this.#keep(played);
@@ -2877,7 +2900,10 @@ export class Studio {
     void this.#engine.run(script, { isNew, isPiece: true }).then((result) => {
       if (!result || this.#disposed) return;
       if (!result.ok) return this.#set({ trouble: result.trouble ?? null });
+      // Numbers and functions come first, and make nothing to look at. The scene of before is worth more until then.
+      if (!result.parts.length && this.#state.parts.length) return this.#noteEarlier();
       this.#show(result, script);
+      this.#isPiece = true;
       void this.#mix();
       performance.measure("alchemesh:line-to-scene", { start });
     });
@@ -2905,7 +2931,15 @@ export class Studio {
     this.#begin();
   }
 
-  async #run(script: string, isNew = true, isLimited = isNew): Promise<RunResult | null> {
+  /** The scene in the view is the finished part of a script that arrives. */
+  #isPiece = false;
+  /** The scene in the view is not the one of the script that arrives. */
+  #noteEarlier(): void {
+    if (this.#state.parts.length && !this.#state.isEarlier) this.#set({ isEarlier: true });
+  }
+
+  /** `isWhole` says that a scene without parts is what the script is meant to give, and not a text that broke off. */
+  async #run(script: string, isNew = true, isLimited = isNew, isWhole = true): Promise<RunResult | null> {
     this.#lastLive = "";
     clearTimeout(this.#typing);
     this.#typing = 0;
@@ -2923,7 +2957,7 @@ export class Studio {
     this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
     // Only when it begins, so that a person who moves the camera in the meantime keeps it.
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
-    if (result.ok) {
+    if (result.ok && (isWhole || result.parts.length)) {
       this.#show(result, script);
       void this.#endDrawn();
       if (this.#fallen === script) void forgive(script);
@@ -2937,6 +2971,7 @@ export class Studio {
     }
     const trouble = result.ok ? null : (result.trouble ?? null);
     const error = result.ok || trouble ? null : result;
+    if (!result.ok && !this.#isPiece && (this.#state.busy || this.#together?.someoneBuilds)) this.#noteEarlier();
     if (error) this.#lateError = window.setTimeout(() => this.#blame(error), this.#state.busy ? 0 : ERROR_MS);
     else this.#blame(null);
     this.#set({ trouble });
@@ -3059,6 +3094,7 @@ export class Studio {
   #show(scene: Extract<RunResult, { ok: true }>, script: string): void {
     if (this.#drawn === null) performance.mark("alchemesh:first-scene");
     this.#drawn = script;
+    this.#isPiece = false;
     const hand = this.#state.gesture !== null && this.#underHand?.script === script ? this.#underHand.names : null;
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
@@ -3074,7 +3110,7 @@ export class Studio {
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
     const { selection } = this.#state;
-    this.#set({ ready: true, trouble: null, parts: scene.parts, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
+    this.#set({ ready: true, trouble: null, parts: scene.parts, isEarlier: false, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
     this.#paintLater();
     if (!selection.length) return;
     const names = new Set(scene.parts.map(({ name }) => name));
@@ -3123,8 +3159,9 @@ export class Studio {
   }
 }
 
-const thoughtOut = (entry: Entry): Entry =>
-  entry.kind === "thinking" && entry.seconds === null ? { ...entry, seconds: Math.ceil((performance.now() - entry.started) / 1000) } : entry;
+/** A thought, or the work on a message, that ends now. */
+const timed = (entry: Entry): Entry =>
+  (entry.kind === "thinking" || entry.kind === "work") && entry.seconds === null ? { ...entry, seconds: Math.ceil((performance.now() - entry.started) / 1000) } : entry;
 
 const ENDED: Partial<Record<Closed, string>> = {
   [Closed.TooLong]: "A shared scene has at most 100 KB of script. You now work on a copy of your own.",

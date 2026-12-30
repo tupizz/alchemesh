@@ -19,6 +19,8 @@ const FEW = "few 0";
 /** Needs a download of its own, the first time in each worker. */
 const PERSON = "person";
 const BODY_MS = 45_000;
+/** Makes no part, as a number or a function does. */
+const SIZE = "size 10";
 const NO_SCENE = "There is no scene.";
 
 /** Every promise that can go on has gone on. */
@@ -159,7 +161,7 @@ class FakeWorker {
       if (end === "crash") return this.onerror({ preventDefault: () => {} });
       if (end === "error") return say({ ok: false, line: 1, message: "An error." });
       this.scene = script;
-      say({ ok: true, report: script });
+      say({ ok: true, report: script, parts: script.split("\n").filter((line) => line && line !== SIZE) });
     });
   }
 
@@ -200,6 +202,8 @@ class Page {
     if (!isNew) this.patient.add(script);
     const since = FakeWorker.sent.length;
     this.#follow("run", this.engine.run(script, { isNew, isPiece }), (result) => {
+      // The start of a script that makes nothing yet leaves the scene of before where it is.
+      if (result?.ok && isPiece && !result.parts.length && this.scene !== null) return;
       if (result?.ok) {
         this.scene = result.report;
         this.told = null;
@@ -237,7 +241,9 @@ class Page {
   ask(what: "export" | "check" | "look"): void {
     const work: Promise<unknown> = what === "export" ? this.engine.export("glb") : what === "check" ? this.engine.check() : this.engine.look("iso");
     this.#follow(what, work, (of) => {
-      if (of !== this.scene) this.wrong.push(`${what} of "${of}" and not of "${this.scene}"`);
+      // One that breaks the next engine cannot come back, and then the engine has only the start of the new one.
+      const isLost = this.scene?.includes(FRAGILE) && typeof of === "string" && codeOf(of).split("\n").every((line) => line === SIZE);
+      if (of !== this.scene && !isLost) this.wrong.push(`${what} of "${of}" and not of "${this.scene}"`);
     });
   }
 
@@ -300,6 +306,13 @@ function steps(page: Page, roll: (sides: number) => number): [string, () => void
     ["the model writes", () => {
       slow = one(["a 13000", "b 13000"], [line(), line(), line()]);
       return page.arrive(slow.map((_, i) => slow.slice(0, i + 1).join("\n")), one(0, 5000, 21_000));
+    }],
+    ["the model writes its sizes first, and somebody asks for the scene meanwhile", async () => {
+      page.run(SIZE, { isNew: true, isPiece: true });
+      await clock.pass(one(0, 400));
+      page.ask(one("export", "check", "look"));
+      await clock.pass(one(0, 5000));
+      await page.arrive([`${SIZE}\n${SIZE}`, one(`${SIZE}\n${line()}`, SIZE)], one(0, 5000));
     }],
     ["the model writes all of it again", () => page.run(slow.join("\n"), NEW)],
     ["the model writes it in two halves", async () => {

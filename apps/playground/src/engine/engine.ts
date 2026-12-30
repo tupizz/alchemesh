@@ -62,8 +62,10 @@ export class Engine {
   #nextTry = 0;
   /** The worker has a scene. */
   #hasScene = false;
-  /** The script of the last scene that worked. */
+  /** The script of the last scene that worked. The start of one that arrives and makes nothing yet does not count. */
   #good: string | null = null;
+  /** The worker is at such a start, and whoever asks about the scene means the one of before. */
+  #isAtStart = false;
   /** The person did not want to wait for that scene, so a new script goes first. */
   #isGoodSkipped = false;
   /**
@@ -386,7 +388,7 @@ export class Engine {
 
   /** A new script is quick after the scene that it changes. One without a limit has the time to go alone. */
   #needsScene(job: Job): boolean {
-    if (this.#hasScene || this.#good === null) return false;
+    if (this.#good === null || (this.#hasScene && (isRun(job) || !this.#isAtStart))) return false;
     return isRun(job) ? job.isLimited && !this.#isGoodSkipped && job.request.script !== this.#good : true;
   }
 
@@ -496,9 +498,11 @@ export class Engine {
     if (isRun(this.#active)) {
       // The worker keeps the lines that it finished, so what was slow may be quick now.
       this.#refused = null;
-      const isGood = "value" in data && (data.value as RunResult).ok;
+      const result = "value" in data ? (data.value as RunResult) : null;
+      const isGood = result?.ok ?? false;
       this.#hasScene ||= isGood;
-      if (isGood) {
+      if (isGood) this.#isAtStart = this.#good !== null && this.#active.isPiece && result!.ok && !result!.parts.length;
+      if (isGood && !this.#isAtStart) {
         this.#good = this.#active.request.script;
         this.#endless.delete(this.#good);
         this.#isGoodSkipped = false;
@@ -550,7 +554,7 @@ export class Engine {
   #empty(): void {
     this.#worker?.terminate();
     this.#worker = null;
-    this.#isLoaded = this.#hasScene = false;
+    this.#isLoaded = this.#hasScene = this.#isAtStart = false;
   }
 
   /** The words of before stay until the new ones, so that they do not blink. */
