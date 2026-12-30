@@ -10,7 +10,7 @@ const NAMES: [&str; 2] = ["round", "plain"];
 fn run(script: &str) -> Result<Scene, String> {
     alchemesh_app::made::invite();
     let mut scene = Scene::new();
-    eval_script(&mut scene, Dialect::Pipe, &format!("units(\"mm\")\n{script}")).map(|_| scene).map_err(|error| error.to_string())
+    eval_script(&mut scene, Dialect::Pipe, &format!("units(\"mm\")\n{script}")).map(|_| scene)
 }
 
 fn bounds(script: &str) -> [[f64; 3]; 2] {
@@ -99,7 +99,7 @@ fn a_file_with_one_of_these_names_that_somebody_attached_comes_first() {
 
     let error = eval_script(&mut scene, Dialect::Pipe, "a = text3d(\"H\", 20, 3, font=\"round\")\n").expect_err("it is no font");
 
-    assert!(!error.to_string().contains("letters:"), "{error}");
+    assert!(!error.contains("letters:"), "{error}");
 }
 
 #[test]
