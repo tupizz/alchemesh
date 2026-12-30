@@ -148,6 +148,7 @@ Someone who only looks leaves nothing behind.
 
 The second half of the list of projects has the earlier scenes of the open one.
 A click puts one in the place of the scene of now, as one step to undo, and the scene of now becomes a version first.
+The camera stays where it is, unless less than half of what it showed would be left. Then it frames the whole scene.
 
 - **When.** Before and after each answer that changes the scene, before a paste over the whole script, before going back, when the list opens, and when a project opens.
   Work by hand makes one when the scene rests and the last one is two minutes old: a mistake costs no more than that, and the list does not fill with every key.

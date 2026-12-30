@@ -3381,25 +3381,19 @@ kbd {
   margin: 0 -1px;
 }
 
-.caret::after {
+.caret-name::after {
   content: attr(data-name);
-  position: absolute;
-  z-index: 1;
-  left: -2px;
-  bottom: 100%;
+  display: inline-block;
+  margin-left: 6px;
   padding: 0 5px;
-  border-radius: 3px 3px 3px 0;
+  border-radius: 3px;
   background: var(--person);
   color: var(--on-person);
   font: 600 10px / 15px var(--font-sans, system-ui), sans-serif;
+  text-indent: 0;
+  vertical-align: middle;
   white-space: nowrap;
   pointer-events: none;
-}
-
-.cm-line:first-child .caret::after {
-  top: 100%;
-  bottom: auto;
-  border-radius: 0 3px 3px 3px;
 }
 
 .others-selection {

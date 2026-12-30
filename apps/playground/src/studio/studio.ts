@@ -725,7 +725,7 @@ export class Studio {
     if (script === this.document.settled) return;
     // Nothing waits between the two, so what a friend writes is in the version or comes on top of the new scene.
     void this.#keepVersion();
-    this.#viewer?.follow("nothing");
+    this.#viewer?.follow((this.#together?.following ?? null) === null ? "most" : "nothing");
     await this.#write(script, this.#state.selection, false);
   }
 

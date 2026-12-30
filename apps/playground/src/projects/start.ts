@@ -2,7 +2,7 @@
 import { DEMOS, type Listed } from "../demo/demos.ts";
 import { FIRST_SCRIPT } from "../demo/scenes.ts";
 import { taker } from "../handover/take.ts";
-import { fromHash as toRoom, type Key, toHash } from "../room/key.ts";
+import { fromHash as toRoom, type Key, toHash, toView } from "../room/key.ts";
 import { fromHash, type Seen } from "../studio/share.ts";
 import { OpenProject, remember, remembered } from "./open-project.ts";
 import { type NotKept, type Project, Shelf, whyNotKept } from "./shelf.ts";
@@ -102,9 +102,10 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, isLate: boolean, eng
     const invited = toRoom(location.hash);
     if (invited) {
       const code = invited.access === "edit" ? invited.code : null;
-      const known = code && (await all()).find(({ room }) => room === code);
+      const known = await withKey(invited, await all());
       const shared = { name: "Shared scene", script: "", room: code };
-      const first = known ? ((await open(known)) ?? (await beside(known, shared))) : begin(shared);
+      // Whoever only looks changes nothing of the project, so it stays closed and only gives its files.
+      const first = known ? ((code && (await open(known))) || (await beside(known, shared))) : begin(shared);
       return { ...first, invited };
     }
     try {
@@ -128,6 +129,16 @@ async function firstOf(wanted: Wanted, shelf: Shelf | null, isLate: boolean, eng
   if (project) return (await open(project)) ?? beside(project, { name: `${project.name} copy`, isNamed: true, script: project.script });
   const [last] = await all();
   return (last && (await open(last))) || begin(LAMP);
+}
+
+/** The project that is this shared scene. It has the code to edit, which the link to look does not say. */
+async function withKey(invited: Key, projects: readonly Project[]): Promise<Project | undefined> {
+  for (const project of projects) {
+    const { room } = project;
+    if (room === null) continue;
+    const { code } = invited.access === "edit" ? { code: room } : await toView({ access: "edit", code: room });
+    if (code === invited.code) return project;
+  }
 }
 
 /** Nobody changed, named or shared what the demo made, so the demo can play in it again. */
