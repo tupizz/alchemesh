@@ -14,7 +14,7 @@ alias alchemesh="npx -y alchemesh"
 ```
 
 The native program takes the same commands and gives the same results.
-To use it, [compile it](../../README.md#compile-it) and run `export PATH="$PWD/target/release:$PATH"` in the clone, in place of the `alias`.
+To use it, [download it](../../README.md#download-it) in place of the `alias`.
 
 Create a clean folder for this walkthrough:
 
@@ -28,7 +28,7 @@ Check that `alchemesh` runs cleanly:
 alchemesh --version
 ```
 
-You should see `alchemesh 0.4.8`.
+You should see `alchemesh 0.4.9`.
 
 ## Step 1: Create and verify a base plate
 

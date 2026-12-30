@@ -83,9 +83,27 @@ The command also prints the size of each part, and `WT=ok` when it is a closed s
 Now change `90` to `140` and run it again, or [open the same script in the playground](https://editor.alchemesh.dev/#s=Xc_NrsIgEAXgPU8x6QoS0iDXNnbBszRIJ62RguEn0eY-_J2qC68LZkGG73BquJTMm3VtBGPjOU4PMOAenh-VhIFOxjmboZewKdMLBvALeUFPCxLiDcNY4s2UVFGwcbFh8kiATW4s9YzcYSiYDP85SSCsOwgJ6W40eWkzmm6T6QRb60yvnvHPBDtN_K29IldbeDN7u2EjwUUfyVTtoSO1fQ29y7HOS8CcjWo19XHRZop_N-posf9fSH3oLqbrJ77_uO31Po_f-CD-AA).
 The [tutorial](docs/tutorials/first-part.md) goes further, with holes, a section and a file for 3D printing.
 
-### Compile it
+### Download it
 
 The native program runs the same scripts, converts files from one format to another, and takes a camera of your own.
+It needs no Node.js.
+On macOS and Linux:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/tupizz/alchemesh/main/scripts/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/tupizz/alchemesh/main/scripts/install.ps1 | iex
+```
+
+Or take the file for your computer from the [latest release](https://github.com/tupizz/alchemesh/releases/latest).
+Windows can show a warning the first time, because the program for it is not signed.
+
+### Compile it
+
 You need Git, [rustup](https://rustup.rs) and a C linker.
 Run this in the folder that has `mug.alchemesh`:
 

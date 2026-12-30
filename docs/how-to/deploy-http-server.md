@@ -28,7 +28,7 @@ curl -s http://127.0.0.1:8080/health
 Expected response:
 
 ```json
-{"status":"ok","version":"0.4.8","workers":4}
+{"status":"ok","version":"0.4.9","workers":4}
 ```
 
 ## Option B: Deploy the `FROM scratch` Docker image (AWS, Cloudflare, Cloud Run, Fly.io)

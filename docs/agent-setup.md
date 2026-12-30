@@ -45,7 +45,7 @@ command -v cargo && cargo --version || true
 
 ## 3. Get Alchemesh from its repository
 
-With `npx -y alchemesh` nothing has to be installed. A clone is for the native programs and for changes of the engine.
+With `npx -y alchemesh` nothing has to be installed. The native programs can be [downloaded](../README.md#download-it). A clone is for changes of the engine.
 Without a clone, go on to Step 4. In the later steps, write `npx -y alchemesh` in place of `node ~/src/alchemesh/bin/alchemesh.mjs`, and `npx -y alchemesh mcp` in place of `node ~/src/alchemesh/bin/alchemesh-mcp.mjs`. For `--root`, use the person's project folder.
 
 Ask the person where to clone the repo (suggest `~/src/alchemesh`). If that directory already exists, ask before touching or updating it.
@@ -62,7 +62,7 @@ The clone contains the compiled WebAssembly module, and there are no dependencie
 node ~/src/alchemesh/bin/alchemesh.mjs --version
 ```
 
-**Check:** Prints `alchemesh <version>` (for example `alchemesh 0.4.8`).
+**Check:** Prints `alchemesh <version>` (for example `alchemesh 0.4.9`).
 
 ### Path B — Native Rust release build (`alchemesh` + `alchemesh-mcp`)
 
