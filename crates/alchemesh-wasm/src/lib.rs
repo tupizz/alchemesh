@@ -3,7 +3,7 @@
 //!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
 use alchemesh_app::edit::{edit_script, numbers, points};
-use alchemesh_app::{export_bytes, render, sandboxed_scene, transaction, Preview, Selection};
+use alchemesh_app::{export_bytes, export_without, render, sandboxed_scene, transaction, Preview, Selection};
 use alchemesh_core::scene::MotionNumbers;
 use alchemesh_core::screen::{Screen, ScreenMesh};
 use alchemesh_core::{limits, Format, MeshInvariants, PreviewOptions, Scene};
@@ -874,6 +874,40 @@ pub unsafe extern "C" fn alchemesh_session_export_scene_format(
             return s.set_err(format!("invalid session id {id}"));
         };
         match export_bytes(scene, &ext, Selection::Scene, &studio_preview(0)) {
+            Ok(bytes) => s.set_ok_bytes(bytes),
+            Err(e) => s.set_err(e),
+        }
+    })
+}
+
+/// Export the scene as [`alchemesh_session_export_scene_format`] does, without some of its parts and copies.
+/// `names` is a JSON list of the names that a run gives them.
+///
+/// # Safety
+///
+/// Each non-empty pointer and length pair must be valid for reads of that many bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_export_scene_without(
+    id: u32,
+    ext_ptr: *const u8,
+    ext_len: usize,
+    names_ptr: *const u8,
+    names_len: usize,
+) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `ext_ptr`/`ext_len`.
+    let ext = unsafe { read_utf8(ext_ptr, ext_len) };
+    // SAFETY: Caller upholds the `# Safety` contract for `names_ptr`/`names_len`.
+    let names = unsafe { read_utf8(names_ptr, names_len) };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let Some(scene) = s.scene_mut(id) else {
+            return s.set_err(format!("invalid session id {id}"));
+        };
+        let written = ext.and_then(|ext| {
+            let names: Vec<String> = serde_json::from_str(&names?).map_err(|e| format!("the names of the parts: {e}"))?;
+            export_without(scene, &ext, &names)
+        });
+        match written {
             Ok(bytes) => s.set_ok_bytes(bytes),
             Err(e) => s.set_err(e),
         }

@@ -85,7 +85,7 @@ Zero runtime dependencies and zero top-level `node:*` imports. [Install the pack
 - `session.inspect(): AlchemeshObservation`: returns the current scene observation without mutating state.
 - `session.tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string`: manages O(1) scene snapshots. A reset empties the scene and forgets the attached files.
 - `session.exportBytes(format, opts?: { part?: string; size?: number }): Uint8Array`: exports a single part or visual render, in any format that `engine.formats()` writes.
-- `session.exportSceneBytes(format?): Uint8Array`: exports all named parts in the same formats (default: a multi-node `.glb` scene graph).
+- `session.exportSceneBytes(format?, opts?: { without?: string[] }): Uint8Array`: exports all named parts in the same formats (default: a multi-node `.glb` scene graph). `without` (after 0.4.8) leaves out parts and copies by the names in `nodes`. What was made from them stays: a hole that one cut, or its copies. A name that the scene does not have is an error.
 - `session.invariants(part?: string): AlchemeshInvariants`: returns structured invariants for the specified or last-modified part.
 - `session.free(): void`: releases the WASM-allocated session handle.
 - **Trap recovery:** If any WASM call throws `WebAssembly.RuntimeError` (e.g. out-of-memory), `AlchemeshEngine` automatically evicts itself from internal caches so subsequent calls instantiate a clean `WebAssembly.Instance`.
