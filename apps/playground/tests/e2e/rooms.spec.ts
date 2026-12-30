@@ -1067,6 +1067,36 @@ for (const access of ["edit", "view"] as const) test(`whoever opens the link to 
   await ana.leave();
 });
 
+test("the name of a friend covers no text of the script", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.page.mouse.move(5, 5);
+  const seen = async () => Picture.read(await ana.page.screenshot());
+  /** Where the letters of the script are on the page. */
+  const letters = await ana.page.locator(".cm-line").evaluateAll((lines) =>
+    lines.flatMap((line) => {
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      return [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom }));
+    }),
+  );
+  const alone = await seen();
+  for (const [line, key] of [["units", "Home"], ["top = box", "Home"], ["leg = cyl", "Home"], ["leg = cyl", "End"]]) {
+    await bo.page.locator(".cm-line", { hasText: line }).click();
+    await bo.page.keyboard.press(key);
+    const caret = ana.page.locator(".cm-line", { hasText: line }).locator(".caret");
+    await expect(caret).toHaveCount(1);
+    const bar = (await caret.boundingBox())!;
+    const changed = (await seen()).unlike(alone);
+    // The name is there, and only the line that marks the place may touch a letter.
+    expect(changed.length).toBeGreaterThan(200);
+    const covered = changed.filter(([x, y]) => Math.abs(x - bar.x) > 3 && letters.some(({ left, right, top, bottom }) => x >= left && x < right && y >= top && y < bottom));
+    expect(covered, `${line}, ${key}`).toEqual([]);
+  }
+  await ana.leave();
+  await bo.leave();
+});
+
 test("the link to look shows every change and lets nobody write", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);

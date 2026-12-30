@@ -85,19 +85,22 @@ export interface Cursor {
   head: number;
 }
 
+/** A bar at the place of someone else, or their name. It stands after the line, where it covers no text. */
 class Caret extends WidgetType {
   readonly #cursor: Cursor;
-  constructor(cursor: Cursor) {
+  readonly #kind: "caret" | "caret-name";
+  constructor(cursor: Cursor, kind: "caret" | "caret-name") {
     super();
     this.#cursor = cursor;
+    this.#kind = kind;
   }
   override eq(caret: Caret): boolean {
     const other = caret.#cursor;
-    return other.id === this.#cursor.id && other.name === this.#cursor.name && other.color === this.#cursor.color;
+    return caret.#kind === this.#kind && other.id === this.#cursor.id && other.name === this.#cursor.name && other.color === this.#cursor.color;
   }
   toDOM(): HTMLElement {
     const caret = document.createElement("span");
-    caret.className = "caret";
+    caret.className = this.#kind;
     caret.style.setProperty("--person", this.#cursor.color);
     caret.dataset.name = this.#cursor.name;
     caret.ariaHidden = "true";
@@ -118,9 +121,11 @@ const cursors = StateField.define<DecorationSet>({
       const { length } = state.doc;
       const ranges = effect.value.flatMap((cursor) => {
         const [from, to] = [cursor.anchor, cursor.head].map((at) => Math.min(at, length)).sort((a, b) => a - b);
-        const caret = Decoration.widget({ widget: new Caret(cursor), side: 1 }).range(Math.min(cursor.head, length));
-        if (from === to) return [caret];
-        return [caret, Decoration.mark({ class: "others-selection", attributes: { style: `--person: ${cursor.color}` } }).range(from, to)];
+        const head = Math.min(cursor.head, length);
+        const caret = Decoration.widget({ widget: new Caret(cursor, "caret"), side: 1 }).range(head);
+        const name = Decoration.widget({ widget: new Caret(cursor, "caret-name"), side: 2 }).range(state.doc.lineAt(head).to);
+        if (from === to) return [caret, name];
+        return [caret, name, Decoration.mark({ class: "others-selection", attributes: { style: `--person: ${cursor.color}` } }).range(from, to)];
       });
       next = Decoration.set(ranges, true);
     }

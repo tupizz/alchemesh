@@ -61,6 +61,7 @@ Written before the code. Each line names the test that covers it.
 | The engine did not come for the scene, and then comes for a message | The scene is built too | `e2e/lost-files` |
 | A file is gone for good, because the site has a new version | The chat and the invitation say to copy the link and reload, and never that the connection was lost | `unit/problems`, `e2e/lost-files` |
 | Someone writes while they invite and the code of the rooms or the server takes long | Nothing that they wrote goes away, and their friend sees it | `unit/shared-editing`, `e2e/lost-files` |
+| The name of a friend lies on the text of the script | It stands after the end of their line | `e2e/rooms` |
 | A friend gets the link before whoever invites is in the scene, and then the two texts meet | Nobody gets the link before that. An invitation that cannot connect says so after 10 seconds, and can be tried again | `e2e/rooms` |
 | Someone reloads while the invitation waits, and what they wrote is gone | The browser has kept it. When it keeps nothing, the address has the script from the click on, and again after each pause | `e2e/rooms` |
 | Each new try of an invitation makes another room that nobody can delete | The next try goes into the same room. It makes another only when that one is gone | `e2e/rooms` |
