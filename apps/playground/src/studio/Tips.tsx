@@ -198,7 +198,7 @@ function meaning(element: Element, studio: Studio, state: State): Meaning | null
   const id = element.getAttribute("data-command") as CommandId | null;
   const label = element.getAttribute("aria-label") ?? "";
   if (element.matches(SCRIPT)) return { name: label, about: element.getAttribute("aria-description")!, isOperation: false };
-  if (!id) return { name: label, keys: element.getAttribute("data-keys") ?? undefined, isOperation: false };
+  if (!id) return { name: label, keys: element.getAttribute("data-keys") ?? undefined, about: element.getAttribute("aria-description") ?? undefined, isOperation: false };
   const command = COMMANDS[id];
   return { name: command.name, keys: command.keys, about: command.about, blocked: command.blocked?.(state), isOperation: false };
 }
