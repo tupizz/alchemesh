@@ -1,18 +1,14 @@
 name: Release Static Linux Binaries & Sandbox Kit
 
+# Run by hand on the tag. scripts/release.py puts the files in the draft of the release.
 on:
-  release:
-    types: [published]
-  push:
-    tags:
-      - "server-v*"
   workflow_dispatch:
 
 jobs:
   build-static:
     runs-on: ${{ matrix.os }}
     permissions:
-      contents: write
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -128,17 +124,6 @@ jobs:
         with:
           name: alchemesh-static-linux-${{ matrix.arch }}
           path: |
-            alchemesh-linux-${{ matrix.arch }}-musl.tar.gz
-            alchemesh-server-linux-${{ matrix.arch }}-musl.tar.gz
-            alchemesh-sandbox-linux-*.zip
-            alchemesh_*.deb
-            alchemesh-linux-*.sha256
-
-      - name: Attach static binaries to GitHub Release
-        if: github.event_name == 'release' || startsWith(github.ref, 'refs/tags/server-v')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          files: |
             alchemesh-linux-${{ matrix.arch }}-musl.tar.gz
             alchemesh-server-linux-${{ matrix.arch }}-musl.tar.gz
             alchemesh-sandbox-linux-*.zip
