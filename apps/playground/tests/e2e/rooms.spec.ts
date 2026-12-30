@@ -1356,6 +1356,68 @@ test("a friend who only looks keeps nothing, and one who changes something keeps
   for (const guest of [ana, bo]) await guest.leave();
 });
 
+/** The earlier versions of the project that a guest has open. */
+async function versionsOf({ page }: Guest) {
+  await page.getByRole("button", { name: /^Projects: / }).click();
+  const list = page.getByRole("dialog", { name: "Projects" });
+  await list.getByRole("tab", { name: "Versions" }).click();
+  await list.getByRole("listitem").first().waitFor();
+  return list;
+}
+
+test("whoever empties the scene of a friend takes nothing for good: the friend goes back, for both", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
+  await expect(bo.script).toContainText("move(40, 20, 0)");
+  // Long enough for a version of it.
+  await ana.page.waitForTimeout(3000);
+  await bo.replaceScript("");
+  await expect(ana.parts).toHaveCount(0);
+  const list = await versionsOf(ana);
+  await list.getByRole("button", { name: /^Go back to/ }).first().click();
+  for (const guest of [ana, bo]) await expect(guest.partNames).toHaveText(["leg", "top"]);
+  await same(ana, bo);
+  for (const guest of [ana, bo]) await guest.leave();
+});
+
+test("going back is one change for both, and leaves what a friend writes at the same moment", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.page.waitForTimeout(3000);
+  await ana.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
+  await expect(bo.script).toContainText("move(40, 20, 0)");
+  // What Bo writes now is still on its way when Ana goes back.
+  const arrive = bo.holdBack();
+  await bo.writeAtEndOf("top = box", " | move(0, 0, 5)");
+  const list = await versionsOf(ana);
+  await list.getByRole("button", { name: /^Go back to/ }).first().click();
+  await expect(ana.script).not.toContainText("move(40, 20, 0)");
+  arrive();
+  await expect(ana.script).toContainText("move(0, 0, 5)");
+  await expect(bo.script).not.toContainText("move(40, 20, 0)");
+  await same(ana, bo);
+  await ana.page.getByRole("button", { name: "Undo" }).click();
+  for (const guest of [ana, bo]) {
+    await expect(guest.script).toContainText("move(40, 20, 0)");
+    await expect(guest.script).toContainText("move(0, 0, 5)");
+  }
+  for (const guest of [ana, bo]) await guest.leave();
+});
+
+test("someone who can only look sees no versions", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana } = await together(browser);
+  await ana.inviteButton.click();
+  const cy = await Guest.arrive(browser, await ana.copy("view"));
+  await expect(cy.partNames).toHaveText(["leg", "top"]);
+  await cy.page.getByRole("button", { name: /^Projects: / }).click();
+  const list = cy.page.getByRole("dialog", { name: "Projects" });
+  await expect(list.getByRole("button", { name: "New project" })).toBeVisible();
+  await expect(list.getByRole("tab")).toHaveCount(0);
+  for (const guest of [ana, cy]) await guest.leave();
+});
+
 test("a person chooses a name, and keeps it", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);

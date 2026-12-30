@@ -70,6 +70,8 @@ const SEARCHES: [string, CommandId][] = [
   ["from above", "top"],
   ["zoom to fit", "frame"],
   ["go back", "undo"],
+  ["history", "versions"],
+  ["restore", "versions"],
   ["share", "share"],
   ["friends", "invite"],
   ["invisible", "hide"],

@@ -98,6 +98,11 @@ export const Check = () => (
     <path d="m3.5 8.5 3 3 6-7" />
   </Icon>
 );
+export const Broken = () => (
+  <Icon>
+    <path d="M8 2.5 14.25 13.25H1.75ZM8 6.5v3M8 11.4v.01" />
+  </Icon>
+);
 export const Cross = () => (
   <Icon>
     <path d="m4.25 4.25 7.5 7.5M11.75 4.25l-7.5 7.5" />

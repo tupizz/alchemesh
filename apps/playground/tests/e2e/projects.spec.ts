@@ -85,6 +85,7 @@ test("Escape right after the list was asked for closes it, however slow the disk
     const { getAll } = IDBObjectStore.prototype;
     IDBObjectStore.prototype.getAll = function (...input) {
       const request = getAll.apply(this, input);
+      if (this.name !== "projects") return request;
       const { transaction } = this;
       let told: (() => void) | null = null;
       Object.defineProperty(transaction, "oncomplete", { set: (then) => (told = then) });
@@ -724,11 +725,14 @@ test("on the disk, a copy has files of its own, and a deleted project leaves non
   await expect.poll(() => filesOnDisk(next.page)).toEqual([]);
 });
 
-test("a file that the script does not name any more leaves the disk when the project opens again", async ({ playground, page }) => {
+test("a file that neither the script nor a version names any more leaves the disk when the project opens again", async ({ playground, page }) => {
   await twoLogos(playground, page);
   await expect.poll(() => filesOnDisk(page)).toHaveLength(2);
   await make(playground, STOOL, "stool");
-  await page.reload();
+  // The paste kept the scene with the logo. The stool is the first version of a page that knows of no other.
+  await page.goto("/privacy");
+  await page.evaluate(() => new Promise((resolve) => (indexedDB.deleteDatabase("alchemesh.versions").onsuccess = resolve)));
+  await page.goto("/");
   await expect(playground.partNames).toHaveText(["stool"]);
   await expect.poll(() => filesOnDisk(page)).toEqual(["logo.svg"]);
 });

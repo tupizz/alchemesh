@@ -225,7 +225,7 @@ export interface State {
   /** Why the last change is only in this page. */
   notKept: NotKept | null;
   /** The list of projects is open. */
-  listing: boolean;
+  listing: "projects" | "versions" | null;
   /** The operation of the language where the cursor is. */
   operation: string | null;
   /** Where that operation is on the screen, while a person who asked reads what it does. */
@@ -324,7 +324,7 @@ export const INITIAL: State = {
   inviting: false,
   project: null,
   notKept: null,
-  listing: false,
+  listing: null,
   operation: null,
   explained: null,
   hasCamera: false,
