@@ -845,7 +845,6 @@ pub(crate) fn node_local_matrix(node: &Value) -> [[f64; 4]; 4] {
 }
 
 /// The shift, the turn and the size of a node.
-#[inline(never)]
 pub(crate) fn parts_of(node: &Value) -> [f64; 10] {
     let mut parts = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
     for (name, start, count) in [("translation", 0, 3), ("rotation", 3, 4), ("scale", 7, 3)] {
@@ -860,7 +859,6 @@ pub(crate) fn parts_of(node: &Value) -> [f64; 10] {
     parts
 }
 
-#[inline(never)]
 pub(crate) fn matrix_of(parts: &[f64; 10]) -> [[f64; 4]; 4] {
     let [a, b, c, x, y, z, w, sx, sy, sz] = *parts;
     trs_matrix([a, b, c], [x, y, z, w], [sx, sy, sz])
@@ -901,7 +899,6 @@ pub(crate) struct Rows<'a> {
 
 impl<'a> Rows<'a> {
     /// `None` when they do not fit in their buffer. `is_share` is for whole numbers that stand for -1 to 1.
-    #[inline(never)]
     pub fn of(views: &[Value], buffers: &[&'a [u8]], of: &Value, kind: &Value, is_share: bool, count: usize, width: usize) -> Option<Self> {
         let number = |value: &Value| value.as_u64().and_then(|number| usize::try_from(number).ok());
         let given = |value: &Value, usual: usize| if value.is_null() { Some(usual) } else { number(value) };
@@ -1399,7 +1396,7 @@ impl GlbImportWarnings {
     }
 
     /// Says which word of `load()` keeps the clips.
-    #[inline(never)] pub(crate) fn offer_clips(&mut self) {
+    pub(crate) fn offer_clips(&mut self) {
         if let [first, others @ ..] = &self.clips[..] {
             let others = if others.is_empty() { String::new() } else { format!(". It also has {}", crate::recording::quoted(others)) };
             self.note(&format!("has a movement, which clip=\"{first}\" in load() keeps{others}"));
@@ -1407,7 +1404,7 @@ impl GlbImportWarnings {
     }
 
     /// The same for a file whose clips and skeleton stay. What else it has is in a `.glb` again, and nowhere else.
-    #[inline(never)] pub(crate) fn message_of_clip(&mut self) -> Option<String> {
+    pub(crate) fn message_of_clip(&mut self) -> Option<String> {
         let (mut gone, mut only) = (Vec::new(), String::new());
         for kind in std::mem::take(&mut self.kinds) {
             match kind {
@@ -1521,7 +1518,7 @@ pub(crate) fn read_glb_geometry(
 }
 
 /// Reads a `.glb` at one of its clips. Each point is where it is in its mesh, and the recording knows what it follows.
-#[inline(never)] pub(crate) fn read_glb_that_moves(bytes: &[u8], yup: Option<bool>, recording: &mut Recording, warnings: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
+pub(crate) fn read_glb_that_moves(bytes: &[u8], yup: Option<bool>, recording: &mut Recording, warnings: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
     let parts = read_glb_geometry_with_quads(bytes, yup, false, None, warnings, true, Some(recording))?;
     parts.into_iter().next().map(|(_, _, mesh)| mesh).ok_or_else(|| "it has no triangles".to_string())
 }

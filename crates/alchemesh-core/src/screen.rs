@@ -359,7 +359,7 @@ fn content_id(mesh: &PolyMesh, materials: &[ScreenMaterial]) -> String {
 
 impl ScreenMesh {
     /// The mesh is the first moment, and a player starts from where the file has the points.
-    #[inline(never)] fn of_recording(recording: &Recording, place: &Motion, mesh: &PolyMesh, materials: &[ScreenMaterial]) -> Self {
+    fn of_recording(recording: &Recording, place: &Motion, mesh: &PolyMesh, materials: &[ScreenMaterial]) -> Self {
         let mut which = Vec::new();
         let mut all = Self::new(mesh, materials, None, &mut which);
         let (positions, shapes) = recording.starts(place, &which);
@@ -404,7 +404,7 @@ impl ScreenMesh {
             if let Some(skin) = skin {
                 all.follows.extend(primitive.verts.iter().map(|vert| skin.follows[*vert as usize]));
             }
-            which.extend(primitive.verts.iter().map(|vert| *vert as u32));
+            which.extend(&primitive.verts);
             all.positions.extend(primitive.positions);
             all.normals.extend(primitive.normals);
             if has_images {

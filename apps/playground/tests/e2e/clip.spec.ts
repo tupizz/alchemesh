@@ -132,7 +132,7 @@ for (const how of ["a link", "a shared scene"]) {
     }
     await expect(playground.notices).toContainText("hero.glb");
     const other = await outside(browser, await page.evaluate(() => navigator.clipboard.readText()));
-    await expect(other.page.getByText("This page does not have hero.glb")).toBeVisible({ timeout: 60_000 });
+    await expect(other.scriptError).toContainText("This page does not have hero.glb", { timeout: 60_000 });
     await drop(other.page, HERO);
     await expect(time(other.page)).toHaveAttribute("max", "1.5", { timeout: 60_000 });
     await expect(other.script).toContainText('clip="Jumps"');

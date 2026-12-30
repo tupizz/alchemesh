@@ -78,7 +78,7 @@ fn renumbered(value: &Value, by: Option<usize>, first: &[usize; 11], keeps_exten
     }
 }
 
-#[inline(never)] fn array<'a>(root: &'a mut Value, name: &str) -> &'a mut Vec<Value> {
+fn array<'a>(root: &'a mut Value, name: &str) -> &'a mut Vec<Value> {
     if !root[name].is_array() {
         root[name] = Value::Array(Vec::new());
     }
@@ -86,7 +86,6 @@ fn renumbered(value: &Value, by: Option<usize>, first: &[usize; 11], keeps_exten
 }
 
 /// What is written as text takes less code than one value at a time. Returns its place in the list.
-#[inline(never)]
 fn push(root: &mut Value, name: &str, text: &str) -> usize {
     let all = array(root, name);
     all.push(serde_json::from_str(text).unwrap_or(Value::Null));
@@ -94,7 +93,6 @@ fn push(root: &mut Value, name: &str, text: &str) -> usize {
 }
 
 /// Puts the things of a list behind those that another one has.
-#[inline(never)]
 fn append_to(root: &mut Value, name: &str, new: &[Value]) {
     let all = array(root, name);
     for one in new {
@@ -103,7 +101,6 @@ fn append_to(root: &mut Value, name: &str, new: &[Value]) {
 }
 
 /// The same thing without one of its words. Nothing else in the engine takes a word out, and the code for that is large.
-#[inline(never)]
 fn without(value: &Value, word: &str) -> Value {
     let mut new = Map::new();
     if let Some(all) = value.as_object() {
@@ -135,7 +132,7 @@ struct Copied<'a> {
 }
 
 /// Copies what all the copies of a file have in common.
-#[inline(never)] fn copy<'a>(root: &mut Value, added: &mut Added, recording: &'a Recording) -> Result<Copied<'a>, String> {
+fn copy<'a>(root: &mut Value, added: &mut Added, recording: &'a Recording) -> Result<Copied<'a>, String> {
     let (text, bin) = glb_chunks(&recording.file)?;
     let old: Value = serde_json::from_slice(text).map_err(|why| format!("glTF JSON: {why}"))?;
     let mut first = [0; 11];
@@ -173,7 +170,7 @@ struct Copied<'a> {
 }
 
 /// The number of a material that the script gave a piece, which was `old` in its file.
-#[inline(never)] fn add_look(root: &mut Value, added: &mut Added, look: &Material, before: Option<&Material>, old: Option<usize>) -> usize {
+fn add_look(root: &mut Value, added: &mut Added, look: &Material, before: Option<&Material>, old: Option<usize>) -> usize {
     let mut used = BTreeSet::new();
     let mut material = build_gltf_material(look, &mut used);
     for name in used {
@@ -203,7 +200,7 @@ struct Copied<'a> {
 }
 
 /// Adds the meshes of a part, with the colours that the script gave it, and says where the first one is.
-#[inline(never)] fn add_meshes<'a>(root: &mut Value, added: &mut Added, copied: &mut Copied<'a>, cast: &Cast<'a>) -> usize {
+fn add_meshes<'a>(root: &mut Value, added: &mut Added, copied: &mut Copied<'a>, cast: &Cast<'a>) -> usize {
     let changed = cast.recording.changed(cast.mesh);
     for (mesh, first) in &copied.looks {
         if Arc::ptr_eq(mesh, cast.mesh) || changed.is_empty() && cast.recording.changed(mesh).is_empty() {

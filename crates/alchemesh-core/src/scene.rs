@@ -2102,7 +2102,6 @@ impl Scene {
     }
 
     /// The files that move, with where a node has to carry them.
-    #[inline(never)]
     fn placed_files(&self, yup: bool) -> Vec<PlacedFile> {
         let out = crate::person::to_file(&Trs::IDENTITY, yup, self.unit.meters_per_unit());
         let mut files = Vec::new();
@@ -2116,7 +2115,7 @@ impl Scene {
     }
 
     /// The same file with the movement of the scene in it.
-    #[inline(never)] fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>, files: &[PlacedFile]) -> Result<Vec<u8>, String> {
+    fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>, files: &[PlacedFile]) -> Result<Vec<u8>, String> {
         let Some(timeline) = self.timeline() else { return Ok(glb) };
         if timeline.near.is_some() {
             return Err("the scene knows only one second of its motion. Run the whole script first".to_string());

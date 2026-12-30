@@ -40,7 +40,6 @@ pub(crate) fn list<'a>(of: &'a Value, name: &str) -> &'a [Value] {
 }
 
 /// The rows of numbers of an accessor, one after the other, as the format says that they are read.
-#[inline(never)]
 pub(crate) fn numbers(root: &Value, bin: &[u8], accessor: &Value, width: usize) -> Option<Vec<f64>> {
     let accessor = root["accessors"].get(index(accessor)?)?;
     let count = index(&accessor["count"]).filter(|count| *count <= crate::import::max_import_faces().saturating_mul(3))?;
@@ -69,7 +68,6 @@ pub(crate) fn numbers(root: &Value, bin: &[u8], accessor: &Value, width: usize) 
     all.iter().all(|number| number.is_finite()).then_some(all)
 }
 
-#[inline(never)]
 fn motion_of(matrix: &Matrix) -> Motion {
     Motion { turn: std::array::from_fn(|row| std::array::from_fn(|column| matrix[row][column])), shift: std::array::from_fn(|row| matrix[row][3]) }
 }
@@ -150,7 +148,6 @@ impl Channel {
     }
 
     /// The same clip again and again until a second, as keys to go straight between or to jump at.
-    #[inline(never)]
     pub fn repeated(&self, length: f64, seconds: f64) -> (Vec<f64>, Vec<f64>) {
         /// The last key of a round comes this much before the first one of the next.
         const BEFORE: f64 = 5e-4;
@@ -170,7 +167,6 @@ impl Channel {
 }
 
 /// The seconds of all keys, and one at every `step`, from after zero to the end.
-#[inline(never)]
 fn seconds_of(channels: &[Channel], length: f64, step: f64) -> Vec<f64> {
     let mut all = vec![length];
     let mut at = step;
@@ -276,7 +272,6 @@ const UNREADABLE: &str = "its movement has numbers that nobody can read";
 
 impl Recording {
     /// Reads the skeleton and a clip of a file. The points come with [`Self::bind`].
-    #[inline(never)]
     pub fn read(&mut self, root: &Value, bin: &[u8]) -> Result<(), String> {
         self.clips = names_of(root);
         let clip = &self.wanted;
@@ -295,7 +290,7 @@ impl Recording {
         Ok(())
     }
 
-    #[inline(never)] fn read_nodes(&mut self, root: &Value) -> Option<()> {
+    fn read_nodes(&mut self, root: &Value) -> Option<()> {
         let nodes = list(root, "nodes");
         self.nodes = nodes.iter().map(|node| Node { parent: None, matrix: node.get("matrix").map(|_| motion_of(&node_local_matrix(node))), parts: parts_of(node) }).collect();
         for (parent, node) in nodes.iter().enumerate() {
@@ -311,7 +306,7 @@ impl Recording {
         std::iter::successors(self.nodes.get(node), |node| self.nodes.get(node.parent?)).take(DEEPEST)
     }
 
-    #[inline(never)] fn read_clip(&mut self, root: &Value, bin: &[u8]) -> Option<()> {
+    fn read_clip(&mut self, root: &Value, bin: &[u8]) -> Option<()> {
         let clip = &root["animations"][self.clip];
         for channel in list(clip, "channels") {
             let target = &channel["target"];
@@ -382,7 +377,7 @@ impl Recording {
         self.try_bind(root, bin, node, piece, points).ok_or_else(|| UNREADABLE.to_string())
     }
 
-    #[inline(never)] fn try_bind(&mut self, root: &Value, bin: &[u8], node: usize, piece: &Value, points: &[Vec3]) -> Option<Bound> {
+    fn try_bind(&mut self, root: &Value, bin: &[u8], node: usize, piece: &Value, points: &[Vec3]) -> Option<Bound> {
         let count = points.len();
         // For each point the bones that it follows most, the largest one first, and how much.
         let mut most = vec![0.0; 2 * MOST * count];
@@ -490,7 +485,7 @@ impl Recording {
     }
 
     /// Takes the points of a piece that the part has, in the order that it has them.
-    #[inline(never)] pub fn keep(&mut self, bound: &Bound, points: &[Vec3], which: &[usize]) {
+    pub fn keep(&mut self, bound: &Bound, points: &[Vec3], which: &[usize]) {
         for at in which {
             let new = self.points.len() as u32;
             self.points.push(points[*at]);
@@ -504,11 +499,11 @@ impl Recording {
     }
 
     /// Every point at a second, in the space of the file.
-    #[inline(never)] fn points_at(&self, second: f64) -> Vec<Vec3> {
+    fn points_at(&self, second: f64) -> Vec<Vec3> {
         let (bones, amounts) = self.pose(second);
         let mut points = self.points.clone();
         for (shape, amount) in self.shapes.iter().zip(amounts).filter(|(_, amount)| *amount != 0.0) {
-            shape.iter().for_each(|(at, by)| points[*at as usize] = points[*at as usize] + *by * amount);
+            shape.iter().for_each(|(at, by)| points[*at as usize] += *by * amount);
         }
         for (point, follows) in points.iter_mut().zip(&self.follows) {
             *point = (0..MOST).filter(|side| follows[MOST + side] > 0).fold(Vec3::ZERO, |sum, side| sum + to(&bones[usize::from(follows[side])], *point) * (f64::from(follows[MOST + side]) / WHOLE));
@@ -517,7 +512,7 @@ impl Recording {
     }
 
     /// Gives the part the points of the first moment. `space` goes from the file to the script.
-    #[inline(never)] pub fn finish(&mut self, mesh: &mut PolyMesh, space: &Motion) {
+    pub fn finish(&mut self, mesh: &mut PolyMesh, space: &Motion) {
         self.first = self.points_at(0.0);
         self.corners = corners(&self.first);
         mesh.verts = self.first.iter().map(|point| to(space, *point)).collect();
@@ -539,7 +534,7 @@ impl Recording {
     }
 
     /// Where a player has these points before a bone takes them anywhere, and how far each shape moves them.
-    #[inline(never)] pub fn starts(&self, place: &Motion, which: &[u32]) -> (Vec<[f32; 3]>, Vec<f32>) {
+    pub fn starts(&self, place: &Motion, which: &[u32]) -> (Vec<[f32; 3]>, Vec<f32>) {
         let points = which.iter().map(|at| to(place, self.points[*at as usize]).to_f32_array()).collect();
         let mut shapes = Vec::with_capacity(3 * which.len() * self.shapes.len());
         let mut moved = vec![Vec3::ZERO; self.points.len()];
@@ -565,7 +560,6 @@ impl Recording {
 
     /// What a player needs: the seconds, and then for each of them the matrix of every bone, row by row, and the
     /// amount of every shape. Between two of them it goes straight. Returns how many bones there are, and seconds.
-    #[inline(never)]
     pub fn numbers(&self, place: &Motion, out: &mut Vec<f32>) -> [usize; 2] {
         let home = back(place).unwrap_or(Motion::REST);
         // A long clip of many bones takes at most 64 MB, with fewer places in a second.
@@ -604,7 +598,7 @@ fn with_points(mesh: &PolyMesh, points: Vec<Vec3>) -> PolyMesh {
 
 /// Four points that are far from each other: the first one, and each time the one that is furthest from the point, the line and
 /// the plane of the others. The first one again when there is no such point.
-#[inline(never)] fn corners(points: &[Vec3]) -> [usize; 4] {
+fn corners(points: &[Vec3]) -> [usize; 4] {
     let mut all = [0; 4];
     let mut sides: Vec<Vec3> = Vec::new();
     let Some(start) = points.first().copied() else { return all };
@@ -643,7 +637,7 @@ pub(crate) fn recording_of(mesh: &PolyMesh) -> Option<(&Recording, Motion)> {
 
 /// A placement as a file can have it: a shift, a turn and a size, and before them another turn, when a turn came after a size
 /// that is not the same to every side.
-#[inline(never)] pub(crate) fn split(place: &Motion) -> (Trs, Option<[f64; 4]>) {
+pub(crate) fn split(place: &Motion) -> (Trs, Option<[f64; 4]>) {
     let shift = Vec3::from_array(place.shift);
     if let Some(one) = Trs::from_mat3_translation(place.turn, shift) {
         let is_same = one.linear_mat3().iter().flatten().zip(place.turn.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-9 * one.scale[0]);
@@ -682,7 +676,6 @@ impl crate::Scene {
     ///
     /// # Errors
     /// Says why the file has no such clip, or why nobody can read it.
-    #[inline(never)]
     pub fn load_clip(&self, path: &str, yup: Option<bool>, clip: &str) -> Result<(PolyMesh, Option<String>), String> {
         let file = self.glb_of(path)?;
         let mut warnings = crate::import::GlbImportWarnings::default();
@@ -699,7 +692,6 @@ impl crate::Scene {
     }
 
     /// Finds the files of the scene that move, and makes the motion of the scene as long as the longest of their clips.
-    #[inline(never)]
     pub(crate) fn gather_recordings(&mut self) {
         let (mut longest, mut said) = (None, Vec::new());
         for node in self.placed_nodes() {
