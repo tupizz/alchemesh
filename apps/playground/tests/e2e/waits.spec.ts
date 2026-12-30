@@ -25,7 +25,8 @@ const listen = (page: Page) =>
 const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
 
 test("a long wait says what is worked out and for how long, and then the time that the person waited", async ({ playground, page, claude }) => {
-  claude.willAnswer({ ...say("Three legs."), thinksMs: 7000, titles: ["Comparing three and four legs.", "Placing the feet."] });
+  const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  claude.willAnswer({ ...say("Three legs."), thinksMs: 4000, thinksUntil: [first.promise, second.promise], titles: ["Comparing three and four legs.", "Placing the feet."] });
   await playground.ask("How many legs?");
   await playground.giveKey();
   await expect(status(playground)).toContainText("Comparing three and four legs");
@@ -33,11 +34,13 @@ test("a long wait says what is worked out and for how long, and then the time th
   const early = await seconds(playground);
   await expect.poll(() => seconds(playground)).toBeGreaterThan(early + 1);
   expect(await heard(page)).toEqual([]);
+  first.resolve();
   await expect(status(playground)).toContainText("Placing the feet");
   await expect(status(playground)).not.toContainText("Comparing");
+  second.resolve();
 
   await expect(playground.conversation).toContainText("Three legs.");
-  expect(await thought(playground)).toBeGreaterThanOrEqual(7);
+  expect(await thought(playground)).toBeGreaterThanOrEqual(4);
   await expect(clock(playground)).toHaveCount(0);
   await playground.conversation.getByText(/^Thought for/).click();
   await expect(page.getByText("Comparing three and four legs.")).toBeVisible();
@@ -45,11 +48,13 @@ test("a long wait says what is worked out and for how long, and then the time th
 });
 
 test("without titles the time alone says that the work goes on, and nothing fails", async ({ playground, page, claude }) => {
-  claude.willAnswer({ ...say("Three legs."), thinksMs: 4000 });
+  const seen = Promise.withResolvers<void>();
+  claude.willAnswer({ ...say("Three legs."), thinksMs: 4000, thinksUntil: [seen.promise] });
   await playground.ask("How many legs?");
   await allow(page);
   await expect(status(playground)).toContainText("Thinking");
   await expect.poll(() => seconds(playground)).toBeGreaterThanOrEqual(2);
+  seen.resolve();
   await expect(playground.conversation).toContainText("Three legs.");
   expect(await thought(playground)).toBeGreaterThanOrEqual(4);
   await expect(playground.conversation.getByRole("alert")).toHaveCount(0);
@@ -71,13 +76,15 @@ test("an account that may not use the titles gets its answer, and is asked only 
 
 test("the time also counts while a script is being written, for that step alone", async ({ playground, claude }) => {
   claude.willAnswer({ blocks: [{ tool: "write_script", input: { script: "a = box(1, 1, 1)\nb = box(2, 2, 2)\n" } }], thinksMs: 3000, holdAfter: "b = box(2" }, { blocks: [{ text: "Two boxes." }] });
+  const start = performance.now();
   await playground.ask("Two boxes");
   await playground.giveKey();
   await claude.held;
   await expect(playground.conversation.locator(".step")).toContainText("Writing the script");
   // It starts again with the step, and has not the seconds of the thinking.
-  expect(await seconds(playground).catch(() => 0)).toBeLessThan(3);
-  await expect.poll(() => seconds(playground).catch(() => 0)).toBeGreaterThanOrEqual(2);
+  const counted = await seconds(playground);
+  expect(counted).toBeLessThanOrEqual((performance.now() - start) / 1000 - 3);
+  await expect.poll(() => seconds(playground)).toBeGreaterThanOrEqual(2);
   claude.resume();
   await expect(playground.conversation).toContainText("Two boxes.");
 });

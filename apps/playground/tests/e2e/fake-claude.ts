@@ -15,6 +15,8 @@ interface Streamed extends Answer {
   holdAfter?: string;
   /** How long it thinks before its first block. */
   thinksMs?: number;
+  /** It thinks at least until each of these, one for each title, or one alone. So a test sees what is there only while it thinks, on a slow computer too. */
+  thinksUntil?: Promise<void>[];
   /** What a request that asks for titles gets while it thinks, instead of the summary. */
   titles?: string[];
 }
@@ -147,7 +149,7 @@ export class FakeClaude {
     let held = false;
     const usage = { input_tokens: 1000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1000 };
     const events = toEvents(answer, String(this.received.length), PACE, usage);
-    for (const { wait, event } of thinking(events, answer, wantsTitles && beta === TITLES)) {
+    for await (const { wait, event } of thinking(events, answer, wantsTitles && beta === TITLES)) {
       if (response.destroyed) return;
       if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
       response.write(toServerSentEvent(event));
@@ -163,20 +165,26 @@ export class FakeClaude {
 }
 
 /** Opus and Sonnet send the summary of their thinking when it ends, all at once. Titles arrive one by one, and empty pieces fill the time between them. */
-function* thinking(events: Iterable<Timed>, { thinksMs = 0, titles }: Streamed, hasTitles: boolean): Generator<Timed> {
+async function* thinking(events: Iterable<Timed>, { thinksMs = 0, thinksUntil = [], titles }: Streamed, hasTitles: boolean): AsyncGenerator<Timed> {
   let left = thinksMs;
+  let isOver = false;
   for (const timed of events) {
     const { index, content_block, delta } = timed.event as { index?: number; content_block?: { type: string }; delta?: { type: string; thinking?: string } };
     if (content_block && !(hasTitles && content_block.type === "thinking")) {
+      if (!isOver) await Promise.all(thinksUntil);
       yield { ...timed, wait: timed.wait + left };
+      isOver = true;
       left = 0;
     } else if (hasTitles && delta?.type === "thinking_delta") {
       const all = titles ?? [delta.thinking!];
       const piece = (thinking: string, wait: number) => ({ wait, event: { type: "content_block_delta", index, delta: { type: "thinking_delta", thinking } } });
-      for (const title of all) {
+      for (const [i, title] of all.entries()) {
+        let isSeen = !thinksUntil[i];
+        void thinksUntil[i]?.then(() => (isSeen = true));
         yield piece(`${title}\n`, 5);
-        for (let rest = left / all.length; rest > 0; rest -= 100) yield piece("", Math.min(rest, 100));
+        for (let rest = left / all.length; rest > 0 || !isSeen; rest -= 100) yield piece("", rest > 0 ? Math.min(rest, 100) : 100);
       }
+      isOver = true;
       left = 0;
     } else yield timed;
   }

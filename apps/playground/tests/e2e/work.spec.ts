@@ -37,13 +37,15 @@ test("only the step that changed the script says how much, also when they all ar
 });
 
 test("a look and a measure after a script that failed are one line with it, and once it is corrected nothing looks failed", async ({ playground, claude }) => {
-  claude.willAnswer({ blocks: [write(`${STOOL}cap = cone_of_doom(3)\n`), LOOK, LOOK, CHECK] }, { ...{ blocks: [edit("cone_of_doom(3)", "cyl(3, 3, z0=94)")] }, thinksMs: 2000 }, say("A stool with a cap."));
+  const seen = Promise.withResolvers<void>();
+  claude.willAnswer({ blocks: [write(`${STOOL}cap = cone_of_doom(3)\n`), LOOK, LOOK, CHECK] }, { blocks: [edit("cone_of_doom(3)", "cyl(3, 3, z0=94)")], thinksUntil: [seen.promise] }, say("A stool with a cap."));
   await playground.ask("A stool with a cap");
   await playground.giveKey();
   // While nobody has corrected it, it is one failure and not four.
   await expect(crosses(playground)).toHaveCount(1);
   await expect(crosses(playground)).toContainText("Wrote a script with an error, and could not check it");
   await expect(shown(playground)).toHaveCount(1);
+  seen.resolve();
   await expect(playground.conversation).toContainText("A stool with a cap.");
   await expect(playground.send).toBeVisible();
   await expect(playground.conversation.locator('.step[data-state="failed"]')).toHaveCount(0);
@@ -83,12 +85,14 @@ test("the steps of an answer that ended are one line, which opens to all of them
 test("the last step is in sight while the model works, on a phone too", async ({ playground, page, claude }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("tab", { name: "Chat" }).click();
-  claude.willAnswer({ blocks: [write(STOOL), LOOK, LOOK, LOOK] }, { ...{ blocks: [LOOK, LOOK, CHECK] } }, { ...say("Done."), thinksMs: 2500 });
+  const seen = Promise.withResolvers<void>();
+  claude.willAnswer({ blocks: [write(STOOL), LOOK, LOOK, LOOK] }, { blocks: [LOOK, LOOK, CHECK] }, { ...say("Done."), thinksUntil: [seen.promise] });
   await playground.ask("A stool");
   await playground.giveKey();
   await expect(step(playground, "Measured")).toBeInViewport({ ratio: 1 });
   await expect(playground.conversation.getByRole("status")).toBeInViewport({ ratio: 1 });
   await expect(work(playground)).toHaveCount(0);
+  seen.resolve();
   await expect(playground.conversation).toContainText("Done.");
   await expect(work(playground)).toBeVisible();
 });

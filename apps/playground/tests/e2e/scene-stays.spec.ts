@@ -67,11 +67,13 @@ test("the scene stays until the new one has a part, says that it is the one of b
 });
 
 test("a new script that ends with an error leaves the scene of before, and the corrected one takes its place", async ({ playground, page, claude }) => {
-  claude.willAnswer(write(`${BEGINNING}top = slab_of_doom(wide)\n`), { ...edit("slab_of_doom(wide)", "box(wide, deep, 30)"), thinksMs: 1500 }, say("A table top."));
+  const seen = Promise.withResolvers<void>();
+  claude.willAnswer(write(`${BEGINNING}top = slab_of_doom(wide)\n`), { ...edit("slab_of_doom(wide)", "box(wide, deep, 30)"), thinksUntil: [seen.promise] }, say("A table top."));
   await begin(playground);
   await expect(playground.conversation).toContainText("Wrote a script with an error");
   await expect(corner(page)).toContainText(BEFORE);
   await expect(playground.partNames).toHaveText(["base", "post", "seat"]);
+  seen.resolve();
   await expect(playground.conversation).toContainText("A table top.");
   await expect(playground.partNames).toHaveText(["top"]);
   await expect(corner(page)).not.toContainText(BEFORE);
@@ -79,12 +81,18 @@ test("a new script that ends with an error leaves the scene of before, and the c
 });
 
 test("the finished parts of a script with an error are not called the scene of before", async ({ playground, page, claude }) => {
-  claude.willAnswer(write(TABLE.replace("right = leg(400)", "right = slab_of_doom(400)")), { ...edit("slab_of_doom(400)", "leg(400)"), thinksMs: 1500 }, say("A table."));
+  const seen = Promise.withResolvers<void>();
+  claude.willAnswer({ ...write(TABLE.replace("right = leg(400)", "right = slab_of_doom(400)")), holdAfter: "right = " }, { ...edit("slab_of_doom(400)", "leg(400)"), thinksUntil: [seen.promise] }, say("A table."));
   await begin(playground);
+  // A slow page can get the whole script before it shows a part of it, and then the scene of before stays.
+  await claude.held;
+  await expect(playground.partNames).toHaveText(["left", "top"]);
+  claude.resume();
   await expect(playground.conversation).toContainText("Wrote a script with an error");
   await expect(playground.partNames).toHaveText(["left", "top"]);
   await expect(corner(page)).toContainText("2 parts");
   await expect(corner(page)).not.toContainText(BEFORE);
+  seen.resolve();
   await expect(playground.conversation).toContainText("A table.");
   await expect(playground.partNames).toHaveText(["left", "right", "top"]);
 });
