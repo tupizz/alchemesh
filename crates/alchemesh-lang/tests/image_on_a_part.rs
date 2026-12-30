@@ -137,7 +137,93 @@ fn an_image_that_nobody_can_see_leaves_a_warning() {
     let found = lost(&format!("a = box(1, 1, 1) | {WOOD}"));
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("'a'") && found[0].contains("box_uv(size="), "{found:?}");
+    // A cut makes a new face, which has none. The image is still on the others.
+    let cut = lost(&format!("a = box(1, 1, 1) | box_uv() | {WOOD} | bisect((0, 0, 1), 0.2)"));
+    assert!(cut.len() == 1 && cut[0].contains("box_uv(size=") && !cut[0].contains("does not show"), "{cut:?}");
     // It is the finished part that counts.
     assert!(lost(&format!("a = box(1, 1, 1) | {WOOD} | box_uv()")).is_empty());
     assert!(lost(&format!("a = box(1, 1, 1) | {WOOD} | mat(\"plain\")")).is_empty());
+}
+
+/// The corners of a part in a GLB, three for each triangle: the place with Z up, the normal, and the place in the image.
+/// `None` when the file has no image, or no place in it.
+fn corners_of_file(script: &str) -> Option<Vec<[[f32; 3]; 3]>> {
+    let mut scene = Scene::new();
+    scene.insert_asset("wood.png", PNG.to_vec());
+    let mut session = Session::new(scene, DEFAULT_MEMORY);
+    session.run(script).unwrap_or_else(|e| panic!("{script}: {e}"));
+    let glb = session.scene().export_scene_glb_bytes(true).expect("a GLB");
+    let end = 20 + u32::from_le_bytes(glb[12..16].try_into().expect("a length")) as usize;
+    let doc: serde_json::Value = serde_json::from_slice(&glb[20..end]).expect("the JSON of a GLB");
+    let bin = &glb[end + 8..];
+    let primitive = &doc["meshes"][0]["primitives"][0];
+    let material = &doc["materials"][primitive["material"].as_u64()? as usize];
+    doc["images"].get(material["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64()? as usize)?;
+    let start = |accessor: &serde_json::Value| {
+        let accessor = &doc["accessors"][accessor.as_u64().expect("an accessor") as usize];
+        let view = &doc["bufferViews"][accessor["bufferView"].as_u64().expect("a view") as usize];
+        let [first, more] = [view, accessor].map(|from| from["byteOffset"].as_u64().unwrap_or(0) as usize);
+        (first + more, accessor["count"].as_u64().expect("a count") as usize, accessor["componentType"].as_u64())
+    };
+    let read = |name: &str, corner: usize, width: usize| {
+        let from = start(&primitive["attributes"][name]).0 + 4 * width * corner;
+        [0, 1, 2].map(|k| if k < width { f32::from_le_bytes(bin[from + 4 * k..][..4].try_into().expect("a number")) } else { 0. })
+    };
+    primitive["attributes"].get("TEXCOORD_0")?;
+    let (first, count, kind) = start(&primitive["indices"]);
+    let index = |i: usize| match kind {
+        Some(5123) => usize::from(u16::from_le_bytes(bin[first + 2 * i..][..2].try_into().expect("an index"))),
+        _ => u32::from_le_bytes(bin[first + 4 * i..][..4].try_into().expect("an index")) as usize,
+    };
+    let z_up = |[x, y, z]: [f32; 3]| [x, -z, y];
+    Some((0..count).map(|i| [z_up(read("POSITION", index(i), 3)), z_up(read("NORMAL", index(i), 3)), read("TEXCOORD_0", index(i), 2)]).collect())
+}
+
+#[test]
+fn a_part_that_a_plane_cuts_keeps_its_image_where_it_was() {
+    // Flat, upright and slanted, and the other half.
+    for cut in ["(0, 0, 1), 0.3", "(1, 0, 0), -0.7", "(1, 0, 1), 0.5", "(3, 1, 2), 0.2, clear_inner=true"] {
+        let script = format!("a = box(4, 1, 2) | box_uv(size=(4, 2)) | {WOOD} | bisect({cut})");
+        let corners = corners_of_file(&script).unwrap_or_else(|| panic!("the file has no image after bisect({cut})"));
+        let front: Vec<_> = corners.iter().filter(|[_, normal, _]| normal[1] < -0.99).collect();
+        assert!(front.len() >= 6, "{cut}: the front is still there");
+        for [[x, _, z], _, [u, v, _]] in front {
+            // The image is as wide as the wall was, and its first row is the top.
+            assert!((u - (x + 2.) / 4.).abs() < 1e-5 && (v - (1. - z) / 2.).abs() < 1e-5, "{cut}: {x} {z} has {u} {v}");
+        }
+    }
+}
+
+#[test]
+fn a_round_part_that_a_plane_cuts_keeps_the_image_on_each_side_of_a_seam() {
+    // Every piece of the skin has its own place in the image, so two faces that meet can have two places at one point.
+    let whole = format!("a = sphere(1) | unwrap() | {WOOD}");
+    let before = corners_of_file(&whole).expect("the whole ball has an image");
+    let after = corners_of_file(&format!("{whole} | bisect((1, 2, 3), 0.25)")).expect("the file has no image after bisect");
+    let sub = |a: [f32; 3], b: [f32; 3]| [0, 1, 2].map(|k| f64::from(a[k]) - f64::from(b[k]));
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let mut looked = 0;
+    for piece in after.chunks_exact(3) {
+        let is_cap = piece.iter().all(|[place, ..]| (dot(place.map(f64::from), [1., 2., 3.]) / 14f64.sqrt() - 0.25).abs() < 1e-5);
+        if is_cap {
+            continue;
+        }
+        // A triangle of the ball has all three corners, each at the place in the image that it says.
+        let is_part_of = |old: &[[[f32; 3]; 3]]| {
+            let [a, b, c] = [0, 1, 2].map(|i| old[i]);
+            let (side, other) = (sub(b[0], a[0]), sub(c[0], a[0]));
+            let (ss, so, oo) = (dot(side, side), dot(side, other), dot(other, other));
+            piece.iter().all(|[place, _, [u, v, _]]| {
+                let to = sub(*place, a[0]);
+                let area = ss * oo - so * so;
+                let [t, w] = [(oo * dot(to, side) - so * dot(to, other)) / area, (ss * dot(to, other) - so * dot(to, side)) / area];
+                let off = [0, 1, 2].map(|k| to[k] - t * side[k] - w * other[k]);
+                let at = |k: usize| f64::from(a[2][k]) * (1. - t - w) + f64::from(b[2][k]) * t + f64::from(c[2][k]) * w;
+                t > -1e-4 && w > -1e-4 && t + w < 1. + 1e-4 && dot(off, off) < 1e-10 && (at(0) - f64::from(*u)).abs() < 1e-4 && (at(1) - f64::from(*v)).abs() < 1e-4
+            })
+        };
+        assert!(before.chunks_exact(3).any(is_part_of), "{piece:?} is on no triangle of the whole ball");
+        looked += 1;
+    }
+    assert!(looked > 100, "{looked} triangles");
 }

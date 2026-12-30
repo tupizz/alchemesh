@@ -29,5 +29,8 @@ alchemesh-core = { path = "../alchemesh-core" }
 alchemesh-lang = { path = "../alchemesh-lang" }
 serde_json = "1.0"
 
+[dev-dependencies]
+alchemesh-raster = { path = "../alchemesh-raster" }
+
 [lints]
 workspace = true

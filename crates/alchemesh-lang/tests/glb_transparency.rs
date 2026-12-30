@@ -12,8 +12,12 @@ fn parts_of(glb: &[u8]) -> (Value, &[u8]) {
 
 /// Two cubes with one material each, which `change` edits in the file.
 fn file(change: impl Fn(usize, &mut Value)) -> Vec<u8> {
+    file_of("a = box(1, 1, 1) | mat(\"leaf\", color=(1, 1, 1))\nb = box(1, 1, 1) | move(3, 0, 0) | mat(\"film\", color=(1, 1, 1))\n", change)
+}
+
+/// The file of a script, with the changes that `change` makes to each material.
+fn file_of(script: &str, change: impl Fn(usize, &mut Value)) -> Vec<u8> {
     let mut scene = Scene::new();
-    let script = "a = box(1, 1, 1) | mat(\"leaf\", color=(1, 1, 1))\nb = box(1, 1, 1) | move(3, 0, 0) | mat(\"film\", color=(1, 1, 1))\n";
     eval_script(&mut scene, Dialect::Pipe, script).expect(script);
     let glb = scene.export_scene_glb_bytes(true).expect("a GLB");
     let (mut doc, rest) = parts_of(&glb);
@@ -177,5 +181,51 @@ fn a_screen_hears_how_a_material_of_a_file_treats_its_alpha() {
     for (alpha, blends) in [(1.0, false), (0.25, true)] {
         let own = on_screen(&format!("p = box(1, 1, 1) | mat(\"glass\", alpha={alpha})\n"), Vec::new());
         assert_eq!((&own[0]["blends"], &own[0]["cutoff"], &own[0]["opacity"]), (&json!(blends), &Value::Null, &json!(alpha)));
+    }
+}
+
+/// Whether each part of the scene lets something through: in its file, and on a screen.
+fn lets_through(script: &str, file: Vec<u8>) -> [Vec<bool>; 2] {
+    let mut scene = Scene::new();
+    scene.insert_asset("in.glb", file);
+    eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    let glb = scene.export_scene_glb_bytes(true).expect("a GLB");
+    let doc = parts_of(&glb).0;
+    let primitives = doc["meshes"].as_array().expect("meshes").iter().flat_map(|mesh| mesh["primitives"].as_array().expect("primitives"));
+    let in_file = primitives.map(|primitive| primitive["material"].as_u64().is_some_and(|at| doc["materials"][at as usize]["alphaMode"] == "BLEND")).collect();
+    let mut screen = Screen::default();
+    let shown = screen.show(&scene);
+    let meshes = shown.nodes.iter().map(|node| screen.mesh(&node.mesh).expect("a mesh on the screen"));
+    [in_file, meshes.flat_map(|mesh| mesh.groups.iter().map(|group| mesh.materials[group.material].blends).collect::<Vec<_>>()).collect()]
+}
+
+#[test]
+fn a_colour_that_lets_something_through_does_so_in_the_file_and_on_a_screen() {
+    for (steps, want) in [
+        ("vcolor(color=(1, 0, 0, 0.3))", vec![true]),
+        ("vcolor(color=(1, 0, 0, 0.3), faces=top)", vec![true]),
+        ("mat(\"paint\") | vcolor(color=(1, 0, 0, 0.3))", vec![true]),
+        ("vcolor(color=(1, 0, 0))", vec![false]),
+        ("mat(\"paint\") | vcolor(color=(1, 0, 0))", vec![false]),
+        // Each material on its own: only the top has a colour that lets something through.
+        ("mat(\"side\") | mat(\"lid\", faces=top) | vcolor(color=(1, 0, 0, 0.3), faces=top)", vec![false, true]),
+    ] {
+        assert_eq!(lets_through(&format!("p = box(1, 1, 1) | {steps}\n"), Vec::new()), [want.clone(), want], "{steps}");
+    }
+}
+
+#[test]
+fn an_opaque_material_of_a_file_ignores_the_alpha_of_its_vertices() {
+    let script = "a = box(1, 1, 1) | mat(\"paint\") | vcolor(color=(1, 0, 0, 0.3))\n";
+    for (mode, want) in [(None, false), (Some("OPAQUE"), false), (Some("BLEND"), true)] {
+        let file = file_of(script, |_, material| {
+            material.as_object_mut().expect("a material").remove("alphaMode");
+            if let Some(mode) = mode {
+                material["alphaMode"] = json!(mode);
+            }
+        });
+        for load in ["load_scene(\"in.glb\")\n", "p = load(\"in.glb\")\n"] {
+            assert_eq!(lets_through(load, file.clone()), [vec![want], vec![want]], "{mode:?}: {load}");
+        }
     }
 }
