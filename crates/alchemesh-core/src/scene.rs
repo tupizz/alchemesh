@@ -22,7 +22,7 @@ use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{FileBytes, Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
-use crate::recording::Recordings;
+use crate::recording::{recording_of, split};
 use crate::proofs::{Elsewhere, Proof, Proofs, WORTH_A_PROOF};
 use crate::room::CloseFaces;
 use crate::ops;
@@ -196,9 +196,9 @@ struct AtRest {
     mesh: Arc<PolyMesh>,
 }
 
-/// A file that moves, and the node that carries it.
+/// A file that moves, by its place among the parts and the copies, and the node that carries it.
 struct PlacedFile {
-    recording: Arc<crate::recording::Recording>,
+    at: usize,
     trs: Trs,
     /// A turn that comes before
     inner: Option<[f64; 4]>,
@@ -533,8 +533,6 @@ pub struct Scene {
     pub subsurf_seam_warnings: Vec<String>,
     op_cache: Option<Arc<Mutex<OpCache>>>,
     proofs: Arc<Mutex<Proofs>>,
-    /// The files that move, also of the scenes that came before
-    recordings: Arc<Mutex<Recordings>>,
 }
 
 /// A part that is a smaller share of a scene than this is cheaper to make than to count with the others: 200,000 faces.
@@ -577,7 +575,6 @@ impl Scene {
             subsurf_seam_warnings: Vec::new(),
             op_cache: None,
             proofs: Arc::default(),
-            recordings: Arc::default(),
         }
     }
 
@@ -1925,7 +1922,7 @@ impl Scene {
                     return Err(SceneError::OpFailed(NO_FACES.into()));
                 }
                 // A file that moves has nodes and clips, which only a scene has.
-                if self.timeline().is_some_and(|timeline| timeline.recording(mesh).is_some()) {
+                if recording_of(mesh).is_some() {
                     let others: Vec<&str> = self.placed_nodes().map(|node| node.name).filter(|other| *other != name).collect();
                     return self.without(&others)?.export_scene_glb_bytes(true);
                 }
@@ -1984,14 +1981,14 @@ impl Scene {
         let files = self.placed_files(opts.yup);
         // They have their own meshes, so the scene has only a node for each.
         let mut empty = PolyMesh::new();
-        empty.intents.insert(crate::mesh::CLIP.into());
+        empty.recording = Some(Arc::new(()));
         let empty = Arc::new(empty);
         let prepared: Vec<(Arc<PolyMesh>, crate::math::Vec3)> = self
             .parts
             .values()
             .enumerate()
             .map(|(at, entry)| match people.get(&Arc::as_ptr(&entry.mesh)) {
-                _ if files.contains_key(&at) => (Arc::clone(&empty), Vec3::ZERO),
+                _ if files.iter().any(|file| file.at == at) => (Arc::clone(&empty), Vec3::ZERO),
                 Some(rest) => (Arc::clone(&rest.mesh), Vec3::ZERO),
                 None => crate::export_opts::prepare_part(&entry.mesh, &settings),
             })
@@ -2017,8 +2014,8 @@ impl Scene {
                 });
             }
         }
-        for (at, file) in &files {
-            (nodes[*at].mesh, nodes[*at].trs) = (&empty, file.trs);
+        for file in &files {
+            (nodes[file.at].mesh, nodes[file.at].trs) = (&empty, file.trs);
         }
         // Deduplication re-derives each node's transform from a shared prototype, which would move
         // the node origin off the pivot that was asked for, so a scene that uses pivots keeps one
@@ -2104,24 +2101,22 @@ impl Scene {
         people
     }
 
-    /// The files that move, by their place among the parts and the copies, with where a node has to carry them.
-    fn placed_files(&self, yup: bool) -> BTreeMap<usize, PlacedFile> {
-        let mut files = BTreeMap::new();
-        let Some(timeline) = self.timeline() else { return files };
+    /// The files that move, with where a node has to carry them.
+    #[inline(never)]
+    fn placed_files(&self, yup: bool) -> Vec<PlacedFile> {
         let out = crate::person::to_file(&Trs::IDENTITY, yup, self.unit.meters_per_unit());
+        let mut files = Vec::new();
         for (at, node) in self.placed_nodes().enumerate() {
-            let Some((recording, place)) = timeline.recording(node.mesh) else { continue };
+            let Some((_, place)) = recording_of(node.mesh) else { continue };
             // A node takes a point from the axes of the file to the same axes, so what the file has goes there first.
-            let whole = after(&motion_of(&node.trs), &after(&place, &out));
-            let (trs, inner) = crate::recording::split(&whole);
-            let inner = inner.map(|rotation| Trs { rotation, ..Trs::IDENTITY }.to_gltf_space(yup, 1.0).rotation);
-            files.insert(at, PlacedFile { recording: Arc::clone(recording), trs, inner });
+            let (trs, inner) = split(&after(&motion_of(&node.trs), &after(&place, &out)));
+            files.push(PlacedFile { at, trs, inner: inner.map(|rotation| Trs { rotation, ..Trs::IDENTITY }.to_gltf_space(yup, 1.0).rotation) });
         }
         files
     }
 
     /// The same file with the movement of the scene in it.
-    fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>, files: &BTreeMap<usize, PlacedFile>) -> Result<Vec<u8>, String> {
+    #[inline(never)] fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>, files: &[PlacedFile]) -> Result<Vec<u8>, String> {
         let Some(timeline) = self.timeline() else { return Ok(glb) };
         if timeline.near.is_some() {
             return Err("the scene knows only one second of its motion. Run the whole script first".to_string());
@@ -2180,8 +2175,13 @@ impl Scene {
         if files.is_empty() {
             return Ok(glb);
         }
-        let placed: Vec<_> = self.placed_nodes().collect();
-        let casts: Vec<_> = files.iter().map(|(at, file)| Cast { node: nodes_of_files[*at], recording: &file.recording, inner: file.inner, mesh: placed[*at].mesh }).collect();
+        let mut casts = Vec::new();
+        for (at, node) in self.placed_nodes().enumerate() {
+            let Some(file) = files.iter().find(|file| file.at == at) else { continue };
+            if let Some((recording, _)) = recording_of(node.mesh) {
+                casts.push(Cast { node: nodes_of_files[at], recording, inner: file.inner, mesh: node.mesh });
+            }
+        }
         crate::export_clips::add_files(&glb, &casts, timeline.seconds)
     }
 
@@ -3160,13 +3160,8 @@ impl Scene {
         Self {
             op_cache: self.op_cache.clone(),
             proofs: Arc::clone(&self.proofs),
-            recordings: Arc::clone(&self.recordings),
             ..Self::new()
         }
-    }
-
-    pub(crate) fn recordings(&self) -> std::sync::MutexGuard<'_, Recordings> {
-        self.recordings.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn proof_of(&self, shape: u128) -> Proof {

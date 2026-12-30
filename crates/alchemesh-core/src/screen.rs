@@ -12,7 +12,7 @@ use crate::instancing::Trs;
 use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::op_cache::OpKeyBuilder;
 use crate::person::Skin;
-use crate::recording::Recording;
+use crate::recording::{recording_of, Recording};
 use crate::rig::{Motion, Node, Rig};
 use crate::scene::Scene;
 use serde::Serialize;
@@ -181,8 +181,7 @@ struct Prepared {
     id: String,
     /// Someone who moves, and where they are in the space of `mesh`
     person: Option<(Arc<Skin>, Trs)>,
-    /// A file that moves, and how it went from there to `mesh`
-    recording: Option<(Arc<Recording>, Motion)>,
+    is_recorded: bool,
     /// How many others the scene shows first
     after: usize,
 }
@@ -277,8 +276,8 @@ impl Screen {
     /// The triangles of a mesh of the last scene.
     pub fn mesh(&self, id: &str) -> Option<ScreenMesh> {
         let prepared = self.prepared.values().find(|prepared| prepared.id == id)?;
-        if let Some((recording, place)) = &prepared.recording {
-            return Some(ScreenMesh::of_recording(recording, place, &prepared.mesh, &prepared.materials));
+        if let Some((recording, place)) = prepared.mesh.recording.as_ref().and_then(|_| recording_of(&prepared.mesh)) {
+            return Some(ScreenMesh::of_recording(recording, &place, &prepared.mesh, &prepared.materials));
         }
         let skin = prepared.person.as_ref().map(|(skin, _)| &**skin);
         Some(ScreenMesh::new(&prepared.mesh, &prepared.materials, skin, &mut Vec::new()))
@@ -296,8 +295,8 @@ impl Screen {
         let mut all = Performance::default();
         let mut next = 0;
         // They are few, so to look for each one costs less than a list in order.
-        while let Some(Prepared { id, person, recording, after, .. }) =
-            self.prepared.values().filter(|prepared| (prepared.person.is_some() || prepared.recording.is_some()) && prepared.after >= next).min_by_key(|prepared| prepared.after)
+        while let Some(Prepared { id, mesh, person, after, .. }) =
+            self.prepared.values().filter(|prepared| (prepared.person.is_some() || prepared.is_recorded) && prepared.after >= next).min_by_key(|prepared| prepared.after)
         {
             next = after + 1;
             if all.people.iter().any(|known| known.mesh == *id) {
@@ -308,9 +307,9 @@ impl Screen {
             if let Some((skin, place)) = person {
                 skin.numbers(place, &mut all.numbers);
                 bones = skin.bones.len();
-            } else if let Some((recording, place)) = recording {
+            } else if let Some((recording, place)) = recording_of(mesh) {
                 let moments;
-                [bones, moments] = recording.numbers(place, &mut all.numbers);
+                [bones, moments] = recording.numbers(&place, &mut all.numbers);
                 let clips = recording.clips.clone();
                 recorded = Some(Recorded { seconds: recording.seconds, moments, shapes: recording.shapes.len(), clip: clips[recording.clip].clone(), clips });
             }
@@ -342,8 +341,8 @@ impl Screen {
                 };
                 let materials: Vec<_> = mesh.materials.iter().map(|material| ScreenMaterial::new(material, images)).collect();
                 let person = scene.timeline().and_then(|timeline| timeline.person(&mesh)).map(|(skin, place)| (Arc::clone(skin), place));
-                let recording = scene.timeline().and_then(|timeline| timeline.recording(&mesh)).map(|(recording, place)| (Arc::clone(recording), place));
-                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person, recording, after }
+                let is_recorded = recording_of(&mesh).is_some();
+                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person, is_recorded, after }
             });
             Prepared { after, ..known }
         }))
@@ -360,7 +359,7 @@ fn content_id(mesh: &PolyMesh, materials: &[ScreenMaterial]) -> String {
 
 impl ScreenMesh {
     /// The mesh is the first moment, and a player starts from where the file has the points.
-    fn of_recording(recording: &Recording, place: &Motion, mesh: &PolyMesh, materials: &[ScreenMaterial]) -> Self {
+    #[inline(never)] fn of_recording(recording: &Recording, place: &Motion, mesh: &PolyMesh, materials: &[ScreenMaterial]) -> Self {
         let mut which = Vec::new();
         let mut all = Self::new(mesh, materials, None, &mut which);
         let (positions, shapes) = recording.starts(place, &which);

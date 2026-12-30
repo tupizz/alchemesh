@@ -841,47 +841,32 @@ pub(crate) fn node_local_matrix(node: &Value) -> [[f64; 4]; 4] {
             return m;
         }
     }
-    let t = node
-        .get("translation")
-        .and_then(|v| v.as_array())
-        .filter(|a| a.len() == 3)
-        .map(|a| {
-            [
-                a[0].as_f64().unwrap_or(0.0),
-                a[1].as_f64().unwrap_or(0.0),
-                a[2].as_f64().unwrap_or(0.0),
-            ]
-        })
-        .unwrap_or([0.0, 0.0, 0.0]);
-    let s = node
-        .get("scale")
-        .and_then(|v| v.as_array())
-        .filter(|a| a.len() == 3)
-        .map(|a| {
-            [
-                a[0].as_f64().unwrap_or(1.0),
-                a[1].as_f64().unwrap_or(1.0),
-                a[2].as_f64().unwrap_or(1.0),
-            ]
-        })
-        .unwrap_or([1.0, 1.0, 1.0]);
-    let q = node
-        .get("rotation")
-        .and_then(|v| v.as_array())
-        .filter(|a| a.len() == 4)
-        .map(|a| {
-            [
-                a[0].as_f64().unwrap_or(0.0),
-                a[1].as_f64().unwrap_or(0.0),
-                a[2].as_f64().unwrap_or(0.0),
-                a[3].as_f64().unwrap_or(1.0),
-            ]
-        })
-        .unwrap_or([0.0, 0.0, 0.0, 1.0]);
-    trs_matrix(t, q, s)
+    matrix_of(&parts_of(node))
 }
 
-pub(crate) fn trs_matrix(t: [f64; 3], q: [f64; 4], s: [f64; 3]) -> [[f64; 4]; 4] {
+/// The shift, the turn and the size of a node.
+#[inline(never)]
+pub(crate) fn parts_of(node: &Value) -> [f64; 10] {
+    let mut parts = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    for (name, start, count) in [("translation", 0, 3), ("rotation", 3, 4), ("scale", 7, 3)] {
+        if let Some(given) = node[name].as_array().filter(|given| given.len() == count) {
+            for (side, given) in given.iter().enumerate() {
+                if let Some(given) = given.as_f64() {
+                    parts[start + side] = given;
+                }
+            }
+        }
+    }
+    parts
+}
+
+#[inline(never)]
+pub(crate) fn matrix_of(parts: &[f64; 10]) -> [[f64; 4]; 4] {
+    let [a, b, c, x, y, z, w, sx, sy, sz] = *parts;
+    trs_matrix([a, b, c], [x, y, z, w], [sx, sy, sz])
+}
+
+fn trs_matrix(t: [f64; 3], q: [f64; 4], s: [f64; 3]) -> [[f64; 4]; 4] {
     let qlen = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
     let (qx, qy, qz, qw) = if qlen > 1e-12 {
         (q[0] / qlen, q[1] / qlen, q[2] / qlen, q[3] / qlen)
@@ -1448,7 +1433,7 @@ impl GlbImportWarnings {
     }
 
     /// Says which word of `load()` keeps the clips.
-    pub(crate) fn offer_clips(&mut self) {
+    #[inline(never)] pub(crate) fn offer_clips(&mut self) {
         if let [first, others @ ..] = &self.clips[..] {
             let others = if others.is_empty() { String::new() } else { format!(". It also has {}", crate::recording::quoted(others)) };
             self.note(&format!("has a movement, which clip=\"{first}\" in load() keeps{others}"));
@@ -1456,7 +1441,7 @@ impl GlbImportWarnings {
     }
 
     /// The same for a file whose clips and skeleton stay. What else it has is in a `.glb` again, and nowhere else.
-    pub(crate) fn message_of_clip(&mut self) -> Option<String> {
+    #[inline(never)] pub(crate) fn message_of_clip(&mut self) -> Option<String> {
         const KEPT: [&str; 3] = ["animations", "skeletons and skin weights", "morph targets"];
         const GONE: [&str; 2] = ["cameras", "lights"];
         self.kinds.retain(|kind| !KEPT.contains(kind));
@@ -1563,7 +1548,7 @@ pub(crate) fn read_glb_geometry(
 }
 
 /// Reads a `.glb` at one of its clips. Each point is where it is in its mesh, and the recording knows what it follows.
-pub(crate) fn read_glb_that_moves(bytes: &[u8], yup: Option<bool>, recording: &mut Recording, warnings: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
+#[inline(never)] pub(crate) fn read_glb_that_moves(bytes: &[u8], yup: Option<bool>, recording: &mut Recording, warnings: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
     let parts = read_glb_geometry_with_quads(bytes, yup, false, None, warnings, true, Some(recording))?;
     parts.into_iter().next().map(|(_, _, mesh)| mesh).ok_or_else(|| "it has no triangles".to_string())
 }

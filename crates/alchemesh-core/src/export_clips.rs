@@ -77,7 +77,7 @@ fn renumbered(value: &Value, by: Option<usize>, first: &[usize; 11], keeps_exten
     }
 }
 
-fn array<'a>(root: &'a mut Value, name: &str) -> &'a mut Vec<Value> {
+#[inline(never)] fn array<'a>(root: &'a mut Value, name: &str) -> &'a mut Vec<Value> {
     if !root[name].is_array() {
         root[name] = Value::Array(Vec::new());
     }
@@ -87,6 +87,13 @@ fn array<'a>(root: &'a mut Value, name: &str) -> &'a mut Vec<Value> {
 /// What is written as text takes less code than one value at a time.
 fn parsed(text: &str) -> Value {
     serde_json::from_str(text).unwrap_or(Value::Null)
+}
+
+/// Says once that the file uses an extension.
+fn add_name(root: &mut Value, list_of_names: &str, name: &str) {
+    if list(root, list_of_names).iter().all(|known| known.as_str() != Some(name)) {
+        array(root, list_of_names).push(name.into());
+    }
 }
 
 /// A file that is in the new one already.
@@ -100,7 +107,7 @@ struct Copied<'a> {
 }
 
 /// Copies what all the copies of a file have in common.
-fn copy<'a>(root: &mut Value, added: &mut Added, recording: &'a Recording) -> Result<Copied<'a>, String> {
+#[inline(never)] fn copy<'a>(root: &mut Value, added: &mut Added, recording: &'a Recording) -> Result<Copied<'a>, String> {
     let (old, bin) = chunks(&recording.file).ok_or("a file that moves is cut short")?;
     let mut first = [0; 11];
     first[BYTES] = added.raw(bin);
@@ -125,8 +132,8 @@ fn copy<'a>(root: &mut Value, added: &mut Added, recording: &'a Recording) -> Re
         for one in list(&old, name) {
             // What is about nodes, cameras and lights stays behind.
             let is_kept = one.as_str().is_some_and(|one| one.contains("_materials_") && !one.ends_with("variants") || one.contains("_texture_") || one.contains("quantization"));
-            if is_kept && !list(root, name).contains(one) {
-                array(root, name).push(one.clone());
+            if is_kept {
+                add_name(root, name, one.as_str().unwrap_or_default());
             }
         }
     }
@@ -137,14 +144,11 @@ fn copy<'a>(root: &mut Value, added: &mut Added, recording: &'a Recording) -> Re
 }
 
 /// The number of a material that the script gave a piece, which was `old` in its file.
-fn add_look(root: &mut Value, added: &mut Added, look: &Material, before: Option<&Material>, old: Option<usize>) -> usize {
+#[inline(never)] fn add_look(root: &mut Value, added: &mut Added, look: &Material, before: Option<&Material>, old: Option<usize>) -> usize {
     let mut used = BTreeSet::new();
     let mut material = build_gltf_material(look, &mut used);
     for name in used {
-        let name = Value::from(name);
-        if !list(root, "extensionsUsed").contains(&name) {
-            array(root, "extensionsUsed").push(name);
-        }
+        add_name(root, "extensionsUsed", name);
     }
     for (image, known, path) in [
         (&look.base_color_tex, before.map(|before| &before.base_color_tex), "/pbrMetallicRoughness/baseColorTexture"),
@@ -163,14 +167,12 @@ fn add_look(root: &mut Value, added: &mut Added, look: &Material, before: Option
         if path.starts_with("/p") { material["pbrMetallicRoughness"]["baseColorTexture"] = texture } else { material["emissiveTexture"] = texture }
     }
     let all = array(root, "materials");
-    all.iter().position(|known| *known == material).unwrap_or_else(|| {
-        all.push(material);
-        all.len() - 1
-    })
+    all.push(material);
+    all.len() - 1
 }
 
 /// Adds the meshes of a part, with the colours that the script gave it, and says where the first one is.
-fn add_meshes<'a>(root: &mut Value, added: &mut Added, copied: &mut Copied<'a>, cast: &Cast<'a>) -> usize {
+#[inline(never)] fn add_meshes<'a>(root: &mut Value, added: &mut Added, copied: &mut Copied<'a>, cast: &Cast<'a>) -> usize {
     let changed = cast.recording.changed(cast.mesh);
     for (mesh, first) in &copied.looks {
         if Arc::ptr_eq(mesh, cast.mesh) || changed.is_empty() && cast.recording.changed(mesh).is_empty() {
@@ -179,6 +181,8 @@ fn add_meshes<'a>(root: &mut Value, added: &mut Added, copied: &mut Copied<'a>, 
     }
     let first = list(root, "meshes").len();
     let mut meshes = renumbered(&copied.root["meshes"], None, &copied.first, false);
+    // Pieces with one material before and after have one in the file.
+    let mut known: Vec<(Option<usize>, u16, usize)> = Vec::new();
     for at in changed {
         let piece = &cast.recording.pieces[at];
         let face = &cast.mesh.faces[piece.faces.start];
@@ -188,7 +192,13 @@ fn add_meshes<'a>(root: &mut Value, added: &mut Added, copied: &mut Copied<'a>, 
             new.insert(name.clone(), value.clone());
         }
         if let Some(look) = cast.mesh.materials.get(usize::from(face.mat_id)) {
-            new.insert("material".into(), add_look(root, added, look, piece.look.as_ref(), index(&one["material"])).into());
+            let old = index(&one["material"]);
+            let at = match known.iter().find(|(before, now, _)| (*before, *now) == (old, face.mat_id)) {
+                Some((.., at)) => *at,
+                None => add_look(root, added, look, piece.look.as_ref(), old),
+            };
+            known.push((old, face.mat_id, at));
+            new.insert("material".into(), at.into());
         }
         if piece.is_painted && face.colors.is_empty() {
             let mut kept = Map::new();

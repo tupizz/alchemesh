@@ -882,6 +882,9 @@ pub struct PolyMesh {
     /// The mesh of a person also has one that starts with [`PERSON`], and a file that moves one with [`CLIP`].
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub intents: BTreeSet<String>,
+    /// For a file that moves, all that `alchemesh-core` knows about it. A mesh that is made from others has none.
+    #[serde(skip)]
+    pub recording: Option<Arc<dyn std::any::Any + Send + Sync>>,
     next_lineage: LineageId,
     /// Geometry fingerprint (see [`PolyMesh::geometry_fingerprint`]) of the state in which this
     /// mesh was last proven free of self-intersections. Any later edit of `verts` or of a face's
@@ -900,11 +903,9 @@ pub struct PolyMesh {
 /// How the intent of a person begins. The rest of it is what the script asked for.
 pub const PERSON: &str = "person:";
 
-/// How the intent of a file that moves begins. The rest of it says which file, and which of its clips.
+/// How the intent of a file that moves begins. The rest of it is a name for the file and its clip. A shape that lost
+/// its movement still has it.
 pub const CLIP: &str = "clip:";
-
-/// Before the intent of a file that moved, until something was added to it or cut from it.
-pub const CUT: &str = "cut ";
 
 /// The quad that two triangles sharing an edge came from, with the corner of each vertex. `None`
 /// when they disagree on the texture at that edge or the quad would not be convex.
@@ -1021,6 +1022,8 @@ impl PolyMesh {
             surfaces,
             placement_count,
             intents,
+            // Its name is in the intents.
+            recording: _,
             next_lineage,
             si_cert,
             manifold_cert,
@@ -1119,6 +1122,7 @@ impl PolyMesh {
             surfaces: Vec::new(),
             placement_count: 1,
             intents: BTreeSet::new(),
+            recording: None,
             next_lineage: 1,
             si_cert: None,
             manifold_cert: None,
@@ -2991,7 +2995,7 @@ impl PolyMesh {
 
     /// Whether this is a file that moves. It is drawn and not printed, so it can be open and go through itself.
     pub fn is_recorded(&self) -> bool {
-        self.intents.iter().any(|intent| intent.starts_with(CLIP))
+        self.recording.is_some()
     }
 
     /// Whether nobody has to look for faces of this one that cross.

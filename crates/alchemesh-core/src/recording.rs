@@ -4,16 +4,16 @@
 //! this. Beside it the scene keeps the file as it came, and what a point of the part follows. A player gets the
 //! matrices of the bones, and a `.glb` gets the skeleton, the weights and the clips of the file itself.
 //!
-//! The part keeps the name of the file and of the clip in its intents. Where it went is read from its points, as
-//! for a person, so every step that keeps the shape keeps the movement.
+//! The mesh of the part carries all of this along. Where it went is read from its points, as for a person, so every
+//! step that keeps the shape keeps the movement.
 
-use crate::import::{node_local_matrix, trs_matrix};
+use crate::import::{matrix_of, node_local_matrix, parts_of};
 use crate::instancing::Trs;
 use crate::math::Vec3;
-use crate::mesh::{FileBytes, Material, PolyMesh, CLIP, CUT};
+use crate::mesh::{FileBytes, Material, PolyMesh, CLIP};
 use crate::op_cache::OpKeyBuilder;
 use crate::rig::Motion;
-use crate::scene::{after, back, slerp, Timeline};
+use crate::scene::{after, back, slerp};
 use crate::sorting::SharedSort as _;
 use serde_json::Value;
 use std::sync::Arc;
@@ -91,6 +91,7 @@ fn numbers(root: &Value, bin: &[u8], accessor: &Value, width: usize) -> Option<V
     Some(all)
 }
 
+#[inline(never)]
 fn motion_of(matrix: &Matrix) -> Motion {
     Motion { turn: std::array::from_fn(|row| std::array::from_fn(|column| matrix[row][column])), shift: std::array::from_fn(|row| matrix[row][3]) }
 }
@@ -102,16 +103,18 @@ fn to(motion: &Motion, point: Vec3) -> Vec3 {
 
 struct Node {
     parent: Option<usize>,
-    still: Motion,
-    /// Its shift, turn and size, for a clip that changes some of them
-    parts: ([f64; 3], [f64; 4], [f64; 3]),
+    /// For one that has no parts
+    matrix: Option<Motion>,
+    /// Its shift, turn and size, which a clip changes
+    parts: [f64; 10],
 }
 
+/// The numbers say where it begins in the parts of a node.
 #[derive(Clone, Copy, PartialEq)]
 enum What {
-    Shift,
-    Turn,
-    Size,
+    Shift = 0,
+    Turn = 3,
+    Size = 7,
     Shapes,
 }
 
@@ -170,7 +173,7 @@ impl Channel {
     }
 
     /// The seconds that a player needs to go straight between them, up to the end of the clip.
-    fn seconds(&self, length: f64, step: f64) -> Vec<f64> {
+    #[inline(never)] fn seconds(&self, length: f64, step: f64) -> Vec<f64> {
         let mut all: Vec<f64> = self.times.iter().copied().filter(|time| *time > 0.0 && *time < length).collect();
         if self.way == Way::Spline {
             all.extend((1..(length / step) as usize + 1).map(|at| at as f64 * step).filter(|time| *time < length));
@@ -181,7 +184,7 @@ impl Channel {
     }
 
     /// The same clip again and again until a second, as keys to go straight between or to jump at.
-    pub fn repeated(&self, length: f64, seconds: f64) -> (Vec<f64>, Vec<f64>) {
+    #[inline(never)] pub fn repeated(&self, length: f64, seconds: f64) -> (Vec<f64>, Vec<f64>) {
         /// The last key of a round comes this much before the first one of the next.
         const BEFORE: f64 = 5e-4;
         let own = self.seconds(length, 1.0 / PLACES_PER_SECOND);
@@ -241,8 +244,6 @@ pub(crate) struct Bound {
 /// A file and one of its clips.
 #[derive(Default)]
 pub(crate) struct Recording {
-    /// What the intent of its parts says
-    pub asked: String,
     pub file: FileBytes,
     /// Whether its Y goes up, and not its Z
     pub is_yup: bool,
@@ -265,18 +266,6 @@ pub(crate) struct Recording {
     /// Every point at the first moment, in the space of the file, and four of them that are far apart
     first: Vec<Vec3>,
     corners: [usize; 4],
-}
-
-impl PartialEq for Recording {
-    fn eq(&self, other: &Self) -> bool {
-        self.asked == other.asked
-    }
-}
-
-impl std::fmt::Debug for Recording {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.asked)
-    }
 }
 
 /// What a script calls the clips of a file: their names, `clip 2` for the third one when it has none, and
@@ -306,7 +295,7 @@ const UNREADABLE: &str = "its movement has numbers that nobody can read";
 
 impl Recording {
     /// Opens a `.glb` at a clip. The points come with [`Self::bind`].
-    pub fn open(file: &FileBytes, clip: &str) -> Result<Self, String> {
+    #[inline(never)] pub fn open(file: &FileBytes, clip: &str) -> Result<Self, String> {
         let (root, bin) = chunks(file).ok_or("it is not a .glb of glTF 2.0")?;
         let clips = names_of(&root);
         if clips.is_empty() {
@@ -325,16 +314,9 @@ impl Recording {
         Ok(all)
     }
 
-    fn read_nodes(&mut self, root: &Value) -> Option<()> {
-        fn three<const N: usize>(node: &Value, name: &str, usual: [f64; N]) -> [f64; N] {
-            std::array::from_fn(|side| node[name][side].as_f64().unwrap_or(usual[side]))
-        }
+    #[inline(never)] fn read_nodes(&mut self, root: &Value) -> Option<()> {
         let nodes = list(root, "nodes");
-        self.nodes = nodes.iter().map(|node| Node {
-            parent: None,
-            still: motion_of(&node_local_matrix(node)),
-            parts: (three(node, "translation", [0.0; 3]), three(node, "rotation", [0.0, 0.0, 0.0, 1.0]), three(node, "scale", [1.0; 3])),
-        }).collect();
+        self.nodes = nodes.iter().map(|node| Node { parent: None, matrix: node.get("matrix").map(|_| motion_of(&node_local_matrix(node))), parts: parts_of(node) }).collect();
         for (parent, node) in nodes.iter().enumerate() {
             for child in list(node, "children") {
                 self.nodes.get_mut(index(child)?)?.parent = Some(parent);
@@ -353,7 +335,7 @@ impl Recording {
         (self.order.len() == nodes.len()).then_some(())
     }
 
-    fn read_clip(&mut self, root: &Value, bin: &[u8]) -> Option<()> {
+    #[inline(never)] fn read_clip(&mut self, root: &Value, bin: &[u8]) -> Option<()> {
         let clip = &root["animations"][self.clip];
         for channel in list(clip, "channels") {
             let target = &channel["target"];
@@ -381,7 +363,7 @@ impl Recording {
     }
 
     /// Whether a jump is among what the clip does.
-    fn jumps(&self) -> Vec<f64> {
+    #[inline(never)] fn jumps(&self) -> Vec<f64> {
         let mut all: Vec<f64> = self.channels.iter().filter(|channel| channel.way == Way::Jumps).flat_map(|channel| channel.times.iter().copied().filter(|time| *time > 0.0)).collect();
         all.sort_shared_by(f64::total_cmp);
         all.dedup_by(|next, known| *next - *known < NEAR);
@@ -390,28 +372,21 @@ impl Recording {
 
     /// Where every bone is at a second, and how much there is of each shape.
     fn pose(&self, second: f64) -> (Vec<Motion>, Vec<f64>) {
-        let mut parts: Vec<_> = self.nodes.iter().map(|node| (node.parts, false)).collect();
+        let mut parts: Vec<[f64; 10]> = self.nodes.iter().map(|node| node.parts).collect();
         let mut amounts: Vec<f64> = self.faces.iter().flat_map(|face| face.amounts.iter().copied()).collect();
         for channel in &self.channels {
             let now = channel.at(second);
-            let ((shift, turn, size), is_moved) = &mut parts[channel.node];
-            match channel.what {
-                What::Shift => shift.copy_from_slice(&now),
-                What::Turn => turn.copy_from_slice(&now),
-                What::Size => size.copy_from_slice(&now),
-                What::Shapes => {
-                    for face in self.faces.iter().filter(|face| face.node == channel.node) {
-                        amounts[face.first..][..face.amounts.len()].iter_mut().zip(&now).for_each(|(amount, now)| *amount = *now);
-                    }
-                    continue;
+            if channel.what == What::Shapes {
+                for face in self.faces.iter().filter(|face| face.node == channel.node) {
+                    amounts[face.first..][..face.amounts.len()].iter_mut().zip(&now).for_each(|(amount, now)| *amount = *now);
                 }
+                continue;
             }
-            *is_moved = true;
+            parts[channel.node][channel.what as usize..][..now.len()].copy_from_slice(&now);
         }
         let mut places = vec![Motion::REST; self.nodes.len()];
         for node in &self.order {
-            let ((shift, turn, size), is_moved) = parts[*node];
-            let own = if is_moved { motion_of(&trs_matrix(shift, turn, size)) } else { self.nodes[*node].still };
+            let own = self.nodes[*node].matrix.unwrap_or_else(|| motion_of(&matrix_of(&parts[*node])));
             places[*node] = self.nodes[*node].parent.map_or(own, |parent| after(&places[parent], &own));
         }
         (self.bones.iter().map(|bone| after(&places[bone.node], &bone.back)).collect(), amounts)
@@ -430,7 +405,7 @@ impl Recording {
         self.try_bind(root, bin, node, piece, points).ok_or_else(|| UNREADABLE.to_string())
     }
 
-    fn try_bind(&mut self, root: &Value, bin: &[u8], node: usize, piece: &Value, points: &[Vec3]) -> Option<Bound> {
+    #[inline(never)] fn try_bind(&mut self, root: &Value, bin: &[u8], node: usize, piece: &Value, points: &[Vec3]) -> Option<Bound> {
         let count = points.len();
         let mut follows = Vec::with_capacity(count);
         if let Some(skin) = index(&root["nodes"][node]["skin"]) {
@@ -524,7 +499,7 @@ impl Recording {
     }
 
     /// Takes the points of a piece that the part has, in the order that it has them.
-    pub fn keep(&mut self, bound: &Bound, points: &[Vec3], which: &[usize]) {
+    #[inline(never)] pub fn keep(&mut self, bound: &Bound, points: &[Vec3], which: &[usize]) {
         for at in which {
             let new = self.points.len() as u32;
             self.points.push(points[*at]);
@@ -538,7 +513,7 @@ impl Recording {
     }
 
     /// Every point at a second, in the space of the file.
-    fn points_at(&self, second: f64) -> Vec<Vec3> {
+    #[inline(never)] fn points_at(&self, second: f64) -> Vec<Vec3> {
         let (bones, amounts) = self.pose(second);
         let mut points = self.points.clone();
         for (shape, amount) in self.shapes.iter().zip(amounts).filter(|(_, amount)| *amount != 0.0) {
@@ -551,7 +526,7 @@ impl Recording {
     }
 
     /// Gives the part the points of the first moment. `space` goes from the file to the script.
-    pub fn finish(&mut self, mesh: &mut PolyMesh, space: &Motion) {
+    #[inline(never)] pub fn finish(&mut self, mesh: &mut PolyMesh, space: &Motion) {
         self.first = self.points_at(0.0);
         self.corners = corners(&self.first);
         mesh.verts = self.first.iter().map(|point| to(space, *point)).collect();
@@ -560,7 +535,6 @@ impl Recording {
             piece.look = face.and_then(|face| mesh.materials.get(usize::from(face.mat_id))).cloned();
             piece.is_painted = face.is_some_and(|face| !face.colors.is_empty());
         }
-        mesh.intents.insert(self.asked.clone());
     }
 
     /// From the space of the file to a part that was made from it. `None` when it has another shape.
@@ -575,7 +549,7 @@ impl Recording {
     }
 
     /// Where a player has these points before a bone takes them anywhere, and how far each shape moves them.
-    pub fn starts(&self, place: &Motion, which: &[u32]) -> (Vec<[f32; 3]>, Vec<f32>) {
+    #[inline(never)] pub fn starts(&self, place: &Motion, which: &[u32]) -> (Vec<[f32; 3]>, Vec<f32>) {
         let points = which.iter().map(|at| to(place, self.points[*at as usize]).to_f32_array()).collect();
         let mut shapes = Vec::with_capacity(3 * which.len() * self.shapes.len());
         let mut moved = vec![Vec3::ZERO; self.points.len()];
@@ -601,7 +575,7 @@ impl Recording {
 
     /// What a player needs: the seconds, and then for each of them the matrix of every bone, row by row, and the
     /// amount of every shape. Between two of them it goes straight. Returns how many bones there are, and seconds.
-    pub fn numbers(&self, place: &Motion, out: &mut Vec<f32>) -> [usize; 2] {
+    #[inline(never)] pub fn numbers(&self, place: &Motion, out: &mut Vec<f32>) -> [usize; 2] {
         let home = back(place).unwrap_or(Motion::REST);
         let width = 12 * self.bones.len() + self.shapes.len();
         // A long clip of many bones takes at most 64 MB, with fewer places in a second.
@@ -638,7 +612,7 @@ fn with_points(mesh: &PolyMesh, points: Vec<Vec3>) -> PolyMesh {
 
 /// Four points that are far from each other: the first one, and each time the one that is furthest from the point, the line and
 /// the plane of the others. The first one again when there is no such point.
-fn corners(points: &[Vec3]) -> [usize; 4] {
+#[inline(never)] fn corners(points: &[Vec3]) -> [usize; 4] {
     let mut all = [0; 4];
     let mut sides: Vec<Vec3> = Vec::new();
     let Some(start) = points.first().copied() else { return all };
@@ -669,25 +643,15 @@ fn sides(points: &[Vec3], corners: [usize; 4]) -> Option<Motion> {
     Some(Motion { turn: [[a.x, b.x, c.x], [a.y, b.y, c.y], [a.z, b.z, c.z]], shift: start.to_array() })
 }
 
-/// The files of a scene that move, by what the intent of their parts says.
-pub(crate) type Recordings = Vec<(String, Arc<Recording>)>;
-
-fn asked_of(mesh: &PolyMesh) -> Option<&String> {
-    mesh.intents.iter().find(|intent| intent.starts_with(CLIP))
-}
-
-impl Timeline {
-    /// The file that a part is, and how it went from there to the part.
-    pub(crate) fn recording(&self, mesh: &PolyMesh) -> Option<(&Arc<Recording>, Motion)> {
-        let asked = asked_of(mesh)?;
-        let (_, recording) = self.recordings.iter().find(|(known, _)| known == asked)?;
-        Some((recording, recording.place_in(mesh)?))
-    }
+/// The file that a part is, and how it went from there to the part. `None` when the part has another shape by now.
+pub(crate) fn recording_of(mesh: &PolyMesh) -> Option<(&Recording, Motion)> {
+    let recording = mesh.recording.as_ref()?.downcast_ref::<Recording>()?;
+    Some((recording, recording.place_in(mesh)?))
 }
 
 /// A placement as a file can have it: a shift, a turn and a size, and before them another turn, when a turn came after a size
 /// that is not the same to every side.
-pub(crate) fn split(place: &Motion) -> (Trs, Option<[f64; 4]>) {
+#[inline(never)] pub(crate) fn split(place: &Motion) -> (Trs, Option<[f64; 4]>) {
     let shift = Vec3::from_array(place.shift);
     if let Some(one) = Trs::from_mat3_translation(place.turn, shift) {
         let is_same = one.linear_mat3().iter().flatten().zip(place.turn.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-9 * one.scale[0]);
@@ -724,67 +688,35 @@ impl crate::Scene {
     ///
     /// # Errors
     /// Says why the file has no such clip, or why nobody can read it.
+    #[inline(never)]
     pub fn load_clip(&self, path: &str, yup: Option<bool>, clip: &str) -> Result<(PolyMesh, Option<String>), String> {
         let file = self.glb_of(path)?;
+        let mut warnings = crate::import::GlbImportWarnings::default();
+        let mut recording = Recording::open(&file, clip).map_err(|why| format!("{path}: {why}"))?;
+        let mut mesh = crate::import::read_glb_that_moves(&file, yup, &mut recording, &mut warnings).map_err(|why| format!("{path}: {why}"))?;
+        let size = 1.0 / self.unit.meters_per_unit();
+        let turn = if recording.is_yup { [[size, 0.0, 0.0], [0.0, 0.0, -size], [0.0, size, 0.0]] } else { [[size, 0.0, 0.0], [0.0, size, 0.0], [0.0, 0.0, size]] };
+        recording.finish(&mut mesh, &Motion { turn, shift: [0.0; 3] });
         let mut name = OpKeyBuilder::default();
         name.bytes(&file);
-        let turned = yup.map_or("", |yup| if yup { "y" } else { "z" });
-        let asked = format!("{CLIP}{:032x}{turned} \"{clip}\" of {path}", name.content());
-        let (recording, mesh, said) = self.read_clip(&file, asked, yup, clip).map_err(|why| format!("{path}: {why}"))?;
-        let recording = Arc::new(recording);
-        // The scene looks for it when the script ends.
-        self.recordings().push((recording.asked.clone(), recording));
-        Ok((mesh, said))
-    }
-
-    fn read_clip(&self, file: &FileBytes, asked: String, yup: Option<bool>, clip: &str) -> Result<(Recording, PolyMesh, Option<String>), String> {
-        let mut recording = Recording { asked, ..Recording::open(file, clip)? };
-        let mut warnings = crate::import::GlbImportWarnings::default();
-        let mut mesh = crate::import::read_glb_that_moves(file, yup, &mut recording, &mut warnings)?;
-        let size = 1.0 / self.unit.meters_per_unit();
-        let turn = if recording.is_yup { [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]] } else { Motion::REST.turn };
-        recording.finish(&mut mesh, &Motion { turn: turn.map(|row| row.map(|side| side * size)), shift: [0.0; 3] });
-        Ok((recording, mesh, warnings.message_of_clip()))
+        mesh.intents.insert(format!("{CLIP}{:x} {}", name.content(), recording.clip));
+        mesh.recording = Some(Arc::new(recording));
+        Ok((mesh, warnings.message_of_clip()))
     }
 
     /// Finds the files of the scene that move, and makes the motion of the scene as long as the longest of their clips.
-    pub(crate) fn gather_recordings(&mut self) -> Result<(), String> {
-        let (mut all, mut said) = (Recordings::new(), Vec::new());
+    #[inline(never)]
+    pub(crate) fn gather_recordings(&mut self) {
+        let (mut longest, mut said) = (None, Vec::new());
         for node in self.placed_nodes() {
-            if let Some(clip) = node.mesh.intents.iter().find_map(|intent| intent.strip_prefix(CUT)?.strip_prefix(CLIP)) {
-                said.push(format!("'{}' has another shape than its file, so it stands still, without the skeleton and the clip {}. Give the other shapes a name of their own", node.name, clip.split_once(' ').map_or("", |(_, clip)| clip)));
-            }
-            let Some(asked) = asked_of(node.mesh) else { continue };
-            if all.iter().all(|(known, _)| known != asked) {
-                let known = self.recordings().iter().find(|(known, _)| known == asked).map(|(_, recording)| Arc::clone(recording));
-                let recording = match known {
-                    Some(recording) => recording,
-                    None => self.read_again(asked)?,
-                };
-                all.push((asked.clone(), recording));
-            }
-            let recording = all.iter().find(|(known, _)| known == asked).map(|(_, recording)| recording);
-            if recording.is_some_and(|recording| recording.place_in(node.mesh).is_none()) {
-                said.push(format!("'{}' has another shape than its file, so it stands still, without its skeleton and clips. Give the other shapes a name of their own", node.name));
+            match recording_of(node.mesh) {
+                Some((recording, _)) => longest = Some(recording.seconds.max(longest.unwrap_or(0.0))),
+                None if node.mesh.intents.iter().any(|intent| intent.starts_with(CLIP)) => said.push(format!("'{}' has another shape than its file, so it stands still, without the skeleton and the clips. Give the other shapes a name of their own", node.name)),
+                None => {}
             }
         }
         said.into_iter().for_each(|words| self.push_warning(words));
-        // What an earlier scene still has stays, so that nobody reads its file again after an undo.
-        self.recordings().retain(|(asked, recording)| all.iter().any(|(known, _)| known == asked) || Arc::strong_count(recording) > 1);
-        self.set_recordings(all);
-        Ok(())
-    }
-
-    /// Reads a file that no scene has any more, for a part that came back.
-    fn read_again(&self, asked: &str) -> Result<Arc<Recording>, String> {
-        let gone = || "a file that moves is not there any more. Run its load() again".to_string();
-        let (first, rest) = asked.strip_prefix(CLIP).and_then(|rest| rest.split_once(' ')).ok_or_else(gone)?;
-        let (clip, path) = rest[1..].split_once("\" of ").ok_or_else(gone)?;
-        let yup = match first.as_bytes().last() { Some(b'y') => Some(true), Some(b'z') => Some(false), _ => None };
-        let (recording, ..) = self.read_clip(&self.glb_of(path)?, asked.to_string(), yup, clip).map_err(|why| format!("{path}: {why}"))?;
-        let recording = Arc::new(recording);
-        self.recordings().push((asked.to_string(), Arc::clone(&recording)));
-        Ok(recording)
+        self.set_recorded(longest);
     }
 }
 

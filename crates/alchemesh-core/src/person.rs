@@ -417,7 +417,8 @@ impl crate::Scene {
         let (taken, lost) = self.things_in_hands()?;
         lost.into_iter().for_each(|words| self.push_warning(words));
         self.set_taken(taken);
-        self.gather_recordings()
+        self.gather_recordings();
+        Ok(())
     }
 
     /// How every thing goes that someone takes, and what to say of those that are not there any more.

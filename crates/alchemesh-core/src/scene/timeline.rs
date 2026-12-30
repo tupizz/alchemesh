@@ -10,7 +10,7 @@ use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::person::{Deed, People, Things, Verb};
-use crate::recording::Recordings;
+use crate::recording::recording_of;
 use crate::rig::Motion;
 use crate::sorting::SharedSort as _;
 use std::borrow::Cow;
@@ -114,7 +114,8 @@ pub struct Timeline {
     pub near: Option<f64>,
     pub(crate) people: People,
     pub(crate) taken: Things,
-    pub(crate) recordings: Recordings,
+    /// Whether a file moves in it
+    pub(crate) is_recorded: bool,
 }
 
 impl Timeline {
@@ -165,7 +166,8 @@ fn around(instants: &[Instant], seconds: f64) -> (usize, usize, f64) {
 
 /// Whether two meshes with the same shape are drawn alike, and are the same person.
 fn looks_like(a: &PolyMesh, b: &PolyMesh) -> bool {
-    a.materials == b.materials && a.smooth_angle_deg == b.smooth_angle_deg && a.weighted_normals == b.weighted_normals && a.render_meta == b.render_meta && a.intents == b.intents
+    let one = |mesh: &PolyMesh| mesh.recording.as_ref().map(|recording| Arc::as_ptr(recording) as *const u8);
+    one(a) == one(b) && a.materials == b.materials && a.smooth_angle_deg == b.smooth_angle_deg && a.weighted_normals == b.weighted_normals && a.render_meta == b.render_meta && a.intents == b.intents
 }
 
 /// The places of a track, which has one for each of `from`, at each of `to`.
@@ -453,7 +455,7 @@ impl Scene {
                 Arc::make_mut(copies).iter_mut().for_each(|copy| copy.track = tracks.next().flatten());
             }
         }
-        let mut timeline = Timeline { seconds, cuts, is_quick, cameras: new.cameras, near: new.near, people: People::new(), taken: Things::new(), recordings: Recordings::new() };
+        let mut timeline = Timeline { seconds, cuts, is_quick, cameras: new.cameras, near: new.near, people: People::new(), taken: Things::new(), is_recorded: false };
         if timeline.cameras.iter().all(|cameras| *cameras == timeline.cameras[0]) {
             timeline.cameras.clear();
         }
@@ -501,7 +503,7 @@ impl Scene {
 
     /// Whether someone in it does something, or a file in it moves.
     pub fn has_people(&self) -> bool {
-        self.timeline().is_some_and(|timeline| !timeline.people.is_empty() || !timeline.recordings.is_empty())
+        self.timeline().is_some_and(|timeline| !timeline.people.is_empty() || timeline.is_recorded)
     }
 
     /// Where every part and copy that moves is at the only second that this motion knows, from its place in `shown`.
@@ -601,19 +603,19 @@ impl Scene {
         self.keep_if_it_moves(timeline);
     }
 
-    /// Gives the scene the files that move.
-    pub(crate) fn set_recordings(&mut self, recordings: Recordings) {
-        if recordings.is_empty() && self.timeline().is_none_or(|timeline| timeline.recordings.is_empty()) {
+    /// Makes the motion at least as long as the longest clip of a file. `None` when no file moves.
+    pub(crate) fn set_recorded(&mut self, longest: Option<f64>) {
+        if longest.is_none() && self.timeline().is_none_or(|timeline| !timeline.is_recorded) {
             return;
         }
         let mut timeline = self.timeline().cloned().unwrap_or_default();
-        timeline.seconds = recordings.iter().map(|(_, recording)| recording.seconds).fold(timeline.seconds, f64::max);
-        timeline.recordings = recordings;
+        timeline.seconds = timeline.seconds.max(longest.unwrap_or(0.0));
+        timeline.is_recorded = longest.is_some();
         self.keep_if_it_moves(timeline);
     }
 
     fn keep_if_it_moves(&mut self, timeline: Timeline) {
-        let moves = !timeline.people.is_empty() || !timeline.recordings.is_empty() || !timeline.cameras.is_empty() || self.nodes_in_time().any(|(_, track)| track.is_some());
+        let moves = !timeline.people.is_empty() || timeline.is_recorded || !timeline.cameras.is_empty() || self.nodes_in_time().any(|(_, track)| track.is_some());
         self.meta.timeline = moves.then(|| Arc::new(timeline));
     }
 
@@ -648,7 +650,7 @@ impl Scene {
             return Cow::Borrowed(self);
         }
         let mut scene = self.clone();
-        let now = |mesh: &PolyMesh| match timeline.recording(mesh) {
+        let now = |mesh: &PolyMesh| match recording_of(mesh) {
             Some((recording, place)) => Some(recording.mesh_at(mesh, &place, seconds)),
             None => timeline.person(mesh).map(|(skin, place)| skin.mesh_at(mesh, &place, Some(seconds))),
         };
@@ -673,7 +675,7 @@ impl Scene {
         let (mut count, mut names, mut reaches, mut farthest) = (0, String::new(), String::new(), (0.0, ""));
         for (node, track) in self.nodes_in_time() {
             let person = timeline.person(node.mesh);
-            let recording = timeline.recording(node.mesh);
+            let recording = recording_of(node.mesh);
             if track.is_none() && person.is_none() && recording.is_none() {
                 continue;
             }
