@@ -101,3 +101,8 @@ uv run --no-project --with tiktoken python tests/e2e/run_e2e.py   # printing, af
 
 `cargo test` with no arguments covers only the crates in `default-members`.
 The commands that CI runs are in `.github/workflows/ci.yml`; run those once before you open the pull request.
+
+On `main`, CI does not repeat a run that proves nothing new.
+When a pull request was tested in the last day with exactly the files that `main` has now, and every job passed, the run on `main` gives the address of that run and skips its jobs.
+You get this when `main` did not move after the last run of your pull request, so merge `main` into your branch before that run.
+In any doubt everything runs: [`scripts/green_run.py`](https://github.com/tupizz/alchemesh/blob/main/scripts/green_run.py) has the conditions.

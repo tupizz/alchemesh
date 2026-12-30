@@ -2,6 +2,7 @@
 //! Build with:
 //!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
+use alchemesh_app::adrift::Told;
 use alchemesh_app::edit::{edit_script, numbers, points};
 use alchemesh_app::{export_bytes, export_without, laid_flat, larger_than_bed, render, sandboxed_scene, transaction, Preview, Selection};
 use alchemesh_core::scene::MotionNumbers;
@@ -22,6 +23,7 @@ pub extern "C" fn alchemesh_boolean_nudge_policy_version() -> u32 {
 struct WasmSession {
     live: Session,
     screen: Screen,
+    told: RefCell<Told>,
 }
 
 struct WasmState {
@@ -58,7 +60,7 @@ impl WasmState {
     fn add_session(&mut self) -> u32 {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1).max(1);
-        self.sessions.insert(id, WasmSession { live: Session::new(sandboxed_scene(), DEFAULT_MEMORY), screen: Screen::default() });
+        self.sessions.insert(id, WasmSession { live: Session::new(sandboxed_scene(), DEFAULT_MEMORY), screen: Screen::default(), told: RefCell::default() });
         id
     }
 
@@ -449,7 +451,7 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
     };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
-        let Some(WasmSession { live, screen }) = s.sessions.get_mut(&id) else {
+        let Some(WasmSession { live, screen, .. }) = s.sessions.get_mut(&id) else {
             return s.set_err(format!("invalid session id {id}"));
         };
         live.set_strict(strict != 0);
@@ -766,6 +768,25 @@ pub extern "C" fn alchemesh_session_lint_profile(id: u32, include_raw_box: u32, 
         })
         .to_string();
         s.set_ok_str(payload)
+    })
+}
+
+/// A line about the parts that nothing holds and that the reader of this session does not know yet, or an empty text.
+/// The reader also knows the scene of the session `before`, unless it is 0. With `all` they know nothing.
+#[no_mangle]
+pub extern "C" fn alchemesh_session_adrift(id: u32, before: u32, all: u32) -> u32 {
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let Some(session) = s.sessions.get(&id) else {
+            return s.set_err(format!("invalid session id {id}"));
+        };
+        let mut told = session.told.take();
+        if all != 0 {
+            told = Told::default();
+        }
+        let line = told.news(session.live.scene(), s.scene(before));
+        session.told.replace(told);
+        s.set_ok_str(line.unwrap_or_default())
     })
 }
 

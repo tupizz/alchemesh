@@ -402,9 +402,11 @@ test("the model hears once what its edits did, at the end of the answer that has
   await ask("A wider cup");
   const heard = page.sent.slice(1).map((messages) => messages.at(-1)!.content.map(({ content }) => String(content)));
   assert.doesNotMatch(heard[0][0], /Since the message/);
-  assert.match(heard[0][1], /Since the message: changed cup\. .*\n- cup no longer touches table\.$/);
+  assert.match(heard[0][1], /Since the message: changed cup\. .*\n- cup no longer touches table\.\nin the air: nothing holds cup\. .*$/);
   // The same again, an error, and the same again.
   for (const [report] of heard.slice(1, 4)) assert.doesNotMatch(report, /Since the message/);
+  // The wider cup is in the air too. The table was there before the message, and nobody touched it.
+  assert.deepEqual(heard.slice(1, 5).map(([report]) => /nothing holds (.*?)\. /.exec(report)?.[1]), ["cup", undefined, undefined, undefined]);
   assert.match(heard[4][0], /Since the message: changed cup\. All other parts are as they were\.$/);
 });
 
@@ -522,4 +524,20 @@ test("another company gets the pictures of before only together with the words",
   assert.deepEqual(shown(sent({ about: ["handle"] })), []);
   // A browser keeps the words and not the picture, and the model must not talk as if it saw it.
   assert.match(words(sent({ said: first.said })), /no longer/);
+});
+
+test("the report of the last edit says what is in the air, and again only when the model moved it and it still is", async () => {
+  const table = "ground = box(9, 9, 1, z0=-1)\ntable = box(2, 2, 1, z0=0)\n";
+  const move = (from: string, to: string) => edit(`at=(${from})`, `at=(${to})`);
+  const { page, ask } = visit([
+    { blocks: [{ tool: "write_script", input: { script: `${table}mug = cyl(0.2, 0.5, z0=1, at=(3, 0, 0))\n` } }] },
+    edit("ground = ", "# Grass\nground = "),
+    move("3, 0, 0", "2, 0, 0"),
+    { blocks: [...move("2, 0, 0", "4, 0, 0").blocks, ...move("4, 0, 0", "0, 0, 0").blocks] },
+    say("A mug on a table."),
+  ]);
+  await ask("A mug on a table");
+  const heard = page.sent.slice(1).map((messages) => messages.at(-1)!.content.map(({ content }) => /in the air: nothing holds (.*?)\. /.exec(String(content))?.[1] ?? ""));
+  // Between the two last edits the mug was in the air as well, and that is over.
+  assert.deepEqual(heard, [["mug"], [""], ["mug"], ["", ""]]);
 });

@@ -488,6 +488,12 @@ export class AlchemeshSession {
   syncStatus(): AlchemeshSyncStatus;
   /** Run deterministic Layer A geometric craftsmanship lint & assembly contact graph. */
   lint(opts?: { includeRawBox?: boolean; profile?: "general" | "mechanical" | "print" }): AlchemeshLintReport;
+  /**
+   * A line for a model about the parts that nothing holds: they are not on the ground, and they touch nothing that
+   * is. `null` when there is no news: each group comes once, and again when something moves it. The reader also
+   * knows the scene of the session `before`. `all` says everything again.
+   */
+  adrift(opts?: { before?: AlchemeshSession; all?: boolean }): string | null;
   /** Copy-on-write snapshot control: `checkpoint`, `rollback`, `undo`, or `reset`. A reset also forgets the attached files. */
   tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string;
   /** Export a part as bytes. */

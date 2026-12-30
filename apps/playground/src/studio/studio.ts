@@ -2932,7 +2932,7 @@ export class Studio {
         const findings = await this.#engine.check(part, expected, this.#asked);
         return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
       },
-      effects: async () => (this.#isCurrent ? this.#engine.effects(this.#asked) : ""),
+      effects: async () => (this.#isCurrent ? this.#engine.effects(this.#asked) : ["", ""]),
     };
   }
 

@@ -10,9 +10,28 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Every job but the first has the same two lines: it runs unless `tested` found a green run of the same files.
+# In a pull request `tested` is skipped and finds nothing. When it fails it finds nothing either.
 jobs:
+  # A merge often gives `main` exactly the files that the pull request was tested with.
+  tested:
+    name: Tested before
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find a green run of a pull request with the same git tree
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/green_run.py
+
   rust-tests:
     name: Rust tests
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     # Only a hang reaches this. The tests themselves have no time limits.
     timeout-minutes: 120
@@ -46,6 +65,8 @@ jobs:
 
   wasm-npm-smoke:
     name: WASM & npm smoke
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +85,8 @@ jobs:
 
   playground:
     name: Playground
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     services:
       # Where the shared scenes are kept.
@@ -89,34 +112,45 @@ jobs:
 
   playground-browser:
     name: Playground in a browser (${{ matrix.tests }})
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     # Without a graphics card the processor draws every picture, and that is most of the work here. The
-    # x64 machines have one of two processors, by chance, and one takes 1.5 times as long. These are all the same.
+    # x64 machines have one of several processors, by chance, and one takes 1.5 times as long. These differ less.
     runs-on: ubuntu-24.04-arm
     strategy:
       fail-fast: false
       matrix:
-        tests: [1/7, 2/7, 3/7, 4/7, 5/7, 6/7, 7/7, addresses]
+        # GitHub gives this account 20 machines at once. A run needs 22, so two jobs wait until the short ones are done.
+        # Two tests at once on each: with three, every test takes 1.6 times as long, and with four they fail.
+        tests: [1/13, 2/13, 3/13, 4/13, 5/13, 6/13, 7/13, 8/13, 9/13, 10/13, 11/13, 12/13, 13/13, addresses]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm ci
-      - name: Build the page
-        run: npm run build -w apps/playground
+      # Side by side, because the packages alone take longer than the page and the browser. A job that builds the
+      # page for the others would make them wait for its machine, its npm ci and its upload.
+      - name: Build the page and install the browser
+        env:
+          BROWSERS: chromium ${{ matrix.tests == 'addresses' && 'webkit firefox' || '' }}
+        run: |
+          npm run build -w apps/playground > "$RUNNER_TEMP/page.log" 2>&1 & page=$!
+          npx playwright install --no-shell $BROWSERS > "$RUNNER_TEMP/browser.log" 2>&1 & browser=$!
+          npx playwright install-deps $BROWSERS
+          # It reads the videos back.
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          wait $browser || { cat "$RUNNER_TEMP/browser.log"; exit 1; }
+          wait $page || { cat "$RUNNER_TEMP/page.log"; exit 1; }
       - name: Use the page in a real browser
         id: browser
         working-directory: apps/playground
         env:
           TESTS: ${{ matrix.tests }}
         run: |
-          # Firefox draws no WebGL without a screen.
-          case "$TESTS" in addresses) others="webkit firefox" screen="xvfb-run -a" ;; esac
-          npx playwright install --with-deps --no-shell chromium ${others:-}
-          # It reads the videos back.
-          sudo apt-get install -y --no-install-recommends ffmpeg
           if [ "$TESTS" = addresses ]; then
-            $screen npm run test:e2e -- --project addresses
+            # Firefox draws no WebGL without a screen.
+            xvfb-run -a npm run test:e2e -- --project addresses
           else
             # The slow tests stand together in a few files, and --shard would give them to the same job.
             # Dealt out one by one, like cards, every job gets its share of each file.
@@ -138,6 +172,8 @@ jobs:
 
   remote-service:
     name: Service for assistants in a browser
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -151,9 +187,25 @@ jobs:
   # Seconds each. A job of its own would take one of the few machines from the browser tests.
   files:
     name: Workflow files and local paths
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Read which files this run tests
+        if: github.event_name == 'pull_request'
+        run: echo "TESTED=$(python3 scripts/green_run.py --name)" >> "$GITHUB_ENV"
+      # The name says it all. After a day a new run is worth more than the old one, because the machines change too.
+      - name: Say which files this run tests
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ env.TESTED }}
+          path: .github/workflows/ci.yml
+          retention-days: 1
+          overwrite: true
+      - name: Check how a green run is found
+        run: python3 tests/green_run.py
       # GitHub skips a workflow that it cannot parse, and says nothing until the day it is needed.
       - name: Check that every workflow parses
         uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
@@ -172,6 +224,8 @@ jobs:
 
   docker-image:
     name: Docker image
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -187,6 +241,8 @@ jobs:
   # A job of its own, so that a program over its budget does not hide the STEP check.
   size-budgets:
     name: Size budgets
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -204,6 +260,8 @@ jobs:
 
   occt-step-verify:
     name: OpenCASCADE STEP B-Rep verification
+    needs: tested
+    if: ${{ !cancelled() && !needs.tested.outputs.run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

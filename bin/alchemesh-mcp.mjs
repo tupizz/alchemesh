@@ -628,6 +628,14 @@ async function exportPaths(engine, session, paths, options, lines) {
   return [false, [...lines, ...notes.filter(Boolean)].join("\n"), pngs];
 }
 
+/** The answer of a tool, with a line about the parts that nothing holds when there is news. */
+async function callTool(engine, session, name, args) {
+  const [isError, text, pngs] = await handleToolCall(engine, session, name, args);
+  const asks = name === "inspect" && args?.lint === true && !args.topic;
+  const line = !isError && (name === "eval" || asks) ? session.adrift({ all: asks }) : null;
+  return [isError, line ? `${text}\n${line}` : text, pngs];
+}
+
 async function handleToolCall(engine, session, name, args) {
   try {
     if (name === "eval") {
@@ -857,7 +865,7 @@ async function runServer() {
         ? [true, argError, []]
         : editor
           ? await editor.call(name, args, path => assertInsideRoots(path, "output path")).catch(error => [true, "ERR: " + error.message, []])
-          : await handleToolCall(engine, session, name, args);
+          : await callTool(engine, session, name, args);
       if (engine._trapped) {
         engine = await loadAlchemesh(undefined, { fresh: true });
         limitImports(engine, LIMITS);

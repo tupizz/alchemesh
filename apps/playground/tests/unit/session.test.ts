@@ -330,7 +330,7 @@ test("a script with a person asks for the body, and then every question about it
   assert.ok(Math.abs(low[2]) < 0.002 && high[2] > 1.2 && high[2] < 1.4);
 
   // The other scene, where the page tries things, gets its people too.
-  assert.match(session.effects([script.replace("1.6", "2")]), /bench/);
+  assert.match(session.effects([script.replace("1.6", "2")])[0], /bench/);
   const wrong = session.run('ana = person(pose="sitting")');
   assert.ok(!wrong.ok && wrong.line === 1 && /stand, sit/.test(wrong.message));
 });
