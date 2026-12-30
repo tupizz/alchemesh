@@ -1453,25 +1453,16 @@ impl Evaluator<'_> {
                 );
             }
             "scatter" => {
-                let target_val = kw
-                    .get("part")
-                    .or_else(|| kw.get("mesh"))
-                    .or_else(|| kw.get("p"))
-                    .or_else(|| pos.first())
-                    .ok_or(refused(&ctx, "missing part/mesh argument"))?;
+                let target_val = args.needed(&["part", "mesh", "p"], 0, "part/mesh argument")?;
                 let target_mesh = target_val.as_mesh(&ctx)?;
                 let count = whole_count(
-                    kw.get("count")
-                        .or_else(|| kw.get("n"))
-                        .or_else(|| pos.get(1))
-                        .ok_or(refused(&ctx, "missing point count"))?
-                        .as_num(&ctx)?,
+                    args.needed_number(&["count", "n"], 1, "point count")?,
                     &ctx,
                 )?;
                 // Each point is a list of three numbers.
                 self.budget.check(count.saturating_mul(4), line)?;
                 let seed = rand_arg(get_num(2, "seed", Some(0.0))?, "seed", &ctx)?;
-                let sel = if let Some(fv) = kw.get("faces").or_else(|| kw.get("tag")).or_else(|| pos.get(3)) {
+                let sel = if let Some(fv) = args.value(&["faces", "tag"], 3) {
                     Some(faces::select(&target_mesh, fv.as_str(&ctx)?, &ctx)?)
                 } else {
                     None
@@ -1691,14 +1682,14 @@ impl Evaluator<'_> {
             }
             "checkpoint" => {
                 let tag = pos.first().or(kw.get_any(&["name", "tag"]))
-                    .ok_or(refused(&ctx, "missing tag"))?
+                    .ok_or_else(|| refused(&ctx, "missing tag"))?
                     .as_str(&ctx)?;
                 self.scene.checkpoint(tag);
                 return Ok(Val::Bool(true));
             }
             "rollback" => {
                 let tag = pos.first().or(kw.get_any(&["name", "tag"]))
-                    .ok_or(refused(&ctx, "missing tag"))?
+                    .ok_or_else(|| refused(&ctx, "missing tag"))?
                     .as_str(&ctx)?;
                 self.scene
                     .rollback(tag)
@@ -1802,16 +1793,15 @@ impl Evaluator<'_> {
                 return self.animate(&CallValues { positional: pos, named: kw, ..CallValues::default() }, &ctx);
             }
             "joint" | "aim" | "reach" => {
-                let given = CallValues { positional: pos, named: kw, ..CallValues::default() };
                 return match name {
-                    "aim" => self.aim(&given, &ctx, line),
-                    "reach" => self.reach(&given, &ctx, line),
-                    _ => self.joint(&given, &ctx, line),
+                    "aim" => self.aim(args, line),
+                    "reach" => self.reach(args, line),
+                    _ => self.joint(args, line),
                 };
             }
             "units" | "unit" => {
                 let name = pos.first().or(kw.get_any(&["unit", "name"]))
-                    .ok_or(refused(&ctx, "missing unit name (m, cm, mm, um, in, ft)"))?
+                    .ok_or_else(|| refused(&ctx, "missing unit name (m, cm, mm, um, in, ft)"))?
                     .as_str(&ctx)?;
                 let parsed =
                     alchemesh_core::Unit::parse(name).map_err(|e| refused(&ctx, e))?;
@@ -1827,7 +1817,7 @@ impl Evaluator<'_> {
             }
             "chord_tol" => {
                 let tol = pos.first().or(kw.get_any(&["tol", "tolerance", "error"]))
-                    .ok_or(refused(&ctx, "missing chord error budget"))?
+                    .ok_or_else(|| refused(&ctx, "missing chord error budget"))?
                     .as_num(&ctx)?;
                 if !tol.is_finite() || tol <= 0.0 {
                     return Err(format!(
@@ -1853,7 +1843,7 @@ impl Evaluator<'_> {
             }
             "del" | "remove" => {
                 let target = pos.first().or(kw.get_any(&["name", "tag"]))
-                    .ok_or(refused(&ctx, "missing part name"))?
+                    .ok_or_else(|| refused(&ctx, "missing part name"))?
                     .as_str(&ctx)?;
                 self.scene
                     .remove_part(target)
@@ -1866,7 +1856,7 @@ impl Evaluator<'_> {
                 check_scene_default(name, pos.len(), &kw, &ctx)?;
                 match name {
                     "pivot" => {
-                        let v = pos.first().or(kw.get("mode")).ok_or(refused(&ctx, "missing pivot mode (\"origin\", \"center\", \"base\")"))?;
+                        let v = pos.first().or(kw.get("mode")).ok_or_else(|| refused(&ctx, "missing pivot mode (\"origin\", \"center\", \"base\")"))?;
                         if kw.contains_key("at") || matches!(v, Val::List(_)) {
                             return Err(refused(&ctx, "a point pivot applies to one part: `part | pivot((x, y, z))`"));
                         }
@@ -1889,7 +1879,7 @@ impl Evaluator<'_> {
             }
             "group" => {
                 let path = pos.first().or(kw.get_any(&["path", "name"]))
-                    .ok_or(refused(&ctx, "missing group path (e.g. group(\"pavilion/drum\", [\"a\", \"b\"]))"))?
+                    .ok_or_else(|| refused(&ctx, "missing group path (e.g. group(\"pavilion/drum\", [\"a\", \"b\"]))"))?
                     .as_str(&ctx)?
                     .to_string();
                 let parts_val = args.needed(&["parts", "children"], 1, "parts list (e.g. [\"a\", \"b\"])")?;
@@ -2543,24 +2533,13 @@ impl Evaluator<'_> {
                 let (r_min, r_maj, pitch) = if has_major_diam || has_minor_diam {
                     let r_maj_opt = match kw.get("major") {
                         Some(v) => Some(v.as_num(&ctx)? * 0.5),
-                        None => kw
-                            .get("r_major")
-                            .or_else(|| kw.get("r_maj"))
-                            .or_else(|| kw.get("r_out"))
-                            .or_else(|| kw.get("r1"))
-                            .or_else(|| pos.get(1))
+                        None => args.value(&["r_major", "r_maj", "r_out", "r1"], 1)
                             .map(|v| v.as_num(&ctx))
                             .transpose()?,
                     };
                     let r_min_opt = match kw.get("minor") {
                         Some(v) => Some(v.as_num(&ctx)? * 0.5),
-                        None => kw
-                            .get("r_minor")
-                            .or_else(|| kw.get("r_min"))
-                            .or_else(|| kw.get("r_in"))
-                            .or_else(|| kw.get("r0"))
-                            .or_else(|| kw.get("r"))
-                            .or_else(|| pos.first())
+                        None => args.value(&["r_minor", "r_min", "r_in", "r0", "r"], 0)
                             .map(|v| v.as_num(&ctx))
                             .transpose()?,
                     };
@@ -2571,7 +2550,7 @@ impl Evaluator<'_> {
                             return Err(refused(&ctx, "missing thread major/minor radius or diameter"));
                         }
                     };
-                    let pitch = match kw.get("pitch").or_else(|| kw.get("p")).or_else(|| pos.get(2)) {
+                    let pitch = match args.value(&["pitch", "p"], 2) {
                         Some(v) => v.as_num(&ctx)?,
                         None => r_min_opt.unwrap_or(r_maj * 0.85) * 0.3,
                     };
@@ -2600,16 +2579,10 @@ impl Evaluator<'_> {
                     let pitch = get_num_any(2, &["pitch", "p"], Some(r_min * 0.3))?;
                     (r_min, r_maj, pitch)
                 };
-                let turns = if let Some(v) = kw
-                    .get("turns")
-                    .or_else(|| kw.get("n"))
-                    .or_else(|| pos.get(3))
+                let turns = if let Some(v) = args.value(&["turns", "n"], 3)
                 {
                     v.as_num(&ctx)?
-                } else if let Some(v) = kw
-                    .get("length")
-                    .or_else(|| kw.get("h"))
-                    .or_else(|| kw.get("height"))
+                } else if let Some(v) = args.value(&["length", "h", "height"], BY_NAME)
                 {
                     let len = v.as_num(&ctx)?;
                     if !len.is_finite() || len <= 1e-6 || !pitch.is_finite() || pitch <= 1e-6 {
@@ -3001,9 +2974,7 @@ impl Evaluator<'_> {
                 let yup = kw.get("yup").or(pos.get(1))
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?;
-                let do_union = kw
-                    .get("union")
-                    .or_else(|| pos.get(2))
+                let do_union = args.value(&["union"], 2)
                     .map(|v| v.as_bool(&ctx))
                     .transpose()?
                     .unwrap_or(false);
@@ -3777,7 +3748,7 @@ impl Evaluator<'_> {
             "intersect" => BoolOp::Intersect,
             _ => BoolOp::Difference,
         };
-        let operand = pos.first().or(kw.get("other")).ok_or(refused(&ctx, "missing operand"))?;
+        let operand = pos.first().or(kw.get("other")).ok_or_else(|| refused(&ctx, "missing operand"))?;
         // A list operand stands for its union: add/cut take every mesh as a tool;
         // intersect keeps what lies inside any of them.
         let mut others: Vec<PolyMesh> = match operand {
@@ -3799,7 +3770,7 @@ impl Evaluator<'_> {
             .map_err(|e| refused(&ctx, e))?;
             others = vec![u];
         }
-        let rot = match kw.get("rot").or_else(|| kw.get("rotate")) {
+        let rot = match kw.get_any(&["rot", "rotate"]) {
             Some(v) => Some(v.as_vec3(&ctx)?),
             None => None,
         };
@@ -3968,7 +3939,7 @@ impl Evaluator<'_> {
                 let kw_sel = kw.get_any(&["edges", "select"]);
                 let sel_s = kw_sel
                     .or(pos.first())
-                    .ok_or(refused(&ctx, "missing edges selector"))?
+                    .ok_or_else(|| refused(&ctx, "missing edges selector"))?
                     .as_str(&ctx)?;
                 let sel = EdgeSelector::parse_simple(sel_s).map_err(|e| refused(&ctx, e))?;
                 // When edges/select is passed by keyword (e.g. `bevel(4, select="vertical")`),
@@ -4103,7 +4074,7 @@ impl Evaluator<'_> {
             }
             "on" | "place_on" => {
                 let base = pos.first().or(kw.get("base"))
-                    .ok_or(refused(&ctx, "missing base part"))?
+                    .ok_or_else(|| refused(&ctx, "missing base part"))?
                     .as_mesh(&ctx)?;
                 let gap = args.number(&["gap"], 1, 0.0)?;
                 alchemesh_core::spatial::place_on_mesh(&mut mesh, &base, gap);
@@ -4214,15 +4185,15 @@ impl Evaluator<'_> {
                 } else {
                     let r = pos
                         .first()
-                        .ok_or(refused(&ctx, "missing r"))?
+                        .ok_or_else(|| refused(&ctx, "missing r"))?
                         .as_num(&ctx)? as f32;
                     let g = pos
                         .get(1)
-                        .ok_or(refused(&ctx, "missing g"))?
+                        .ok_or_else(|| refused(&ctx, "missing g"))?
                         .as_num(&ctx)? as f32;
                     let b = pos
                         .get(2)
-                        .ok_or(refused(&ctx, "missing b"))?
+                        .ok_or_else(|| refused(&ctx, "missing b"))?
                         .as_num(&ctx)? as f32;
                     let a = pos
                         .get(3)
@@ -4352,10 +4323,7 @@ impl Evaluator<'_> {
                         other => labels.push(other.as_str(&ctx)?.to_string()),
                     }
                 }
-                if let Some(kv) = kw
-                    .get("kind")
-                    .or_else(|| kw.get("tag"))
-                    .or_else(|| kw.get("intent"))
+                if let Some(kv) = args.value(&["kind", "tag", "intent"], BY_NAME)
                 {
                     match kv {
                         Val::List(items) => {
@@ -4401,7 +4369,7 @@ impl Evaluator<'_> {
                 match mode.to_lowercase().as_str() {
                     "curve" => {
                         let path = kw.get("path").or(pos.get(1))
-                            .ok_or(refused(&ctx, "deform('curve') missing path=[(x,y,z),...]"))?
+                            .ok_or_else(|| refused(&ctx, "deform('curve') missing path=[(x,y,z),...]"))?
                             .as_vec3_list(&ctx)?;
                         let axis = axis_letter(kw.get("axis").or(pos.get(2)), &ctx)?;
                         let subdivs = if let Some(v) = kw.get("subdivs") {
@@ -4423,7 +4391,7 @@ impl Evaluator<'_> {
                     }
                     "lattice" => {
                         let pts = kw.get("corners").or(pos.get(1))
-                            .ok_or(refused(&ctx, "deform('lattice') missing 8 corner points"))?
+                            .ok_or_else(|| refused(&ctx, "deform('lattice') missing 8 corner points"))?
                             .as_vec3_list(&ctx)?;
                         let corners: [Vec3; 8] = pts.try_into().map_err(|pts: Vec<Vec3>| {
                             format!(
@@ -4435,32 +4403,16 @@ impl Evaluator<'_> {
                             .map_err(|e| refused(&ctx, e))
                     }
                     "noise" => {
-                        let amount = kw
-                            .get("amount")
-                            .or_else(|| kw.get("amp"))
-                            .or_else(|| pos.get(1))
-                            .ok_or(refused(&ctx, "deform('noise') missing amount="))?
+                        let amount = args.value(&["amount", "amp"], 1)
+                            .ok_or_else(|| refused(&ctx, "deform('noise') missing amount="))?
                             .as_num(&ctx)?;
-                        let scale = kw
-                            .get("scale")
-                            .or_else(|| pos.get(2))
-                            .map(|v| v.as_num(&ctx))
-                            .transpose()?
-                            .unwrap_or(1.0);
+                        let scale = args.number(&["scale"], 2, 1.0)?;
                         let octaves = whole_count(
-                            kw.get("octaves")
-                                .or_else(|| pos.get(3))
-                                .map(|v| v.as_num(&ctx))
-                                .transpose()?
-                                .unwrap_or(4.0),
+                            args.number(&["octaves"], 3, 4.0)?,
                             &ctx,
                         )?;
                         let seed = rand_arg(
-                            kw.get("seed")
-                                .or_else(|| pos.get(4))
-                                .map(|v| v.as_num(&ctx))
-                                .transpose()?
-                                .unwrap_or(0.0),
+                            args.number(&["seed"], 4, 0.0)?,
                             "seed",
                             &ctx,
                         )?;

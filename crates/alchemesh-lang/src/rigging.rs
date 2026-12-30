@@ -1,20 +1,21 @@
 //! `joint(...)`, `aim(...)` and `reach(...)`: parts that turn together around a point, the point they look
 //! at, and the point that two of them bend to.
 
-use crate::arguments::refused;
-use crate::evaluate::{CallValues, Evaluator};
+use crate::arguments::{refused, Written, BY_NAME};
+use crate::evaluate::Evaluator;
 use crate::pipeline::Val;
 use alchemesh_core::rig::{Aim, Joint, Limb, Tip};
 
 impl Evaluator<'_> {
-    pub(crate) fn joint(&mut self, given: &CallValues, ctx: &str, line: usize) -> Result<Val, String> {
-        let name = text(given, "name", 0, ctx)?;
-        let parts = match value(given, "parts", 1, ctx)? {
+    pub(crate) fn joint(&mut self, args: Written, line: usize) -> Result<Val, String> {
+        let ctx = args.ctx;
+        let name = args.needed(&["name"], 0, "name")?.as_str(ctx)?;
+        let parts = match args.needed(&["parts"], 1, "parts")? {
             Val::List(parts) => parts.iter().map(|part| part_name(part, ctx)).collect::<Result<Vec<_>, _>>()?,
             part => vec![part_name(part, ctx)?],
         };
-        let at = point(given, "at", ctx)?;
-        let limit = given.named.get("limit").map_or(Ok(180.0), |limit| limit.as_num(ctx))?;
+        let at = point(args, "at")?;
+        let limit = args.number(&["limit"], BY_NAME, 180.0)?;
         // A later script can write a joint again. In the same one, the first joint would be lost.
         if !self.new_joints.insert(name.to_string()) {
             return Err(format!("{ctx}: this script already has a joint '{name}'. Give this one its own name"));
@@ -25,11 +26,12 @@ impl Evaluator<'_> {
         Ok(Val::Bool(true))
     }
 
-    pub(crate) fn aim(&mut self, given: &CallValues, ctx: &str, line: usize) -> Result<Val, String> {
-        let joint = text(given, "joint", 0, ctx)?;
-        let target = value(given, "target", 1, ctx)?.as_vec3(ctx)?.to_array();
-        let along = point(given, "along", ctx)?;
-        let locked = given.named.get("lock").map_or(Ok(false), |lock| lock.as_bool(ctx))?;
+    pub(crate) fn aim(&mut self, args: Written, line: usize) -> Result<Val, String> {
+        let ctx = args.ctx;
+        let joint = args.needed(&["joint"], 0, "joint")?.as_str(ctx)?;
+        let target = args.needed(&["target"], 1, "target")?.as_vec3(ctx)?.to_array();
+        let along = point(args, "along")?;
+        let locked = args.yes(&["lock"], BY_NAME, false)?;
         self.takes_target(joint, ctx)?;
         self.budget.spend(self.scene.joints().len(), line)?;
         let aim = Aim { joint: joint.to_string(), target, along, locked };
@@ -37,17 +39,18 @@ impl Evaluator<'_> {
         Ok(Val::Bool(true))
     }
 
-    pub(crate) fn reach(&mut self, given: &CallValues, ctx: &str, line: usize) -> Result<Val, String> {
-        let joint = text(given, "joint", 0, ctx)?;
-        let target = value(given, "target", 1, ctx)?.as_vec3(ctx)?.to_array();
-        let from = given.named.get("from").ok_or_else(|| refused(ctx, "missing from=\"the joint of the shoulder\""))?.as_str(ctx)?;
-        let tip = match given.named.get("tip") {
+    pub(crate) fn reach(&mut self, args: Written, line: usize) -> Result<Val, String> {
+        let ctx = args.ctx;
+        let joint = args.needed(&["joint"], 0, "joint")?.as_str(ctx)?;
+        let target = args.needed(&["target"], 1, "target")?.as_vec3(ctx)?.to_array();
+        let from = args.needed(&["from"], BY_NAME, "from=\"the joint of the shoulder\"")?.as_str(ctx)?;
+        let tip = match args.kw.get("tip") {
             Some(Val::Str(name)) => Tip::Joint(name.to_string()),
-            _ => Tip::At(point(given, "tip", ctx)?),
+            _ => Tip::At(point(args, "tip")?),
         };
-        let turn = given.named.get("turn").map(|turn| turn.as_vec3(ctx)).transpose()?.map(|turn| turn.to_array());
-        let bend = given.named.get("bend").map(|bend| bend.as_vec3(ctx)).transpose()?.map(|bend| bend.to_array());
-        let locked = given.named.get("lock").map_or(Ok(false), |lock| lock.as_bool(ctx))?;
+        let turn = args.kw.get("turn").map(|turn| turn.as_vec3(ctx)).transpose()?.map(|turn| turn.to_array());
+        let bend = args.kw.get("bend").map(|bend| bend.as_vec3(ctx)).transpose()?.map(|bend| bend.to_array());
+        let locked = args.yes(&["lock"], BY_NAME, false)?;
         self.budget.spend(self.scene.joints().len(), line)?;
         let limb = Limb { joint: joint.to_string(), from: from.to_string(), target, tip, bend, turn, locked };
         // First the scene, which says what is wrong with one joint in two places.
@@ -67,17 +70,9 @@ impl Evaluator<'_> {
     }
 }
 
-fn value<'a>(given: &'a CallValues, name: &str, place: usize, ctx: &str) -> Result<&'a Val, String> {
-    given.named.get(name).or(given.positional.get(place)).ok_or_else(|| format!("{ctx}: missing {name}"))
-}
-
-fn text<'a>(given: &'a CallValues, name: &str, place: usize, ctx: &str) -> Result<&'a str, String> {
-    value(given, name, place, ctx)?.as_str(ctx)
-}
-
-fn point(given: &CallValues, name: &str, ctx: &str) -> Result<[f64; 3], String> {
-    let point = given.named.get(name).ok_or_else(|| format!("{ctx}: missing {name}=(x, y, z)"))?;
-    Ok(point.as_vec3(ctx)?.to_array())
+fn point(args: Written, name: &str) -> Result<[f64; 3], String> {
+    let point = args.value(&[name], BY_NAME).ok_or_else(|| format!("{}: missing {name}=(x, y, z)", args.ctx))?;
+    Ok(point.as_vec3(args.ctx)?.to_array())
 }
 
 fn part_name<'a>(part: &'a Val, ctx: &str) -> Result<&'a str, String> {
