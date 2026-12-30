@@ -1067,32 +1067,52 @@ for (const access of ["edit", "view"] as const) test(`whoever opens the link to 
   await ana.leave();
 });
 
-test("the name of a friend covers no text of the script", async ({ browser, claude }) => {
+test("the name of a friend covers no text of the script and moves none", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);
+  // As long as a name can be. There is no room for it after the second line.
+  await bo.inviteButton.click();
+  await bo.invitation.getByLabel("Your name").fill("Bartholomew Featherstone");
+  await bo.page.keyboard.press("Escape");
+  await expect(ana.faces).toHaveAccessibleName(/Bartholomew Featherstone/);
   await ana.page.mouse.move(5, 5);
-  const seen = async () => Picture.read(await ana.page.screenshot());
-  /** Where the letters of the script are on the page. */
-  const letters = await ana.page.locator(".cm-line").evaluateAll((lines) =>
-    lines.flatMap((line) => {
+  /** The page when it is the same twice, because a slow computer draws what arrives a little later. */
+  const seen = async () => {
+    let last = Picture.read(await ana.page.screenshot());
+    await expect(async () => {
+      const before = last;
+      last = Picture.read(await ana.page.screenshot());
+      expect(last.unlike(before)).toEqual([]);
+    }).toPass();
+    return last;
+  };
+  /** Where each line is on the page, and where its letters are. */
+  const lines = await ana.page.locator(".cm-line").evaluateAll((lines) =>
+    lines.map((line) => {
       const range = document.createRange();
       range.selectNodeContents(line);
-      return [...range.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom }));
+      const { left, right, top, bottom } = range.getBoundingClientRect();
+      return { text: line.textContent!, left, right, top, bottom };
     }),
   );
-  const alone = await seen();
-  for (const [line, key] of [["units", "Home"], ["top = box", "Home"], ["leg = cyl", "Home"], ["leg = cyl", "End"]]) {
-    await bo.page.locator(".cm-line", { hasText: line }).click();
+  const rows = () => ana.page.locator(".cm-line").evaluateAll((lines) => lines.map((line) => [line.getBoundingClientRect().top, line.getBoundingClientRect().height]));
+  const [alone, still] = [await seen(), await rows()];
+  for (const [start, key] of [["units", "Home"], ["top = box", "Home"], ["leg = cyl", "Home"], ["leg = cyl", "End"], ["top = box", "End"]]) {
+    await bo.page.locator(".cm-line", { hasText: start }).click();
     await bo.page.keyboard.press(key);
-    const caret = ana.page.locator(".cm-line", { hasText: line }).locator(".caret");
-    await expect(caret).toHaveCount(1);
-    const bar = (await caret.boundingBox())!;
+    const { left, right } = lines.find(({ text }) => text.startsWith(start))!;
+    const place = key === "Home" ? left : right;
+    const caret = ana.page.locator(".cm-line", { hasText: start }).locator(".caret");
+    // The click came before the key, and put it somewhere else on the same line.
+    await expect.poll(async () => Math.abs(((await caret.boundingBox())?.x ?? 0) - place), `${start}, ${key}`).toBeLessThan(3);
     const changed = (await seen()).unlike(alone);
     // The name is there, and only the line that marks the place may touch a letter.
     expect(changed.length).toBeGreaterThan(200);
-    const covered = changed.filter(([x, y]) => Math.abs(x - bar.x) > 3 && letters.some(({ left, right, top, bottom }) => x >= left && x < right && y >= top && y < bottom));
-    expect(covered, `${line}, ${key}`).toEqual([]);
+    const covered = changed.filter(([x, y]) => Math.abs(x - place) > 3 && lines.some(({ left, right, top, bottom }) => x >= left && x < right && y >= top && y < bottom));
+    expect(await rows(), `${start}, ${key}`).toEqual(still);
+    expect(covered, `${start}, ${key}`).toEqual([]);
   }
+  expect(await ana.page.locator(".cm-scroller").evaluate((script) => script.scrollWidth - script.clientWidth)).toBe(0);
   await ana.leave();
   await bo.leave();
 });
