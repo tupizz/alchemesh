@@ -121,6 +121,23 @@ for (const [name, viewport] of [["1280", { width: 1280, height: 800 }], ["390", 
       expect(left.x + left.width).toBeLessThan(right.x);
       expect(right.x + right.width).toBeLessThanOrEqual(log.x + log.width);
       await expect(scene.last()).toBeInViewport({ ratio: 0.9 });
+
+      // Nothing covers what is there to be compared, and the large one has the buttons, also for the keyboard.
+      const tools = (at: Locator) => at.getByRole("link", { name: "Download the picture" }).or(at.getByRole("button", { name: "Copy the picture" }));
+      await expect(tools(playground.conversation)).toHaveCount(2);
+      await expect(tools(playground.conversation.locator(".beside"))).toHaveCount(0);
+      for (const picture of ["Your picture", "The scene after this answer"]) {
+        await playground.conversation.locator(".beside").last().getByRole("button", { name: `${picture}, open it large` }).press("Enter");
+        const large = page.getByRole("dialog", { name: picture });
+        await expect(tools(large)).toHaveCount(2);
+        for (const tool of await tools(large).all()) {
+          await expect(tool).toBeInViewport({ ratio: 1 });
+          await tool.focus();
+          await expect(tool).toBeFocused();
+        }
+        await page.keyboard.press("Escape");
+        await expect(large).toBeHidden();
+      }
     });
   });
 
