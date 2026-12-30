@@ -440,6 +440,28 @@ test.describe("nobody loses a scene", () => {
     await expect.poll(() => versionsOnDisk(page)).toBe(0);
   });
 
+  test("a disk that does not answer about a deleted project keeps its versions, and the next page deletes them", async ({ playground, page }) => {
+    await make(playground, STOOL, "stool");
+    await make(playground, TABLE, "table");
+    const versions = new Versions(page);
+    expect(await versions.count()).toBe(2);
+    await page.getByRole("button", { name: /^Projects: / }).click();
+    await versions.window.getByRole("button", { name: "Delete" }).click();
+    await versions.window.getByRole("button", { name: "Undo" }).waitFor();
+    await page.evaluate(() => {
+      const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (key) {
+        if (this.name === "projects") throw new DOMException("The disk does not answer.", "UnknownError");
+        return get.call(this, key);
+      };
+    });
+    await versions.close();
+    await page.waitForTimeout(1000);
+    expect(await versionsOnDisk(page)).toBe(2);
+    await page.reload();
+    await expect.poll(() => versionsOnDisk(page)).toBe(0);
+  });
+
   test("a second tab has a copy of its own, and neither changes the versions of the other", async ({ playground, page, context }) => {
     await make(playground, STOOL, "stool");
     await make(playground, TABLE, "table");

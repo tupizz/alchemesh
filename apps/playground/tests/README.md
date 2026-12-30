@@ -25,6 +25,7 @@ Written before the code. Each line names the test that covers it.
 | A new file takes the name of one that only a version uses | It gets a name of its own | `e2e/versions` |
 | A page from before the versions is open, or the site goes back to one | The versions have a database of their own, so it opens and saves the projects as ever | `e2e/versions` |
 | Someone deletes a project and brings it back, and its versions are gone, also because another tab cleaned up | They stay until the list closes. Then they are deleted | `e2e/versions` |
+| The disk does not say whether a deleted project came back, and its versions are thrown away | Nothing is deleted without an answer. The next page finds out | `e2e/versions` |
 | The page closes in the middle of an answer | The scene from before it is a version | `e2e/versions` |
 | A script with an error is replaced, or its version looks like one that works | It is a version when something takes its place, never by itself, and has a mark and "with an error" in its name | `e2e/versions` |
 | A friend empties a shared scene, or writes while someone else goes back | Going back is one change for everybody. What the friend writes at that moment stays | `e2e/rooms` |

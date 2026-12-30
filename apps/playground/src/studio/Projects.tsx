@@ -88,8 +88,9 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
     releases.current.delete(id);
   };
   const forgetWhole = async ({ id }: Project) => {
-    // "Undo" can still be at work when the list closes.
-    if (!(await shelf.read(id).catch(() => undefined))) {
+    // "Undo" can still be at work when the list closes. When the disk does not say, the next page finds out.
+    const isGone = await shelf.read(id).then((project) => !project, () => false);
+    if (isGone) {
       studio.kept.forget(id);
       await shelf.removeVersions(id).catch(() => {});
     }
