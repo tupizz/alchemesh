@@ -130,6 +130,66 @@ impl Given {
     }
 }
 
+/// Says which call was refused, before the reason. In one place, because every operation says it.
+#[inline(never)]
+pub(crate) fn refused(ctx: &str, why: impl std::fmt::Display) -> String {
+    format!("{ctx}: {why}")
+}
+
+/// The values of a call whose code reads them one by one. [`Given`] reads them all at once, for an operation
+/// whose row has the kinds.
+#[derive(Clone, Copy)]
+pub(crate) struct Written<'a> {
+    pub(crate) pos: &'a [Val],
+    pub(crate) kw: &'a HashMap<String, Val>,
+    pub(crate) ctx: &'a str,
+}
+
+/// The place of an argument that needs its name.
+pub(crate) const BY_NAME: usize = usize::MAX;
+
+impl<'a> Written<'a> {
+    /// The value under one of `names`, or the one in this place.
+    pub(crate) fn value(&self, names: &[&str], place: usize) -> Option<&'a Val> {
+        names.iter().find_map(|name| self.kw.get(*name)).or(self.pos.get(place))
+    }
+
+    /// A value that the call cannot do without. `what` tells the script what is missing.
+    pub(crate) fn needed(&self, names: &[&str], place: usize, what: &str) -> Result<&'a Val, String> {
+        self.value(names, place).ok_or_else(|| format!("{}: missing {what}", self.ctx))
+    }
+
+    pub(crate) fn needed_number(&self, names: &[&str], place: usize, what: &str) -> Result<f64, String> {
+        self.needed(names, place, what)?.as_num(self.ctx)
+    }
+
+    /// The others have a value for a script that gives none.
+    pub(crate) fn number(&self, names: &[&str], place: usize, usual: f64) -> Result<f64, String> {
+        self.value(names, place).map_or(Ok(usual), |value| value.as_num(self.ctx))
+    }
+
+    /// The same for an operation that can also need the number, and then names it.
+    pub(crate) fn number_or_missing(&self, names: &[&str], place: usize, usual: Option<f64>) -> Result<f64, String> {
+        match (self.value(names, place), usual) {
+            (Some(value), _) => value.as_num(self.ctx),
+            (None, Some(usual)) => Ok(usual),
+            (None, None) => Err(format!("{}: missing argument '{}'", self.ctx, names[0])),
+        }
+    }
+
+    pub(crate) fn yes(&self, names: &[&str], place: usize, usual: bool) -> Result<bool, String> {
+        self.value(names, place).map_or(Ok(usual), |value| value.as_bool(self.ctx))
+    }
+
+    pub(crate) fn text(&self, names: &[&str], place: usize, usual: &'a str) -> Result<&'a str, String> {
+        self.value(names, place).map_or(Ok(usual), |value| value.as_str(self.ctx))
+    }
+
+    pub(crate) fn point(&self, names: &[&str], place: usize, usual: Vec3) -> Result<Vec3, String> {
+        self.value(names, place).map_or(Ok(usual), |value| value.as_vec3(self.ctx))
+    }
+}
+
 /// The value that a row gives to an argument: `0.5`, `true`, `(0, 0, 1)` or a word.
 fn default_value(text: &str) -> Val {
     if let Some(items) = text.strip_prefix('(').and_then(|text| text.strip_suffix(')')) {
