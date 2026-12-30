@@ -285,8 +285,7 @@ fn a_gradient_goes_on_across_the_new_faces() {
 fn parts_without_a_cut_are_smoothed_as_they_are() {
     for script in [
         "box(3, 2, 1)",
-        "cyl(1, 2)",
-        "cone(1, 0, 2)",
+        "cyl(1, 2, segs=12)",
         "sphere(1)",
         "torus(2, 0.5)",
         "loft([(0, [(0,0),(3,0),(3,1),(1,1),(1,3),(0,3)]), (1, [(0,0),(3,0),(3,1),(1,1),(1,3),(0,3)]), (2, [(0,0),(3,0),(3,1),(1,1),(1,3),(0,3)])])",
@@ -1169,5 +1168,57 @@ fn a_smoothed_round_wall_still_shows_its_facets_when_asked() {
     let mesh = part(&format!("cyl(1, 3) | cut({}) | subsurf(2) | flat()", lying(0.4, 4.0))).expect("a closed part");
     for (fi, lights) in mesh.compute_corner_normals().iter().enumerate() {
         assert!(lights.iter().all(|light| light.dot(mesh.face_normal(fi)) > 1.0 - 1e-9), "face {fi}");
+    }
+}
+
+/// A bar has flat ends and a round wall, so that is what it keeps. Between two folds a wall is closer to its axis by the
+/// cosine of half a side, and more than that is a rib.
+#[test]
+fn a_plain_bar_becomes_a_bar_with_round_rims() {
+    for (script, segs, height, widths) in [
+        ("cyl(1, 3)", 32.0, 3.0, [1.0, 1.0]),
+        ("cyl(1, 0.2)", 32.0, 0.2, [1.0, 1.0]),
+        ("cyl(0.5, 2, segs=16)", 16.0, 2.0, [0.5, 0.5]),
+        ("cone(1, 0.5, 2)", 32.0, 2.0, [1.0, 0.5]),
+    ] {
+        let sharp = part(script).expect("a part");
+        for levels in [1, 2, 3] {
+            let script = format!("{script} | subsurf({levels})");
+            let mesh = part(&script).expect("a closed part without warnings");
+            let (low, high) = (mesh.aabb().min.z, mesh.aabb().max.z);
+            assert!((high - low - height).abs() < 1e-9, "{script}: {} high", high - low);
+            for share in [0.3, 0.5, 0.7] {
+                let expected = widths[0] + (widths[1] - widths[0]) * share;
+                for i in 0..60 {
+                    let (across, along) = (f64::from(i) * 0.105 + 0.01).sin_cos();
+                    let from = Vec3::new(3.0 * across, 3.0 * along, low + share * height);
+                    let first = meets(&mesh, from, Vec3::new(-across, -along, 0.0)).into_iter().fold(f64::MAX, f64::min);
+                    let part = (3.0 - first) / expected;
+                    let least = (std::f64::consts::PI / segs).cos();
+                    // Rounding a polygon takes it in by at most as much again.
+                    assert!(part > least * least - 0.001 && part < 1.0 + 1e-6, "{script}: {part:.4} of the radius at {share}");
+                }
+            }
+            let kept = mesh.signed_volume() / sharp.signed_volume();
+            assert!(kept > 0.93 && kept < 1.0, "{script}: {kept:.4} of the volume");
+            assert_eq!(crossings(&mesh), 0, "{script}");
+        }
+    }
+}
+
+/// Smoothing a pipe is how one gets a soft bend. Its ends are round lids, and what keeps those flat leaves the bend alone.
+#[test]
+fn a_pipe_with_flat_ends_keeps_a_soft_bend() {
+    let corner = Vec3::new(0.0, 0.0, 1.0);
+    for way in [Vec3::new(1.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0)] {
+        let to = corner + way;
+        let script = format!("tube([(0, 0, 0), (0, 0, 1), ({}, 0, {})], r=0.2, segs=16) | subsurf(2)", to.x, to.z);
+        let mesh = part(&script).expect("a closed pipe without warnings");
+        let end = mesh.verts.iter().filter(|p| p.z.abs() < 1e-9).map(|p| p.x.hypot(p.y)).fold(0.0, f64::max);
+        assert!(end > 0.12, "{script}: the end is flat only {end:.3} far from its middle");
+        // Out of the bend, between its two arms. A sharp one is as far there as two cylinders that meet: more than the radius.
+        let out = (Vec3::Z - way.normalized()).normalized();
+        let far = meets(&mesh, corner, out).into_iter().fold(f64::NEG_INFINITY, f64::max);
+        assert!(far < 0.15, "{script}: the bend is {far:.3} away from its corner, as if it were sharp");
     }
 }

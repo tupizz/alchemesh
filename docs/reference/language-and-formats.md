@@ -161,6 +161,9 @@ When it takes a third or less in one direction, the box is a plate and keeps fla
 Smoothing makes a box smaller, to 88% of its size after two steps and 84% after four, and the wall may lose the same share.
 Write a thicker wall if it has to keep its measure, or `crease=true` to keep the box as it is.
 
+A bar keeps its flat ends and gets round rims: `cyl(1, 3) | subsurf(2)`. The same goes for every solid whose ends are one flat face with 16 corners or more, such as a cone or a bent `tube`.
+With fewer corners the whole part becomes round, as a box does.
+
 Round walls that something crosses keep their size, and their edges are rounded by the same width: a hole across a cylinder, two cylinders that are joined, a block with two round holes.
 The width follows the place with the least room, and a place with less than a quarter of the room of the others makes only its own edges finer.
 Such a wall still has the facets of its `segs`, and `.stl` and `.3mf` files show them. In the editor, a preview, a `.glb` and an `.obj` it catches the light like a round one. `flat()` shows the facets there too.

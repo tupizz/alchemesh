@@ -12,6 +12,7 @@
 //!
 //! The web module has little room left, so this is written with plain loops and few types.
 
+use alchemesh_geometry::analytic::MIN_ANALYTIC_CURVED_SEGS as ROUND;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::PolyMesh;
 use alchemesh_geometry::polygon2d::{poly_area_2d, pt_in_poly_2d, triangulate_polygon_with_holes_2d};
@@ -627,19 +628,39 @@ impl Net<'_> {
             self.sides[side].odd += if is_end { 2 * usize::from(faces != 2 && !is_quad) } else { usize::from(faces != 4 && self.fans[c] == c) };
         }
         for side in 0..self.sides.len() {
-            if !self.sides[side].is_split || self.sides[side].border == NONE || self.is_plain(side) {
+            // A round lid: each corner of it would go toward its middle, and the points between them less.
+            if self.is_lid(side) {
+                self.sides[side].odd = 2;
+            } else if self.is_even || !self.sides[side].is_split || self.sides[side].border == NONE || self.is_plain(side) {
                 self.sides[side].odd = 0;
             }
         }
     }
 
-    /// Choose the edges that get strips, and say whether a flat side needs them.
+    /// Whether a side is one face with as many corners as something round.
+    fn is_lid(&self, side: usize) -> bool {
+        !self.sides[side].is_split && self.sides[side].edges >= ROUND
+    }
+
+    /// Choose the edges that get strips, and say whether a flat side needs them. In an even part that is only a round
+    /// lid, and the sharp edges that do not lead to one become round as ever: those where a pipe bends.
     #[inline(never)]
     fn find_strips(&mut self) -> bool {
+        let mut groups = singles(self.spots.len());
+        for c in 0..self.corners.len() {
+            if self.turn(c) < TURNS {
+                join(&mut groups, self.corners[c].vert, self.corners[self.next(c)].vert);
+            }
+        }
+        settle(&mut groups);
+        let mut gets_strips = vec![!self.is_even; groups.len()];
+        for c in 0..self.corners.len() {
+            gets_strips[groups[self.corners[c].vert]] |= self.is_lid(self.side(c));
+        }
         let mut is_pulled = false;
         for c in 0..self.corners.len() {
             let turn = self.turn(c);
-            self.corners[c].has_strip = turn < TURNS;
+            self.corners[c].has_strip = turn < TURNS && gets_strips[groups[self.corners[c].vert]];
             is_pulled |= turn < SAME_WAY && self.sides[self.side(c)].odd > 1;
         }
         is_pulled
@@ -987,13 +1008,12 @@ impl Net<'_> {
             self.out.compact_unused_verts();
             return is_written.then_some(self.out.faces.len());
         }
-        if self.is_even {
-            return None;
-        }
         if !self.find_strips() {
             return None;
         }
-        self.unroll();
+        if !self.is_even {
+            self.unroll();
+        }
         let mut pairs = 0.0;
         for side in &self.sides {
             pairs += side.edges as f64 * side.edges as f64;
@@ -1062,13 +1082,14 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool,
             most = most.max(faces_at[v]);
         }
     }
+    let has_lid = mesh.faces.iter().any(|f| f.verts.len() >= ROUND);
     let is_even = most < 5;
-    if is_even && mesh.faces.len() > FEW {
+    if is_even && !has_lid && mesh.faces.len() > FEW {
         return None;
     }
     let normals = face_normals(mesh);
     let is_split = |run: &[HalfEdge]| run.len() == 2 && normals[run[0].1 as usize].dot(normals[run[1].1 as usize]) > SAME_WAY;
-    if !edge_runs(half_edges).any(is_split) || mesh.faces.iter().any(|f| f.verts.len() < 3) {
+    if !(has_lid || edge_runs(half_edges).any(is_split)) || mesh.faces.iter().any(|f| f.verts.len() < 3) {
         return None;
     }
     let mut out = mesh.clone();
