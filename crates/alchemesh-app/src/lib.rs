@@ -5,6 +5,7 @@
 
 use alchemesh_core::render::{render_view_png_with_options, PreviewOptions};
 use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
+use std::borrow::Cow;
 use std::path::Path;
 
 pub mod arguments;
@@ -85,11 +86,20 @@ pub fn export_bytes(
 
 /// Export the scene to memory without some of its parts and copies.
 pub fn export_without(scene: &mut Scene, extension: &str, names: &[String]) -> Result<Vec<u8>, String> {
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    // The joints of a part that stays can hang from one that goes, so everything is in its place before.
-    let bytes = scene.posed().without(&names).and_then(|rest| rest.export_scene_bytes(extension)).map_err(|e| e.to_string())?;
+    let bytes = posed_without(scene, names).and_then(|rest| rest.export_scene_bytes(extension)).map_err(|e| e.to_string())?;
     scene.mark_exported();
     Ok(bytes)
+}
+
+/// The scene for a 3D printer: every part on its best side and beside the others, without the ones with these names.
+pub fn laid_flat(scene: &Scene, without: &[String]) -> Result<Scene, SceneError> {
+    Ok(posed_without(scene, without)?.laid_flat())
+}
+
+/// The joints of a part that stays can hang from one that goes, so everything is in its place before.
+fn posed_without(scene: &Scene, names: &[String]) -> Result<Scene, SceneError> {
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    scene.posed().without(&names).map(Cow::into_owned)
 }
 
 /// What [`export_file`] wrote.

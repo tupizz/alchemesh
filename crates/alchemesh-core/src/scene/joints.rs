@@ -4,7 +4,6 @@
 //! something shows the scene, and a measure is the one of the part at rest.
 
 use super::{CachedPart, Scene, SceneError};
-use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::rig::{Aim, Diagnostic, Joint, Limb, Motion, Rig};
 use crate::sorting::map_of;
@@ -138,11 +137,7 @@ impl Scene {
         let mut posed = self.clone();
         for (name, part) in &mut posed.parts {
             let Some(motion) = pose.of(name) else { continue };
-            let mut mesh = (*part.mesh).clone();
-            mesh.turn(&motion.turn);
-            mesh.translate(Vec3::from_array(motion.shift));
-            let inv = MeshInvariants::compute(&mesh);
-            let moved = CachedPart::new(Arc::new(mesh), inv, part.certs, None, None);
+            let moved = part.moved(&motion.turn, Vec3::from_array(motion.shift));
             *part = Arc::new(CachedPart { track: part.track.clone(), ..moved });
         }
         for (set, copies) in &mut posed.instances {

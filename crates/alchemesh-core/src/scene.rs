@@ -37,6 +37,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use thiserror::Error;
 
+mod flat;
 mod joints;
 mod replay;
 mod timeline;
@@ -139,6 +140,15 @@ impl CachedPart {
             content: None,
             track: None,
         }
+    }
+
+    /// The same part, turned around the origin and then moved, without how it moves with time.
+    fn moved(&self, turn: &[[f64; 3]; 3], shift: Vec3) -> Self {
+        let mut mesh = (*self.mesh).clone();
+        mesh.turn(turn);
+        mesh.translate(shift);
+        let inv = MeshInvariants::compute(&mesh);
+        Self::new(Arc::new(mesh), inv, self.certs, None, None)
     }
 
     fn features(&self) -> &MeshFeatures {
