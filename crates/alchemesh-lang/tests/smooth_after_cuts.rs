@@ -303,16 +303,14 @@ fn parts_without_a_cut_are_smoothed_as_they_are() {
     }
 }
 
-/// What has no wrinkles without help is smoothed as it is: a box that `shell` made hollow, and flat
-/// faces that a cut left in pieces with four corners. Each step gives a face to each corner, and another
-/// count means that the flat faces were made again.
+/// What has no wrinkles without help is smoothed as it is: flat faces that a cut left in pieces with four
+/// corners, points that somebody added, and a hollow box with a fine mesh. Each step gives a face to each
+/// corner, and another count means that the flat faces were made again.
 #[test]
 fn square_parts_become_round_as_a_whole() {
     for script in [
-        "box(3, 2, 1) | shell(0.02)",
-        "box(3, 2, 1) | shell(0.1)",
-        "box(3, 2, 1) | shell(0.4)",
-        "box(3, 2, 1) | shell(0.1) | rot(10, 20, 30)",
+        "box(2, 2, 1) | extrude(\"top\", 0.2)",
+        "box(3, 2, 1) | shell(0.2) | remesh(0.2)",
         "box(12, 8, 1) | cut(box(2, 2, 2))",
         "box(12, 8, 1) | cut(box(2, 2, 2, at=(3, 1, 0)))",
         "box(12, 8, 1) | cut(box(2, 2, 1, at=(0, 0, 0.5)))",
@@ -427,5 +425,257 @@ fn a_crease_keeps_a_drilled_plate_as_it_is() {
         let after = part(&format!("{TWO_HOLES} | subsurf(2, crease={crease})")).expect("a creased plate");
         assert_eq!(after.faces.len(), 4 * corners, "crease={crease}");
         assert!((after.aabb().size() - Vec3::new(12.0, 8.0, 1.0)).len() < 1e-9, "crease={crease}");
+    }
+}
+
+/// Hollow boxes with a wall of 3% to 20% of their shortest side, some of them long, flat or tall.
+fn hollow_boxes() -> Vec<([f64; 3], f64, bool)> {
+    let sizes = [[3.0, 2.0, 1.0], [4.0, 4.0, 4.0], [12.0, 8.0, 3.0], [10.0, 1.0, 1.0], [1.0, 1.0, 8.0], [10.0, 10.0, 1.0]];
+    let each = |size: [f64; 3]| {
+        let shortest = size.iter().copied().fold(f64::MAX, f64::min);
+        [0.03, 0.05, 0.1, 0.2].iter().flat_map(move |share| [(size, share * shortest, true), (size, share * shortest, false)])
+    };
+    sizes.into_iter().flat_map(each).collect()
+}
+
+fn hollow([x, y, z]: [f64; 3], wall: f64, is_open: bool) -> String {
+    format!("box({x}, {y}, {z}) | shell({wall}, open_top={is_open})")
+}
+
+/// How thick the wall is where the ray from outside meets it: from there to the nearest face of the cavity.
+fn thickness(mesh: &PolyMesh, from: Vec3, way: Vec3) -> f64 {
+    let sheet = |is_inside: bool| {
+        let faces = (0..mesh.faces.len()).filter(move |&fi| mesh.faces[fi].has_tag("bool:cavity") == is_inside);
+        faces.flat_map(|fi| mesh.triangulate_face(fi)).map(|t| t.map(|v| mesh.verts[v]))
+    };
+    let mut far = f64::MAX;
+    for t in sheet(false) {
+        let normal = (t[1] - t[0]).cross(t[2] - t[0]).normalized();
+        let there = (t[0] - from).dot(normal) / normal.dot(way);
+        if there > 0.0 && there < far && distance_to_triangle(from + way * there, t) < 1e-9 {
+            far = there;
+        }
+    }
+    sheet(true).map(|t| distance_to_triangle(from + way * far, t)).fold(f64::MAX, f64::min)
+}
+
+/// The thickness in the middle of each wall and of the floor, in parts of `wall`.
+fn walls(mesh: &PolyMesh, size: [f64; 3], wall: f64) -> Vec<f64> {
+    // A hair beside the middle, where the ray would meet a corner of the faces.
+    let hair = 1e-6 * size.iter().copied().fold(0.0, f64::max);
+    let ways = [Vec3::new(1.0, 0.0, 0.0), Vec3::new(-1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0), Vec3::new(0.0, -1.0, 0.0), Vec3::new(0.0, 0.0, 1.0)];
+    ways.iter().map(|&way| thickness(mesh, Vec3::new(hair, 1.3 * hair, 1.7 * hair) - way * 20.0, way) / wall).collect()
+}
+
+/// A triangle, its points in the mesh, and the smallest and the largest of its coordinates.
+struct Piece {
+    at: [Vec3; 3],
+    corners: [usize; 3],
+    reach: [[f64; 2]; 3],
+}
+
+/// How many pairs of triangles without a common point pass through each other.
+fn crossings(mesh: &PolyMesh) -> usize {
+    let goes_through = |s: Vec3, e: Vec3, [a, b, c]: [Vec3; 3]| {
+        let normal = (b - a).cross(c - a).normalized();
+        let (from, to) = ((s - a).dot(normal), (e - a).dot(normal));
+        let at = s + (e - s) * (from / (from - to));
+        from * to < -1e-20 && [(a, b), (b, c), (c, a)].iter().all(|(p, q)| (*q - *p).cross(at - *p).dot(normal) > 1e-12)
+    };
+    let mut pieces: Vec<Piece> = (0..mesh.faces.len())
+        .flat_map(|fi| mesh.triangulate_face(fi))
+        .map(|corners| {
+            let at = corners.map(|v| mesh.verts[v]);
+            let range = |of: fn(Vec3) -> f64| [of(at[0]).min(of(at[1])).min(of(at[2])), of(at[0]).max(of(at[1])).max(of(at[2]))];
+            Piece { at, corners, reach: [range(|p| p.x), range(|p| p.y), range(|p| p.z)] }
+        })
+        .collect();
+    // From left to right, so that each one looks only as far as it reaches.
+    pieces.sort_by(|one, other| one.reach[0][0].total_cmp(&other.reach[0][0]));
+    let mut count = 0;
+    for (i, one) in pieces.iter().enumerate() {
+        for other in pieces[i + 1..].iter().take_while(|other| other.reach[0][0] <= one.reach[0][1]) {
+            let is_near = one.reach.iter().zip(&other.reach).all(|(a, b)| a[0] <= b[1] && b[0] <= a[1]);
+            if is_near && !one.corners.iter().any(|v| other.corners.contains(v)) {
+                let (a, b) = (one.at, other.at);
+                let hits = (0..3).any(|k| goes_through(a[k], a[(k + 1) % 3], b) || goes_through(b[k], b[(k + 1) % 3], a));
+                count += usize::from(hits);
+            }
+        }
+    }
+    count
+}
+
+/// Boxes of any size, with walls that are each 3% to 20% of the shortest side, turned and moved.
+#[test]
+fn any_hollow_box_stays_whole() {
+    const SEED: u64 = 7;
+    let mut state = SEED;
+    let mut between = |low: f64, high: f64| {
+        state = (state * 1_103_515_245 + 12_345) % (1 << 31);
+        low + (high - low) * state as f64 / f64::from(1u32 << 31)
+    };
+    for i in 0..80 {
+        let size = [between(1.0, 10.0), between(1.0, 10.0), between(1.0, 10.0)];
+        let shortest = size.iter().copied().fold(f64::MAX, f64::min);
+        let wall = [0; 5].map(|_| between(0.03, 0.2) * shortest);
+        let turn = [0; 3].map(|_| between(0.0, 360.0));
+        let made = if i % 2 == 0 {
+            hollow(size, wall[0], i % 4 == 0)
+        } else {
+            let (x, y) = (size[0] - wall[0] - wall[1], size[1] - wall[2] - wall[3]);
+            let at = [(wall[0] - wall[1]) / 2.0, (wall[2] - wall[3]) / 2.0, wall[4]];
+            format!("box({}, {}, {}) | cut(box({x}, {y}, {}, at=({}, {}, {})))", size[0], size[1], size[2], size[2], at[0], at[1], at[2])
+        };
+        let script = format!("{made} | rot({}, {}, {}) | move({}, 20, -5) | subsurf({})", turn[0], turn[1], turn[2], turn[0] / 9.0, 1 + i % 3);
+        let mesh = part(&script).unwrap_or_else(|error| panic!("seed {SEED}, box {i}: {error}"));
+        assert_eq!(crossings(&mesh), 0, "seed {SEED}, box {i}: {script}");
+    }
+}
+
+const MIRRORS: [fn(Vec3) -> Vec3; 2] = [|p| Vec3::new(-p.x, p.y, p.z), |p| Vec3::new(p.x, -p.y, p.z)];
+
+#[test]
+fn a_hollow_box_stays_symmetric_and_whole() {
+    for (size, wall, is_open) in hollow_boxes() {
+        for levels in [1, 2] {
+            let script = format!("{} | subsurf({levels})", hollow(size, wall, is_open));
+            let mesh = part(&script).expect("a closed part without warnings");
+            for mirror in MIRRORS {
+                let off = worst_mirror_distance(&mesh, 0.05, mirror);
+                assert!(off < 1e-6, "{script}: {off:.4} from its mirror");
+            }
+            assert_eq!(crossings(&mesh), 0, "{script}");
+        }
+    }
+}
+
+/// Smoothing makes a solid box smaller, and the wall of a hollow one may lose the same share and no more. It
+/// may gain a little, because the round shape is made of flat pieces.
+#[test]
+fn a_hollow_box_keeps_its_wall() {
+    for (size, wall, is_open) in hollow_boxes() {
+        for levels in [1, 2, 3] {
+            let script = format!("{} | subsurf({levels})", hollow(size, wall, is_open));
+            let solid = part(&format!("box({}, {}, {}) | subsurf({levels})", size[0], size[1], size[2])).expect("a solid box");
+            let share = solid.aabb().size().x / size[0];
+            for (i, part_of_wall) in walls(&part(&script).expect("a closed part"), size, wall).iter().enumerate() {
+                assert!(*part_of_wall > share - 0.01 && *part_of_wall < 1.05, "{script}: wall {i} is {part_of_wall:.3} of {wall}, a solid box keeps {share:.3}");
+            }
+        }
+    }
+}
+
+/// The distance from the corner of a square with a round corner is 0.41 of its radius. A radius of a
+/// quarter of the side makes that a tenth of the side.
+#[test]
+fn a_hollow_box_has_round_corners_and_a_rim() {
+    for (size, wall, is_open) in hollow_boxes() {
+        let script = format!("{} | subsurf(2)", hollow(size, wall, is_open));
+        let mesh = part(&script).expect("a closed part");
+        let side = size[0].min(size[1]);
+        let from_corner = mesh.verts.iter().map(|p| (size[0] / 2.0 - p.x.abs()).hypot(size[1] / 2.0 - p.y.abs())).fold(f64::MAX, f64::min);
+        assert!(from_corner > 0.1 * side, "{script}: {from_corner:.3} from the corner");
+    }
+    // Close to the opening the wall is as thick as in its middle.
+    for wall in [0.03, 0.1, 0.2] {
+        let mesh = part(&format!("{} | subsurf(2)", hollow([3.0, 2.0, 1.0], wall, true))).expect("a tray");
+        let high = mesh.aabb().max.z - wall;
+        for way in [Vec3::new(1.0, 0.0, 0.0), Vec3::new(0.0, 1.0, 0.0)] {
+            let there = thickness(&mesh, Vec3::new(1e-6, 2e-6, high) - way * 20.0, way) / wall;
+            assert!(there > 0.8, "a wall of {wall} is {there:.3} of that below the rim");
+        }
+    }
+}
+
+/// How a cut leaves the faces depends on where the box is, how it is turned and which operation made
+/// it hollow. The shape does not.
+#[test]
+fn a_hollow_box_is_the_same_shape_however_it_was_made() {
+    let expected = part("box(3, 2, 1) | shell(0.1) | subsurf(2)").expect("a tray");
+    for script in [
+        "box(3, 2, 1) | cut(box(2.8, 1.8, 1, at=(0, 0, 0.1))) | subsurf(2)",
+        "box(3, 2, 1, at=(50, 20, 7)) | shell(0.1) | subsurf(2) | move(-50, -20, -7)",
+        "box(3, 2, 1) | rot(0, 0, 30) | shell(0.1) | subsurf(2) | rot(0, 0, -30)",
+        "box(3, 2, 1) | shell(0.1) | rot(90, 0, 0) | subsurf(2) | rot(-90, 0, 0)",
+        "box(3, 2, 1) | shell(0.1) | array(2, (0, 3, 0)) | subsurf(2)",
+    ] {
+        let mesh = part(script).expect("a closed part without warnings");
+        let tris = triangles(&mesh);
+        for p in &expected.verts {
+            let off = tris.iter().map(|t| distance_to_triangle(*p, *t)).fold(f64::MAX, f64::min);
+            assert!(off < 1e-6, "{script}: {off:.6} from the tray at {p:?}");
+        }
+        let trays = if script.contains("array") { 2 } else { 1 };
+        assert_eq!(mesh.verts.len(), trays * expected.verts.len(), "{script}");
+    }
+}
+
+/// What a person may do to a hollow box, with the mirrors that it keeps.
+#[test]
+fn hollow_parts_of_other_shapes_come_out_clean() {
+    let [in_x, in_y] = MIRRORS;
+    for (script, mirrors) in [
+        ("box(3, 2, 1) | cut(box(2.6, 1.8, 1, at=(0.1, 0, 0.1)))", vec![in_y]),
+        ("box(3, 2, 1) | cut(box(2.5, 1.94, 1, at=(0.22, 0, 0.03)))", vec![in_y]),
+        ("extrude2d([(-1.5, -1), (1.5, -1), (1, 1), (-1, 1)], -0.5, 0.5) | shell(0.1)", vec![in_x]),
+        ("extrude2d([(-1.5, -1), (1.5, -1), (0, 1)], -0.5, 0.5) | shell(0.1)", vec![in_x]),
+        ("box(3, 2, 1) | bevel(\"vertical\", 0.3, segs=4) | shell(0.1)", vec![in_x, in_y]),
+        ("box(3, 2, 1) | bevel(\"vertical\", 0.5, segs=4) | shell(0.2)", vec![in_x, in_y]),
+        ("box(3, 2, 1) | bevel(\"bottom\", 0.2, segs=3) | shell(0.1)", vec![in_x, in_y]),
+        ("box(3, 2, 1) | shell(0.1) | cut(cyl(0.2, 1) | rot(0, 90, 0) | move(1.4, 0, 0))", vec![in_y]),
+        ("box(3, 2, 1) | shell(0.1) | cut(cyl(0.2, 6) | rot(0, 90, 0))", vec![in_x, in_y]),
+        ("box(3, 2, 1) | shell(0.1) | cut(cyl(0.2, 4))", vec![in_x, in_y]),
+    ] {
+        for levels in [1, 2] {
+            let script = format!("{script} | subsurf({levels})");
+            let mesh = part(&script).expect("a closed part without warnings");
+            for mirror in mirrors.iter() {
+                let off = worst_mirror_distance(&mesh, 0.05, *mirror);
+                assert!(off < 0.003, "{script}: {off:.4} from its mirror");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_crease_keeps_a_hollow_box_as_it_is() {
+    for (size, wall, is_open) in hollow_boxes() {
+        let mesh = part(&format!("{} | subsurf(2, crease=true)", hollow(size, wall, is_open))).expect("a creased box");
+        assert!((mesh.aabb().size() - Vec3::new(size[0], size[1], size[2])).len() < 1e-9);
+        assert!(walls(&mesh, size, wall).iter().all(|part_of_wall| (part_of_wall - 1.0).abs() < 1e-6));
+    }
+}
+
+#[test]
+fn smoothing_a_hollow_box_keeps_what_its_faces_are() {
+    let mut before = part("box(3, 2, 1) | shell(0.1) | mat(\"steel\", color=(0.5, 0.6, 0.8))").expect("a tray");
+    // Red goes from 0 at the floor to 1 at the rim.
+    for face in &mut before.faces {
+        face.colors = face.verts.iter().map(|&v| [(before.verts[v].z + 0.5) as f32, 0.0, 0.0, 1.0]).collect();
+    }
+    let after = alchemesh_core::ops::subsurf_catmull_clark(&before, 2, 9);
+    let names = |mesh: &PolyMesh| {
+        let mut names: Vec<String> = mesh.faces.iter().flat_map(|f| f.tags.iter().map(|t| t.as_str().to_owned())).collect();
+        names.sort();
+        names.dedup();
+        names
+    };
+    assert_eq!(names(&before), names(&after));
+    for (fi, face) in after.faces.iter().enumerate() {
+        assert_eq!(face.mat_id, before.faces[0].mat_id, "face {fi}");
+        assert_eq!(face.colors.len(), face.verts.len(), "face {fi}");
+        // The bottom is black, and the floor above it is at a tenth of the height.
+        for color in &face.colors {
+            assert!((0.0..=1.0).contains(&color[0]), "face {fi} has {color:?}");
+            assert!(!face.has_tag("bottom") || color[0] < 0.1 + 1e-6, "face {fi} of the bottom has {color:?}");
+        }
+    }
+    // A wall with a gradient keeps it: red follows the height from the floor to the rim.
+    for face in after.faces.iter().filter(|face| face.has_tag("left")) {
+        for (&v, color) in face.verts.iter().zip(&face.colors) {
+            let height = after.verts[v].z + 0.5;
+            assert!((f64::from(color[0]) - height).abs() < 0.25, "red {} at a height of {height:.3}", color[0]);
+        }
     }
 }

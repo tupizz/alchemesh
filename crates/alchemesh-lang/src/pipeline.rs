@@ -4338,7 +4338,7 @@ impl Evaluator<'_> {
                         )
                     })?;
                 if let Some((conv_before, conc_before)) = before_sharp {
-                    if conc_before >= 4 && !is_evened {
+                    if conc_before >= 4 && !is_evened && !alchemesh_core::ops::has_whole_sides(&mesh) {
                         let (conv_after, _) =
                             alchemesh_core::ops::count_sharp_dihedral_edges(&out, 15.0);
                         if conv_after >= conv_before + 12
