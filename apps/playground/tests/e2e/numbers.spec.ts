@@ -101,6 +101,7 @@ test("a long name starts inside the panel, and says the rest when the pointer is
   await begin(playground, `${long} = 34\na = box(${long}, 2, 3)\n`);
   await line(playground).click();
   const name = panel(playground).locator("dt");
+  await expect(name).toHaveText([long]);
   const start = await name.evaluate((label) => {
     const text = document.createRange();
     text.selectNodeContents(label);
