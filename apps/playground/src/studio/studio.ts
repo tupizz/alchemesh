@@ -2261,8 +2261,8 @@ export class Studio {
   }
 
   async download(format: Format): Promise<boolean> {
-    const { absent } = this.#state;
-    save(new Blob([await this.#engine.export(format)]), format);
+    const { absent, hidden } = this.#state;
+    save(new Blob([await this.#engine.export(format, [...hidden])]), format);
     // The other formats have no images.
     if (format === "glb") this.#noteFiles("The downloaded file does not get", absent, "It is grey there. Drop it on this page and download again.");
     count("downloaded");

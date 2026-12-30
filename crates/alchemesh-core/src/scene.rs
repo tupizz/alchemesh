@@ -2126,6 +2126,28 @@ impl Scene {
         parts.chain(instances)
     }
 
+    /// The scene without these parts and copies, by the names of [`Self::placed_nodes`]. What was made from one
+    /// of them stays as it is: a hole that it cut, or its copies.
+    pub fn without(&self, names: &[&str]) -> Result<Cow<'_, Self>, SceneError> {
+        if names.is_empty() {
+            return Ok(Cow::Borrowed(self));
+        }
+        if let Some(name) = names.iter().find(|name| self.placed_nodes().all(|node| node.name != **name)) {
+            return Err(SceneError::UnknownPart((*name).to_string(), self.part_list_str()));
+        }
+        let is_kept = |name: &str| !names.contains(&name);
+        let mut rest = self.clone();
+        rest.parts.retain(|name, _| is_kept(name));
+        rest.part_order.retain(|name| is_kept(name));
+        rest.instances.retain(|_, copies| {
+            if copies.iter().any(|copy| !is_kept(&copy.name)) {
+                Arc::make_mut(copies).retain(|copy| is_kept(&copy.name));
+            }
+            !copies.is_empty()
+        });
+        Ok(Cow::Owned(rest))
+    }
+
     /// Build a new scene of named meshes by mapping every placed vertex in world space.
     /// Instances become independent parts. Groups and the selected named part are preserved.
     pub fn map_world_vertices(&self, map: impl Fn(Vec3) -> Vec3) -> Self {

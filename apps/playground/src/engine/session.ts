@@ -577,8 +577,10 @@ export class Session {
     }
   }
 
-  export(format: Format): Uint8Array<ArrayBuffer> {
-    return new Uint8Array(this.#current().exportSceneBytes(format));
+  /** `hidden` has names of the list of parts, where all the copies of a part are one line. */
+  export(format: Format, hidden: readonly string[] = []): Uint8Array<ArrayBuffer> {
+    const without = [...this.#places].filter(([, { part }]) => hidden.includes(part)).map(([name]) => name);
+    return new Uint8Array(this.#current().exportSceneBytes(format, { without }));
   }
 
   /** The cameras of the last scene that worked, as the script has them. */
