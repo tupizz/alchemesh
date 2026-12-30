@@ -137,6 +137,11 @@ class GreenRun(unittest.TestCase):
         self.answers["/repos/someone/project/actions/artifacts"] = b"<html>Unicorn!</html>"
         self.assertEqual(self.found(), "")
 
+    def test_a_checkout_without_a_commit_runs_everything(self) -> None:
+        self.add(run(), jobs("success"))
+        self.git("checkout", "-q", "--orphan", "empty")
+        self.assertEqual(self.found(), "")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

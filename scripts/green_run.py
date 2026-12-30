@@ -71,8 +71,8 @@ def main() -> None:
                 output.write(f"run={address}\n")
             return
         print("Everything runs: no green run of a pull request tested exactly these files in the last day.")
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        print(f"Everything runs: GitHub did not say which files were tested ({type(error).__name__}: {error}).")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        print(f"Everything runs: it was not possible to read which files were tested ({type(error).__name__}: {error}).")
 
 
 if __name__ == "__main__":
