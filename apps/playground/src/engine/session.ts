@@ -19,7 +19,7 @@ import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
 import { boxOf, extentOf, hasCornerIn, resized, resizedTo, sizeAfter } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Bent, Box, Coated, EdgePlace, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, PrintFile, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Effects, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, PrintFile, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -243,7 +243,7 @@ export class Session {
         const { positions, indices } = scene.mesh(node.mesh);
         answers.push(...factsOf(subject, part, { positions: placed(positions, node.matrix), indices }));
       }
-    } else if (part === "" || !expected.length) answers.push(scene.lint().text);
+    } else if (part === "" || !expected.length) answers.push(...[scene.lint().text, scene.adrift({ all: true })].flatMap((text) => text ?? []));
     return shorten(answers.join("\n"));
   }
 
@@ -262,24 +262,32 @@ export class Session {
     return scripts.slice(0, -1).find(isGood) ?? scripts.at(-1) ?? "";
   }
 
-  /** What the last scene that worked has other than the one `before`, and what that did to the parts around it. */
-  effects(earlier: readonly string[]): string {
+  /**
+   * What the last scene that worked has other than the one `before`, with what that did to the parts around it, and
+   * what nothing holds. What was already in the air before is no news.
+   */
+  effects(earlier: readonly string[]): Effects {
     const scene = this.#current();
     const { script, nodes } = this.#source;
     const before = this.#firstThatRuns(earlier);
-    if (!before.trim() || before === script) return "";
-    const bench = this.#workbench;
+    if (before === script) return ["", ""];
+    let known: AlchemeshSession | undefined;
     if (this.#earlier?.script !== before) {
       let shot: Shot | null = null;
+      const bench = this.#workbench;
       try {
-        const { nodes } = bench.run(before, { strict: false });
-        shot = shotOf(bench, nodes, () => bench.run(before, { strict: false }));
+        if (before.trim()) {
+          const { nodes } = bench.run(before, { strict: false });
+          shot = shotOf(bench, nodes, () => bench.run(before, { strict: false }));
+          known = bench;
+        }
       } catch (error) {
         if (error instanceof WebAssembly.RuntimeError) throw error;
       }
       this.#earlier = { script: before, shot };
     }
-    return this.#earlier.shot ? effectsOf(this.#earlier.shot, shotOf(scene, nodes)) : "";
+    const { shot } = this.#earlier;
+    return [shot ? effectsOf(shot, shotOf(scene, nodes)) : "", scene.adrift({ before: known }) ?? ""];
   }
 
   /** Only the words of the target change, and nothing on the screen does. */

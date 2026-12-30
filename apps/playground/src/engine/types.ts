@@ -334,13 +334,16 @@ export interface Tint {
   geometries: Geometry[];
 }
 
+/** What the changes did to the scene, and what nothing holds now. Each is empty when there is nothing to say. */
+export type Effects = [changes: string, inTheAir: string];
+
 export interface Replies {
   run: RunResult;
   /** "scene" when only a new scene can show the colour. */
   tint: Tint | "scene";
   look: Picture;
   check: string;
-  effects: string;
+  effects: Effects;
   aim: Aimed;
   points: Standing | null;
   put: Aimed;
