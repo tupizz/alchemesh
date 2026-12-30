@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { MOST_SAID } from "../../src/agent/prompt.ts";
 import { EDITOR, HOME } from "../../src/addresses.ts";
+import { MOST_BYTES, MOST_VERSIONS } from "../../src/projects/versions.ts";
 import { LIMITS } from "../../src/room/protocol.ts";
 import { KEPT_DAYS } from "../../src/visits/visits.ts";
 
@@ -46,11 +47,14 @@ export default function Privacy() {
           A scene that you or a model changed is kept in this browser, with its name and a small picture, until you delete it under “Projects”. It is not sent to anyone for that. Your conversation is only kept if you turn on “Remember in this browser” for a project. It then has your last messages and the answers, up to {MOST_SAID.toLocaleString("en")} characters, the parts they were about and a random name for the account they went to. When you come back, they go out with your next message as described above. Turning it off, clearing the conversation or deleting the project takes them out. Links, shared scenes and copies never have them. A shared scene that you changed is kept with the code of its link, so whoever uses this browser can open it.
         </p>
         <p>
+          This browser also keeps earlier versions of each project: the script, a small picture and the time of each one, and no message. A project has up to {MOST_VERSIONS} of them. Together with the files that only they use, they take up to {MOST_BYTES / 2 ** 20} MB, and the newest one stays even when it is larger. The oldest go first, and also when the browser runs out of space. To delete them, delete the project under “Projects”. They are gone when you close that list, because “Undo” works until then. If the page closes before that, the next visit deletes them. Links, shared scenes and copies never have them.
+        </p>
+        <p>
           The editor used to be at {new URL(HOME).hostname}. The first time that you open it at {new URL(EDITOR).hostname}, it copies the projects that this browser has there, with their files, pictures and conversations, and keeps a note that this is done. They go from one page to the other inside your browser, and to no server. The first ones stay where they are. Your key does not go along.
         </p>
         <p>A scene that you only looked at leaves nothing behind. When you open the script, or all the numbers of a part, this browser keeps that they are open, and nothing else about them.</p>
 
-        <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. The file is kept in this browser with your project. It goes when you delete the project, or when you open it again and the script does not name the file any more.</p>
+        <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. The file is kept in this browser with your project. It goes when you delete the project, or some time after neither the script nor an earlier version names the file any more.</p>
 
         <h2>Your key</h2>
         <p>

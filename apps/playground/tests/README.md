@@ -17,6 +17,18 @@ Written before the code. Each line names the test that covers it.
 | A shared scene is deleted or expires while its maker is away | Their copy opens | `e2e/rooms` |
 | A shared scene does not open, the person makes something else, and a reload puts the shared scene in its place | It is a project of its own, and the link is still in the address | `e2e/rooms` |
 | The disk is slow, the person closes the list before it is there, and it opens after that | It opens at once and fills up later, so `Escape` closes it at any time | `e2e/projects` |
+| A mistake is saved, and after a reload "Undo" has nothing to take back | The list has the scene from before a paste over everything, from before and after each answer, and from every two minutes of work by hand | `e2e/versions` |
+| Someone goes back, and the newer scenes are gone, or the one of a moment ago | The one of now becomes a version first, no version leaves, and "Undo" works too | `e2e/versions` |
+| The disk is full of old versions, and the scene of now does not fit | The older half of all versions leaves until it fits. When the disk takes no version at all, going back still works, and so does "Undo" | `e2e/versions`, `unit/versions` |
+| The browser refuses the versions, or never opens them | The projects open and are saved as before, and there are no versions to choose | `e2e/versions` |
+| A version names a file that the script of now does not name, and the file was deleted | A file stays while the script or a version names it, and counts once for all of them | `e2e/versions`, `unit/versions` |
+| A new file takes the name of one that only a version uses | It gets a name of its own | `e2e/versions` |
+| A page from before the versions is open, or the site goes back to one | The versions have a database of their own, so it opens and saves the projects as ever | `e2e/versions` |
+| Someone deletes a project and brings it back, and its versions are gone, also because another tab cleaned up | They stay until the list closes. Then they are deleted | `e2e/versions` |
+| The disk does not say whether a deleted project came back, and its versions are thrown away | Nothing is deleted without an answer. The next page finds out | `e2e/versions` |
+| The page closes in the middle of an answer | The scene from before it is a version | `e2e/versions` |
+| A script with an error is replaced, or its version looks like one that works | It is a version when something takes its place, never by itself, and has a mark and "with an error" in its name | `e2e/versions` |
+| A friend empties a shared scene, or writes while someone else goes back | Going back is one change for everybody. What the friend writes at that moment stays | `e2e/rooms` |
 | Someone deletes the wrong project | "Undo" is in its place until the list closes | `e2e/projects` |
 | The disk is full, the browser keeps nothing, or a later version of the page changed the data | The page works. It says "Not saved" when a change is only in the page, and offers no projects when there is no place for them | `e2e/projects` |
 | The browser needs seconds to open the projects, or never does, and the whole visit has none and keeps nothing | The page does not wait. When they come, the last one opens, or what somebody made until then becomes a project of its own. Until they come, a change says "Not saved" | `e2e/late`, `e2e/addresses-safari` |

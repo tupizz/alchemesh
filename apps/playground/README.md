@@ -66,7 +66,7 @@ Without `--editor`, the server keeps its independent scene and normal tools.
 | `src/demo` | The first scene, and the demos that need no key |
 | `src/studio` | The state of the page and its panels |
 | `src/video` | What a person chooses for a video, its colours and its file |
-| `src/projects` | What this browser keeps: each scene that somebody changed, its name and its picture |
+| `src/projects` | What this browser keeps: each scene that somebody changed, its name, its picture and its earlier versions |
 | `src/addresses.ts` | The two names of the site, and what each of them shows |
 | `src/handover` | Copies the projects of alchemesh.dev to the editor, which has an address of its own |
 | `src/trial` | Free messages paid by the owner of the site, off by default |
@@ -144,6 +144,20 @@ Someone who only looks leaves nothing behind.
 - **The conversation** is only kept when the person turns that on for a project: the last whole messages, the parts they were about and who got them.
 - When the browser cannot keep a change, the page says "Not saved" and goes on. Without IndexedDB there are no projects.
 
+### Earlier versions
+
+The second half of the list of projects has the earlier scenes of the open one.
+A click puts one in the place of the scene of now, as one step to undo, and the scene of now becomes a version first.
+
+- **When.** Before and after each answer that changes the scene, before a paste over the whole script, before going back, when the list opens, and when a project opens.
+  Work by hand makes one when the scene rests and the last one is two minutes old: a mistake costs no more than that, and the list does not fill with every key.
+  The same script is there only once.
+- **An error.** A script that does not run makes a version only when something is about to replace it. It has the last picture and a mark over it.
+- **How many.** A project has up to 100 versions and 20 MB: their scripts, their pictures and the files that only they load. The oldest leaves first, and the one just kept leaves last.
+- **A full disk.** The older half of all versions leaves, until the scene of now fits.
+- **Where.** `alchemesh.versions` is a database of its own, so a page from before it still opens the projects. Nothing opens it before the first version.
+  A version whose project is gone goes too, unless a page still has that project.
+
 ## Files
 
 A model, a drawing or a font that somebody drops on the page becomes a line of the script, beside the scene.
@@ -151,6 +165,7 @@ A drawing that says how large it is on paper has that size in an empty project.
 One that does not say it gets a size that a person can see, about half a metre, and so does a font.
 The engine reads the file in the page, and no server gets it.
 The page has it until it is closed or loaded again, and each project has its own.
+It stays on the disk while the script or an earlier version names it.
 A copy of a project gets the files too.
 The projects that are not open keep up to 256 MB of files together.
 Over that, the ones that were open longest ago ask for their files again.

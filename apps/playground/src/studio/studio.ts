@@ -43,6 +43,7 @@ import { runnablePrefix, type Statement, statements } from "../language/statemen
 import type { OpenProject } from "../projects/open-project.ts";
 import { addressOf, LAMP, type Start, type Wanted } from "../projects/start.ts";
 import type { NotKept, Played, Remembered, Shelf } from "../projects/shelf.ts";
+import type { Version } from "../projects/versions.ts";
 import { TRIAL_MODEL } from "../trial/model.ts";
 import { type Key, toHash } from "../room/key.ts";
 import { Closed, LIMITS } from "../room/protocol.ts";
@@ -571,11 +572,11 @@ export class Studio {
 
   // Projects
 
-  /** Shows the projects. */
-  list(isOpen: boolean): void {
-    this.#set({ listing: isOpen });
+  /** Shows the projects, or the versions of this one. */
+  list(listing: State["listing"]): void {
+    this.#set({ listing });
     // The one that was open here is deleted.
-    if (!isOpen && this.#project?.isDropped) this.go(null);
+    if (!listing && this.#project?.isDropped) this.go(null);
   }
 
   /** Opens another project in this tab. `null` is the last one that changed. */
@@ -673,11 +674,10 @@ export class Studio {
     return this.#demo && this.#state.scripted && this.#state.busy ? { id: this.#demo.id, script: this.document.settled } : null;
   }
 
-  /** Gives the list a picture of this project as it is now. */
-  async paint(): Promise<void> {
+  /** Gives the list a picture of this project as it is now. The photo is taken at once, before anything else can change the scene. */
+  async paint(script = this.document.settled): Promise<void> {
     clearTimeout(this.#latePicture);
-    if (!this.#project?.needsPicture || !this.#isCurrent) return;
-    const script = this.document.settled;
+    if (!this.#project?.needsPicture || this.#drawn !== script) return;
     const photo = this.#viewer?.photograph("iso", null, false);
     if (!photo) return;
     const isWhole = !this.#state.absent.length;
@@ -688,7 +688,55 @@ export class Studio {
   /** Once the scene stays as it is. */
   #paintLater(): void {
     clearTimeout(this.#latePicture);
-    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.paint()), PICTURE_MS);
+    this.#latePicture = window.setTimeout(() => !this.#state.busy && whenIdle(() => void this.#rest()), PICTURE_MS);
+  }
+
+  async #rest(): Promise<void> {
+    await this.paint();
+    const { busy, gesture } = this.#state;
+    if (this.#isWhole && !busy && !gesture && this.#project?.needsVersion) void this.#keepVersion();
+  }
+
+  /** The scene on the screen is all that the script makes. */
+  get #isWhole(): boolean {
+    return !this.#disposed && this.#isCurrent && this.document.text === this.document.settled && !this.#state.absent.length;
+  }
+
+  /** The last script that the engine did not take. */
+  #broken: string | null = null;
+
+  /** Keeps a scene that something else may take the place of. */
+  #keepVersion(script = this.document.settled): Promise<void> {
+    return this.#project?.keepVersion(script, script === this.#broken, this.paint(script)) ?? Promise.resolve();
+  }
+
+  /** The versions of this project, with the scene of now among them when it works. Fails when this browser does not give them. */
+  async versions(): Promise<Version[]> {
+    if (!this.#project?.isKept || !this.shelf) return [];
+    if (this.#isWhole) await this.#keepVersion();
+    return this.shelf.versions(this.#project.state.id);
+  }
+
+  /** Puts an earlier scene in the place of the one of now, as one step to undo. The one of now becomes a version. */
+  async goBack({ script }: Version): Promise<void> {
+    if (missingFrom(script, this.#files).length) await this.#bringAll();
+    if (this.#disposed || closed(this.#state)) return;
+    this.cancelChange();
+    if (script === this.document.settled) return;
+    // Nothing waits between the two, so what a friend writes is in the version or comes on top of the new scene.
+    void this.#keepVersion();
+    this.#viewer?.follow("nothing");
+    await this.#write(script, this.#state.selection, false);
+  }
+
+  /** Brings the files of the project that its script does not name now. */
+  async #bringAll(): Promise<void> {
+    const files = await this.#project?.allFiles();
+    for (const [name, bytes] of files ?? []) {
+      if (this.#files.has(name)) continue;
+      this.#files.set(name, bytes);
+      await this.#engine.give(name, bytes).catch(() => {});
+    }
   }
 
   #unlink: (() => void) | null = null;
@@ -2094,6 +2142,8 @@ export class Studio {
 
   async #takeAll(dropped: readonly File[], spot: ImageSpot): Promise<void> {
     const { files, refused } = await whole(dropped);
+    // A version can have another file of the same name.
+    await this.#bringAll();
     for (const { name, why } of refused) this.#refuse(`${name}: ${why}`);
     const taken: Taken[] = [];
     // The size of the scene before the first one, so that the next ones do not grow with it.
@@ -2706,6 +2756,7 @@ export class Studio {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
+    void this.#keepVersion();
     // What the person wrote last may not have its scene yet, and a change of the model can take its turn.
     this.#asked = [...new Set([this.document.text, this.#drawn ?? ""])];
     if (this.#typing) void this.#run(this.document.text);
@@ -2749,6 +2800,7 @@ export class Studio {
     });
     this.#together?.show({ builds: false });
     this.document.lock(!this.#canEdit);
+    if (this.document.settled !== before) void this.#keepVersion();
     // The answer goes on after its last change to the scene, and nothing takes a picture until it ends.
     this.#paintLater();
     this.#noteHistory();
@@ -2940,6 +2992,7 @@ export class Studio {
 
   #editedByHand(isAll: boolean, isNew: boolean): void {
     this.#set({ refusal: null });
+    if (isAll && isNew && this.#project) void this.#keepVersion(this.#project.script);
     this.#keep();
     this.#isAnother ||= isAll;
     if (isAll || !this.#isWaiting) this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
@@ -3019,6 +3072,8 @@ export class Studio {
     clearTimeout(this.#lateError);
     const wasWaiting = this.#isWaiting;
     this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
+    if (!result.ok && !result.trouble && !this.#isWaiting) this.#broken = script;
+    else if (result.ok && this.#broken === script) this.#broken = null;
     // Only when it begins, so that a person who moves the camera in the meantime keeps it.
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
     if (result.ok && (isWhole || result.parts.length)) {

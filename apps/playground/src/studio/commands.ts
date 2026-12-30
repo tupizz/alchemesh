@@ -38,6 +38,8 @@ const BUILDING = "The model is building";
 const building = ({ busy }: State) => (busy ? BUILDING : null);
 
 const switching = (state: State) => (state.opening ? "The shared scene is opening" : building(state));
+/** Whoever can only look has no scene of their own to go back to. */
+export const canGoBack = ({ room }: State): boolean => room?.canEdit ?? true;
 const unselected = ({ selected }: State) => (selected ? null : "Select a part first");
 const sharedLine = (part: string | null) => part && `No line of the script makes only ${part}`;
 
@@ -103,7 +105,14 @@ const table = {
     everywhere: true,
     offered: ({ project }) => project !== null,
     blocked: switching,
-    run: (studio) => studio.list(true),
+    run: (studio) => studio.list("projects"),
+  },
+  versions: {
+    name: "Versions",
+    words: "earlier history restore previous older checkpoint recover",
+    offered: (state) => state.project !== null && canGoBack(state),
+    blocked: switching,
+    run: (studio) => studio.list("versions"),
   },
   "new-project": { name: "New project", words: "empty blank start over clear file scene", offered: ({ project }) => project !== null, blocked: switching, run: (studio) => studio.go("new") },
   undo: {

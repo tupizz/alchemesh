@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Bring } from "../handover/Bring.tsx";
-import { hold, lockOf } from "../projects/open-project.ts";
+import { hold, lockOf } from "../projects/locks.ts";
 import { type Project, type Removed, type Shelf, whyNotKept } from "../projects/shelf.ts";
+import type { Version } from "../projects/versions.ts";
+import { canGoBack } from "./commands.ts";
 import { Cross, Duplicate, Plus, Trash } from "./icons.tsx";
+import { Radios } from "./Radios.tsx";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
+import { Versions } from "./Versions.tsx";
 
 interface Card {
   project: Project;
@@ -18,13 +22,20 @@ interface Card {
 
 const LONGEST_NAME = 80;
 
-/** Everything that this browser keeps. */
+/** Everything that this browser keeps, and the earlier versions of the project that is open. */
 export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shelf; state: State }) {
   const dialog = useRef<HTMLDialogElement>(null);
   /** `null` until they are read. */
   const [cards, setCards] = useState<Card[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** `null` until they are read. There are none when this browser does not give them. */
+  const [versions, setVersions] = useState<Version[] | null>(null);
+  /** Gives back the projects that "Undo" can still bring back. No other page throws their versions away until then. */
+  const releases = useRef(new Map<string, () => void>());
   const { listing } = state;
+  const isShown = listing !== null;
+  const hasNone = versions?.length === 0 || !!studio.project?.isDropped;
+  const panel = listing === "versions" && canGoBack(state) && !hasNone ? "versions" : "projects";
 
   const read = async () => {
     const next = await toCards(shelf, state.project?.id);
@@ -40,27 +51,51 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
     return next;
   };
   useEffect(() => {
-    if (!listing) return;
+    if (!isShown) return;
     // A browser that runs out of space deletes what nobody asked it to keep.
     void navigator.storage?.persist?.().catch(() => {});
     // At once, so that Escape has something to close. What it shows comes after it.
     dialog.current?.showModal();
-    void studio.paint().catch(() => {}).then(read);
+    let isOver = false;
+    const come = async () => {
+      await studio.paint().catch(() => {});
+      await read();
+      if (isOver) return;
+      const versions = await studio.versions().catch(() => []);
+      if (!isOver) setVersions(versions);
+    };
+    void come();
     // Another tab can have changed all of it since.
     const look = () => document.hidden || void read();
     document.addEventListener("visibilitychange", look);
     return () => {
+      isOver = true;
+      setVersions(null);
       document.removeEventListener("visibilitychange", look);
       dialog.current?.close();
       setCards((before) => {
         forget(before);
         // "Undo" ends with the list.
-        for (const { project, removed } of before ?? []) if (removed) studio.kept.forget(project.id);
+        for (const { project, removed } of before ?? []) if (removed) void forgetWhole(project);
         return null;
       });
       setProblem(null);
     };
-  }, [listing]);
+  }, [isShown]);
+
+  const giveBack = (id: string) => {
+    releases.current.get(id)?.();
+    releases.current.delete(id);
+  };
+  const forgetWhole = async ({ id }: Project) => {
+    // "Undo" can still be at work when the list closes. When the disk does not say, the next page finds out.
+    const isGone = await shelf.read(id).then((project) => !project, () => false);
+    if (isGone) {
+      studio.kept.forget(id);
+      await shelf.removeVersions(id).catch(() => {});
+    }
+    giveBack(id);
+  };
 
   const attempt = async (work: Promise<unknown>): Promise<boolean> => {
     setProblem(null);
@@ -97,74 +132,107 @@ export function Projects({ studio, shelf, state }: { studio: Studio; shelf: Shel
         setCards((before) => before?.map((card) => (card.project.id === id ? { ...card, removed } : card)) ?? null);
       }),
     );
-    release?.();
+    if (release) releases.current.set(id, release);
   };
   const bringBack = async ({ project, removed }: Card) => {
     const work = isOpen(project) ? studio.project!.take(removed!) : shelf.putBack(removed!);
-    if (await attempt(work)) setCards((before) => before?.map((card) => (card.project.id === project.id ? { ...card, project: removed!.project, removed: null } : card)) ?? null);
+    if (!(await attempt(work))) return;
+    giveBack(project.id);
+    setCards((before) => before?.map((card) => (card.project.id === project.id ? { ...card, project: removed!.project, removed: null } : card)) ?? null);
   };
   const open = (project: Project) => {
-    studio.list(false);
+    studio.list(null);
     if (!isOpen(project)) studio.go({ id: project.id });
   };
-  const leave = () => studio.list(false);
+  const leave = () => studio.list(null);
+  const goBack = (version: Version) => {
+    leave();
+    void studio.goBack(version);
+  };
+  const branch = async (version: Version) => {
+    let copy: string | null = null;
+    if (!(await attempt(shelf.branch(version).then((id) => void (copy = id)))) || !copy) return;
+    studio.kept.copy(version.project, copy);
+    leave();
+    studio.go({ id: copy });
+  };
 
   return (
     <dialog ref={dialog} className="connect projects" aria-label="Projects" onCancel={leave} onClick={(event) => event.target === event.currentTarget && leave()}>
       {cards && (
         <div className="sheet">
           <div className="title">
-            <h2>Projects</h2>
+            {canGoBack(state) ? (
+              <Radios
+                label="Kept in this browser"
+                className="halves"
+                areTabs
+                options={[
+                  { id: "projects", face: "Projects" },
+                  { id: "versions", face: "Versions", attributes: { disabled: !versions || hasNone } },
+                ]}
+                chosen={panel}
+                onChoose={studio.list.bind(studio)}
+              />
+            ) : (
+              <h2>Projects</h2>
+            )}
             <button type="button" className="icon" aria-label="Close" data-tip data-keys="Escape" onClick={leave}>
               <Cross />
             </button>
           </div>
           {problem && <p role="alert">{problem}</p>}
-          <Bring />
-          <div className="shelf">
-            <button
-              type="button"
-              className="new"
-              onClick={() => {
-                leave();
-                studio.perform("new-project");
-              }}
-            >
-              <Plus />
-              New project
-            </button>
-            <ul>
-              {cards.map((card) => {
-                const { project, address, isElsewhere, removed } = card;
-                if (removed)
-                  return (
-                    <li key={project.id} className="gone">
-                      <span>{project.name}</span>
-                      <button type="button" className="way" onClick={() => void bringBack(card)}>
-                        Undo
-                      </button>
-                    </li>
-                  );
-                return (
-                  <li key={project.id} aria-label={project.name} aria-current={isOpen(project) || undefined}>
-                    <button type="button" className="picture" aria-label={isElsewhere ? "In another tab" : "Open"} data-tip disabled={isElsewhere} onClick={() => open(project)}>
-                      {address && <img src={address} alt="" />}
-                      {isElsewhere && <span>In another tab</span>}
-                    </button>
-                    <div className="naming">
-                      <NameField key={project.name} name={project.name} isFixed={isElsewhere} rename={(name) => void rename(project, name)} />
-                      <button type="button" className="icon" aria-label="Duplicate" data-tip onClick={() => void duplicate(project)}>
-                        <Duplicate />
-                      </button>
-                      <button type="button" className="icon" aria-label="Delete" data-tip disabled={isElsewhere} onClick={() => void remove(project)}>
-                        <Trash />
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
+          {panel === "versions" ? (
+            versions && <Versions shelf={shelf} versions={versions} now={studio.document.settled} goBack={goBack} branch={(version) => void branch(version)} />
+          ) : (
+            <>
+              <Bring />
+              <div className="shelf" role="tabpanel" aria-label="Projects">
+                <button
+                  type="button"
+                  className="new"
+                  onClick={() => {
+                    leave();
+                    studio.perform("new-project");
+                  }}
+                >
+                  <Plus />
+                  New project
+                </button>
+                <ul>
+                  {cards.map((card) => {
+                    const { project, address, isElsewhere, removed } = card;
+                    if (removed)
+                      return (
+                        <li key={project.id} className="gone">
+                          <span>{project.name}</span>
+                          <button type="button" className="way" onClick={() => void bringBack(card)}>
+                            Undo
+                          </button>
+                        </li>
+                      );
+                    return (
+                      <li key={project.id} aria-label={project.name} aria-current={isOpen(project) || undefined}>
+                        <button type="button" className="picture" aria-label={isElsewhere ? "In another tab" : "Open"} data-tip disabled={isElsewhere} onClick={() => open(project)}>
+                          {address && <img src={address} alt="" />}
+                          {isElsewhere && <span>In another tab</span>}
+                        </button>
+                        <div className="naming">
+                          <NameField key={project.name} name={project.name} isFixed={isElsewhere} rename={(name) => void rename(project, name)} />
+                          <button type="button" className="icon" aria-label="Duplicate" data-tip onClick={() => void duplicate(project)}>
+                            <Duplicate />
+                          </button>
+                          <button type="button" className="icon" aria-label="Delete" data-tip disabled={isElsewhere} onClick={() => void remove(project)}>
+                            <Trash />
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </>
+          )}
         </div>
       )}
     </dialog>

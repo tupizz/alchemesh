@@ -49,8 +49,9 @@ export class FileShelf {
     await this.#do("readwrite", (files) => files.delete(name === undefined ? allOf(project) : [project, name]));
   }
 
-  async copy(from: string, to: string): Promise<void> {
-    await this.write((await this.read(from)).map((file) => ({ ...file, project: to })));
+  /** Only what the script of the copy names. */
+  async copy(from: string, to: string, script: string): Promise<void> {
+    await this.write((await this.read(from)).filter(({ name }) => script.includes(name)).map((file) => ({ ...file, project: to })));
   }
 
   async #do<T>(mode: IDBTransactionMode, work: (files: IDBObjectStore) => IDBRequest<T>): Promise<T> {

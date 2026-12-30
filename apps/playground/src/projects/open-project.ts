@@ -1,15 +1,14 @@
 import type { Key } from "../room/key.ts";
+import { hold } from "./locks.ts";
 import { copyOf, type NotKept, type Project, type Remembered, type Removed, type Shelf, whyNotKept } from "./shelf.ts";
 
-/** The page that reloads gives its project back first, and that takes a moment. */
-const HOLD_MS = 500;
 /** Keeping a file of 30 MB takes a tenth of a second. A browser that needs longer than this may never answer. */
 const SETTLE_MS = 3000;
+/** Who works by hand gets a new version after this long, so a mistake costs no more than that. */
+const VERSION_MS = 120_000;
 const LONGEST_NAME = 40;
 /** What this tab had open. Another tab can have another one. */
 const CURRENT = "alchemesh.project";
-
-export const lockOf = (id: string) => `alchemesh.project.${id}`;
 
 export function remembered(): string | null {
   try {
@@ -51,6 +50,12 @@ export class OpenProject {
   #saving: Promise<void> | null = null;
   #notKept: NotKept | null = null;
   #release = () => {};
+  /** The last picture of its scene. */
+  #picture: Blob | undefined;
+  /** When this page kept the last version. A page that just opened has none of the scene of now. */
+  #versioned = 0;
+  /** Resolves when the versions so far are on the disk, or not. */
+  #versioning = Promise.resolve();
   /** What its script can load. Whoever has it open puts more in it. */
   files: ReadonlyMap<string, Uint8Array>;
   /** The files that the disk has, or has no space for. */
@@ -88,9 +93,8 @@ export class OpenProject {
       release?.();
       return null;
     }
-    await shelf.tidy(project).catch(() => {});
     const open = new OpenProject(shelf, project, engine, true, await shelf.files(project));
-    open.#release = release;
+    open.#has(release);
     void open.awaitFiles(project);
     remember(project.id);
     return open;
@@ -112,6 +116,17 @@ export class OpenProject {
     if (id === this.#project.id) for (const [name, bytes] of came) this.#filed.set(name, bytes);
     this.files = new Map([...this.files, ...came]);
     this.filled(new Map(came));
+  }
+
+  /** Brings the files that only its versions name, and those that a new file could take the name of. */
+  async allFiles(): Promise<ReadonlyMap<string, Uint8Array>> {
+    if (!this.#isKept) return new Map();
+    // Somebody waits for this with a file in the hand.
+    const late = new Promise<[]>((resolve) => setTimeout(resolve, SETTLE_MS, []));
+    const all = await Promise.race([this.#shelf.files({ id: this.#project.id }), late]);
+    const came = [...all].filter(([name]) => !this.files.has(name));
+    for (const [name, bytes] of came) this.#filed.set(name, bytes);
+    return new Map(came);
   }
 
   get isKept(): boolean {
@@ -225,9 +240,31 @@ export class OpenProject {
   /** One of a scene that still waits for a file, so not `isWhole`, takes no place of a better one. */
   async paint(picture: Blob, script: string, isWhole: boolean): Promise<void> {
     if (!this.#isKept) return;
+    this.#picture = picture;
     if (isWhole) this.#painted = script;
     else if (await this.#shelf.picture(this.#project.id).catch(() => undefined)) return;
     await this.#shelf.paint(this.#project.id, picture, script).catch(() => {});
+  }
+
+  /** Work by hand went on for long enough. */
+  get needsVersion(): boolean {
+    return this.#isKept && Math.abs(Date.now() - this.#versioned) >= VERSION_MS;
+  }
+
+  /** Keeps this scene of the project, so that somebody can go back to it. It gets the last picture that is there once `painted`. */
+  keepVersion(script: string, isBroken: boolean, painted: Promise<void>): Promise<void> {
+    // There is nothing in it to go back to.
+    if (!this.#isKept || !script.trim()) return Promise.resolve();
+    const made = (this.#versioned = Date.now());
+    // At once: when the disk is slow, the next scene has its picture before this one is written.
+    const seen = painted.catch(() => {}).then(() => this.#picture ?? this.#shelf.picture(this.#project.id).catch(() => undefined));
+    const keep = async () => {
+      const picture = await seen;
+      // The project comes first: a version without one is thrown away.
+      await this.#saving;
+      if (this.#isKept) await this.#shelf.keepVersion({ project: this.#project.id, made, script, isBroken }, picture);
+    };
+    return (this.#versioning = this.#versioning.then(keep).catch(() => {}));
   }
 
   /** Lets this one go, and starts another one that nobody shares. */
@@ -243,9 +280,10 @@ export class OpenProject {
     // It may never answer. The next page finds this then.
     if (!this.#shelf.projects.isHere) this.#leaveRest();
     await this.#saving;
+    await this.#versioning;
     this.#leaveRest();
     removeEventListener("pagehide", this.#leaveRest);
-    this.#release();
+    this.#letGo();
   }
 
   /**
@@ -254,7 +292,7 @@ export class OpenProject {
    */
   async isCurrent(): Promise<boolean> {
     if (!this.#isKept) return true;
-    this.#release();
+    this.#letGo();
     if (!(await this.#hold())) return false;
     const { id, version } = this.#project;
     return (await this.#shelf.read(id).catch(() => undefined))?.version === version;
@@ -332,10 +370,11 @@ export class OpenProject {
 
   /** Another page wrote this project or deleted it. What this one has goes on as a project of its own. */
   #part(): void {
-    this.#release();
+    this.#letGo();
     this.#project = copyOf(this.#project);
     this.#unsaved = { script: this.#project.script };
     this.#painted = null;
+    this.#versioned = 0;
     this.#filed.clear();
     void this.#hold();
     remember(this.#project.id);
@@ -345,19 +384,26 @@ export class OpenProject {
 
   async #hold(): Promise<boolean> {
     const release = await hold(this.#project.id);
-    if (release) this.#release = release;
+    if (release) this.#has(release);
     return release !== null;
   }
-}
 
-/** Resolves with what gives the project back, or with `null` when another page has it. */
-export function hold(id: string): Promise<(() => void) | null> {
-  // An old browser has no locks. Its pages find out when they write.
-  if (!navigator.locks) return Promise.resolve(() => {});
-  return new Promise((resolve) => {
-    const keep = () => new Promise<void>((release) => resolve(release));
-    navigator.locks.request(lockOf(id), { signal: AbortSignal.timeout(HOLD_MS) }, keep).catch(() => resolve(null));
-  });
+  #has(release: () => void): void {
+    this.#release = release;
+    this.#shelf.opened.set(this.#project.id, {
+      script: () => this.#project.script,
+      forget: (names) => {
+        // Undo can bring a name back, and its file goes to the disk again.
+        for (const name of names) this.#filed.delete(name);
+        if (this.#isKept) this.#save();
+      },
+    });
+  }
+
+  #letGo(): void {
+    this.#release();
+    this.#shelf.opened.delete(this.#project.id);
+  }
 }
 
 /** The first line, or as many of its words as fit. */
