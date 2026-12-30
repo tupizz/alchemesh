@@ -2,6 +2,7 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
+import { lettersIn, loadLetters } from "../lib/letters.mjs";
 import { loadPeople, personIn } from "../lib/person.mjs";
 import { BLENDER_WRITERS } from "./blender-bridge.mjs";
 
@@ -92,6 +93,11 @@ export async function evalWithFiles(engine, session, code, options, { scriptDir 
     } catch (err) {
       if (!people && personIn(err)) {
         people = await loadPeople();
+        continue;
+      }
+      const letters = lettersIn(err);
+      if (letters) {
+        session.insertAsset(letters, await loadLetters(letters));
         continue;
       }
       const missing = /filesystem import disabled in sandboxed mode; upload '(.*)' in request assets/.exec(err.message);

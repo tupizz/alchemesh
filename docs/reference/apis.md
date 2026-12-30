@@ -41,6 +41,7 @@ Zero runtime dependencies and zero top-level `node:*` imports. [Install the pack
 | `"alchemesh"` (`node`, `default`) | `lib/index.mjs` | Universal entry with lazy local-file loader for Node.js (`>=18`), Bun, and Deno. |
 | `"alchemesh/rig"` | `lib/rig.mjs` | `loadRig(source?)`: moves the joints of a scene while a person drags, with `wasm/alchemesh-rig.wasm`. [How to use it](../how-to/embed-wasm-js.md#drag-the-target-of-a-joint). |
 | `"alchemesh/person"` | `lib/person.mjs` | `loadPeople()`: the bodies of `person(...)`, with `wasm/alchemesh-person.wasm` and `assets/person/person.bin`. [How to use it](../how-to/embed-wasm-js.md#put-people-in-a-scene). |
+| `"alchemesh/letters"` (after 0.4.8) | `lib/letters.mjs` | `loadLetters(name)`: the letters of `text3d(..., font="round")` and `font="plain"`, from `assets/letters/`. [How to use it](../how-to/embed-wasm-js.md#use-the-letters-that-come-with-alchemesh). |
 | `"alchemesh/motion"` | `lib/motion.mjs` | `openMotion(motion, nodes)`: plays a scene with `animate(...)`, with no WebAssembly. [How to use it](../how-to/embed-wasm-js.md#play-a-scene-that-moves). |
 | `"alchemesh/alchemesh.wasm"` / `"alchemesh/wasm"` | `wasm/alchemesh.wasm` | Prebuilt `wasm32-unknown-unknown` module (`lib/wasm.d.ts` typed as `WebAssembly.Module`). |
 

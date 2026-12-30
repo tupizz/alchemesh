@@ -1,4 +1,5 @@
-//! Attached files that a script does not name because the host makes them, such as the body of a person.
+//! Attached files that a script does not name because the host makes them, such as the body of a person
+//! or the letters of `font="round"`.
 //!
 //! The engine does not have the code or the data for them. A program that does calls [`make_with`] once.
 //! A page or an application attaches the file when the engine asks for it, and runs the script again.
@@ -19,8 +20,14 @@ pub fn make_with(maker: Maker) {
 
 /// Whether a file is one that the host makes. Its name says everything about what is in it.
 pub fn is_made(name: &str) -> bool {
-    name.starts_with("person:")
+    name.starts_with("person:") || name.starts_with(LETTERS)
 }
+
+/// What the names of the fonts that come with Alchemesh start with, as files: `letters:round`.
+pub const LETTERS: &str = "letters:";
+
+/// What a script calls these fonts, in the place of a file.
+pub const FONTS: [&str; 2] = ["round", "plain"];
 
 impl Scene {
     /// The file with this name, which says everything about what is in it: `person:height=1.7;pose=sit`.
@@ -33,6 +40,7 @@ impl Scene {
         }
         match MAKER.get() {
             Some(make) => make(name).map(Arc::new),
+            None if name.starts_with(LETTERS) => Err(format!("this program does not have these letters. Load them with loadLetters() of 'alchemesh/letters', and attach '{name}'")),
             None => Err(format!("this program has no code for it. Load it with loadPeople() of 'alchemesh/person', or attach '{name}'")),
         }
     }

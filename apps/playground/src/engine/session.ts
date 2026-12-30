@@ -1,6 +1,7 @@
 /** Runs scripts on the WebAssembly engine. The worker and the unit tests use it. */
 import type { AlchemeshEngine, AlchemeshObservation, AlchemeshRun, AlchemeshSession } from "../../../../lib/index";
 import type { AlchemeshPeople } from "../../../../lib/person";
+import { lettersIn } from "../../../../lib/letters.mjs";
 import { personIn } from "../../../../lib/person.mjs";
 import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
@@ -32,6 +33,8 @@ const LATER = Symbol("later");
 export class Session {
   /** Who makes the people of a script. Without them, a script with one fails in a way that `personIn` knows. */
   people: AlchemeshPeople | null = null;
+  /** The fonts that came, by the name that the engine asks for. Without one, `lettersIn` knows the error. */
+  letters = new Map<string, Uint8Array>();
   #engine: AlchemeshEngine;
   #scene: AlchemeshSession | null = null;
   /** Builds a part one step at a time. It keeps what it built, and the scene of the page stays as it is. */
@@ -156,7 +159,7 @@ export class Session {
         ms: performance.now() - start,
       };
     } catch (error) {
-      if (error instanceof WebAssembly.RuntimeError || (!this.people && personIn(error))) throw error;
+      if (error instanceof WebAssembly.RuntimeError || (!this.people && personIn(error)) || lettersIn(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const [, line, rest] = /^line (\d+): ([\s\S]*)$/.exec(message) ?? [null, null, message];
       const missing = /sandboxed mode; upload '(.+)' in request assets/.exec(message)?.[1];
@@ -629,11 +632,22 @@ export class Session {
     return this.#bench;
   }
 
-  /** A session of the engine where each script gets its people. */
+  /** A session of the engine where each script gets its people and its letters. */
   #open(): AlchemeshSession {
     const session = this.#engine.createSession();
     const { run, at, edit, points } = session;
-    const during = <T>(work: () => T): T => (this.people ? this.people.during(session, work) : work());
+    const written = <T>(work: () => T): T => {
+      try {
+        return work();
+      } catch (error) {
+        const name = lettersIn(error);
+        const file = name && this.letters.get(name);
+        if (!file) throw error;
+        session.insertAsset(name, file);
+        return written(work);
+      }
+    };
+    const during = <T>(work: () => T): T => (this.people ? this.people.during(session, () => written(work)) : written(work));
     session.run = (...given) => during(() => run.apply(session, given));
     session.at = (...given) => during(() => at.apply(session, given));
     session.edit = (...given) => during(() => edit.apply(session, given));

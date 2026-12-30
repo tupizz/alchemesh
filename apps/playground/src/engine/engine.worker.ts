@@ -1,4 +1,5 @@
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { lettersIn, loadLetters } from "../../../../lib/letters.mjs";
 import { loadPeople, personIn } from "../../../../lib/person.mjs";
 import { persist } from "../arrival.ts";
 import { LARGEST_FILE } from "../files/files.ts";
@@ -87,22 +88,24 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
   }
 }
 
-/** The body of a person comes with the first script that has one. */
-async function answerWithPeople(on: Session, { id, request }: { id: number; request: Request }): Promise<Replies[keyof Replies]> {
+/** The body of a person comes with the first script that has one, and so do the letters of each font. */
+async function answerWithFiles(on: Session, { id, request }: { id: number; request: Request }): Promise<Replies[keyof Replies]> {
   try {
     return await answer(on, request);
   } catch (error) {
-    if (on.people || !personIn(error)) throw error;
+    const letters = lettersIn(error);
+    if (!letters && (on.people || !personIn(error))) throw error;
     self.postMessage({ id, isFetching: true } satisfies Reply);
     try {
-      on.people = await persist(() => loadPeople());
+      if (letters) on.letters.set(letters, await persist(() => loadLetters(letters)));
+      else on.people = await persist(() => loadPeople());
     } catch {
-      const message = "The body of a person did not arrive. Check the connection, then change the script to try again.";
+      const message = `The ${letters ? "letters of this font" : "body of a person"} did not arrive. Check the connection, then change the script to try again.`;
       if (request.kind === "run") return { ok: false, line: null, message };
       throw new Error(message);
     }
     self.postMessage({ id, isFetching: false } satisfies Reply);
-    return answer(on, request);
+    return answerWithFiles(on, { id, request });
   }
 }
 
@@ -132,7 +135,7 @@ self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request } 
   if ("gift" in data) return void session.then((on) => take(on, data.gift), () => {});
   let reply: Reply;
   try {
-    const value = await answerWithPeople(await session, data);
+    const value = await answerWithFiles(await session, data);
     self.postMessage({ id: data.id, value } satisfies Reply, { transfer: transfers(value) });
     return;
   } catch (error) {

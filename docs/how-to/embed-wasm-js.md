@@ -303,6 +303,27 @@ session.free();
 `at` is a point of the scene, wherever the person stands. The script gets it in metres from the person, rounded to a centimetre.
 When it is out of reach or in their body, `far` is `true` and the script has the place where the hand stops.
 
+## Use the letters that come with Alchemesh
+
+This comes after 0.4.8, so the package on npm does not have it yet.
+
+The engine does not have the fonts of `font="round"` and `font="plain"`. `loadLetters()` gets one, and the session keeps it:
+
+```js
+import { loadAlchemesh } from "alchemesh";
+import { loadLetters } from "alchemesh/letters";
+
+const session = (await loadAlchemesh()).createSession();
+session.insertAsset("letters:round", await loadLetters("letters:round"));
+
+const { nodes } = session.run('sign = text3d("Ana", 20, 3, font="round")');
+console.log(nodes.map(({ name }) => name)); // [ 'sign' ]
+session.free();
+```
+
+Without it, `run()` fails with an error, and `lettersIn(error)` of the same module gives the name to load.
+So a page can wait for the first script that uses a font before it gets the file.
+
 ## Drag the target of a joint
 
 A script can keep a lamp looking at a book: `joint(...)` holds the parts that turn together, and `aim(...)` gives them a target.

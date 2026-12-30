@@ -164,6 +164,7 @@ Use the opt-in native Rust addon [`alchemesh-print`](https://github.com/tupizz/a
 | `ALCHEMESH_MCP_ROOT` | Every MCP server | The start folder in `alchemesh-mcp`, unrestricted in the others | Folders the server may read and write, separated like `PATH`. Set and empty stops the server with exit code 2. |
 | `ALCHEMESH_MCP_LOG` | `alchemesh-mcp`, `alchemesh-print --mcp`, `alchemesh-cad --mcp` | No journal | Path of the JSONL session journal. |
 | `ALCHEMESH_PERSON` | Programs that run scripts with `person(...)` | `person/person.bin` beside the program | The file with the body of a person. |
+| `ALCHEMESH_LETTERS` | Programs that run scripts with `text3d(..., font="round")` or `font="plain"` (after 0.4.8) | `letters` beside the program | The folder with `round.ttf` and `plain.ttf`. |
 | `ALCHEMESH_BIN` | `sandbox/alchemesh.py` | Auto-discovered | Explicit path to static `alchemesh` binary in air-gapped Python sandboxes. |
 
 ## Native vs WASM parity matrix

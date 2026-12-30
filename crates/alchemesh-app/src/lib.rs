@@ -11,7 +11,12 @@ pub mod arguments;
 pub mod edit;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod editor_link;
-pub mod people;
+#[cfg(not(target_arch = "wasm32"))]
+mod letters;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod made;
+#[cfg(not(target_arch = "wasm32"))]
+mod people;
 pub mod tools;
 
 /// A scene for a script from someone else: it cannot read this machine's files.
