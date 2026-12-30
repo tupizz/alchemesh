@@ -6,7 +6,7 @@
 //! The triangles are the ones of the GLB file, but in the space of the script: Z is up, and lengths
 //! are in its unit.
 
-use crate::export::{pack_glb_primitives, srgb_rgba_to_linear, srgb_to_linear};
+use crate::export::{pack_glb_primitives, prim_has_translucent_vcolor, srgb_rgba_to_linear, srgb_to_linear};
 use crate::export_opts::{prepare_part, ExportSettings};
 use crate::instancing::Trs;
 use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
@@ -329,6 +329,8 @@ impl ScreenMesh {
                 None if !primitive.colors.is_empty() => ScreenMaterial { color: [1.0; 3], ..ScreenMaterial::plain() },
                 None => ScreenMaterial::plain(),
             };
+            // As in a GLB, a colour of a vertex that lets something through does so unless the material cuts out.
+            material.blends |= material.cutoff.is_none() && prim_has_translucent_vcolor(&primitive);
             // As in a GLB, there is nothing to look an image up with.
             if primitive.uvs.is_empty() {
                 (material.image, material.glow) = (None, None);

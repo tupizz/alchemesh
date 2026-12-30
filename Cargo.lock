@@ -43,6 +43,7 @@ dependencies = [
  "alchemesh-app",
  "alchemesh-core",
  "alchemesh-lang",
+ "alchemesh-raster",
  "serde_json",
 ]
 

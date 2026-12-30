@@ -234,13 +234,13 @@ impl Framebuffer {
         });
     }
 
-    /// Calls `draw` with the buffer, the row, the column and the index of each pixel where the
+    /// Calls `draw` with the buffer, the column, the row, the index and the depth of each pixel where the
     /// triangle `p` is in front of everything that hides what is behind it.
     pub(crate) fn each_visible(
         &mut self,
         p: [[f32; 3]; 3],
         vp: (i32, i32, i32, i32),
-        mut draw: impl FnMut(&mut Self, usize, usize, usize),
+        mut draw: impl FnMut(&mut Self, usize, usize, usize, f32),
     ) {
         let Some(cover) = Cover::new(p, vp) else { return };
         let dz_dx = cover.dz_dx;
@@ -248,7 +248,7 @@ impl Framebuffer {
             for x in first..=last {
                 let i = y * self.w + x;
                 if z < self.zbuf[i] {
-                    draw(self, x, y, i);
+                    draw(self, x, y, i, z);
                 }
                 z += dz_dx;
             }
