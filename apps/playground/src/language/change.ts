@@ -45,6 +45,8 @@ export type Change =
   | { kind: "image"; width: number }
   /** Which way is up in the file that the part comes from. */
   | { kind: "up"; isY: boolean }
+  /** What the file that the part comes from does. */
+  | { kind: "clip"; clip: string }
   | { kind: "move"; by: Vec3 }
   | { kind: "rotate"; axis: Axis; degrees: number; around: Vec3 }
   | { kind: "scale"; by: Vec3; around: Vec3 }
@@ -84,6 +86,7 @@ export function edit(script: string, part: string, change: Change, maker = maker
   if (change.kind === "release") return release(script, steps, change.point);
   if (change.kind === "color") return change.on ? coat(script, steps, change.on, change.color) : paint(script, steps, change.color);
   if (change.kind === "up") return stand(script, steps, change.isY);
+  if (change.kind === "clip") return splice(script, clipOf(steps[0])!, quote(change.clip, '"'));
   const text = transform(script, steps, change);
   return change.kind === "scale" ? sized(text, maker!.from) : text;
 }
@@ -95,6 +98,10 @@ export function isYUp(script: string, part: string): boolean | null {
   return upOf(load)?.text === "true";
 }
 const upOf = ({ args }: Step) => args.find(({ name }) => name === "yup") ?? (args[1]?.name === null ? args[1] : undefined);
+
+/** The clip that the script plays from the file of a part. `null` when it plays none. */
+export const clipIn = (script: string, part: string): string | null => clipOf(stepsOf(script, makerOf(script, part))?.[0])?.text.slice(1, -1) ?? null;
+const clipOf = (load: Step | undefined) => (load?.name === "load" ? load.args.find(({ name, text }) => name === "clip" && /^(["']).*\1$/.test(text)) : undefined);
 
 /** The script with another value in this field, to see what goes with it. */
 export const another = (script: string, field: Field): string =>
@@ -333,7 +340,7 @@ function outside(script: string, range: Range): string {
   return text;
 }
 
-type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" | "turn" | "wear" | "release" }>;
+type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" | "clip" | "turn" | "wear" | "release" }>;
 
 const numbers = (step: Step | undefined, name: string): Vec3 | null =>
   step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))

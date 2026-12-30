@@ -147,6 +147,8 @@ export interface State {
   coat: CoatState | null;
   /** For a part from a file that does not say which way is up. */
   isYUp: boolean | null;
+  /** What the file of the part does, and all that it can do. `null` for a part that does nothing. */
+  clip: { now: string; all: readonly string[] } | null;
   hidden: ReadonlySet<string>;
   shading: Shading;
   /** `pose` is only for a person. Everything else moves with it. */
@@ -279,6 +281,7 @@ export const INITIAL: State = {
   refusal: null,
   coat: null,
   isYUp: null,
+  clip: null,
   hidden: new Set(),
   shading: "material",
   tool: "move",

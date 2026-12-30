@@ -35,25 +35,28 @@ interface Sample {
   box: Box3;
 }
 
-/** The bones that a point follows at most. In `follows` their numbers come first, and then how much, in parts of 255. */
+/** The bones that a point follows at most. In `follows` their numbers come first, and then how much, in parts of a whole. */
 const MOST = 4;
+type Follows = NonNullable<Geometry["follows"]>;
+const wholeOf = (follows: Follows) => (follows instanceof Uint8Array ? 255 : 65535);
 
 /** From the middle of a cube to its faces, edges and corners */
 const DIRECTIONS = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z) => [x, y, z] as const))).filter((all) => all.some(Boolean));
 
-/** A bone with less of a point than this does not say where it ends up. */
-const LEAST = 64;
+/** A bone with less of a point than this, as a part of the whole, does not say where it ends up. */
+const LEAST = 0.25;
 
 /** The points of the body that are the furthest out, in each direction and for each bone. In any pose they fill what all of them do, but for some millimetres. */
-function outermost(positions: Float32Array, follows: Uint8Array, bones: number): Uint32Array {
+function outermost(positions: Float32Array, follows: Follows, bones: number): Uint32Array {
   const size = DIRECTIONS.length;
+  const least = LEAST * wholeOf(follows);
   const [far, best] = [new Float64Array(bones * size).fill(-Infinity), new Int32Array(bones * size).fill(-1)];
   const reach = new Float64Array(size);
   for (let vertex = 0; vertex < positions.length / 3; vertex++) {
     const [x, y, z] = [positions[3 * vertex], positions[3 * vertex + 1], positions[3 * vertex + 2]];
     DIRECTIONS.forEach((to, i) => (reach[i] = to[0] * x + to[1] * y + to[2] * z));
     for (let i = 2 * MOST * vertex; i < 2 * MOST * vertex + MOST; i++) {
-      if (follows[i + MOST] < LEAST) continue;
+      if (follows[i + MOST] < least) continue;
       for (let k = 0, at = size * follows[i]; k < size; k++, at++) if (reach[k] > far[at]) [far[at], best[at]] = [reach[k], vertex];
     }
   }
@@ -87,6 +90,8 @@ export class Skin {
   /** What they fill now, up to some millimetres. */
   readonly box: Box3;
   readonly bones: Bones;
+  /** How much there is now of each shape. */
+  readonly amounts: number[];
   /** three.js leaves out what is outside of the picture, and this holds for every moment. */
   readonly sphere = new Sphere(new Vector3(), Infinity);
   /** Whether the graphics card bends the skin. If not, it gets the points of each second. */
@@ -109,20 +114,26 @@ export class Skin {
     this.#person = openPerson(data, start);
     this.#start = start;
     this.#mesh = mesh;
-    const { rest, bones, positions, normals } = this.#person;
+    const { rest, bones, positions, normals, amounts } = this.#person;
+    this.amounts = Array.from(amounts);
     this.bones = new Bones(bones);
     this.#outermost = outermost(rest.positions, start.follows!, data.bones);
-    this.#atStart = new Box3().setFromArray(start.positions);
+    this.#atStart = new Box3().setFromArray(positions);
     this.box = this.#atStart.clone();
     for (const [name, array] of [["position", positions], ["normal", normals]] as const) mesh.setAttribute(name, new BufferAttribute(array, 3).setUsage(DynamicDrawUsage));
     for (const [name, attribute] of Object.entries(mesh.attributes)) this.#still.setAttribute(name, attribute);
     this.#still.setAttribute("position", new BufferAttribute(rest.positions, 3)).setAttribute("normal", new BufferAttribute(rest.normals, 3));
-    const [numbers, parts] = [new Uint8Array((positions.length / 3) * MOST), new Uint8Array((positions.length / 3) * MOST)];
+    const list = () => new (start.follows!.constructor as Uint16ArrayConstructor)((positions.length / 3) * MOST);
+    const [numbers, parts] = [list(), list()];
     for (let i = 0; i < numbers.length; i++) {
       const at = 2 * MOST * Math.floor(i / MOST) + (i % MOST);
       [numbers[i], parts[i]] = [start.follows![at], start.follows![at + MOST]];
     }
     this.#still.setAttribute("skinIndex", new BufferAttribute(numbers, MOST)).setAttribute("skinWeight", new BufferAttribute(parts, MOST, true));
+    if (amounts.length) {
+      this.#still.morphAttributes.position = this.amounts.map((_, shape) => new BufferAttribute(start.shapes!.subarray(shape * positions.length, (shape + 1) * positions.length), 3));
+      this.#still.morphTargetsRelative = true;
+    }
     this.#still.setIndex(mesh.getIndex());
     for (const { start, count, materialIndex } of mesh.groups) this.#still.addGroup(start, count, materialIndex);
     mesh.boundingSphere = this.#still.boundingSphere = this.sphere;
@@ -148,6 +159,7 @@ export class Skin {
     if (second !== this.#second) {
       this.#second = second;
       this.#person.pose(second);
+      this.#person.amounts.forEach((amount, shape) => (this.amounts[shape] = amount));
       this.bones.moved();
       this.#fill(this.box);
     }
@@ -159,12 +171,17 @@ export class Skin {
     if (this.#second === 0) return void box.copy(this.#atStart);
     const { rest, bones } = this.#person;
     const follows = this.#start.follows!;
+    const whole = wholeOf(follows);
     box.makeEmpty();
     for (const vertex of this.#outermost) {
-      const [x, y, z] = [rest.positions[3 * vertex], rest.positions[3 * vertex + 1], rest.positions[3 * vertex + 2]];
+      let [x, y, z] = [rest.positions[3 * vertex], rest.positions[3 * vertex + 1], rest.positions[3 * vertex + 2]];
+      this.amounts.forEach((amount, shape) => {
+        const at = shape * rest.positions.length + 3 * vertex;
+        [x, y, z] = [x + amount * this.#start.shapes![at], y + amount * this.#start.shapes![at + 1], z + amount * this.#start.shapes![at + 2]];
+      });
       POINT.set(0, 0, 0);
       for (let i = 2 * MOST * vertex; i < 2 * MOST * vertex + MOST; i++) {
-        const [part, at] = [follows[i + MOST] / 255, 16 * follows[i]];
+        const [part, at] = [follows[i + MOST] / whole, 16 * follows[i]];
         POINT.x += part * (bones[at] * x + bones[at + 4] * y + bones[at + 8] * z + bones[at + 12]);
         POINT.y += part * (bones[at + 1] * x + bones[at + 5] * y + bones[at + 9] * z + bones[at + 13]);
         POINT.z += part * (bones[at + 2] * x + bones[at + 6] * y + bones[at + 10] * z + bones[at + 14]);
@@ -217,6 +234,7 @@ export class SkinMesh extends SkinnedMesh {
     this.#skin = skin;
     this.bindMode = DetachedBindMode;
     this.bind(skin.bones, new Matrix4());
+    if (skin.amounts.length) this.morphTargetInfluences = skin.amounts;
     this.boundingSphere = skin.sphere;
     this.#follow();
   }

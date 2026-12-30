@@ -233,6 +233,21 @@ export interface AlchemeshPersonData {
    * bone, which turns it from the one that carries it.
    */
   numbers: Float32Array;
+  /**
+   * Only for a file that moves, from `load("file.glb", clip="Walk")`. Its numbers are the seconds of its moments, and then for
+   * each moment the matrix of every bone, row by row, and how much there is of each shape. Between two moments it goes straight.
+   */
+  recorded?: {
+    /** How long the clip takes. It then starts again. */
+    seconds: number;
+    moments: number;
+    shapes: number;
+    /** The second at which the vertices are where the mesh has them. It is 0, except for what has no size there. */
+    start: number;
+    /** The clip that plays, and all of the file. */
+    clip: string;
+    clips: string[];
+  };
 }
 
 /** The joints of a scene. Points are in the space and in the unit of the script, and angles in degrees. */
@@ -369,8 +384,12 @@ export interface AlchemeshMesh {
   /** Two numbers for each vertex, or `null` when no material has an image. As in glTF, `0, 0` is the upper left corner of the image. */
   uvs: Float32Array | null;
   indices: Uint32Array;
-  /** For someone who moves: the four bones that each vertex follows, and then how much, in parts of 255. */
-  follows: Uint8Array | null;
+  /** For someone who moves: the four bones that each vertex follows, and then how much, in parts of 255. For a file that moves, in parts of 65535. */
+  follows: Uint8Array | Uint16Array | null;
+  /** For a file that moves: the vertices before a bone takes them anywhere. */
+  rest?: Float32Array;
+  /** For a file that moves: three numbers for each vertex, which say how far a shape moves it, shape after shape. */
+  shapes?: Float32Array;
   /** Ranges of `indices`, each drawn with one entry of `materials`. */
   groups: { start: number; count: number; material: number }[];
   materials: AlchemeshMeshMaterial[];

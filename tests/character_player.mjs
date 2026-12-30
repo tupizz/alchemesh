@@ -320,3 +320,6 @@ try {
 } finally {
   rmSync(folder, { recursive: true });
 }
+
+// The same characters through a script, with `load(..., clip=)`.
+await import("./recorded_clips.mjs");

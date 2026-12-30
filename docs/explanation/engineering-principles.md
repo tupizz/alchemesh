@@ -61,6 +61,7 @@ It should not mean editing a `match` in every interface.
 None of them is linked into the main binary.
 Skinning with bones and path tracing will follow them.
 Animation, joints, physics for things at rest and baking belong in the engine, because a script needs them and their result goes in the same file.
+A skin that a file already has is there for the same reason: `load(..., clip=)` plays it and copies it.
 
 **Where it stops.**
 Open a point of extension when there are several real cases, and preferably after a change that hurt.

@@ -7,6 +7,7 @@ use crate::formats::weld::VertexWeld;
 use crate::formats::words::words;
 use crate::limits::{check_file_size, limits, set_limits, too_many_faces, Limits, ADVICE};
 use crate::math::{Aabb, Vec3};
+use crate::recording::{index, Piece, Recording};
 use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::units::Unit;
 use serde_json::Value;
@@ -825,7 +826,7 @@ fn mat4_det3(m: &[[f64; 4]; 4]) -> f64 {
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
 }
 
-fn node_local_matrix(node: &Value) -> [[f64; 4]; 4] {
+pub(crate) fn node_local_matrix(node: &Value) -> [[f64; 4]; 4] {
     if let Some(arr) = node.get("matrix").and_then(|v| v.as_array()) {
         if arr.len() == 16 {
             // glTF column-major matrix
@@ -840,44 +841,27 @@ fn node_local_matrix(node: &Value) -> [[f64; 4]; 4] {
             return m;
         }
     }
-    let t = node
-        .get("translation")
-        .and_then(|v| v.as_array())
-        .filter(|a| a.len() == 3)
-        .map(|a| {
-            [
-                a[0].as_f64().unwrap_or(0.0),
-                a[1].as_f64().unwrap_or(0.0),
-                a[2].as_f64().unwrap_or(0.0),
-            ]
-        })
-        .unwrap_or([0.0, 0.0, 0.0]);
-    let s = node
-        .get("scale")
-        .and_then(|v| v.as_array())
-        .filter(|a| a.len() == 3)
-        .map(|a| {
-            [
-                a[0].as_f64().unwrap_or(1.0),
-                a[1].as_f64().unwrap_or(1.0),
-                a[2].as_f64().unwrap_or(1.0),
-            ]
-        })
-        .unwrap_or([1.0, 1.0, 1.0]);
-    let q = node
-        .get("rotation")
-        .and_then(|v| v.as_array())
-        .filter(|a| a.len() == 4)
-        .map(|a| {
-            [
-                a[0].as_f64().unwrap_or(0.0),
-                a[1].as_f64().unwrap_or(0.0),
-                a[2].as_f64().unwrap_or(0.0),
-                a[3].as_f64().unwrap_or(1.0),
-            ]
-        })
-        .unwrap_or([0.0, 0.0, 0.0, 1.0]);
-    trs_matrix(t, q, s)
+    matrix_of(&parts_of(node))
+}
+
+/// The shift, the turn and the size of a node.
+pub(crate) fn parts_of(node: &Value) -> [f64; 10] {
+    let mut parts = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+    for (name, start, count) in [("translation", 0, 3), ("rotation", 3, 4), ("scale", 7, 3)] {
+        if let Some(given) = node[name].as_array().filter(|given| given.len() == count) {
+            for (side, given) in given.iter().enumerate() {
+                if let Some(given) = given.as_f64() {
+                    parts[start + side] = given;
+                }
+            }
+        }
+    }
+    parts
+}
+
+pub(crate) fn matrix_of(parts: &[f64; 10]) -> [[f64; 4]; 4] {
+    let [a, b, c, x, y, z, w, sx, sy, sz] = *parts;
+    trs_matrix([a, b, c], [x, y, z, w], [sx, sy, sz])
 }
 
 fn trs_matrix(t: [f64; 3], q: [f64; 4], s: [f64; 3]) -> [[f64; 4]; 4] {
@@ -904,6 +888,52 @@ fn trs_matrix(t: [f64; 3], q: [f64; 4], s: [f64; 3]) -> [[f64; 4]; 4] {
     ]
 }
 
+/// The numbers of an accessor, or of a part of one, where the file has them.
+pub(crate) struct Rows<'a> {
+    bytes: &'a [u8],
+    stride: usize,
+    kind: usize,
+    size: usize,
+    is_share: bool,
+}
+
+impl<'a> Rows<'a> {
+    /// `None` when they do not fit in their buffer. `is_share` is for whole numbers that stand for -1 to 1.
+    pub fn of(views: &[Value], buffers: &[&'a [u8]], of: &Value, kind: &Value, is_share: bool, count: usize, width: usize) -> Option<Self> {
+        let given = |value: &Value, usual: usize| if value.is_null() { Some(usual) } else { index(value) };
+        let view = views.get(index(&of["bufferView"])?)?;
+        let kind = index(kind)?;
+        let size = match kind { 5120 | 5121 => 1, 5122 | 5123 => 2, 5125 | 5126 => 4, _ => return None };
+        let stride = given(&view["byteStride"], size * width)?;
+        let start = given(&view["byteOffset"], 0)?.checked_add(given(&of["byteOffset"], 0)?)?;
+        let bytes = buffers.get(given(&view["buffer"], 0)?)?.get(start..)?;
+        let end = count.checked_sub(1)?.checked_mul(stride)?.checked_add(size * width)?;
+        // One row has nothing to step to.
+        ((count == 1 || stride >= size * width) && end <= bytes.len()).then_some(Self { bytes, stride, kind, size, is_share })
+    }
+
+    /// Reads the numbers of a row, from one of them on. Each call costs time, and a file has millions of numbers.
+    pub fn fill(&self, row: usize, from: usize, all: &mut [f64]) {
+        let mut at = row * self.stride + from * self.size;
+        for value in all {
+            let raw = &self.bytes[at..at + self.size];
+            at += self.size;
+            let (number, whole) = match self.kind {
+                5120 => (f64::from(raw[0] as i8), 127.0),
+                5121 => (f64::from(raw[0]), 255.0),
+                5122 => (f64::from(i16::from_le_bytes([raw[0], raw[1]])), 32767.0),
+                5123 => (f64::from(u16::from_le_bytes([raw[0], raw[1]])), 65535.0),
+                kind => {
+                    let four = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+                    *value = if kind == 5126 { f64::from(f32::from_bits(four)) } else { f64::from(four) };
+                    continue;
+                }
+            };
+            *value = if self.is_share { (number / whole).max(-1.0) } else { number };
+        }
+    }
+}
+
 /// Expand a GPU batch before the ordinary world-space mesh import and welding steps.
 fn gpu_instance_matrices(
     extension: &Value,
@@ -916,16 +946,9 @@ fn gpu_instance_matrices(
         .as_object()
         .ok_or("missing GPU instance attributes")?;
     let mut transforms = Vec::new();
-    for (semantic, index) in attrs {
-        let index = index
-            .as_u64()
-            .and_then(|v| usize::try_from(v).ok())
-            .ok_or("invalid instance accessor")?;
-        let acc = accessors.get(index).ok_or("missing instance accessor")?;
-        let count = acc["count"]
-            .as_u64()
-            .and_then(|v| usize::try_from(v).ok())
-            .ok_or("invalid instance count")?;
+    for (semantic, at) in attrs {
+        let acc = accessors.get(index(at).ok_or("invalid instance accessor")?).ok_or("missing instance accessor")?;
+        let count = index(&acc["count"]).ok_or("invalid instance count")?;
         if count == 0 || count > remaining {
             return Err("GLB instance count outside import budget".into());
         }
@@ -941,63 +964,23 @@ fn gpu_instance_matrices(
         let component = acc["componentType"]
             .as_u64()
             .ok_or("missing instance component type")?;
-        let width = match component {
-            5126 => 4,
-            5120 if rotation && acc["normalized"] == true => 1,
-            5122 if rotation && acc["normalized"] == true => 2,
-            _ => return Err(format!("unsupported {semantic} component type")),
-        };
+        if component != 5126 && !(rotation && matches!(component, 5120 | 5122) && acc["normalized"] == true) {
+            return Err(format!("unsupported {semantic} component type"));
+        }
         let lanes = if rotation { 4 } else { 3 };
         if acc["type"] != (if rotation { "VEC4" } else { "VEC3" }) || acc.get("sparse").is_some() {
             return Err(format!("unsupported {semantic} accessor layout"));
         }
-        let number = |v: &Value| {
-            v.as_u64()
-                .and_then(|n| usize::try_from(n).ok())
-                .ok_or("invalid instance accessor offset")
-        };
-        let view = views
-            .get(number(&acc["bufferView"])?)
-            .ok_or("missing instance buffer view")?;
-        let bin = buffer_slice(view, buffers)?;
-        let start = view.get("byteOffset").map(number).transpose()?.unwrap_or(0);
-        let length = number(&view["byteLength"])?;
-        let bytes = start
-            .checked_add(length)
-            .and_then(|end| bin.get(start..end))
-            .ok_or("instance buffer view out of bounds")?;
-        let stride = view
-            .get("byteStride")
-            .map(number)
-            .transpose()?
-            .unwrap_or(lanes * width);
-        let offset = acc.get("byteOffset").map(number).transpose()?.unwrap_or(0);
-        let span = (count - 1)
-            .checked_mul(stride)
-            .and_then(|n| n.checked_add(lanes * width));
-        if stride < lanes * width
-            || span
-                .and_then(|n| n.checked_add(offset))
-                .is_none_or(|end| end > bytes.len())
-        {
-            return Err("instance accessor out of bounds".into());
-        }
+        let rows = Rows::of(views, buffers, acc, &acc["componentType"], true, count, lanes).ok_or("instance accessor out of bounds")?;
         for (i, (translation, quaternion, scale)) in transforms.iter_mut().enumerate() {
             let values: &mut [f64] = match semantic.as_str() {
                 "TRANSLATION" => translation,
                 "ROTATION" => quaternion,
                 _ => scale,
             };
-            let row = &bytes[offset + i * stride..];
-            for (value, raw) in values.iter_mut().zip(row.chunks_exact(width)) {
-                *value = match component {
-                    5120 => (f64::from(raw[0] as i8) / 127.0).max(-1.0),
-                    5122 => (f64::from(i16::from_le_bytes([raw[0], raw[1]])) / 32767.0).max(-1.0),
-                    _ => f64::from(f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]])),
-                };
-                if !value.is_finite() {
-                    return Err("non-finite GPU instance transform".into());
-                }
+            rows.fill(i, 0, values);
+            if values.iter().any(|value| !value.is_finite()) {
+                return Err("non-finite GPU instance transform".into());
             }
         }
     }
@@ -1061,6 +1044,7 @@ pub fn read_glb_triangle_parts(
         None,
         &mut GlbImportWarnings::default(),
         false,
+        None,
     )?
     .into_iter()
     .map(|(name, _, mesh)| (name, mesh))
@@ -1136,69 +1120,22 @@ fn read_texcoord0(
     let Some(bv_i) = acc.get("bufferView").and_then(|v| v.as_u64()) else {
         return Ok(None);
     };
-    let bv = buffer_views
-        .get(bv_i as usize)
-        .ok_or("GLB TEXCOORD_0 bufferView OOB")?;
-    let bin = buffer_slice(bv, buffers)?;
-    let count = usize::try_from(acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0))
-        .map_err(|_| "GLB TEXCOORD_0 count overflow")?;
-    let normalized = acc
-        .get("normalized")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    let comp_sz: usize = match (
-        acc.get("componentType").and_then(|v| v.as_u64()),
-        normalized,
-    ) {
-        (Some(5126), _) => 4,
-        (Some(5121), true) => 1,
-        (Some(5123), true) => 2,
-        _ => return Ok(None),
-    };
-    if count != pos_count || acc.get("type").and_then(|v| v.as_str()) != Some("VEC2") {
+    buffer_views.get(bv_i as usize).ok_or("GLB TEXCOORD_0 bufferView OOB")?;
+    let is_share = acc["normalized"] == true;
+    let is_known = matches!((index(&acc["componentType"]), is_share), (Some(5126), _) | (Some(5121 | 5123), true));
+    if !is_known || index(&acc["count"]) != Some(pos_count) || acc["type"].as_str() != Some("VEC2") {
         return Ok(None);
     }
-    let elem_sz = 2 * comp_sz;
-    let bv_off = usize::try_from(bv.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0))
-        .map_err(|_| "GLB TEXCOORD_0 bufferView offset overflow")?;
-    let acc_off = usize::try_from(acc.get("byteOffset").and_then(|v| v.as_u64()).unwrap_or(0))
-        .map_err(|_| "GLB TEXCOORD_0 accessor offset overflow")?;
-    let off = bv_off
-        .checked_add(acc_off)
-        .ok_or("GLB TEXCOORD_0 offset overflow")?;
-    let stride = usize::try_from(
-        bv.get("byteStride")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(elem_sz as u64),
-    )
-    .map_err(|_| "GLB TEXCOORD_0 stride overflow")?;
-    let end = count
-        .checked_sub(1)
-        .and_then(|last| last.checked_mul(stride))
-        .and_then(|span| off.checked_add(span))
-        .and_then(|e| e.checked_add(elem_sz));
-    if stride < elem_sz || end.is_none_or(|e| e > bin.len()) {
+    let Some(rows) = Rows::of(buffer_views, buffers, acc, &acc["componentType"], true, pos_count, 2) else {
         return Ok(None);
-    }
-    let comp = |o: usize| -> f32 {
-        match comp_sz {
-            1 => bin[o] as f32 / 255.0,
-            2 => u16::from_le_bytes([bin[o], bin[o + 1]]) as f32 / 65535.0,
-            _ => {
-                let v = f32::from_le_bytes([bin[o], bin[o + 1], bin[o + 2], bin[o + 3]]);
-                if v.is_finite() {
-                    v
-                } else {
-                    0.0
-                }
-            }
-        }
     };
+    let comp = |value: f64| f64::from(if (value as f32).is_finite() { value as f32 } else { 0.0 });
     Ok(Some(
-        (0..count)
+        (0..pos_count)
             .map(|i| {
-                let base = off + i * stride;
-                let (u, v) = (f64::from(comp(base)), f64::from(comp(base + comp_sz)));
+                let mut own = [0.0; 2];
+                rows.fill(i, 0, &mut own);
+                let [u, v] = own.map(comp);
                 let [u, v] = xf.map(|r| {
                     let t = (r[0] * u + r[1] * v + r[2]) as f32;
                     if t.is_finite() {
@@ -1383,11 +1320,13 @@ pub struct GlbImportWarnings {
     unknown: Counted,
     /// How the reader took something that the file leaves open.
     notes: Vec<String>,
+    /// The clips of a glTF file, as `clip=` calls them
+    pub(crate) clips: Vec<String>,
 }
 
 impl GlbImportWarnings {
     pub(crate) const fn of(format: &'static str) -> Self {
-        Self { format, kinds: Vec::new(), unknown: Counted { names: Vec::new(), has_others: false }, notes: Vec::new() }
+        Self { format, kinds: Vec::new(), unknown: Counted { names: Vec::new(), has_others: false }, notes: Vec::new(), clips: Vec::new() }
     }
 
     /// Say once how something that the file leaves open was read, and why.
@@ -1441,6 +1380,34 @@ impl GlbImportWarnings {
         } else {
             self.record(kind);
         }
+    }
+
+    /// Says which word of `load()` keeps the clips.
+    pub(crate) fn offer_clips(&mut self) {
+        if let [first, others @ ..] = &self.clips[..] {
+            let others = if others.is_empty() { String::new() } else { format!(". It also has {}", crate::recording::quoted(others, 8)) };
+            self.note(&format!("has a movement, which clip=\"{first}\" in load() keeps{others}"));
+        }
+    }
+
+    /// The same for a file whose clips and skeleton stay. What else it has is in a `.glb` again, and nowhere else.
+    pub(crate) fn message_of_clip(&mut self) -> Option<String> {
+        let (mut gone, mut only) = (Vec::new(), String::new());
+        for kind in std::mem::take(&mut self.kinds) {
+            match kind {
+                "animations" | "skeletons and skin weights" | "morph targets" => {}
+                "cameras" | "lights" => gone.push(kind),
+                kind => {
+                    only += if only.is_empty() { "" } else { ", " };
+                    only += kind;
+                }
+            }
+        }
+        self.kinds = gone;
+        if !only.is_empty() {
+            self.note(&format!("features that only a .glb keeps, and nothing here shows: {only}"));
+        }
+        self.message()
     }
 
     /// Format one diagnostic after a successful import.
@@ -1534,7 +1501,42 @@ pub(crate) fn read_glb_geometry(
     frames: Option<&mut GroupFrames>,
     warnings: &mut GlbImportWarnings,
 ) -> Result<Vec<(String, String, PolyMesh)>, String> {
-    read_glb_geometry_with_quads(bytes, yup_override, separate_parts, frames, warnings, true)
+    read_glb_geometry_with_quads(bytes, yup_override, separate_parts, frames, warnings, true, None)
+}
+
+/// Reads a `.glb` at one of its clips. Each point is where it is in its mesh, and the recording knows what it follows.
+pub(crate) fn read_glb_that_moves(bytes: &[u8], yup: Option<bool>, recording: &mut Recording, warnings: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
+    let parts = read_glb_geometry_with_quads(bytes, yup, false, None, warnings, true, Some(recording))?;
+    parts.into_iter().next().map(|(_, _, mesh)| mesh).ok_or_else(|| "it has no triangles".to_string())
+}
+
+/// The text and the numbers of a `.glb`.
+pub(crate) fn glb_chunks(bytes: &[u8]) -> Result<(&[u8], &[u8]), String> {
+    if bytes.len() < 20 {
+        return Err("GLB too short".into());
+    }
+    let word = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    if word(0) != 0x4654_6C67 {
+        return Err("GLB invalid magic header (expected 'glTF')".into());
+    }
+    if word(4) != 2 {
+        return Err(format!("unsupported GLB version {} (expected 2)", word(4)));
+    }
+    let mut off = 12usize;
+    let (mut json, mut bin) = (None, None);
+    while bytes.len().saturating_sub(off) >= 8 {
+        let (length, kind) = (word(off) as usize, word(off + 4));
+        off += 8;
+        let end = off.checked_add(length).ok_or("GLB chunk length overflow")?;
+        let chunk = bytes.get(off..end).ok_or("GLB chunk length out of bounds")?;
+        match kind {
+            0x4E4F_534A => json = Some(chunk),
+            0x004E_4942 => bin = Some(chunk),
+            _ => {}
+        }
+        off = end;
+    }
+    Ok((json.ok_or("GLB missing JSON chunk")?, bin.ok_or("GLB missing BIN chunk")?))
 }
 
 fn read_glb_geometry_with_quads(
@@ -1544,48 +1546,16 @@ fn read_glb_geometry_with_quads(
     frames: Option<&mut GroupFrames>,
     warnings: &mut GlbImportWarnings,
     restore_quads: bool,
+    moving: Option<&mut Recording>,
 ) -> Result<Vec<(String, String, PolyMesh)>, String> {
-    if bytes.len() < 20 {
-        return Err("GLB too short".into());
-    }
     check_file_size("GLB", bytes)?;
-    let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    if magic != 0x4654_6C67 {
-        return Err("GLB invalid magic header (expected 'glTF')".into());
-    }
-    let version = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
-    if version != 2 {
-        return Err(format!("unsupported GLB version {version} (expected 2)"));
-    }
-    let mut off = 12usize;
-    let mut json_slice: Option<&[u8]> = None;
-    let mut bin_slice: Option<&[u8]> = None;
-    while bytes.len().saturating_sub(off) >= 8 {
-        let clen = u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
-            as usize;
-        let ctype = u32::from_le_bytes([
-            bytes[off + 4],
-            bytes[off + 5],
-            bytes[off + 6],
-            bytes[off + 7],
-        ]);
-        off += 8;
-        let end = off.checked_add(clen).ok_or("GLB chunk length overflow")?;
-        if end > bytes.len() {
-            return Err("GLB chunk length out of bounds".into());
-        }
-        let chunk = &bytes[off..end];
-        if ctype == 0x4E4F_534A {
-            json_slice = Some(chunk);
-        } else if ctype == 0x004E_4942 {
-            bin_slice = Some(chunk);
-        }
-        off = end;
-    }
-    let json_bytes = json_slice.ok_or("GLB missing JSON chunk")?;
-    let bin = bin_slice.ok_or("GLB missing BIN chunk")?;
+    let (json_bytes, bin) = glb_chunks(bytes)?;
     let gltf: Value =
         serde_json::from_slice(json_bytes).map_err(|e| format!("GLB JSON parse: {e}"))?;
+    let mut moving = moving;
+    if let Some(recording) = moving.as_deref_mut() {
+        recording.read(&gltf, bin)?;
+    }
     let buffers = [bin];
     let sources = GltfSources {
         buffers: &buffers,
@@ -1600,6 +1570,7 @@ fn read_glb_geometry_with_quads(
         separate_parts,
         frames,
         warnings,
+        moving,
     )
 }
 
@@ -1647,6 +1618,7 @@ pub(crate) fn read_gltf_geometry(
         separate_parts,
         frames,
         warnings,
+        None,
     )
 }
 
@@ -1657,6 +1629,7 @@ fn read_gltf_document(
     separate_parts: bool,
     mut frames: Option<&mut GroupFrames>,
     warnings: &mut GlbImportWarnings,
+    mut moving: Option<&mut Recording>,
 ) -> Result<Vec<(String, String, PolyMesh)>, String> {
     let buffers = sources.buffers;
     let folder = sources.folder;
@@ -1703,6 +1676,10 @@ fn read_gltf_document(
             .any(|old| gen.starts_with(old))
     };
 
+    if let Some(recording) = moving.as_deref_mut() {
+        recording.is_yup = convert_yup;
+    }
+
     let accessors = gltf
         .get("accessors")
         .and_then(|v| v.as_array())
@@ -1719,6 +1696,7 @@ fn read_gltf_document(
 
     if gltf["animations"].as_array().is_some_and(|all| !all.is_empty()) {
         warnings.record("animations");
+        warnings.clips = crate::recording::names_of(gltf);
     }
 
     // Build node world transforms -> (mesh_idx, world_matrix) starting from active scene roots
@@ -1818,10 +1796,10 @@ fn read_gltf_document(
                     for transform in
                         gpu_instance_matrices(ext, accessors, buffer_views, buffers, remaining)?
                     {
-                        mesh_instances.push((mesh_idx, mat4_mul(&world, &transform), name, group));
+                        mesh_instances.push((mesh_idx, mat4_mul(&world, &transform), name, group, ni));
                     }
                 } else {
-                    mesh_instances.push((mesh_idx, world, name, group));
+                    mesh_instances.push((mesh_idx, world, name, group, ni));
                 }
             }
             if let Some(ch) = nodes[ni].get("children").and_then(|v| v.as_array()) {
@@ -1882,6 +1860,7 @@ fn read_gltf_document(
                 mat4_identity(),
                 mesh.get("name").and_then(Value::as_str),
                 None,
+                0,
             ));
         }
     }
@@ -1899,7 +1878,7 @@ fn read_gltf_document(
     let mut names = HashSet::new();
     let mut face_count = 0;
     let mut vertex_count = 0;
-    for (mesh_idx, world_m, name, group) in mesh_instances {
+    for (mesh_idx, world_m, name, group, node) in mesh_instances {
         if separate_parts && name.is_some_and(is_helper_node) {
             continue;
         }
@@ -1909,10 +1888,12 @@ fn read_gltf_document(
         let Some(prims) = mobj.get("primitives").and_then(|v| v.as_array()) else {
             continue;
         };
-        let flip_winding = mat4_det3(&world_m) < 0.0;
-        let parsed_surfs = parse_glb_alchemesh_surfaces(mobj, &world_m, convert_yup);
+        let is_mirrored = mat4_det3(&world_m) < 0.0;
+        // What bends is no plane or cylinder any more.
+        let parsed_surfs = if moving.is_some() { Vec::new() } else { parse_glb_alchemesh_surfaces(mobj, &world_m, convert_yup) };
         let mut surf_id_map: Vec<Option<u32>> = vec![None; parsed_surfs.len()];
-        for prim in prims {
+        for (prim_idx, prim) in prims.iter().enumerate() {
+            let mut flip_winding = is_mirrored;
             // TRIANGLES (default), TRIANGLE_STRIP or TRIANGLE_FAN.
             let mode = prim.get("mode").and_then(|v| v.as_u64()).unwrap_or(4);
             if !matches!(mode, 4..=6) {
@@ -1932,68 +1913,18 @@ fn read_gltf_document(
             let pos_acc = accessors
                 .get(pos_acc_i as usize)
                 .ok_or("GLB POSITION accessor OOB")?;
-            let pos_bv_i = pos_acc
-                .get("bufferView")
-                .and_then(|v| v.as_u64())
-                .ok_or("GLB POSITION missing bufferView")? as usize;
-            let pos_bv = buffer_views
-                .get(pos_bv_i)
-                .ok_or("GLB POSITION bufferView OOB")?;
-            let pos_bin = buffer_slice(pos_bv, buffers)?;
-            let pos_count =
-                usize::try_from(pos_acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0))
-                    .map_err(|_| "GLB POSITION count overflow")?;
-            let pos_bv_off = usize::try_from(
-                pos_bv
-                    .get("byteOffset")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0),
-            )
-            .map_err(|_| "GLB POSITION bufferView offset overflow")?;
-            let pos_acc_off = usize::try_from(
-                pos_acc
-                    .get("byteOffset")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0),
-            )
-            .map_err(|_| "GLB POSITION accessor offset overflow")?;
-            let pos_off = pos_bv_off
-                .checked_add(pos_acc_off)
-                .ok_or("GLB POSITION offset overflow")?;
+            // What has more points than a list can have has no place in the buffer either.
+            let pos_count = index(&pos_acc["count"]).unwrap_or(0);
             // KHR_mesh_quantization stores positions as (normalized) 8- or 16-bit integers.
             let pos_ctype = pos_acc
                 .get("componentType")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(5126);
-            let pos_normalized = pos_acc
-                .get("normalized")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
-            let pos_comp = match pos_ctype {
-                5126 => 4usize,
-                5122 | 5123 => 2,
-                5120 | 5121 => 1,
-                other => return Err(format!("GLB unsupported POSITION componentType {other}")),
-            };
-            let pos_elem = 3 * pos_comp;
-            let pos_stride = usize::try_from(
-                pos_bv
-                    .get("byteStride")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(pos_elem as u64),
-            )
-            .map_err(|_| "GLB POSITION stride overflow")?;
-            let pos_end = pos_count
-                .checked_sub(1)
-                .and_then(|last| last.checked_mul(pos_stride))
-                .and_then(|span| pos_off.checked_add(span))
-                .and_then(|end| end.checked_add(pos_elem));
-            if pos_stride < pos_elem
-                || pos_count == 0
-                || pos_end.is_none_or(|end| end > pos_bin.len())
-            {
-                return Err("GLB POSITION buffer slice out of bounds".into());
+            if !matches!(pos_ctype, 5120..=5123 | 5126) {
+                return Err(format!("GLB unsupported POSITION componentType {pos_ctype}"));
             }
+            let is_share = pos_acc["normalized"] == true;
+            let rows = Rows::of(buffer_views, buffers, pos_acc, &pos_ctype.into(), is_share, pos_count, 3).ok_or("GLB POSITION buffer slice out of bounds")?;
             let max_faces = max_import_faces();
             let max_verts = max_faces.saturating_mul(3);
             if pos_count > max_verts {
@@ -2014,30 +1945,15 @@ fn read_gltf_document(
             let mut world_pts: Vec<Vec3> = Vec::with_capacity(pos_count);
             let mut prim_bb = Aabb::empty();
             for i in 0..pos_count {
-                let p_off = pos_off + i * pos_stride;
-                let [x, y, z] = [0, 1, 2].map(|k| {
-                    let raw = &pos_bin[p_off + k * pos_comp..];
-                    // Normalized integers decode per the glTF 2.0 accessor rules.
-                    let (value, max) = match pos_ctype {
-                        5120 => (f64::from(raw[0] as i8), 127.0),
-                        5121 => (f64::from(raw[0]), 255.0),
-                        5122 => (f64::from(i16::from_le_bytes([raw[0], raw[1]])), 32767.0),
-                        5123 => (f64::from(u16::from_le_bytes([raw[0], raw[1]])), 65535.0),
-                        _ => {
-                            return f64::from(f32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]))
-                        }
-                    };
-                    if pos_normalized {
-                        (value / max).max(-1.0)
-                    } else {
-                        value
-                    }
-                });
+                let mut own = [0.0; 3];
+                rows.fill(i, 0, &mut own);
+                let [x, y, z] = own;
                 if !x.is_finite() || !y.is_finite() || !z.is_finite() {
                     return Err("GLB contains non-finite vertex".into());
                 }
-                let wp_raw = mat4_transform_pt(&world_m, Vec3::new(x, y, z));
-                let wp = if convert_yup {
+                // What moves is read as it is in its mesh.
+                let wp_raw = if moving.is_some() { Vec3::new(x, y, z) } else { mat4_transform_pt(&world_m, Vec3::new(x, y, z)) };
+                let wp = if convert_yup && moving.is_none() {
                     Vec3::new(wp_raw.x, -wp_raw.z, wp_raw.y)
                 } else {
                     wp_raw
@@ -2047,12 +1963,26 @@ fn read_gltf_document(
             }
             let quant = *weld_quant.get_or_insert_with(|| weld_quant_from_aabb(&prim_bb));
             let mut local_v: Vec<usize> = Vec::with_capacity(pos_count);
-            for wp in world_pts {
-                let vi = *weld
-                    .entry(weld_key_q(wp, quant))
-                    .or_insert_with(|| out.add_vert(wp));
-                local_v.push(vi);
+            if let Some(recording) = moving.as_deref_mut() {
+                let bound = recording.bind(gltf, buffers[0], node, prim, &world_pts)?;
+                flip_winding = bound.is_mirrored;
+                let mut new = Vec::new();
+                for (at, wp) in world_pts.iter().enumerate() {
+                    local_v.push(*weld.entry(bound.names[at]).or_insert_with(|| {
+                        new.push(at);
+                        out.add_vert(*wp)
+                    }));
+                }
+                recording.keep(&bound, &world_pts, &new);
+            } else {
+                for wp in world_pts {
+                    let vi = *weld
+                        .entry(weld_key_q(wp, quant))
+                        .or_insert_with(|| out.add_vert(wp));
+                    local_v.push(vi);
+                }
             }
+            let first_face = out.faces.len();
 
             // Optional per-vertex COLOR_0 (glTF 2.0 linear VEC3/VEC4 in FLOAT/UNSIGNED_SHORT/UNSIGNED_BYTE)
             let mut local_colors: Option<Vec<[f32; 4]>> = if let Some(col_acc_i) = prim
@@ -2063,15 +1993,9 @@ fn read_gltf_document(
                 let col_acc = accessors
                     .get(col_acc_i as usize)
                     .ok_or("GLB COLOR_0 accessor OOB")?;
-                let col_bv_i = col_acc
-                    .get("bufferView")
-                    .and_then(|v| v.as_u64())
-                    .ok_or("GLB COLOR_0 missing bufferView")?
-                    as usize;
-                let col_bv = buffer_views
-                    .get(col_bv_i)
-                    .ok_or("GLB COLOR_0 bufferView OOB")?;
-                let col_bin = buffer_slice(col_bv, buffers)?;
+                if col_acc["bufferView"].is_null() {
+                    return Err("GLB COLOR_0 missing bufferView".into());
+                }
                 let col_count =
                     usize::try_from(col_acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0))
                         .map_err(|_| "GLB COLOR_0 count overflow")?;
@@ -2084,81 +2008,28 @@ fn read_gltf_document(
                     Some("VEC4") => 4,
                     _ => 0,
                 };
-                let comp_sz: usize = match ctype {
-                    5121 => 1,
-                    5123 => 2,
-                    5126 => 4,
-                    _ => 0,
-                };
-                if col_count == pos_count && num_comps >= 3 && comp_sz > 0 {
-                    let elem_sz = num_comps * comp_sz;
-                    let bv_off = usize::try_from(
-                        col_bv
-                            .get("byteOffset")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                    )
-                    .map_err(|_| "GLB COLOR_0 bufferView offset overflow")?;
-                    let acc_off = usize::try_from(
-                        col_acc
-                            .get("byteOffset")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0),
-                    )
-                    .map_err(|_| "GLB COLOR_0 accessor offset overflow")?;
-                    let off = bv_off
-                        .checked_add(acc_off)
-                        .ok_or("GLB COLOR_0 offset overflow")?;
-                    let stride = usize::try_from(
-                        col_bv
-                            .get("byteStride")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(elem_sz as u64),
-                    )
-                    .map_err(|_| "GLB COLOR_0 stride overflow")?;
-                    let end_opt = col_count
-                        .checked_sub(1)
-                        .and_then(|last| last.checked_mul(stride))
-                        .and_then(|span| off.checked_add(span))
-                        .and_then(|e| e.checked_add(elem_sz));
-                    if stride >= elem_sz && end_opt.is_some_and(|e| e <= col_bin.len()) {
-                        let mut cols = Vec::with_capacity(col_count);
-                        for i in 0..col_count {
-                            let base = off + i * stride;
-                            let mut lin = [1.0f32; 4];
-                            for (k, ch) in lin.iter_mut().enumerate().take(num_comps) {
-                                let o = base + k * comp_sz;
-                                *ch = match ctype {
-                                    5121 => col_bin[o] as f32 / 255.0,
-                                    5123 => {
-                                        u16::from_le_bytes([col_bin[o], col_bin[o + 1]]) as f32
-                                            / 65535.0
-                                    }
-                                    5126 => {
-                                        let v = f32::from_le_bytes([
-                                            col_bin[o],
-                                            col_bin[o + 1],
-                                            col_bin[o + 2],
-                                            col_bin[o + 3],
-                                        ]);
-                                        if v.is_finite() {
-                                            v.clamp(0.0, 1.0)
-                                        } else {
-                                            1.0
-                                        }
-                                    }
-                                    _ => 1.0,
-                                };
-                            }
-                            cols.push(crate::export::linear_rgba_to_srgb(lin));
+                let is_known = col_count == pos_count && num_comps >= 3 && matches!(ctype, 5121 | 5123 | 5126);
+                let rows = if is_known { Rows::of(buffer_views, buffers, col_acc, &ctype.into(), true, col_count, num_comps) } else { None };
+                rows.map(|rows| {
+                    let mut cols = Vec::with_capacity(col_count);
+                    for i in 0..col_count {
+                        // Most files with colors have one for each point, so this reads them without a step between.
+                        let raw = &rows.bytes[i * rows.stride..];
+                        let mut lin = [1.0f32; 4];
+                        for (side, channel) in lin.iter_mut().enumerate().take(num_comps) {
+                            *channel = match ctype {
+                                5121 => f32::from(raw[side]) / 255.0,
+                                5123 => f32::from(u16::from_le_bytes([raw[2 * side], raw[2 * side + 1]])) / 65535.0,
+                                _ => {
+                                    let value = f32::from_le_bytes([raw[4 * side], raw[4 * side + 1], raw[4 * side + 2], raw[4 * side + 3]]);
+                                    if value.is_finite() { value.clamp(0.0, 1.0) } else { 1.0 }
+                                }
+                            };
                         }
-                        Some(cols)
-                    } else {
-                        None
+                        cols.push(crate::export::linear_rgba_to_srgb(lin));
                     }
-                } else {
-                    None
-                }
+                    cols
+                })
             } else {
                 None
             };
@@ -2326,70 +2197,31 @@ fn read_gltf_document(
                 let idx_acc = accessors
                     .get(idx_acc_i as usize)
                     .ok_or("GLB indices accessor OOB")?;
-                let idx_bv_i = idx_acc
-                    .get("bufferView")
-                    .and_then(|v| v.as_u64())
-                    .ok_or("GLB indices missing bufferView")?
-                    as usize;
-                let idx_bv = buffer_views
-                    .get(idx_bv_i)
-                    .ok_or("GLB indices bufferView OOB")?;
-                let idx_bin = buffer_slice(idx_bv, buffers)?;
-                let count =
-                    usize::try_from(idx_acc.get("count").and_then(|v| v.as_u64()).unwrap_or(0))
-                        .map_err(|_| "GLB indices count overflow")?;
+                let count = index(&idx_acc["count"]).unwrap_or(0);
                 let ctype = idx_acc
                     .get("componentType")
                     .and_then(|v| v.as_u64())
                     .unwrap_or(5123);
-                let idx_bv_off = usize::try_from(
-                    idx_bv
-                        .get("byteOffset")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(0),
-                )
-                .map_err(|_| "GLB indices bufferView offset overflow")?;
-                let idx_acc_off = usize::try_from(
-                    idx_acc
-                        .get("byteOffset")
-                        .and_then(|v| v.as_u64())
-                        .unwrap_or(0),
-                )
-                .map_err(|_| "GLB indices accessor offset overflow")?;
-                let ioff = idx_bv_off
-                    .checked_add(idx_acc_off)
-                    .ok_or("GLB indices offset overflow")?;
-                let elem_sz = match ctype {
-                    5121 => 1usize,
-                    5123 => 2usize,
-                    5125 => 4usize,
-                    other => return Err(format!("GLB unsupported index componentType {other}")),
-                };
-                let iend = count.checked_mul(elem_sz).and_then(|n| ioff.checked_add(n));
-                if iend.is_none_or(|end| end > idx_bin.len()) {
-                    return Err("GLB indices buffer out of bounds".into());
+                if !matches!(ctype, 5121 | 5123 | 5125) {
+                    return Err(format!("GLB unsupported index componentType {ctype}"));
                 }
+                // They stand one after the other, so all of them are one row.
+                let rows = Rows::of(buffer_views, buffers, idx_acc, &ctype.into(), false, 1, count).ok_or("GLB indices buffer out of bounds")?;
                 if count > max_faces.saturating_mul(3).saturating_add(3) {
                     return Err(too_many_faces("GLB"));
                 }
                 let mut v = Vec::with_capacity(count);
-                for i in 0..count {
-                    let o = ioff + i * elem_sz;
-                    let ix = match ctype {
-                        5121 => idx_bin[o] as usize,
-                        5123 => u16::from_le_bytes([idx_bin[o], idx_bin[o + 1]]) as usize,
-                        5125 => u32::from_le_bytes([
-                            idx_bin[o],
-                            idx_bin[o + 1],
-                            idx_bin[o + 2],
-                            idx_bin[o + 3],
-                        ]) as usize,
-                        _ => 0,
-                    };
-                    if ix >= local_v.len() {
-                        return Err("GLB index exceeds POSITION count".into());
+                let mut some = [0.0; 64];
+                while v.len() < count {
+                    let next = (count - v.len()).min(some.len());
+                    rows.fill(0, v.len(), &mut some[..next]);
+                    for ix in &some[..next] {
+                        let ix = *ix as usize;
+                        if ix >= local_v.len() {
+                            return Err("GLB index exceeds POSITION count".into());
+                        }
+                        v.push(ix);
                     }
-                    v.push(ix);
                 }
                 v
             } else {
@@ -2661,6 +2493,9 @@ fn read_gltf_document(
                     }
                 }
             }
+            if let Some(recording) = moving.as_deref_mut() {
+                recording.pieces.push(Piece { mesh: mesh_idx, primitive: prim_idx, faces: first_face..out.faces.len(), look: None, face: None });
+            }
         }
         if separate_parts {
             if !out.faces.is_empty() {
@@ -2696,7 +2531,9 @@ fn read_gltf_document(
     }
     if !separate_parts && !out.faces.is_empty() {
         drop_unused_default_slot(&mut out);
-        ensure_outward_winding_if_closed(&mut out);
+        if moving.is_none() {
+            ensure_outward_winding_if_closed(&mut out);
+        }
         parts.push((String::new(), String::new(), out));
     }
     if parts.is_empty() {

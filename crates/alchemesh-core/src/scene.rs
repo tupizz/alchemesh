@@ -22,12 +22,14 @@ use crate::invariants::{length_text, DisplayVolume, MeshInvariants};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{FileBytes, Pivot, PolyMesh};
 use crate::op_cache::{OpCache, OpKey, OpKeyBuilder, PartVerdict};
+use crate::recording::{recording_of, split};
 use crate::proofs::{Elsewhere, Proof, Proofs, WORTH_A_PROOF};
 use crate::room::CloseFaces;
 use crate::ops;
 use crate::primitives;
 use crate::rig::Motion;
 use crate::selector::{EdgeSelector, FaceSelector};
+use crate::export_clips::Cast;
 use crate::export_skin::Performer;
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
@@ -47,7 +49,7 @@ pub use replay::{PlacedPart, SceneMark, SceneSettings, SceneTraces};
 pub(crate) use timeline::{after, back, motion_of, moved_by, on, slerp};
 pub use adrift::Adrift;
 pub use flat::COMMON_BED_MM;
-pub use timeline::{in_order, instants, second, start_and, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MOMENTS_PER_SECOND};
+pub use timeline::{in_order, instants, second, start_and, Instant, Misfit, MotionNumbers, Origin, Recorder, Timeline, Track, MAX_SECONDS, MOMENTS_PER_SECOND};
 use replay::FileReads;
 
 /// `(overlap, self_ix)` verdicts of a mesh, when they are known.
@@ -160,7 +162,7 @@ impl CachedPart {
 
     fn overlap_check(&self) -> OverlapCheck {
         *self.checks.overlap.get_or_init(|| {
-            if self.inv.components > 1 && !self.mesh.is_person() {
+            if self.inv.components > 1 && !self.mesh.is_alive() {
                 crate::boolean::check_overlapping_components(&self.mesh)
             } else {
                 OverlapCheck::Clear
@@ -177,7 +179,7 @@ impl CachedPart {
 
     fn self_ix_check(&self) -> OverlapCheck {
         *self.checks.self_ix.get_or_init(|| {
-            if self.mesh.is_person() {
+            if self.mesh.is_alive() {
                 return OverlapCheck::Clear;
             }
             crate::boolean::check_self_intersections(
@@ -816,6 +818,7 @@ impl Scene {
         }
         let mut warnings = GlbImportWarnings::default();
         let mesh = self.load_drawing_mesh_with_warnings(path_or_key, yup, colors, &mut warnings)?;
+        warnings.offer_clips();
         let said = warnings.message();
         if let Some((key, mut cache)) = key.zip(self.lock_op_cache()) {
             cache.put(key, (&mesh, None, (None, None)), said.as_slice(), 0);
@@ -912,6 +915,21 @@ impl Scene {
             }
         }
         Ok(loaded)
+    }
+
+    /// The bytes of a `.glb`, shared with the scene when it is attached.
+    pub(crate) fn glb_of(&self, path: &str) -> Result<FileBytes, String> {
+        let ext = Path::new(path).extension().and_then(|ext| ext.to_str());
+        let attached = self.attached(path);
+        if !ext.map_or(attached.is_some(), |ext| ext.eq_ignore_ascii_case("glb")) {
+            return Err("clip= is for a .glb".into());
+        }
+        let file = match attached {
+            Some(file) => Arc::clone(file),
+            None => Arc::new(crate::import::read_glb_file(&self.resolve_import_path(path)?)?),
+        };
+        crate::limits::check_file_size("GLB", &file)?;
+        Ok(file)
     }
 
     /// Set the base directory used to resolve relative `include(...)` paths.
@@ -1900,6 +1918,16 @@ impl Scene {
                 if mesh.faces.is_empty() {
                     return Err(SceneError::OpFailed(NO_FACES.into()));
                 }
+                // A file that moves has nodes and clips, which only a scene has.
+                if recording_of(mesh).is_some() {
+                    let mut others = Vec::new();
+                    for node in self.placed_nodes() {
+                        if node.name != name {
+                            others.push(node.name);
+                        }
+                    }
+                    return self.without(&others)?.export_scene_glb_bytes(true);
+                }
                 return write_glb_bytes_opts_named(mesh, &self.glb_options(true), name)
                     .and_then(|bytes| self.mark_approximate_glb(bytes))
                     .map_err(SceneError::OpFailed);
@@ -1952,10 +1980,17 @@ impl Scene {
         // is moved there, so world placement is unchanged. Instances keep their prototype's origin.
         let settings = self.settings_of_file();
         let people = self.people_at_rest(&settings);
+        let files = self.placed_files(opts.yup);
+        // They have their own meshes, so the scene has only a node for each.
+        let mut empty = PolyMesh::new();
+        empty.recording = Some(Arc::new(()));
+        let empty = Arc::new(empty);
         let prepared: Vec<(Arc<PolyMesh>, crate::math::Vec3)> = self
             .parts
             .values()
-            .map(|entry| match people.get(&Arc::as_ptr(&entry.mesh)) {
+            .enumerate()
+            .map(|(at, entry)| match people.get(&Arc::as_ptr(&entry.mesh)) {
+                _ if files.iter().any(|file| file.at == at) => (Arc::clone(&empty), Vec3::ZERO),
                 Some(rest) => (Arc::clone(&rest.mesh), Vec3::ZERO),
                 None => crate::export_opts::prepare_part(&entry.mesh, &settings),
             })
@@ -1981,6 +2016,9 @@ impl Scene {
                 });
             }
         }
+        for file in &files {
+            (nodes[file.at].mesh, nodes[file.at].trs) = (&empty, file.trs);
+        }
         // Deduplication re-derives each node's transform from a shared prototype, which would move
         // the node origin off the pivot that was asked for, so a scene that uses pivots keeps one
         // mesh per part. Explicit `inst(...)` instances still share their prototype.
@@ -1991,6 +2029,7 @@ impl Scene {
                 .values()
                 .any(|e| e.mesh.pivot.is_some() || !e.mesh.decal_anchors().is_empty())
             || !people.is_empty()
+            || !files.is_empty()
         {
             opts.deduplicate = false;
         }
@@ -2031,7 +2070,7 @@ impl Scene {
             .collect();
         crate::export_opts::add_glb_provenance_with_decals(&glb, self.unit, &extras, &asset_decals)
             .and_then(|bytes| self.mark_approximate_glb(bytes))
-            .and_then(|bytes| self.add_motion(bytes, opts.yup, &people))
+            .and_then(|bytes| self.add_motion(bytes, opts.yup, &people, &files))
             .map_err(SceneError::OpFailed)
     }
 
@@ -2064,8 +2103,21 @@ impl Scene {
         people
     }
 
+    /// The files that move, with where a node has to carry them.
+    fn placed_files(&self, yup: bool) -> Vec<Cast<'_>> {
+        let out = crate::person::to_file(&Trs::IDENTITY, yup, self.unit.meters_per_unit());
+        let mut files = Vec::new();
+        for (at, node) in self.placed_nodes().enumerate() {
+            let Some((recording, place)) = recording_of(node.mesh) else { continue };
+            // A node takes a point from the axes of the file to the same axes, so what the file has goes there first.
+            let (trs, inner) = split(&after(&motion_of(&node.trs), &after(&place, &out)));
+            files.push(Cast { at, trs, recording, mesh: node.mesh, inner: inner.map(|rotation| Trs { rotation, ..Trs::IDENTITY }.to_gltf_space(yup, 1.0).rotation) });
+        }
+        files
+    }
+
     /// The same file with the movement of the scene in it.
-    fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>) -> Result<Vec<u8>, String> {
+    fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>, files: &[Cast<'_>]) -> Result<Vec<u8>, String> {
         let Some(timeline) = self.timeline() else { return Ok(glb) };
         if timeline.near.is_some() {
             return Err("the scene knows only one second of its motion. Run the whole script first".to_string());
@@ -2090,7 +2142,10 @@ impl Scene {
             glb = with_people;
             carriers.extend(performers.iter().map(|person| person.node).zip(nodes));
         }
-        crate::export_motion::add_animation(&glb, timeline, &mut |nodes| {
+        let mut nodes_of_files = Vec::new();
+        let glb = crate::export_motion::add_animation(&glb, timeline, &mut |nodes| {
+            // Only they have the word and no mesh. A part that is empty has no node at all.
+            nodes_of_files = (0..nodes.len()).filter(|at| nodes[*at].get("mesh").is_some_and(serde_json::Value::is_null)).collect();
             let mut tracks = crate::export_motion::Tracks { people: std::mem::take(&mut bones), nodes: Vec::new() };
             for (at, (node, track)) in with_mesh(nodes).into_iter().zip(self.nodes_in_time()) {
                 let Some(track) = track else { continue };
@@ -2118,7 +2173,11 @@ impl Scene {
                 tracks.nodes.push((at, timeline.cameras.iter().map_while(place).collect()));
             }
             Ok(tracks)
-        })
+        })?;
+        if files.is_empty() {
+            return Ok(glb);
+        }
+        crate::export_clips::add_files(&glb, files, &nodes_of_files, timeline.seconds)
     }
 
     /// Iterate named parts followed by lightweight instances, including each world placement.
@@ -2672,6 +2731,9 @@ impl Scene {
                 reason,
             });
         }
+        if mesh.is_recorded() && inv.nan_verts == 0 {
+            return Ok((None, None));
+        }
         if !inv.watertight
             || !inv.consistent_winding
             || inv.non_manifold_edges > 0
@@ -2724,7 +2786,7 @@ impl Scene {
             });
         }
         // Its skin can touch itself, so nobody looks for that. Without an answer here, nothing calls it clear.
-        if mesh.is_person() {
+        if mesh.is_alive() {
             return Ok((None, None));
         }
         let overlap = if inv.components > 1 {
@@ -3014,8 +3076,16 @@ impl Scene {
                 (None, None) if self.proof_of(shape).is_clear => ALL_CLEAR,
                 known => known,
             };
-            let checks =
-                Self::validate_strict_solid(&name, "result", &mesh, &inv, si_ok, known_checks)?;
+            let checks = Self::validate_strict_solid(&name, "result", &mesh, &inv, si_ok, known_checks).map_err(|why| {
+                // What is wrong with the solid helps nobody here: a character is made of open pieces.
+                if mesh.recording.is_some() || !mesh.intents.iter().any(|intent| intent.starts_with(crate::mesh::CLIP)) {
+                    return why;
+                }
+                SceneError::InvariantViolation {
+                    part: name.clone(),
+                    reason: "a step gives a file that moves another shape, which has no skeleton and no clips, and is no closed solid. Take the step out, or turn strict mode off".into(),
+                }
+            })?;
             if checks == ALL_CLEAR {
                 self.keep_proof(shape, Proof { is_clear: true, ..self.proof_of(shape) });
             }
@@ -3111,7 +3181,7 @@ impl Scene {
     /// size as a whole. `None` when that needs the whole check. It looks once for each shape.
     #[doc(hidden)]
     pub fn close_faces(&self, mesh: &PolyMesh) -> Option<Arc<CloseFaces>> {
-        if mesh.is_person() {
+        if mesh.is_alive() {
             return None;
         }
         let shape = mesh.geometry_fingerprint();
@@ -3157,7 +3227,7 @@ impl Scene {
     fn check_once(&self, entry: &CachedPart) {
         let (mesh, checks) = (&*entry.mesh, &entry.checks);
         let is_answered = checks.overlap.get().is_some() && checks.self_ix.get().is_some();
-        if is_answered || mesh.is_person() || mesh.faces.len() < WORTH_A_PROOF {
+        if is_answered || mesh.is_alive() || mesh.faces.len() < WORTH_A_PROOF {
             return;
         }
         let shape = mesh.geometry_fingerprint();
@@ -3184,7 +3254,7 @@ impl Scene {
         }
     }
 
-    fn lock_op_cache(&self) -> Option<std::sync::MutexGuard<'_, OpCache>> {
+    pub(crate) fn lock_op_cache(&self) -> Option<std::sync::MutexGuard<'_, OpCache>> {
         self.op_cache.as_ref()?.lock().ok()
     }
 
@@ -4113,6 +4183,8 @@ impl Scene {
                     "part '{name}' is empty: no geometry is left (for cut/intersect the tool contains the part, \
                      the operands do not overlap, or what remains is thinner than the boolean tolerance)"
                 ));
+            } else if entry.mesh.is_recorded() && inv.nan_verts == 0 {
+                // It is drawn, and nobody asks it to be a solid.
             } else if !inv.watertight
                 || !inv.consistent_winding
                 || inv.non_manifold_edges > 0
@@ -4178,7 +4250,7 @@ impl Scene {
                     }
                 }
             }
-            if inv.degenerate_faces > 0 {
+            if inv.degenerate_faces > 0 && !entry.mesh.is_recorded() {
                 part_has_issue = true;
                 warnings.push(format!(
                     "part '{name}' has {} micro-sliver faces",
@@ -4422,6 +4494,10 @@ impl Scene {
             });
         }
         for &(name, entry) in &active_parts {
+            // It is drawn, and nobody asks it to be a solid.
+            if entry.mesh.is_recorded() {
+                continue;
+            }
             lint_part(
                 name,
                 &entry.inv,
@@ -4457,7 +4533,7 @@ impl Scene {
             }
         }
         for (inst_name, list) in &self.instances {
-            if let Some(first) = list.first() {
+            if let Some(first) = list.first().filter(|first| !first.mesh.is_recorded()) {
                 let inv = MeshInvariants::compute(&first.mesh);
                 let cavities = || crate::boolean::count_sealed_cavities(&first.mesh);
                 lint_part(

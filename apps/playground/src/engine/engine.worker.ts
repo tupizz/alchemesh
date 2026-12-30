@@ -118,7 +118,7 @@ function transfers(value: Replies[keyof Replies]): Transferable[] {
   if ("normals" in value) return [value.positions.buffer, value.normals.buffer];
   if ("bytes" in value) return [value.bytes.buffer];
   if ("ok" in value && !value.ok) return [];
-  const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, uvs, follows }) => [positions, normals, indices, colors, uvs, follows]);
+  const arrays = value.geometries.flatMap(({ positions, normals, indices, colors, uvs, follows, rest, shapes }) => [positions, normals, indices, colors, uvs, follows, rest, shapes]);
   if (!("ok" in value)) return arrays.flatMap((array) => (array ? [array.buffer] : []));
   const moving = value.moving && [value.moving.data.places, ...(value.moving.data.people ?? []).map(({ numbers }) => numbers)];
   return [...arrays, ...value.images.map(({ bytes }) => bytes), ...(moving ?? [])].flatMap((array) => (array ? [array.buffer] : []));

@@ -250,6 +250,41 @@ A point out of reach gets the nearest pose, and the answer says how far the part
 A hand goes to the point that you write, also when that is in the body. One that you drag on the page stops at the skin.
 `moves` starts from someone who stands, so it does not go with a point for a part.
 
+## Bring in a file that already moves
+
+This comes after 0.4.8, so the package on npm does not have it yet.
+
+A `.glb` can have a character with a skeleton and clips.
+Name the clip that plays, and the character keeps all of it:
+
+```text
+units("m")
+fig = load("fig.glb", clip="Over the step") | move(1, 0, 0)
+gate = box(0.1, 1.2, 0.9, at=(0, 0, 0.45))
+```
+
+```bash
+alchemesh eval --scene --out gate.glb gate.alchemesh
+```
+
+```text
+motion: 5.4 s, 1 part moves (fig); fig plays "Over the step", which only a .glb or a .gltf keeps
+```
+
+`gate.glb` has the skeleton, the weights, the shape keys and every clip of `fig.glb`, copied and not calculated again.
+Its first animation is what the scene plays, because many viewers show only that one.
+
+- Without `clip=`, the file stands still as before, and the warning gives the name to write. In the playground, a file that you drop gets the word by itself, and **Clip** in the properties chooses another one.
+- A clip has the name that the file gives it. `clip 2` is the third one when it has no name, and `Walk (2)` is the second `Walk`. A wrong name is an error that lists the right ones.
+- Move it, turn it, mirror it with `scale(-1, 1, 1)` or give it another size on each side. `inst()` and two `load()` lines of the same file put its numbers in the `.glb` once.
+- When the scene takes longer than the clip, the clip starts again.
+- `color(...)` paints all of it. The file has one material for each of its pieces, so a color for some faces, `vcolor(...)` or a new image is only in the scene, and the answer says so.
+- A `cut`, an `add` or a `bevel` gives it another shape, which has no skeleton and no clips. Strict mode refuses that when the result is no closed solid, and otherwise the part stands still. Both answers name the part.
+- It is drawn and not printed, so it can be open and go through itself, also in strict mode.
+- The part has the shape of the first moment of the clip. Its size and its place are measured there.
+
+To change what a character does, such as where a hand goes, use [`alchemesh-edit`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-edit/README.md#edit-a-recorded-character).
+
 ## Keep the shape of each part
 
 A part can move, turn and change its size.
@@ -273,4 +308,5 @@ Materials and lights keep the ones of the first moment, and the answer warns whe
 - In the playground, the handle of a joint shows only at the start of the motion, with the time stopped. In a shared scene each person has their own time.
 - The playground also writes the motion as a video: **Download**, then **Video**. The script's camera can film it.
 - `.glb` and `.gltf` files have the motion. The other formats, the pictures of the command line and the measures show the first moment.
-- One scene has one motion. There are no named clips. Only the skin of a person bends.
+- One scene has one motion. The named clips in a `.glb` are the ones of the files that it loads with `clip=`. Only the skin of a person and of such a file bends.
+- `clip=` reads a `.glb`, and no `.gltf` or `.fbx`. A point follows the four bones that hold it most in the scene, and all of them in the `.glb`.

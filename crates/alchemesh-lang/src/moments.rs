@@ -13,13 +13,11 @@ use crate::syntax::tree::{Expr, ExprKind, Script, Statement, StatementKind};
 use alchemesh_core::instancing::mat3_mul;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::rig::Motion;
-use alchemesh_core::scene::{in_order, instants, start_and, Copies, Origin, Recorder, SceneMark, MOMENTS_PER_SECOND};
+use alchemesh_core::scene::{in_order, instants, start_and, Copies, Origin, Recorder, SceneMark, MAX_SECONDS, MOMENTS_PER_SECOND};
 use alchemesh_core::{Pivot, PlacedPart, PolyMesh, Scene};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-/// Two minutes are 3600 moments.
-const MAX_SECONDS: f64 = 120.0;
 /// A step between two keys is a cut when it is this many times as large as what comes right before and after it.
 const JUMP: f64 = 10.0;
 /// Two seconds that are closer than this are the same one.

@@ -94,7 +94,7 @@ fn written_linear(srgb: f32) -> f64 {
 /// keeps the alpha rule of an imported material, emits `alphaMode: "BLEND"` for others with `color[3] < 1.0`, and records any used KHR
 /// material extensions (`KHR_materials_transmission`, `KHR_materials_ior`,
 /// `KHR_materials_emissive_strength`) in `used_extensions`.
-fn build_gltf_material(
+pub(crate) fn build_gltf_material(
     mat: &Material,
     used_extensions: &mut BTreeSet<&'static str>,
 ) -> serde_json::Value {
@@ -1612,7 +1612,8 @@ pub(crate) fn write_grouped_scene_glb(
             let mut ptr_map: FastMap<usize, usize> = FastMap::default();
             let mut insts: Vec<DedupInstance<'_>> = Vec::with_capacity(nodes.len());
             for n in nodes {
-                if n.mesh.faces.is_empty() || n.mesh.verts.is_empty() {
+                // A file that moves gets its node here, and what is in it later.
+                if (n.mesh.faces.is_empty() || n.mesh.verts.is_empty()) && !n.mesh.is_recorded() {
                     continue;
                 }
                 let ptr = std::sync::Arc::as_ptr(n.mesh) as usize;
@@ -1890,7 +1891,7 @@ pub(crate) fn write_grouped_scene_glb(
         };
 
     let emit_trs_node =
-        |name: &str, mesh_idx: usize, trs: crate::instancing::Trs| -> serde_json::Value {
+        |name: &str, mesh_idx: Option<usize>, trs: crate::instancing::Trs| -> serde_json::Value {
             let mut node_obj = serde_json::json!({"name": name, "mesh": mesh_idx});
             if trs.has_translation() {
                 node_obj["translation"] = serde_json::json!(trs.translation.map(|v| written(v as f32)));
@@ -1962,9 +1963,10 @@ pub(crate) fn write_grouped_scene_glb(
 
     let mut emitted_gpu_proto = vec![false; prototypes.len()];
     for inst in &instances {
-        let Some(mesh_idx) = proto_to_gltf_mesh[inst.proto_idx] else {
+        let mesh_idx = proto_to_gltf_mesh[inst.proto_idx];
+        if mesh_idx.is_none() && !(prototypes[inst.proto_idx].faces.is_empty() && prototypes[inst.proto_idx].is_recorded()) {
             continue;
-        };
+        }
         let strat = proto_strategies[inst.proto_idx];
         match strat {
             ScenePackStrategy::Standalone | ScenePackStrategy::DataInstance => {

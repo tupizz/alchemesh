@@ -27,7 +27,7 @@ use crate::analytic::SurfaceRef;
 use crate::bvh4::Bvh4;
 use crate::fasthash::{FastMap, FastSet};
 use crate::math::{Aabb, Vec3};
-use crate::mesh::{Face, LineageId, PolyMesh, Tag, PERSON};
+use crate::mesh::{Face, LineageId, PolyMesh, Tag, CLIP, PERSON};
 use crate::room::{ClosePair, Cuts};
 use smallvec::SmallVec;
 use std::f64::consts::PI;
@@ -6235,8 +6235,10 @@ fn boolean_op_unchecked_core(
     op_id: u32,
     arrangement: bool,
 ) -> Result<(PolyMesh, Provenance, Option<SavedSplice>), String> {
-    // The skin still touches itself, and who moved stands still now: the mark of the person says both.
-    let people: Vec<String> = a_op.as_ref().intents.iter().chain(&b.intents).filter(|intent| intent.starts_with(PERSON)).cloned().collect();
+    // The skin still touches itself, and who moved stands still now: the mark of the person says both. The one of a
+    // file says the second. What only cuts is not in the result.
+    let is_there = |intent: &&String| intent.starts_with(PERSON) || intent.starts_with(CLIP) && (op == BoolOp::Union || a_op.as_ref().intents.contains(*intent));
+    let people: Vec<String> = a_op.as_ref().intents.iter().chain(&b.intents).filter(is_there).cloned().collect();
     let mut made = boolean_op_at_scale(a_op, b, op, b_name, op_id, arrangement, false)?;
     made.0.intents.extend(people);
     Ok(made)

@@ -12,7 +12,8 @@ use crate::instancing::Trs;
 use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::op_cache::OpKeyBuilder;
 use crate::person::Skin;
-use crate::rig::{Node, Rig};
+use crate::recording::{recording_of, Recording};
+use crate::rig::{Motion, Node, Rig};
 use crate::scene::Scene;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -43,8 +44,21 @@ pub struct ScreenMesh {
     pub indices: Vec<u32>,
     /// For someone who moves: the bones that each vertex follows, and how much in parts of 255
     pub follows: Vec<[u8; 8]>,
+    /// For a file that moves
+    pub recorded: Option<Box<ScreenRecorded>>,
     pub groups: Vec<ScreenGroup>,
     pub materials: Vec<ScreenMaterial>,
+}
+
+/// What a player needs of a file that moves, for each vertex.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ScreenRecorded {
+    /// Before the bones take it anywhere
+    pub positions: Vec<[f32; 3]>,
+    /// The bones that it follows, and how much in parts of 65535
+    pub follows: Vec<[u16; 8]>,
+    /// How far each shape moves it, one shape after the other
+    pub shapes: Vec<f32>,
 }
 
 /// Indices that one material draws.
@@ -167,6 +181,7 @@ struct Prepared {
     id: String,
     /// Someone who moves, and where they are in the space of `mesh`
     person: Option<(Arc<Skin>, Trs)>,
+    is_recorded: bool,
     /// How many others the scene shows first
     after: usize,
 }
@@ -178,16 +193,31 @@ pub struct Performance {
     pub numbers: Vec<f32>,
 }
 
-/// Someone who moves. The numbers are twelve that take the body to the mesh, row by row, then for each bone
+/// Someone who moves, or a file. The numbers of a person are twelve that take the body to the mesh, row by row, then for each bone
 /// the one that carries it (-1 for none) and its place before any pose, and then for each moment the place of
 /// the first bone and the turn of every one from the bone that carries it, as a quaternion.
-#[derive(Serialize)]
+/// The ones of a file are the seconds of its moments, and then for each moment the matrix of every bone, row by row, and
+/// how much there is of each shape.
 pub struct Performer {
     /// The name of the [`ScreenMesh`], which is the first moment
     pub mesh: String,
     pub bones: usize,
     /// Where their numbers begin and how many there are
     pub numbers: [usize; 2],
+    pub recorded: Option<Recorded>,
+}
+
+/// What else a file that moves has.
+pub struct Recorded {
+    /// How long its clip takes. It then starts again.
+    pub seconds: f64,
+    pub moments: usize,
+    pub shapes: usize,
+    /// The second at which the mesh is the part
+    pub start: f64,
+    /// The one that plays, and all of the file, as `clip=` calls them
+    pub clip: String,
+    pub clips: Vec<String>,
 }
 
 /// What the screen shows now. It remembers the names of the meshes that did not change.
@@ -248,8 +278,11 @@ impl Screen {
     /// The triangles of a mesh of the last scene.
     pub fn mesh(&self, id: &str) -> Option<ScreenMesh> {
         let prepared = self.prepared.values().find(|prepared| prepared.id == id)?;
+        if let Some((recording, place)) = prepared.mesh.recording.as_ref().and_then(|_| recording_of(&prepared.mesh)) {
+            return Some(ScreenMesh::of_recording(recording, &place, &prepared.mesh, &prepared.materials));
+        }
         let skin = prepared.person.as_ref().map(|(skin, _)| &**skin);
-        Some(ScreenMesh::new(&prepared.mesh, &prepared.materials, skin))
+        Some(ScreenMesh::new(&prepared.mesh, &prepared.materials, skin, &mut Vec::new()))
     }
 
     /// An image of the last scene.
@@ -259,21 +292,30 @@ impl Screen {
         materials.flat_map(|material| [&material.base_color_tex, &material.emissive_tex]).flatten().find(is_it)
     }
 
-    /// The people of the last scene who move, in its order.
+    /// The people and the files of the last scene that move, in its order.
     pub fn performance(&self) -> Performance {
         let mut all = Performance::default();
         let mut next = 0;
         // They are few, so to look for each one costs less than a list in order.
-        while let Some(Prepared { id, person: Some((skin, place)), after, .. }) =
-            self.prepared.values().filter(|prepared| prepared.person.is_some() && prepared.after >= next).min_by_key(|prepared| prepared.after)
+        while let Some(Prepared { id, mesh, person, after, .. }) =
+            self.prepared.values().filter(|prepared| (prepared.person.is_some() || prepared.is_recorded) && prepared.after >= next).min_by_key(|prepared| prepared.after)
         {
             next = after + 1;
             if all.people.iter().any(|known| known.mesh == *id) {
                 continue;
             }
             let start = all.numbers.len();
-            skin.numbers(place, &mut all.numbers);
-            all.people.push(Performer { mesh: id.clone(), bones: skin.bones.len(), numbers: [start, all.numbers.len() - start] });
+            let (mut bones, mut recorded) = (0, None);
+            if let Some((skin, place)) = person {
+                skin.numbers(place, &mut all.numbers);
+                bones = skin.bones.len();
+            } else if let Some((recording, place)) = recording_of(mesh) {
+                let moments;
+                [bones, moments] = recording.numbers(&place, &mut all.numbers);
+                let clips = recording.clips.clone();
+                recorded = Some(Recorded { start: recording.start, seconds: recording.seconds, moments, shapes: recording.shapes.len(), clip: clips[recording.clip].clone(), clips });
+            }
+            all.people.push(Performer { mesh: id.clone(), bones, numbers: [start, all.numbers.len() - start], recorded });
         }
         all
     }
@@ -301,7 +343,8 @@ impl Screen {
                 };
                 let materials: Vec<_> = mesh.materials.iter().map(|material| ScreenMaterial::new(material, images)).collect();
                 let person = scene.timeline().and_then(|timeline| timeline.person(&mesh)).map(|(skin, place)| (Arc::clone(skin), place));
-                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person, after }
+                let is_recorded = recording_of(&mesh).is_some();
+                Prepared { _source: Arc::clone(source), id: content_id(&mesh, &materials), mesh, materials, pivot, person, is_recorded, after }
             });
             Prepared { after, ..known }
         }))
@@ -317,7 +360,18 @@ fn content_id(mesh: &PolyMesh, materials: &[ScreenMaterial]) -> String {
 }
 
 impl ScreenMesh {
-    fn new(mesh: &PolyMesh, materials: &[ScreenMaterial], skin: Option<&Skin>) -> Self {
+    /// The mesh is the first moment, and a player starts from where the file has the points.
+    fn of_recording(recording: &Recording, place: &Motion, mesh: &PolyMesh, materials: &[ScreenMaterial]) -> Self {
+        let mut which = Vec::new();
+        let mut all = Self::new(mesh, materials, None, &mut which);
+        let (positions, shapes) = recording.starts(place, &which);
+        let follows = which.iter().map(|at| recording.follows[*at as usize]).collect();
+        all.recorded = Some(Box::new(ScreenRecorded { positions, follows, shapes }));
+        all
+    }
+
+    /// `which` gets the point of the mesh that each vertex is.
+    fn new(mesh: &PolyMesh, materials: &[ScreenMaterial], skin: Option<&Skin>, which: &mut Vec<u32>) -> Self {
         let mut all = Self::default();
         let primitives = pack_glb_primitives(mesh, false, 1.0);
         let has_colors = primitives.iter().any(|primitive| !primitive.colors.is_empty());
@@ -352,6 +406,7 @@ impl ScreenMesh {
             if let Some(skin) = skin {
                 all.follows.extend(primitive.verts.iter().map(|vert| skin.follows[*vert as usize]));
             }
+            which.extend(&primitive.verts);
             all.positions.extend(primitive.positions);
             all.normals.extend(primitive.normals);
             if has_images {

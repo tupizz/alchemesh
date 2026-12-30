@@ -84,6 +84,16 @@ export class Session {
       const [{ min, max }, back] = [box, (y: number) => 0 - y];
       return { min: [min[0], back(max[2]), min[1]], max: [max[0], back(min[2]), max[1]], isYUp: true };
     }
+    // It names the first clip too, and a clip can start in another pose.
+    const [, clip] = warnings.map((warning) => /clip="([^"]*)" in load\(\)/.exec(warning)).find(Boolean) ?? [];
+    if (clip !== undefined) {
+      try {
+        return { ...this.#boxOf(name, bytes, unit, `, clip="${clip}"`).box, clip };
+      } catch (error) {
+        // A clip can be longer than a scene. The file still has its shape, and the script says what else it has.
+        if (error instanceof WebAssembly.RuntimeError) throw error;
+      }
+    }
     if (kindOf(name) !== "drawing") return box;
     // It also knows when a drawing shows more in its colors. A stroke then reaches farther than the outline.
     const hasColors = warnings.some((warning) => warning.includes("colors=true"));

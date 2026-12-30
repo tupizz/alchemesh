@@ -27,6 +27,8 @@ export interface AlchemeshPerson {
   readonly rest: { readonly positions: Float32Array; readonly normals: Float32Array };
   /** From that body to the mesh at the second, 16 numbers for each bone, column by column. `pose` and `at` change them in place. */
   readonly bones: Float32Array;
+  /** How much there is of each shape of a file that moves, for the mesh's `shapes`. */
+  readonly amounts: Float32Array;
   /** Puts only `bones` where they are at a second. It takes a small part of the time of `at`. */
   pose(seconds: number): void;
   /** Bends the skin as it is at a second. After the end of the moves it stays as it is there. */
@@ -34,4 +36,4 @@ export interface AlchemeshPerson {
 }
 
 /** Open one of `motion.people`, with the mesh that it names. */
-export function openPerson(person: AlchemeshPersonData, mesh: Pick<AlchemeshMesh, "positions" | "normals" | "follows">): AlchemeshPerson;
+export function openPerson(person: AlchemeshPersonData, mesh: Pick<AlchemeshMesh, "positions" | "normals" | "follows" | "rest" | "shapes">): AlchemeshPerson;

@@ -1209,7 +1209,8 @@ h2 {
   margin-bottom: -2px;
 }
 
-.video select {
+.video select,
+.look select {
   height: 28px;
   padding: 0 6px;
   border: 0;
@@ -2949,6 +2950,12 @@ dl div:has(.refused) {
   width: 100%;
   height: 20px;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+}
+
+.look select {
+  width: 100%;
+  min-width: 0;
+  height: 24px;
 }
 
 .look .point {
