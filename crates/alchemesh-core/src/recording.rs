@@ -17,6 +17,8 @@ use crate::scene::{after, back, in_order, slerp};
 use serde_json::Value;
 use std::sync::Arc;
 
+/// The importer leaves out what hangs deeper than this. A circle has no end.
+const DEEPEST: usize = 66;
 /// How long a scene can be, in seconds.
 pub const LONGEST: f64 = 120.0;
 /// A player goes straight from one place of a bone to the next, so there are at least this many in a second.
@@ -196,7 +198,7 @@ struct Bone {
 struct Face {
     node: usize,
     first: usize,
-    amounts: Vec<f64>,
+    count: usize,
 }
 
 /// A piece of the file that has one material, and the faces of the part that came from it.
@@ -231,11 +233,11 @@ pub(crate) struct Recording {
     /// How long the clip takes
     pub seconds: f64,
     nodes: Vec<Node>,
-    /// Parents before children
-    order: Vec<usize>,
     pub channels: Vec<Channel>,
     bones: Vec<Bone>,
     faces: Vec<Face>,
+    /// How much there is of each shape while no clip says it
+    amounts: Vec<f64>,
     /// Each point in the space of its mesh
     points: Vec<Vec3>,
     pub follows: Vec<[u16; 2 * MOST]>,
@@ -285,7 +287,7 @@ impl Recording {
         if list(root, "extensionsRequired").iter().any(|name| name.as_str() == Some("EXT_mesh_gpu_instancing")) {
             return Err("it has copies that a graphics card makes, and clip= does not read those".to_string());
         }
-        self.read_nodes(root).ok_or("its nodes hang from each other in a circle")?;
+        self.read_nodes(root).ok_or("its nodes hang from each other in a circle, or too deep")?;
         self.read_clip(root, bin).ok_or(UNREADABLE)?;
         if self.seconds > LONGEST {
             return Err(format!("the clip takes {:.0} s, and a motion takes at most {LONGEST}", self.seconds));
@@ -301,17 +303,12 @@ impl Recording {
                 self.nodes.get_mut(index(child)?)?.parent = Some(parent);
             }
         }
-        self.order = (0..nodes.len()).filter(|node| self.nodes[*node].parent.is_none()).collect();
-        let mut next = 0;
-        while let Some(parent) = self.order.get(next).copied() {
-            self.order.extend(list(&nodes[parent], "children").iter().filter_map(index).filter(|child| self.nodes[*child].parent == Some(parent)));
-            next += 1;
-            // A child that is there twice, or a circle.
-            if self.order.len() > nodes.len() {
-                return None;
-            }
-        }
-        (self.order.len() == nodes.len()).then_some(())
+        (0..nodes.len()).all(|node| self.carriers(node).count() < DEEPEST).then_some(())
+    }
+
+    /// A node, and then what it hangs from, up to the scene.
+    fn carriers(&self, node: usize) -> impl Iterator<Item = &Node> {
+        std::iter::successors(self.nodes.get(node), |node| self.nodes.get(node.parent?)).take(DEEPEST)
     }
 
     #[inline(never)] fn read_clip(&mut self, root: &Value, bin: &[u8]) -> Option<()> {
@@ -344,31 +341,40 @@ impl Recording {
     /// Where every bone is at a second, and how much there is of each shape.
     fn pose(&self, second: f64) -> (Vec<Motion>, Vec<f64>) {
         let mut parts: Vec<[f64; 10]> = self.nodes.iter().map(|node| node.parts).collect();
-        let mut amounts: Vec<f64> = self.faces.iter().flat_map(|face| face.amounts.iter().copied()).collect();
+        let mut amounts = self.amounts.clone();
         for channel in &self.channels {
             let now = channel.at(second);
             if channel.what == What::Shapes {
-                for face in self.faces.iter().filter(|face| face.node == channel.node) {
-                    amounts[face.first..][..face.amounts.len()].iter_mut().zip(&now).for_each(|(amount, now)| *amount = *now);
+                for face in &self.faces {
+                    if face.node == channel.node {
+                        let count = face.count.min(now.len());
+                        amounts[face.first..][..count].copy_from_slice(&now[..count]);
+                    }
                 }
                 continue;
             }
             parts[channel.node][channel.what as usize..][..now.len()].copy_from_slice(&now);
         }
-        let mut places = vec![Motion::REST; self.nodes.len()];
-        for node in &self.order {
-            let own = self.nodes[*node].matrix.unwrap_or_else(|| motion_of(&matrix_of(&parts[*node])));
-            places[*node] = self.nodes[*node].parent.map_or(own, |parent| after(&places[parent], &own));
+        let own: Vec<Motion> = self.nodes.iter().zip(&parts).map(|(node, parts)| node.matrix.unwrap_or_else(|| motion_of(&matrix_of(parts)))).collect();
+        let mut bones = Vec::with_capacity(self.bones.len());
+        for bone in &self.bones {
+            let mut whole = bone.back;
+            let mut node = Some(bone.node);
+            while let Some(at) = node {
+                whole = after(&own[at], &whole);
+                node = self.nodes[at].parent;
+            }
+            bones.push(whole);
         }
-        (self.bones.iter().map(|bone| after(&places[bone.node], &bone.back)).collect(), amounts)
+        (bones, amounts)
     }
 
-    fn bone(&mut self, node: usize, back: Motion) -> Option<u16> {
+    fn bone(&mut self, node: usize, back: Motion) -> Option<f64> {
         let at = self.bones.iter().position(|bone| bone.node == node && bone.back == back).unwrap_or(self.bones.len());
         if at == self.bones.len() {
             self.bones.push(Bone { node, back });
         }
-        u16::try_from(at).ok()
+        u16::try_from(at).ok().map(f64::from)
     }
 
     /// Finds what the points of a piece follow.
@@ -378,8 +384,8 @@ impl Recording {
 
     #[inline(never)] fn try_bind(&mut self, root: &Value, bin: &[u8], node: usize, piece: &Value, points: &[Vec3]) -> Option<Bound> {
         let count = points.len();
-        // For each point the bones that it follows most, the largest share first.
-        let mut most: Vec<[(f64, u16); MOST]> = vec![[(0.0, 0); MOST]; count];
+        // For each point the bones that it follows most, the largest one first, and how much.
+        let mut most = vec![0.0; 2 * MOST * count];
         if let Some(skin) = index(&root["nodes"][node]["skin"]) {
             let skin = root["skins"].get(skin)?;
             let has_backs = !skin["inverseBindMatrices"].is_null();
@@ -406,49 +412,56 @@ impl Recording {
                     }
                     break;
                 };
-                for (at, share) in shares.iter().enumerate().filter(|(_, share)| **share > 0.0) {
-                    let mut one = (*share, *bones.get(joints[at] as usize)?);
-                    for known in &mut most[at / 4] {
-                        if one.0 > known.0 {
-                            std::mem::swap(&mut one, known);
+                for at in 0..4 * count {
+                    let mut one = [bones.get(joints[at] as usize).copied().or((shares[at] <= 0.0).then_some(0.0))?, shares[at]];
+                    for known in 2 * MOST * (at / 4)..2 * MOST * (at / 4) + MOST {
+                        if one[1] > most[known + MOST] {
+                            for (side, one) in one.iter_mut().enumerate() {
+                                std::mem::swap(one, &mut most[known + side * MOST]);
+                            }
                         }
                     }
                 }
             }
             // A point that follows nothing goes with the first bone.
-            let first = *bones.first()?;
-            most.iter_mut().filter(|all| all[0].0 == 0.0).for_each(|all| all[0] = (1.0, first));
+            for all in most.chunks_exact_mut(2 * MOST) {
+                if all[MOST] == 0.0 {
+                    (all[0], all[MOST]) = (*bones.first()?, 1.0);
+                }
+            }
         } else {
-            most.fill([(1.0, self.bone(node, Motion::REST)?), (0.0, 0), (0.0, 0), (0.0, 0)]);
+            let bone = self.bone(node, Motion::REST)?;
+            for all in most.chunks_exact_mut(2 * MOST) {
+                (all[0], all[MOST]) = (bone, 1.0);
+            }
         }
         let mut follows = Vec::with_capacity(count);
-        for all in &most {
-            let sum: f64 = all.iter().map(|(share, _)| share).sum();
+        for all in most.chunks_exact(2 * MOST) {
+            let sum: f64 = all[MOST..].iter().sum();
             let mut own = [0; 2 * MOST];
             let mut left = WHOLE;
             // The largest one comes last and takes what the others leave.
             for side in (0..MOST).rev() {
-                let share = if side == 0 { left } else { (WHOLE * all[side].0 / sum).round() };
+                let share = if side == 0 { left } else { (WHOLE * all[MOST + side] / sum).round() };
                 left -= share;
-                (own[side], own[MOST + side]) = (all[side].1, share as u16);
+                (own[side], own[MOST + side]) = (all[side] as u16, share as u16);
             }
             follows.push(own);
         }
 
         let targets = list(piece, "targets");
-        let first_shape = match self.faces.iter().find(|face| face.node == node) {
-            Some(face) => face.first,
-            None => {
-                let first = self.shapes.len();
-                let given = [&root["nodes"][node], &root["meshes"][index(&root["nodes"][node]["mesh"])?]].into_iter().find_map(|owner| owner["weights"].as_array());
-                if !targets.is_empty() {
-                    let amounts = (0..targets.len()).map(|at| given.and_then(|all| all.get(at)?.as_f64()).unwrap_or(0.0)).collect();
-                    self.faces.push(Face { node, first, amounts });
-                    self.shapes.resize_with(first + targets.len(), Vec::new);
-                }
-                first
+        let mut first_shape = self.shapes.len();
+        if let Some(face) = self.faces.iter().find(|face| face.node == node) {
+            first_shape = face.first;
+        } else if !targets.is_empty() {
+            self.faces.push(Face { node, first: first_shape, count: targets.len() });
+            let own = &root["nodes"][node];
+            let given = if own["weights"].is_array() { &own["weights"] } else { &root["meshes"][index(&own["mesh"])?]["weights"] };
+            for at in 0..targets.len() {
+                self.amounts.push(given[at].as_f64().unwrap_or(0.0));
+                self.shapes.push(Vec::new());
             }
-        };
+        }
         if first_shape + targets.len() > self.shapes.len() {
             return None;
         }
@@ -521,8 +534,7 @@ impl Recording {
             return None;
         }
         let place = after(&sides(&mesh.verts, self.corners)?, &back(&sides(&self.first, self.corners)?)?);
-        let size = place.turn.iter().flatten().fold(0.0, |most: f64, side| most.max(side.abs())) * self.corners.iter().map(|at| (self.first[*at] - self.first[0]).len()).fold(0.0, f64::max);
-        let near = 1e-5 * size;
+        let near = 1e-5 * self.corners.iter().map(|at| (mesh.verts[*at] - mesh.verts[0]).len()).fold(0.0, f64::max);
         self.first.iter().zip(&mesh.verts).all(|(from, there)| (to(&place, *from) - *there).len_sq() <= near * near).then_some(place)
     }
 
