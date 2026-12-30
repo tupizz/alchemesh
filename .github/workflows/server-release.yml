@@ -48,19 +48,19 @@ jobs:
           ls -lh "$out/alchemesh" "$out/alchemesh-mcp" "$out/alchemesh-server"
           file "$out/alchemesh" "$out/alchemesh-server"
 
-          # The programs read the body of `person(...)` from the folder beside them.
-          cp -R assets/person LICENSE NOTICE "$out/"
-          tar -czf "alchemesh-linux-${{ matrix.arch }}-musl.tar.gz" -C "$out" alchemesh alchemesh-mcp person LICENSE NOTICE
-          tar -czf "alchemesh-server-linux-${{ matrix.arch }}-musl.tar.gz" -C "$out" alchemesh-server person LICENSE NOTICE
+          # The programs read the body of `person(...)` and the letters of `text3d` from the folders beside them.
+          cp -R assets/person assets/letters LICENSE NOTICE "$out/"
+          tar -czf "alchemesh-linux-${{ matrix.arch }}-musl.tar.gz" -C "$out" alchemesh alchemesh-mcp person letters LICENSE NOTICE
+          tar -czf "alchemesh-server-linux-${{ matrix.arch }}-musl.tar.gz" -C "$out" alchemesh-server person letters LICENSE NOTICE
 
           # Single-file offline sandbox kit (ChatGPT VM, AWS Lambda Python, air-gapped containers)
           mkdir -p dist/sandbox
           cp "$out/alchemesh" dist/sandbox/alchemesh
-          cp -R assets/person LICENSE NOTICE dist/sandbox/
+          cp -R assets/person assets/letters LICENSE NOTICE dist/sandbox/
           cp sandbox/alchemesh.py dist/sandbox/alchemesh.py
           cp skills/alchemesh/SKILL.md dist/sandbox/SKILL.md
           chmod +x dist/sandbox/alchemesh
-          (cd dist/sandbox && zip -r -9 "../../alchemesh-sandbox-linux-${{ matrix.arch }}.zip" alchemesh alchemesh.py person SKILL.md LICENSE NOTICE)
+          (cd dist/sandbox && zip -r -9 "../../alchemesh-sandbox-linux-${{ matrix.arch }}.zip" alchemesh alchemesh.py person letters SKILL.md LICENSE NOTICE)
 
           # Debian/Ubuntu .deb package (#43)
           pkg_ver="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1 | tr '-' '~')"
@@ -69,7 +69,7 @@ jobs:
           install -m 0755 "$out/alchemesh" "$deb_root/usr/bin/alchemesh"
           install -m 0755 "$out/alchemesh-mcp" "$deb_root/usr/bin/alchemesh-mcp"
           mkdir -p "$deb_root/usr/share/alchemesh"
-          cp -R assets/person "$deb_root/usr/share/alchemesh/"
+          cp -R assets/person assets/letters "$deb_root/usr/share/alchemesh/"
           install -D -m 0644 -t "$deb_root/usr/share/doc/alchemesh" LICENSE NOTICE
           cat > "$deb_root/DEBIAN/control" <<EOF
           Package: alchemesh
@@ -110,6 +110,10 @@ jobs:
           test -s /tmp/ci_package/LICENSE
           printf 'ana = person("wave")\n' | /tmp/ci_package/alchemesh eval --out /tmp/ci_person.glb
           test -s /tmp/ci_person.glb
+          for font in round plain; do
+            printf 'sign = text3d("Ana", 1, 0.2, font="%s")\n' "$font" | /tmp/ci_package/alchemesh eval --strict --out "/tmp/ci_$font.glb"
+            test -s "/tmp/ci_$font.glb"
+          done
           python3 - <<'PY'
           import sys, zipfile
           zipfile.ZipFile("alchemesh-sandbox-linux-${{ matrix.arch }}.zip").extractall("/tmp/ci_sandbox")

@@ -145,7 +145,7 @@ fn unknown_command(cmd: &str) -> ! {
 
 fn main() {
     alchemesh_core::import::apply_env_import_limits();
-    alchemesh_app::people::invite();
+    alchemesh_app::made::invite();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Some(cmd) = args.first().map(String::as_str) else {
         print_help();

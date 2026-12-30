@@ -2832,11 +2832,25 @@ impl Evaluator<'_> {
                     .or(pos.get(3))
                     .map(|v| v.as_str(&ctx))
                     .transpose()?;
-                if let Some(fp) = font_path {
+                let ours = font_path.filter(|name| alchemesh_core::made::FONTS.contains(name) && !self.scene.assets.contains_key(*name));
+                if let Some(name) = ours {
+                    let font = self
+                        .scene
+                        .made(&format!("{}{name}", alchemesh_core::made::LETTERS))
+                        .map_err(|e| format!("{ctx}: {e}"))?;
+                    alchemesh_core::ttf::make_letters(txt, name, &font, h, d, op_id)
+                        .map_err(|e| format!("{ctx}: {e}"))?
+                } else if let Some(fp) = font_path {
                     let font_bytes = self
                         .scene
                         .read_sandboxed_asset_bytes(fp)
-                        .map_err(|e| format!("{ctx}: {e}"))?;
+                        .map_err(|e| {
+                            if fp.contains('.') {
+                                return format!("{ctx}: {e}");
+                            }
+                            let names = alchemesh_core::made::FONTS.map(|name| format!("\"{name}\"")).join(" and ");
+                            format!("{ctx}: there is no font \"{fp}\". The names are {names}, and a font file works too: font=\"file.ttf\"")
+                        })?;
                     alchemesh_core::ttf::make_text_3d_ttf(txt, &font_bytes, h, d, op_id)
                         .map_err(|e| format!("{ctx}: {e}"))?
                 } else {
@@ -2844,7 +2858,7 @@ impl Evaluator<'_> {
                         .map_err(|e| format!("{ctx}: {e}"))?;
                     if txt.chars().any(|c| c.is_ascii_lowercase()) {
                         self.scene.push_warning(format!(
-                            "{ctx}: lowercase letters in \"{txt}\" are drawn as capitals (the built-in font has capitals only; pass font=\"file.ttf\" for TrueType)"
+                            "{ctx}: lowercase letters in \"{txt}\" are drawn as capitals (the built-in font has capitals only; font=\"round\" and font=\"plain\" have both)"
                         ));
                     }
                     mesh

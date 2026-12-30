@@ -3,14 +3,20 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
+import { loadLetters } from "../../../../lib/letters.mjs";
 import { systemPrompt } from "../../src/agent/prompt.ts";
 import { TOOLS } from "../../src/agent/tools.ts";
 import { Session } from "../../src/engine/session.ts";
 import { fields } from "../../src/language/change.ts";
+import { numbersOf } from "../../src/language/numbers.ts";
 import { describe, readRows } from "../../src/language/operations.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
-const session = new Session(engine);
+const letters = new Map<string, Uint8Array>();
+for (const name of ["letters:round", "letters:plain"] as const) letters.set(name, await loadLetters(name));
+/** The page gets these files when a script names them. */
+const open = () => Object.assign(new Session(engine), { letters });
+const session = open();
 const reference = session.reference();
 const prompt = systemPrompt(reference);
 const [guide] = prompt.split("# Language reference");
@@ -69,7 +75,7 @@ test("every call that the text cites runs as it is written", async () => {
   const before = "i = 1\nr = 35\nlift = 5\nm = box(1, 1, 1)\ndef oak(m) = m\n";
   const from = async (path: string) => new Uint8Array(await readFile(new URL(`../../../../${path}`, import.meta.url)));
   // The text says that the page has these three.
-  const page = new Session(engine);
+  const page = open();
   page.give("chair.glb", await from("assets/launch/01_steel_flange.glb"));
   page.give("Inter.ttf", await from("node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"));
   page.give("sales.csv", new TextEncoder().encode("month,value\nJan,23\n"));
@@ -85,11 +91,30 @@ test("words need no file, and look the way the text says", () => {
   const { size } = run(`units("mm")\na = ${call}`).parts[0].measures!;
   assert.ok(Math.abs(size[1] - +high) < 0.1 && Math.abs(size[2] - +deep) < 0.01, size.join());
   // Another scene each time, because the engine does not send again what it has.
-  const shape = (words: string) => new Session(engine).run(`a = text3d("${words}", 14, 3)`) as { geometries: { positions: ArrayLike<number> }[] };
-  const same = (one: string, other: string) => assert.deepEqual(shape(one).geometries[0].positions, shape(other).geometries[0].positions, `${one} ${other}`);
+  const shape = (words: string, font = "") => {
+    const drawn = open().run(`a = text3d("${words}", 14, 3${font && `, ${font}`})`);
+    assert.ok(drawn.ok, font);
+    return drawn.geometries[0].positions;
+  };
+  const same = (one: string, other: string) => assert.deepEqual(shape(one), shape(other), `${one} ${other}`);
   assert.match(guide, /capitals without accents/);
   same("acao", "ACAO");
   same("AÇÃO", "ACAO");
+
+  const fonts = [...new Set(guide.match(/font="\w+"/g))];
+  assert.deepEqual(fonts, ['font="round"', 'font="plain"']);
+  assert.match(guide, /font="plain"[^.]*small letters and accents/);
+  for (const font of fonts) {
+    assert.notDeepEqual(shape("acao", font), shape("ACAO", font), font);
+    assert.notDeepEqual(shape("AÇÃO", font), shape("ACAO", font), font);
+  }
+});
+
+test("a number that the script has as the text asks for it is under Numbers, with its comment", () => {
+  const line = example(/\b\w+ = [\d.]+ # [\w ]+/);
+  const [name, value, about] = line.split(/ = | # /);
+  assert.deepEqual(numbersOf(`${line}\nlid = box(${name}, 1, 1)`).map((number) => [number.name, number.value, number.about]), [[name, +value, about]]);
+  assert.match(guide, /under Numbers[^.]*no part selected/);
 });
 
 test("a number that the script has as the text asks for it is in Properties under its name, and one in a formula is not", async () => {

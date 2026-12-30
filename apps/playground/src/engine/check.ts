@@ -6,13 +6,13 @@ import { type Wall, wallsOf } from "./walls.ts";
 
 /** The answer stays in the conversation, and every later request carries it. */
 const MOST_TEXT = 4_000;
+/** A smooth plate with 100 holes has 170,000, and `features()` takes 0.8 s for it, also when the plate is turned. */
+const MOST_TRIANGLES = 200_000;
 /**
- * Faces that look in different directions. Finding holes takes long on a surface that bends both ways,
- * as a ball does: up to half a second for this many, and two to four for twice as many. A panel with
- * hundreds of holes has few directions.
+ * Faces that look in different directions. On a surface that bends both ways nearly each of them starts a search
+ * for a hole: a smooth ring with 4,000 takes 2 s, and one with 9,000 takes 4. The plate has 450.
  */
 const MOST_DIRECTIONS = 5_000;
-const MOST_TRIANGLES = 40_000;
 
 export interface Subject {
   /** Where to run the script again. The scene of the page is another one. */

@@ -180,6 +180,16 @@ panel = box(300, 200, 5) | cut(cyl(2, 20), at=[(-140 + i % 20 * 14, -70 + i // 2
   assert.ok(panel.length < 2_500, String(panel.length));
 });
 
+test("a smoothed plate has many small faces around its holes, and each hole is still measured, also when the plate leans", () => {
+  for (const [turn, axis] of [["", "\\+z"], [" | rot(0, 30, 0)", "\\[0\\.50,0\\.00,0\\.87\\]"]]) {
+    const answer = measured(`units("mm")
+plate = box(12, 8, 1) | cut(cyl(0.2, 2), at=[(2*x - 4.5, 4*y - 2, 0) for x in range(5) for y in range(2)]) | subsurf(2)${turn}`).check("plate");
+    assert.match(answer, /cylinders\(10\)/, turn);
+    // Smoothing draws the wall of a hole in by less than one part in a hundred.
+    assert.match(answer, new RegExp(`^ +10 times bore axis=${axis} r=0\\.(?:199|200) .* arc=\\d+deg center=\\[`, "m"), turn);
+  }
+});
+
 test("no answer is longer than a page, and it says so when something is left out", () => {
   const script = Array.from({ length: 200 }, (_, i) => `pebble_${i} = box(1, 1, 1, at=(${0.9 * i}, 0, 40))`).join("\n");
   const answer = measured(script).check("", ["1 == 1"]);

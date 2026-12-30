@@ -81,6 +81,20 @@ test("people stand in a scene, although their body is not in the engine", async 
   assert.ok(Math.abs(height - 1.7) < 0.05, `the person is ${height} m high`);
 });
 
+test("letters of both fonts stand in a scene, and one that a font does not have is named", async () => {
+  for (const font of ["round", "plain"]) {
+    const scene = await make({ script: `sign = text3d("H", 2, 0.5, font="${font}")` });
+
+    assert.equal(scene.failed, false, scene.text);
+    const [, height, depth] = /size=\[[\d.]+,([\d.]+),([\d.]+)\]/.exec(scene.text).map(Number);
+    assert.deepEqual([height, depth], [2, 0.5]);
+  }
+
+  const wrong = await make({ script: 'sign = text3d("\u015ei", 2, 0.5, font="round")' });
+  assert.equal(wrong.failed, true);
+  assert.match(wrong.text, /'\u015e'/);
+});
+
 test("the language and its topics are in the tool, and an unknown topic names the ones that exist", async () => {
   const { result } = await ask("tools/list", {});
   assert.deepEqual(result.tools.map((tool) => tool.name), ["make"]);

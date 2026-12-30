@@ -41,6 +41,7 @@ Zero runtime dependencies and zero top-level `node:*` imports. [Install the pack
 | `"alchemesh"` (`node`, `default`) | `lib/index.mjs` | Universal entry with lazy local-file loader for Node.js (`>=18`), Bun, and Deno. |
 | `"alchemesh/rig"` | `lib/rig.mjs` | `loadRig(source?)`: moves the joints of a scene while a person drags, with `wasm/alchemesh-rig.wasm`. [How to use it](../how-to/embed-wasm-js.md#drag-the-target-of-a-joint). |
 | `"alchemesh/person"` | `lib/person.mjs` | `loadPeople()`: the bodies of `person(...)`, with `wasm/alchemesh-person.wasm` and `assets/person/person.bin`. [How to use it](../how-to/embed-wasm-js.md#put-people-in-a-scene). |
+| `"alchemesh/letters"` (after 0.4.8) | `lib/letters.mjs` | `loadLetters(name)`: the letters of `text3d(..., font="round")` and `font="plain"`, from `assets/letters/`. [How to use it](../how-to/embed-wasm-js.md#use-the-letters-that-come-with-alchemesh). |
 | `"alchemesh/motion"` | `lib/motion.mjs` | `openMotion(motion, nodes)`: plays a scene with `animate(...)`, with no WebAssembly. [How to use it](../how-to/embed-wasm-js.md#play-a-scene-that-moves). |
 | `"alchemesh/alchemesh.wasm"` / `"alchemesh/wasm"` | `wasm/alchemesh.wasm` | Prebuilt `wasm32-unknown-unknown` module (`lib/wasm.d.ts` typed as `WebAssembly.Module`). |
 
@@ -85,7 +86,7 @@ Zero runtime dependencies and zero top-level `node:*` imports. [Install the pack
 - `session.inspect(): AlchemeshObservation`: returns the current scene observation without mutating state.
 - `session.tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string`: manages O(1) scene snapshots. A reset empties the scene and forgets the attached files.
 - `session.exportBytes(format, opts?: { part?: string; size?: number }): Uint8Array`: exports a single part or visual render, in any format that `engine.formats()` writes.
-- `session.exportSceneBytes(format?): Uint8Array`: exports all named parts in the same formats (default: a multi-node `.glb` scene graph).
+- `session.exportSceneBytes(format?, opts?: { without?: string[] }): Uint8Array`: exports all named parts in the same formats (default: a multi-node `.glb` scene graph). `without` (after 0.4.8) leaves out parts and copies by the names in `nodes`. What was made from them stays: a hole that one cut, or its copies. A name that the scene does not have is an error.
 - `session.invariants(part?: string): AlchemeshInvariants`: returns structured invariants for the specified or last-modified part.
 - `session.free(): void`: releases the WASM-allocated session handle.
 - **Trap recovery:** If any WASM call throws `WebAssembly.RuntimeError` (e.g. out-of-memory), `AlchemeshEngine` automatically evicts itself from internal caches so subsequent calls instantiate a clean `WebAssembly.Instance`.

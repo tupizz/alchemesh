@@ -473,8 +473,11 @@ export class AlchemeshSession {
   tx(action: "checkpoint" | "rollback" | "undo" | "reset", tag?: string): string;
   /** Export a part as bytes. */
   exportBytes(format: AlchemeshExportFormat, opts?: { part?: string; size?: number; view?: AlchemeshRenderView | string }): Uint8Array;
-  /** Export all named scene parts as bytes (`.glb` default). */
-  exportSceneBytes(format?: AlchemeshExportFormat): Uint8Array;
+  /**
+   * Export all named scene parts as bytes (`.glb` default). `without` leaves out parts and copies by the names that
+   * `run` gives them, and what was made from them stays: a hole that one cut, or its copies. An unknown name throws.
+   */
+  exportSceneBytes(format?: AlchemeshExportFormat, opts?: { without?: readonly string[] }): Uint8Array;
   /** Render a studio PNG preview (`quad|front|back|right|left|top|iso`) of all named scene parts combined. */
   exportScenePngBytes(size?: number, view?: AlchemeshView | string): Uint8Array;
   /** Render a named view (`quad|front|back|right|left|top|iso`) PNG for a part or the full scene. */

@@ -83,18 +83,18 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          # The programs read the body of `person(...)` from the folder beside them.
-          cp -R assets/person LICENSE NOTICE "$OUT/"
-          tar -czf "${{ matrix.asset }}.tar.gz" -C "$OUT" alchemesh alchemesh-mcp person LICENSE NOTICE
-          tar -czf "${{ matrix.server_asset }}.tar.gz" -C "$OUT" alchemesh-server person LICENSE NOTICE
+          # The programs read the body of `person(...)` and the letters of `text3d` from the folders beside them.
+          cp -R assets/person assets/letters LICENSE NOTICE "$OUT/"
+          tar -czf "${{ matrix.asset }}.tar.gz" -C "$OUT" alchemesh alchemesh-mcp person letters LICENSE NOTICE
+          tar -czf "${{ matrix.server_asset }}.tar.gz" -C "$OUT" alchemesh-server person letters LICENSE NOTICE
           shasum -a 256 *.tar.gz | tee "${{ matrix.asset }}.sha256"
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          Compress-Archive -Path "$env:OUT/alchemesh.exe","$env:OUT/alchemesh-mcp.exe","assets/person","LICENSE","NOTICE" -DestinationPath "${{ matrix.asset }}.zip"
-          Compress-Archive -Path "$env:OUT/alchemesh-server.exe","assets/person","LICENSE","NOTICE" -DestinationPath "${{ matrix.server_asset }}.zip"
+          Compress-Archive -Path "$env:OUT/alchemesh.exe","$env:OUT/alchemesh-mcp.exe","assets/person","assets/letters","LICENSE","NOTICE" -DestinationPath "${{ matrix.asset }}.zip"
+          Compress-Archive -Path "$env:OUT/alchemesh-server.exe","assets/person","assets/letters","LICENSE","NOTICE" -DestinationPath "${{ matrix.server_asset }}.zip"
           Get-FileHash *.zip -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Tee-Object "${{ matrix.asset }}.sha256"
 
       - name: Open the package as someone who downloads it
@@ -109,6 +109,11 @@ jobs:
           printf 'ana = person("wave")\n' > person.alchemesh
           "package/alchemesh$ext" eval --out person.glb person.alchemesh
           test -s person.glb
+          for font in round plain; do
+            printf 'sign = text3d("Ana", 1, 0.2, font="%s")\n' "$font" > "$font.alchemesh"
+            "package/alchemesh$ext" eval --strict --out "$font.glb" "$font.alchemesh"
+            test -s "$font.glb"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
