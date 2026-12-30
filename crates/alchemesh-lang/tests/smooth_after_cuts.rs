@@ -639,6 +639,15 @@ fn hollow_parts_of_other_shapes_come_out_clean() {
 }
 
 #[test]
+fn a_crease_keeps_a_hollow_box_as_it_is() {
+    for (size, wall, is_open) in hollow_boxes() {
+        let mesh = part(&format!("{} | subsurf(2, crease=true)", hollow(size, wall, is_open))).expect("a creased box");
+        assert!((mesh.aabb().size() - Vec3::new(size[0], size[1], size[2])).len() < 1e-9);
+        assert!(walls(&mesh, size, wall).iter().all(|part_of_wall| (part_of_wall - 1.0).abs() < 1e-6));
+    }
+}
+
+#[test]
 fn smoothing_a_hollow_box_keeps_what_its_faces_are() {
     let mut before = part("box(3, 2, 1) | shell(0.1) | mat(\"steel\", color=(0.5, 0.6, 0.8))").expect("a tray");
     // Red goes from 0 at the floor to 1 at the rim.

@@ -18,7 +18,7 @@ use alchemesh_geometry::polygon2d::{poly_area_2d, triangulate_polygon_with_holes
 use crate::subdivide::{edge_runs, face_normals, HalfEdge};
 
 /// Two faces look the same way when the cosine between them is above this (0.08 degrees).
-const SAME_WAY: f64 = 1.0 - 1e-6;
+pub(crate) const SAME_WAY: f64 = 1.0 - 1e-6;
 /// An edge that turns more than this (35 degrees) gets strips. The wall of a round hole has none.
 pub(crate) const TURNS: f64 = 0.819;
 /// How far, squared, the inner side of a strip goes at a point where its edge turns by 50 degrees, in
