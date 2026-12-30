@@ -592,6 +592,27 @@ pub fn faces_looked_at() -> u64 {
     LOOKED_AT.get()
 }
 
+/// Small boxes with all the points of the patches. A part that is turned leaves most of the one box around
+/// it empty, and these follow it.
+fn boxes_around(mesh: &PolyMesh, patches: &[CoplanarPatch]) -> Vec<Aabb> {
+    const SIDE: usize = 16;
+    let mut whole = Aabb::empty();
+    for patch in patches {
+        whole.include(patch.bbox.min);
+        whole.include(patch.bbox.max);
+    }
+    let mut boxes = vec![Aabb::empty(); SIDE * SIDE * SIDE];
+    let (min, size) = (whole.min, whole.size());
+    let place = |at: f64, from: f64, length: f64| (((at - from) / length * SIDE as f64) as usize).min(SIDE - 1);
+    for &vi in patches.iter().flat_map(|patch| &patch.faces).flat_map(|&fi| &mesh.faces[fi].verts) {
+        let p = mesh.verts[vi];
+        let [x, y, z] = [place(p.x, min.x, size.x), place(p.y, min.y, size.y), place(p.z, min.z, size.z)];
+        boxes[(x * SIDE + y) * SIDE + z].include(p);
+    }
+    boxes.retain(Aabb::is_valid);
+    boxes
+}
+
 /// How far a patch of a cylinder may lean toward its axis.
 const LEAN: f64 = 0.06;
 
@@ -606,7 +627,7 @@ const LEAN: f64 = 0.06;
 ///
 /// The axis lies in the side but for [`LEAN`]. It is tried in 64 directions, with the same three points
 /// for each and for the next one: in between, `ab` is not shorter than at both.
-fn is_never_round(mesh: &PolyMesh, patch: &CoplanarPatch, size: Vec3, diag: f64) -> bool {
+fn is_never_round(mesh: &PolyMesh, patch: &CoplanarPatch, around: &[Aabb], diag: f64) -> bool {
     const WAYS: usize = 64;
     // A small side costs little to measure with the others.
     if patch.faces.len() < 64 || patch.bbox.size().len() < 0.25 * diag {
@@ -631,12 +652,22 @@ fn is_never_round(mesh: &PolyMesh, patch: &CoplanarPatch, size: Vec3, diag: f64)
     }
     let middles: Vec<(f64, f64)> = points.step_by(patch.faces.len() / 16).collect();
 
+    let width = |way: Vec3| {
+        let (mut least, mut most) = (f64::INFINITY, f64::NEG_INFINITY);
+        for part in around {
+            let (middle, size) = (part.center().dot(way), part.size());
+            let half = 0.5 * (size.x * way.x.abs() + size.y * way.y.abs() + size.z * way.z.abs());
+            least = least.min(middle - half);
+            most = most.max(middle + half);
+        }
+        most - least
+    };
+    let height = width(n);
     // For an axis across direction `i`: the most that the radius can be, and the tolerance then.
     let limits: Vec<(f64, f64)> = (0..=WAYS)
         .map(|i| {
             let (sin, cos) = turn(i);
-            let width = |way: Vec3| size.x * way.x.abs() + size.y * way.y.abs() + size.z * way.z.abs();
-            let most = 1.002 * (width(u * cos + v * sin).hypot(width(n)) + LEAN * diag) / 1.6;
+            let most = 1.002 * (width(u * cos + v * sin).hypot(height) + LEAN * diag) / 1.6;
             (most, (0.04 * most).max(1e-4 * diag))
         })
         .collect();
@@ -693,13 +724,8 @@ fn detect_cylinders(
 
     // Around a hole are many small faces, and all of them touch the large flat one. Each can start the
     // search, so it stops where no cylinder can go on.
-    let mut bounds = Aabb::empty();
-    for patch in patches {
-        bounds.include(patch.bbox.min);
-        bounds.include(patch.bbox.max);
-    }
-    let size = if np > 0 { bounds.size() } else { Vec3::ZERO };
-    let never_round: Vec<bool> = patches.iter().map(|p| is_never_round(mesh, p, size, diag)).collect();
+    let around = boxes_around(mesh, patches);
+    let never_round: Vec<bool> = patches.iter().map(|p| is_never_round(mesh, p, &around, diag)).collect();
 
     for p0 in 0..np {
         if claimed[p0] || never_round[p0] {

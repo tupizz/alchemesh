@@ -18,9 +18,9 @@ fn plate(holes: usize, levels: usize) -> String {
 
 /// How many faces the search looks at for each face of the plate. This counts work, because a time depends
 /// on the machine.
-fn work_for_each_face(holes: usize, levels: usize) -> f64 {
+fn work_for_each_face(holes: usize, levels: usize, turn: &str) -> f64 {
     let mut scene = Scene::new();
-    eval_script(&mut scene, Dialect::Pipe, &plate(holes, levels)).expect("a plate");
+    eval_script(&mut scene, Dialect::Pipe, &format!("{}{turn}", plate(holes, levels))).expect("a plate");
     let mesh = scene.get_part("p").expect("a plate");
     let start = faces_looked_at();
     let found = extract_features(mesh);
@@ -31,9 +31,14 @@ fn work_for_each_face(holes: usize, levels: usize) -> f64 {
 /// A plate with more holes has more faces, and the work grows with them and not with their square.
 #[test]
 fn the_search_for_round_faces_does_not_start_over_at_each_face() {
-    for (few, many, levels) in [(5, 20, 2), (5, 100, 1)] {
-        let (small, large) = (work_for_each_face(few, levels), work_for_each_face(many, levels));
-        assert!(large < 1.5 * small, "subsurf({levels}): {small:.0} for each face with {few} holes, {large:.0} with {many}");
+    // The box around a turned plate is much larger than the plate.
+    let turns = ["", " | rot(0, 0, 30)", " | rot(17, 33, 51)"];
+    for (few, many, levels, turns) in [(5, 20, 2, &turns[..]), (5, 100, 1, &turns[..1])] {
+        let small = work_for_each_face(few, levels, "");
+        for turn in turns {
+            let large = work_for_each_face(many, levels, turn);
+            assert!(large < 1.5 * small, "subsurf({levels}){turn}: {small:.0} for each face with {few} holes, {large:.0} with {many}");
+        }
     }
 }
 
