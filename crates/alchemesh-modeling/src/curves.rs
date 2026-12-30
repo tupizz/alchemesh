@@ -207,6 +207,24 @@ fn check_holes_disjoint(outer: &[(f64, f64)], holes: &[Vec<(f64, f64)>]) -> Resu
     Ok(())
 }
 
+/// Whether [`make_extrude_2d_with_holes`] takes these outlines. It has no other reason to refuse them, and this is
+/// much faster than making the solid.
+///
+/// # Errors
+/// Says what is wrong with them.
+pub fn check_extrude_2d_with_holes(outer: &[(f64, f64)], holes: &[Vec<(f64, f64)>]) -> Result<(), String> {
+    if outer.len() < 3 {
+        return Err("extrude2d requires at least 3 outer polygon points".into());
+    }
+    if holes.len() > 32 {
+        return Err("extrude2d exceeds maximum of 32 holes".into());
+    }
+    if holes.iter().any(|hole| hole.len() < 3) {
+        return Err("each hole polygon must have >= 3 points".into());
+    }
+    check_holes_disjoint(outer, holes).map_err(|e| format!("extrude2d {e}"))
+}
+
 /// Extrude a 2D polygon with arbitrary inner holes along Z in `[z0, z1]` into a 100% watertight solid!
 /// Uses mutual-visibility hole bridging (sorted by rightmost hole vertex) + ear-clipping triangulation.
 pub fn make_extrude_2d_with_holes(
@@ -216,12 +234,7 @@ pub fn make_extrude_2d_with_holes(
     z1: f64,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
-    if outer_in.len() < 3 {
-        return Err("extrude2d requires at least 3 outer polygon points".into());
-    }
-    if holes_in.len() > 32 {
-        return Err("extrude2d exceeds maximum of 32 holes".into());
-    }
+    check_extrude_2d_with_holes(outer_in, holes_in)?;
     let (z_lo, z_hi) = if z0 <= z1 { (z0, z1) } else { (z1, z0) };
     if (z_hi - z_lo).abs() < 1e-6 {
         return Err("extrude2d height must be non-zero".into());
@@ -234,16 +247,12 @@ pub fn make_extrude_2d_with_holes(
 
     let mut holes: Vec<Vec<(f64, f64)>> = Vec::with_capacity(holes_in.len());
     for h in holes_in {
-        if h.len() < 3 {
-            return Err("each hole polygon must have >= 3 points".into());
-        }
         let mut hv = h.clone();
         if poly_area_2d(&hv) > 0.0 {
             hv.reverse(); // CW for inner holes
         }
         holes.push(hv);
     }
-    check_holes_disjoint(&outer, &holes).map_err(|e| format!("extrude2d {e}"))?;
 
     // Add all bottom and top vertices directly to PolyMesh
     let mut m = PolyMesh::new();

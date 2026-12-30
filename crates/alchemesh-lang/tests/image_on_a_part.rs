@@ -180,12 +180,27 @@ fn corners_of_file(script: &str) -> Option<Vec<[[f32; 3]; 3]>> {
 }
 
 #[test]
-fn a_part_that_a_plane_cuts_keeps_its_image_where_it_was() {
-    // Flat, upright and slanted, and the other half.
-    for cut in ["(0, 0, 1), 0.3", "(1, 0, 0), -0.7", "(1, 0, 1), 0.5", "(3, 1, 2), 0.2, clear_inner=true"] {
-        let script = format!("a = box(4, 1, 2) | box_uv(size=(4, 2)) | {WOOD} | bisect({cut})");
-        let corners = corners_of_file(&script).unwrap_or_else(|| panic!("the file has no image after bisect({cut})"));
-        let front: Vec<_> = corners.iter().filter(|[_, normal, _]| normal[1] < -0.99).collect();
+fn a_part_that_is_cut_or_added_to_keeps_its_image_where_it_was() {
+    for cut in [
+        // A plane: flat, upright and slanted, and the other half.
+        "bisect((0, 0, 1), 0.3)",
+        "bisect((1, 0, 0), -0.7)",
+        "bisect((1, 0, 1), 0.5)",
+        "bisect((3, 1, 2), 0.2, clear_inner=true)",
+        // Another part: through the front, only through its edge, as a plane, and far from the front.
+        "cut(cyl(0.3, 9) | rot(90, 0, 0))",
+        "cut(box(1, 1, 1, at=(0.2, -0.5, 0.1)))",
+        "cut(box(1, 9, 1, at=(2, 0, 1)))",
+        "cut(box(9, 9, 9, z0=0.3))",
+        "cut(cyl(0.2, 9), at=[(x, 0, 0) for x in (-1, 0, 1)])",
+        "cut(cyl(0.2, 9) | rot(90, 0, 0), at=[(x, 0, 0) for x in (-1, 0, 1)]) | cut(sphere(0.5) | move(2, -0.5, 1))",
+        "cut(cyl(0.3, 9) | rot(90, 0, 0)) | bisect((1, 0, 1), 0.5)",
+        "add(cyl(0.3, 0.6) | rot(90, 0, 0) | move(0, 0.6, 0))",
+        "intersect(sphere(1.4))",
+    ] {
+        let script = format!("a = box(4, 1, 2) | box_uv(size=(4, 2)) | {WOOD} | {cut}");
+        let corners = corners_of_file(&script).unwrap_or_else(|| panic!("the file has no image after {cut}"));
+        let front: Vec<_> = corners.iter().filter(|[place, normal, _]| normal[1] < -0.99 && place[1] < -0.4999).collect();
         assert!(front.len() >= 6, "{cut}: the front is still there");
         for [[x, _, z], _, [u, v, _]] in front {
             // The image is as wide as the wall was, and its first row is the top.
@@ -195,35 +210,78 @@ fn a_part_that_a_plane_cuts_keeps_its_image_where_it_was() {
 }
 
 #[test]
-fn a_round_part_that_a_plane_cuts_keeps_the_image_on_each_side_of_a_seam() {
+fn a_round_part_that_is_cut_keeps_the_image_on_each_side_of_a_seam() {
     // Every piece of the skin has its own place in the image, so two faces that meet can have two places at one point.
     let whole = format!("a = sphere(1) | unwrap() | {WOOD}");
     let before = corners_of_file(&whole).expect("the whole ball has an image");
-    let after = corners_of_file(&format!("{whole} | bisect((1, 2, 3), 0.25)")).expect("the file has no image after bisect");
     let sub = |a: [f32; 3], b: [f32; 3]| [0, 1, 2].map(|k| f64::from(a[k]) - f64::from(b[k]));
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let mut looked = 0;
-    for piece in after.chunks_exact(3) {
-        let is_cap = piece.iter().all(|[place, ..]| (dot(place.map(f64::from), [1., 2., 3.]) / 14f64.sqrt() - 0.25).abs() < 1e-5);
-        if is_cap {
-            continue;
-        }
-        // A triangle of the ball has all three corners, each at the place in the image that it says.
-        let is_part_of = |old: &[[[f32; 3]; 3]]| {
-            let [a, b, c] = [0, 1, 2].map(|i| old[i]);
-            let (side, other) = (sub(b[0], a[0]), sub(c[0], a[0]));
-            let (ss, so, oo) = (dot(side, side), dot(side, other), dot(other, other));
-            piece.iter().all(|[place, _, [u, v, _]]| {
-                let to = sub(*place, a[0]);
+    // The new faces: on the plane, or on the wall of the hole.
+    let on_plane = |place: [f64; 3]| (dot(place, [1., 2., 3.]) / 14f64.sqrt() - 0.25).abs() < 1e-5;
+    let on_wall = |[x, y, _]: [f64; 3]| x.hypot(y) < 0.4 + 1e-5;
+    for (cut, is_new) in [("bisect((1, 2, 3), 0.25)", &on_plane as &dyn Fn([f64; 3]) -> bool), ("cut(cyl(0.4, 9))", &on_wall)] {
+        let after = corners_of_file(&format!("{whole} | {cut}")).unwrap_or_else(|| panic!("the file has no image after {cut}"));
+        let mut looked = 0;
+        for piece in after.chunks_exact(3) {
+            if piece.iter().all(|[place, ..]| is_new(place.map(f64::from))) {
+                continue;
+            }
+            // Each corner, and the middle, is on a triangle of the ball, at the place in the image that this one says.
+            // A face with four corners stretches the image a little differently along its other diagonal, so the middle may be off
+            // by a little. Across a seam it would be somewhere else.
+            let middle = [0, 2].map(|what| [0, 1, 2].map(|k| piece.iter().map(|corner| corner[what][k]).sum::<f32>() / 3.));
+            let is_on = |[place, [u, v, _]]: [[f32; 3]; 2], by: f64, old: &[[[f32; 3]; 3]]| {
+                let [a, b, c] = [0, 1, 2].map(|i| old[i]);
+                let (side, other, to) = (sub(b[0], a[0]), sub(c[0], a[0]), sub(place, a[0]));
+                let (ss, so, oo) = (dot(side, side), dot(side, other), dot(other, other));
                 let area = ss * oo - so * so;
                 let [t, w] = [(oo * dot(to, side) - so * dot(to, other)) / area, (ss * dot(to, other) - so * dot(to, side)) / area];
                 let off = [0, 1, 2].map(|k| to[k] - t * side[k] - w * other[k]);
                 let at = |k: usize| f64::from(a[2][k]) * (1. - t - w) + f64::from(b[2][k]) * t + f64::from(c[2][k]) * w;
-                t > -1e-4 && w > -1e-4 && t + w < 1. + 1e-4 && dot(off, off) < 1e-10 && (at(0) - f64::from(*u)).abs() < 1e-4 && (at(1) - f64::from(*v)).abs() < 1e-4
-            })
-        };
-        assert!(before.chunks_exact(3).any(is_part_of), "{piece:?} is on no triangle of the whole ball");
-        looked += 1;
+                t > -1e-4 && w > -1e-4 && t + w < 1. + 1e-4 && dot(off, off) < 1e-10 && (at(0) - f64::from(u)).abs() < by && (at(1) - f64::from(v)).abs() < by
+            };
+            for (point, by) in piece.iter().map(|&[place, _, uv]| ([place, uv], 1e-4)).chain([(middle, 2e-3)]) {
+                assert!(before.chunks_exact(3).any(|old| is_on(point, by, old)), "{cut}: {point:?} is on no triangle of the whole ball");
+            }
+            looked += 1;
+        }
+        assert!(looked > 100, "{cut}: {looked} triangles");
     }
-    assert!(looked > 100, "{looked} triangles");
+}
+
+#[test]
+fn the_new_faces_of_a_cut_have_the_image_as_large_as_the_faces_around_it_on_the_page_and_in_the_file() {
+    // A board with the image once on its front, a hole through it and a corner off, in two units and far from the origin.
+    for (unit, by) in [("mm", 1000.), ("m", 1.)] {
+        let n = |meters: f64| meters * by;
+        let script = format!(
+            "units(\"{unit}\")\na = box({}, {}, {}) | move({}, 0, 0) | box_uv(size=({}, {})) | {WOOD} | cut(cyl({}, {}) | rot(90, 0, 0) | move({}, 0, 0)) | cut(box({}, {}, {}, at=({}, 0, {})))",
+            n(0.08), n(0.012), n(0.04), n(0.5), n(0.08), n(0.04), n(0.009), n(0.06), n(0.51), n(0.016), n(0.04), n(0.014), n(0.46), n(0.02)
+        );
+        let page = seen(&script).mesh;
+        let on_page = page.indices.iter().map(|&i| i as usize).map(|i| (page.positions[i].map(|x| f64::from(x) / by), page.uvs[i]));
+        let in_file = corners_of_file(&script).expect("the file has the image");
+        let in_file = in_file.iter().map(|&[place, _, [u, v, _]]| (place.map(f64::from), [u, v]));
+        for (place, corners) in [("page", on_page.collect::<Vec<_>>()), ("file", in_file.collect())] {
+            let (mut new, mut widest) = (0, 0f64);
+            for piece in corners.chunks_exact(3) {
+                // The wall of the hole, and the floor and the side of the missing corner.
+                let is_new = |&(p, _): &([f64; 3], [f32; 2])| (p[0] - 0.51).hypot(p[2]) < 0.00901 || (p[2] - 0.013).abs() < 1e-6 || (p[0] - 0.468).abs() < 1e-6;
+                if !piece.iter().all(is_new) {
+                    continue;
+                }
+                new += 1;
+                for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                    let [(p, uv), (q, st)] = [piece[a], piece[b]];
+                    let far = (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f64>().sqrt();
+                    let [u, v] = [0, 1].map(|k| f64::from(uv[k] - st[k]).abs());
+                    // On the front, the image is 80 mm wide and 40 mm high.
+                    assert!(u <= far / 0.08 * 1.01 + 1e-5 && v <= far / 0.04 * 1.01 + 1e-5, "{place}, {unit}: {u} {v} of the image in {far} m");
+                    widest = widest.max(u * 0.08 / far).max(v * 0.04 / far);
+                }
+            }
+            assert!(new > 20, "{place}, {unit}: {new} new triangles");
+            assert!(widest > 0.99, "{place}, {unit}: the image is stretched, {widest}");
+        }
+    }
 }

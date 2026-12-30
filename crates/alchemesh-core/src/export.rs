@@ -243,19 +243,39 @@ fn gltf_material_dedup_key(mat: &Material) -> String {
     )
 }
 
-/// Compute deterministic triplanar box UV coordinates for vertex `p` on a face with normal `n`.
+/// Compute deterministic triplanar box UV coordinates for vertex `p` on a face with normal `n`,
+/// with this many images per unit to the right and up.
 #[inline]
-fn triplanar_uv(p: Vec3, n: Vec3) -> [f32; 2] {
+fn triplanar_uv(p: Vec3, n: Vec3, [right, up]: [f64; 2]) -> [f32; 2] {
     let ax = n.x.abs();
     let ay = n.y.abs();
     let az = n.z.abs();
-    if az >= ax && az >= ay {
-        [p.x as f32, p.y as f32]
+    let (x, y) = if az >= ax && az >= ay {
+        (p.x, p.y)
     } else if ax >= ay {
-        [p.y as f32, p.z as f32]
+        (p.y, p.z)
     } else {
-        [p.x as f32, p.z as f32]
+        (p.x, p.z)
+    };
+    [(x * right) as f32, (y * up) as f32]
+}
+
+/// How many images per unit these faces show to the right and up, on average. `None` when none of them has a place in one.
+fn images_per_unit<'a>(mesh: &PolyMesh, faces: impl Iterator<Item = (usize, &'a crate::mesh::Face)>) -> Option<[f64; 2]> {
+    let (mut images, mut area) = ([0.0_f64; 2], 0.0_f64);
+    for (fi, f) in faces.filter(|(_, f)| f.uvs.len() == f.verts.len()) {
+        for [a, b, c] in mesh.triangulate_face_corners(fi) {
+            let [side, other] = [b, c].map(|corner| mesh.verts[f.verts[corner]] - mesh.verts[f.verts[a]]);
+            for (k, images) in images.iter_mut().enumerate() {
+                let [along, across] = [b, c].map(|corner| f64::from(f.uvs[corner][k] - f.uvs[a][k]));
+                // The slope of this coordinate on the triangle, times twice its area
+                *images += (other * along - side * across).len();
+            }
+            area += side.cross(other).len();
+        }
     }
+    let steps = images.map(|images| images / area);
+    steps.iter().all(|step| step.is_finite()).then_some(steps)
 }
 
 #[inline]
@@ -721,6 +741,7 @@ fn pack_glb_primitives_with_mode(
         _ => None,
     };
     let mut group_has_uvs = vec![force_tangents; num_groups];
+    let mut group_has_bare = vec![false; num_groups];
     let mut group_has_colors = vec![false; num_groups];
     let mut group_tri_counts = vec![0usize; num_groups];
     let mut group_quad_counts = vec![0usize; num_groups];
@@ -737,11 +758,20 @@ fn pack_glb_primitives_with_mode(
         }
         if !f.uvs.is_empty() && f.uvs.len() == f.verts.len() {
             group_has_uvs[gid] = true;
+        } else {
+            group_has_bare[gid] = true;
         }
         if !f.colors.is_empty() && f.colors.len() == f.verts.len() {
             group_has_colors[gid] = true;
         }
     }
+    // A face without a place in the image, such as the new one of a cut, shows it as large as the others do.
+    let steps: Vec<[f64; 2]> = (0..num_groups)
+        .map(|gid| {
+            let faces = || mesh.faces.iter().enumerate().filter(move |(_, f)| !has_mats || (f.mat_id as usize).min(num_groups - 1) == gid);
+            (group_has_uvs[gid] && group_has_bare[gid]).then(|| images_per_unit(mesh, faces())).flatten().unwrap_or([scale; 2])
+        })
+        .collect();
     let (corner_normals_flat, corner_offsets) = mesh.compute_corner_normals_flat();
 
     type WeldKey = ([i64; 3], [i64; 3], [u32; 2], [u16; 4]);
@@ -925,7 +955,7 @@ fn pack_glb_primitives_with_mode(
                         };
                         [r as f32, (theta + z_loc) as f32]
                     } else {
-                        triplanar_uv(v, proj_n)
+                        triplanar_uv(mesh.verts[vi], proj_n, steps[gid])
                     };
                     // glTF's V axis points down; Alchemesh's unwrap is V-up, so flip it here
                     // (without this every UV triangle arrives mirrored in Blender and other glTF tools).

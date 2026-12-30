@@ -1,11 +1,10 @@
 //! Cuts a mesh with one plane and closes the opening.
 
-use crate::boolean::ColorSrc;
+use crate::boolean::CornerSrc;
 use crate::invariants::MeshInvariants;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::polygon2d::{poly_area_2d, pt_in_poly_2d, triangulate_polygon_with_holes_2d, HoleLoop2d};
-use crate::spatial::nearest_corners;
 use smallvec::smallvec;
 
 /// Direct half-space clipping with a planar cap when no original boundary survives the cut.
@@ -160,26 +159,13 @@ pub fn bisect_plane_direct(
                 _ => unreachable!(),
             }
         }
-        if let Some(source) = ColorSrc::of(mesh, fi) {
+        if let Some(source) = CornerSrc::of(mesh, fi) {
             colors.resize(out.verts.len(), None);
             for face in &mut out.faces[first..] {
-                for &vi in &face.verts {
-                    let color = source.color_at(out.verts[vi]);
+                source.dress(face, &out.verts);
+                for (&vi, &color) in face.verts.iter().zip(&face.colors) {
                     colors[vi].get_or_insert(color);
-                    face.colors.push(color);
                 }
-            }
-        }
-        let source = &mesh.faces[fi];
-        if !source.uvs.is_empty() && source.uvs.len() == source.verts.len() && first < out.faces.len() {
-            let tris: Vec<_> = mesh.triangulate_face_corners(fi).into_iter()
-                .map(|t| (t.map(|ci| mesh.verts[source.verts[ci]]), t.map(|ci| source.uvs[ci])))
-                .collect();
-            for face in &mut out.faces[first..] {
-                face.uvs = face.verts.iter()
-                    .map(|&vi| nearest_corners(out.verts[vi], tris.iter().map(|(v, uv)| (v, uv))))
-                    .collect::<Option<_>>()
-                    .unwrap_or_default();
             }
         }
     }

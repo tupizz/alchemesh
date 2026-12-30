@@ -2,7 +2,7 @@
 //! operand partition space into at most 27 bounded cells. Classify their shared
 //! faces directly so welding triangle fragments cannot erase a thin overlap.
 
-use super::{split_touching_solids, Aabb, BoolOp, ColorSrc, Face, NormFrame, PolyMesh, SurfaceRef, Vec3};
+use super::{split_touching_solids, Aabb, BoolOp, CornerSrc, Face, NormFrame, PolyMesh, SurfaceRef, Vec3};
 use crate::sorting::SharedSort;
 
 /// Both diagonals of a rectangular face have equal length. Starting each
@@ -30,16 +30,18 @@ fn vertex(mesh: &mut PolyMesh, p: Vec3) -> usize {
         .unwrap_or_else(|| mesh.add_vert(p))
 }
 
-fn recolor(face: &mut Face, verts: &[Vec3], src: Option<&ColorSrc>) {
+/// A face without a source has nothing per corner, or has it for another number of corners.
+fn dress(face: &mut Face, verts: &[Vec3], src: Option<&CornerSrc>) {
     face.colors.clear();
+    face.uvs.clear();
     if let Some(src) = src {
-        face.colors.extend(face.verts.iter().map(|&vi| src.color_at(verts[vi])));
+        src.dress(face, verts);
     }
 }
 
 // A plane outside the other operand is never cut. Retain its original face
 // and insert only the edge points needed to match adjoining split faces.
-fn keep_face(out: &mut PolyMesh, source: &Face, verts: &[Vec3], colors: Option<&ColorSrc>) {
+fn keep_face(out: &mut PolyMesh, source: &Face, verts: &[Vec3], corners: Option<&CornerSrc>) {
     let mut face = source.clone();
     face.verts.clear();
     for i in 0..4 {
@@ -61,8 +63,7 @@ fn keep_face(out: &mut PolyMesh, source: &Face, verts: &[Vec3], colors: Option<&
         face.verts.extend(cuts);
     }
     if face.verts.len() != 4 {
-        face.uvs.clear();
-        recolor(&mut face, &out.verts, colors);
+        dress(&mut face, &out.verts, corners);
     }
     out.faces.push(face);
 }
@@ -165,11 +166,11 @@ pub(super) fn combine(
         return Some(out);
     }
     // Cache the original triangles before splitting faces. A corner shared
-    // by two faces can have a different color on each side of the seam.
-    let colors: Vec<_> = (0..out.faces.len())
-        .filter_map(|fi| ColorSrc::from_face(&out, fi, &NormFrame::IDENTITY, fi as u32))
+    // by two faces can have a different color or place in an image on each side of the seam.
+    let corners: Vec<_> = (0..out.faces.len())
+        .filter_map(|fi| CornerSrc::from_face(&out, fi, &NormFrame::IDENTITY, fi as u32))
         .collect();
-    let colors_for = |fi: usize| colors.iter().find(|src| src.tag_idx as usize == fi);
+    let corners_for = |fi: usize| corners.iter().find(|src| src.tag_idx as usize == fi);
     let source = std::mem::take(&mut out.faces);
     let verts = std::mem::take(&mut out.verts);
     let mut uncut = Vec::new();
@@ -223,7 +224,6 @@ pub(super) fn combine(
                     };
                     let mut face = source[index].clone();
                     face.verts.clear();
-                    face.uvs.clear();
                     for (s, t) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
                         let mut xyz = [0.0; 3];
                         xyz[axis] = p;
@@ -234,14 +234,14 @@ pub(super) fn combine(
                     if !positive {
                         face.verts.reverse();
                     }
-                    recolor(&mut face, &out.verts, colors_for(index));
+                    dress(&mut face, &out.verts, corners_for(index));
                     out.faces.push(face);
                 }
             }
         }
     }
     for index in uncut {
-        keep_face(&mut out, &source[index], &verts, colors_for(index));
+        keep_face(&mut out, &source[index], &verts, corners_for(index));
     }
     split_touching_solids(&mut out);
     Some(out)
@@ -317,7 +317,7 @@ pub(super) fn single_plane_slab_cut(
         return Some(out);
     }
 
-    // Transfer material, tags, and analytic Plane surface from `b`'s cutting face onto the cap.
+    // Transfer material, tags, image, and analytic Plane surface from `b`'s cutting face onto the cap.
     let cap_src_fi = b_sides[cut_axis][cut_side];
     let cap_src = &b.faces[cap_src_fi];
     let cap_mat_id = if !b.materials.is_empty() {
@@ -351,12 +351,14 @@ pub(super) fn single_plane_slab_cut(
         cap_tags.push(crate::mesh::Tag::from(format!("bool:{name}")));
     }
 
+    let cap_corners = CornerSrc::of(b, cap_src_fi);
     for f in &mut out.faces {
         if f.op_id == op_id && f.tags.iter().any(|t| t.as_str() == "bisect_cap") {
             f.mat_id = cap_mat_id;
             f.tags = cap_tags.clone();
             f.lineage = cap_src.lineage;
             f.surface = cap_surf;
+            dress(f, &out.verts, cap_corners.as_ref());
         }
     }
     Some(out)

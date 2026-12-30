@@ -11,11 +11,11 @@ use super::svg_paint::{amount, declared, Defs, Rgba, BLACK};
 use super::svg_use::{Copies, Index};
 use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag};
 use crate::limits::check_file_size;
-use crate::curves::make_extrude_2d_with_holes;
+use crate::curves::{check_extrude_2d_with_holes, make_extrude_2d_with_holes};
 use crate::import::{short_name, Counted, GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
-use crate::painted::{do_meet, extrude_painted, has_too_many_pairs, nest, Flat, Painted};
+use crate::painted::{do_meet, extrude_painted, has_too_many_pairs, nest, uncross, Flat, Painted};
 use crate::primitives::make_extrude_2d;
 use crate::sketch2d::cover_2d;
 use crate::units::Unit;
@@ -410,6 +410,34 @@ fn extrude_2d_loops(loops: &[Vec<(f64, f64)>], depth: f64) -> Result<PolyMesh, S
             "extrude depth must be non-zero finite (got {depth})"
         ));
     }
+    let (z0, z1) = if depth > 0.0 {
+        (0.0, depth)
+    } else {
+        (depth, 0.0)
+    };
+    let mut merged: Option<PolyMesh> = None;
+    for (number, outer, holes) in with_holes(loops)? {
+        let solid = if holes.is_empty() {
+            make_extrude_2d(&outer, z0, z1, number)?
+        } else {
+            make_extrude_2d_with_holes(&outer, &holes, z0, z1, number)?
+        };
+        match &mut merged {
+            None => merged = Some(solid),
+            Some(acc) => acc.append_mesh(&solid),
+        }
+    }
+
+    merged.ok_or_else(|| "no valid outer 2D contours found to extrude".into())
+}
+
+type Outline = Vec<(f64, f64)>;
+
+/// An outline, the holes in it, and its number for the faces that come from it.
+type WithHoles = (u32, Outline, Vec<Outline>);
+
+/// Each outline that is not a hole, with the holes directly inside it.
+fn with_holes(loops: &[Vec<(f64, f64)>]) -> Result<Vec<WithHoles>, String> {
     let clean: Vec<Vec<(f64, f64)>> = loops
         .iter()
         .map(|l| dedup_loop(l))
@@ -455,13 +483,7 @@ fn extrude_2d_loops(loops: &[Vec<(f64, f64)>], depth: f64) -> Result<PolyMesh, S
         depth_of[i] = d;
     }
 
-    let (z0, z1) = if depth > 0.0 {
-        (0.0, depth)
-    } else {
-        (depth, 0.0)
-    };
-    let mut merged: Option<PolyMesh> = None;
-
+    let mut all = Vec::new();
     for i in 0..n {
         if depth_of[i] % 2 != 0 {
             continue; // hole loop; extruded with its outer parent
@@ -480,18 +502,9 @@ fn extrude_2d_loops(loops: &[Vec<(f64, f64)>], depth: f64) -> Result<PolyMesh, S
                 h
             })
             .collect();
-        let solid = if holes.is_empty() {
-            make_extrude_2d(&outer, z0, z1, (i + 1) as u32)?
-        } else {
-            make_extrude_2d_with_holes(&outer, &holes, z0, z1, (i + 1) as u32)?
-        };
-        match &mut merged {
-            None => merged = Some(solid),
-            Some(acc) => acc.append_mesh(&solid),
-        }
+        all.push(((i + 1) as u32, outer, holes));
     }
-
-    merged.ok_or_else(|| "no valid outer 2D contours found to extrude".into())
+    Ok(all)
 }
 
 fn append_dxf_bulge_segment(out: &mut Vec<(f64, f64)>, p0: (f64, f64), p1: (f64, f64), bulge: f64) {
@@ -1887,6 +1900,8 @@ const LONG_OUTLINE: usize = 4_000;
 struct Inked {
     /// What its fills cover. An outline inside another one is its hole.
     filled: Vec<Vec<(f64, f64)>>,
+    /// How many of those outlines each shape has, and whether its rule is `evenodd`.
+    shapes: Vec<(usize, bool)>,
     /// What its strokes cover, holes or not.
     lines: Vec<Vec<(f64, f64)>>,
     /// Whether a clip or a mask took a part of it.
@@ -1894,6 +1909,19 @@ struct Inked {
 }
 
 impl Inked {
+    /// The outlines of its fills when those of a shape cross, so that each shape covers what its rule says.
+    fn uncrossed(&self) -> Result<Option<Vec<Outline>>, String> {
+        let (mut rest, mut all, mut any) = (&self.filled[..], Vec::new(), false);
+        for &(count, even_odd) in &self.shapes {
+            let (own, others) = rest.split_at(count);
+            let better = uncross(own, even_odd)?;
+            any |= better.is_some();
+            all.extend(better.unwrap_or_else(|| own.to_vec()));
+            rest = others;
+        }
+        Ok(any.then_some(all))
+    }
+
     /// The outlines of all of it on paper, when those of its fills are these.
     fn outlines(&self, filled: &[Vec<(f64, f64)>], page: Option<(Unit, f64)>) -> Vec<Vec<(f64, f64)>> {
         let mut outlines = if self.lines.is_empty() { filled.to_vec() } else { cover_2d(filled, &self.lines) };
@@ -1904,7 +1932,7 @@ impl Inked {
     /// The solid, where what two shapes cover together counts once.
     /// Without `every_way`, an error says that the drawing is better read in its colors.
     fn solid(&self, depth: f64, page: Option<(Unit, f64)>, every_way: bool) -> Result<PolyMesh, String> {
-        let outlines = self.outlines(&self.filled, page);
+        let mut outlines = self.outlines(&self.filled, page);
         if outlines.is_empty() {
             return Err("no closed shape is left".into());
         }
@@ -1912,14 +1940,30 @@ impl Inked {
             return Err("the drawing has too many long lines side by side".into());
         }
         let is_long = self.is_cut && outlines.iter().any(|line| line.len() > LONG_OUTLINE);
-        let plain = if is_long { Err(String::new()) } else { extrude_2d_loops(&outlines, depth) };
-        let is_enough = if plain.is_ok() { !do_meet(&self.filled) } else { !every_way && !is_long };
+        // One that has too many sides to compare them is as its corners say.
+        let uncrossed = self.uncrossed().unwrap_or(None);
+        let plain = match &uncrossed {
+            Some(filled) => {
+                if !every_way && !is_long {
+                    for (_, outer, holes) in with_holes(&outlines)? {
+                        check_extrude_2d_with_holes(&outer, &holes)?;
+                    }
+                }
+                outlines = self.outlines(filled, page);
+                // The outlines as they are would count twice what one shape covers twice.
+                Err(String::new())
+            }
+            None if is_long => Err(String::new()),
+            None => extrude_2d_loops(&outlines, depth),
+        };
+        let filled = uncrossed.as_ref().unwrap_or(&self.filled);
+        let is_enough = if plain.is_ok() { !do_meet(filled) } else { !every_way && !is_long && uncrossed.is_none() };
         if is_enough {
             return plain;
         }
         let solid = |flat: Flat| flat.extrude(0.0, depth).ok_or_else(|| "no closed shape is left".to_string());
         let has_lines = !self.lines.is_empty();
-        let (flat, do_cross) = match nest(if has_lines { &self.filled } else { &outlines }) {
+        let (flat, do_cross) = match nest(if has_lines { filled } else { &outlines }) {
             Ok(nested) => nested,
             Err(why) => return plain.map_err(|_| why),
         };
@@ -2415,10 +2459,15 @@ fn with_strokes(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImport
     };
     let thinnest = thinnest_ink(&shapes, cutter);
     let mut loops = Vec::new();
+    let mut owners = Vec::new();
+    let mut fill = |outlines: Vec<Vec<(f64, f64)>>, even_odd| {
+        owners.push((outlines.len(), even_odd));
+        loops.extend(outlines);
+    };
     let mut strokes = Vec::new();
     for shape in shapes {
         if shape.is_filled() {
-            loops.extend(cut(contours(shape.lines).collect(), shape.paint.even_odd, shape.cut, left_out));
+            fill(cut(contours(shape.lines).collect(), shape.paint.even_odd, shape.cut, left_out), shape.paint.even_odd);
         } else if shape.paint.strokes() {
             strokes.push(shape);
         }
@@ -2445,7 +2494,7 @@ fn with_strokes(shapes: Vec<SvgShape>, cutter: &Cutter, left_out: &mut GlbImport
         } else {
             "strokes up to 1.5% of the drawing were read as cut lines: what they enclose is solid, and their width and open lines are left out"
         });
-        loops.extend(cut(contours(lines).collect(), paint.even_odd, by, left_out));
+        fill(cut(contours(lines).collect(), paint.even_odd, by, left_out), paint.even_odd);
     }
-    Inked { filled: loops, lines: if is_drawn { ink } else { Vec::new() }, is_cut: any_cut }
+    Inked { filled: loops, shapes: owners, lines: if is_drawn { ink } else { Vec::new() }, is_cut: any_cut }
 }

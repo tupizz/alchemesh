@@ -471,6 +471,41 @@ fn what_two_shapes_cover_together_counts_once() {
     }
 }
 
+/// A path that crosses itself or whose outlines cross fills what a browser fills, by the rule that it names.
+/// The areas are worked out by hand from the corners.
+#[test]
+fn a_path_that_crosses_itself_covers_what_its_rule_says() {
+    // Every tip of this star has a winding of 1, and the five-sided middle has 2. The corners give 152 for both, and the middle is 35.8743.
+    let star = "M10 0 L16 18 L0 7 L20 7 L4 18 Z";
+    // It is a corner of both halves, so no two sides cross there.
+    let bow_through_a_corner = "M0 0 L10 10 L20 20 L20 0 L10 10 L0 20 Z";
+    // In and out along the same line, as programs without holes write a ring.
+    let ring_with_a_seam = "M0 0 H20 V20 H0 V0 L5 5 V15 H15 V5 H5 Z";
+    for (d, nonzero, evenodd) in [
+        (star, 116.125_706, 80.251_412),
+        // Two halves, one of each direction: 200 less 200 is not nothing.
+        ("M0 0 L20 20 L20 0 L0 20 Z", 200.0, 200.0),
+        (bow_through_a_corner, 200.0, 200.0),
+        ("M0 0h10v10h-10z M5 0h10v10h-10z", 150.0, 100.0),
+        ("M0 0h10v10h-10z M5 5h10v10h-10z", 175.0, 150.0),
+        // The other way round, so what both cover is a gap by either rule.
+        ("M0 0h10v10h-10z M5 5v10h10v-10z", 150.0, 150.0),
+        // Once around twice.
+        ("M0 0h10v10h-10v-10h10v10h-10z", 100.0, 0.0),
+    ] {
+        for (rule, area) in [("nonzero", nonzero), ("evenodd", evenodd)] {
+            let drawing = format!(r#"<svg><path fill-rule="{rule}" d="{d}"/><rect x="40" width="5" height="4"/></svg>"#);
+            for options in ["", ", colors=false", ", colors=true"] {
+                let volume = load(&drawing, options).shape.signed_volume;
+                assert!((volume - area - 20.0).abs() < 1e-3, "{volume} and not {} with {options:?}\n{drawing}", area + 20.0);
+            }
+        }
+    }
+    // What only touches itself has its hole as before.
+    let ring = load(&format!(r#"<svg><path d="{ring_with_a_seam}"/></svg>"#), ", colors=false");
+    assert!((ring.shape.signed_volume - 300.0).abs() < 1e-3, "{}", ring.shape.signed_volume);
+}
+
 /// A script that has such a drawing keeps the part that it had before the engine made copies.
 #[test]
 fn copies_that_are_too_much_for_a_part_stay_out_and_the_rest_comes_in() {
