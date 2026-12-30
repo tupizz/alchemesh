@@ -129,7 +129,7 @@ a {
   }
 
   .studio[data-script="false"] > .divider.chat,
-  .studio[data-script="true"] .said {
+  .studio[data-script="true"] .said:not([data-file]) {
     display: none;
   }
 }
@@ -3455,7 +3455,7 @@ kbd {
 
   /* The script has a tab. */
   header > .script-button,
-  [data-tab="Script"] .said {
+  [data-tab="Script"] .said:not([data-file]) {
     display: none;
   }
 

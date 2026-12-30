@@ -78,11 +78,11 @@ const shading = (id: Shading, name: string, about: string, words: string): Comma
 /** A file and a picture have what the person sees. */
 const unseen = ({ parts, hidden }: State): string | null => (!parts.length ? "The scene is empty" : parts.every(({ name }) => hidden.has(name)) ? "Every part is hidden" : null);
 
-const download = (format: Format, purpose: string, words: string): Command => ({
+const download = (format: Format, purpose: string, words: string, run = (studio: Studio): Promise<boolean> => studio.download(format)): Command => ({
   name: `Download for ${purpose}`,
   words: `save export file ${format} ${words}`,
   blocked: unseen,
-  run: (studio) => studio.download(format),
+  run,
 });
 
 const picture = (name: string, hasBackground: boolean, words: string): Command => ({
@@ -248,7 +248,8 @@ const table = {
   },
   leave: { name: "Leave the shared scene", words: "exit alone copy", offered: ({ room, opening }) => room !== null || opening !== null, run: (studio) => studio.leaveRoom() },
   "download-glb": download("glb", "games and the web", "gltf blender unity godot three"),
-  "download-3mf": download("3mf", "3D printing", "print printer slicer"),
+  "download-flat": download("3mf", "3D printing, laid flat", "print printer slicer bed plate arrange side by side", (studio) => studio.print(true)),
+  "download-3mf": download("3mf", "3D printing, as in the scene", "print printer slicer in place assembled", (studio) => studio.print(false)),
   "download-stl": download("stl", "older 3D printers", "print printing slicer mesh"),
   "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
   "download-picture": picture("Download a picture", true, "wallpaper"),

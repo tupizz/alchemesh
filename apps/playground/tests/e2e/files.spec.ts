@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { expect, Playground, test } from "./playground.ts";
 
-for (const { format, starts } of [
+for (const { format, starts, row = `.${format}` } of [
   { format: "glb", starts: "glTF" },
-  { format: "3mf", starts: "PK" },
+  { format: "3mf", starts: "PK", row: "as in the scene .3mf" },
   { format: "step", starts: "ISO-10303-21;" },
 ]) {
   test(`a .${format} file downloads`, async ({ playground, page }) => {
     await page.getByRole("button", { name: "Download" }).click();
-    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: `.${format}` }).click()]);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: row }).click()]);
     expect(download.suggestedFilename()).toBe(`alchemesh.${format}`);
     const bytes = await readFile(await download.path());
     expect(bytes.subarray(0, starts.length).toString("latin1")).toBe(starts);

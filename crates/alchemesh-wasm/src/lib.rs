@@ -3,10 +3,10 @@
 //!   cargo build --release --target wasm32-unknown-unknown --manifest-path crates/alchemesh-wasm/Cargo.toml
 
 use alchemesh_app::edit::{edit_script, numbers, points};
-use alchemesh_app::{export_bytes, export_without, render, sandboxed_scene, transaction, Preview, Selection};
+use alchemesh_app::{export_bytes, export_without, laid_flat, larger_than_bed, render, sandboxed_scene, transaction, Preview, Selection};
 use alchemesh_core::scene::MotionNumbers;
 use alchemesh_core::screen::{Screen, ScreenMesh};
-use alchemesh_core::{limits, Format, MeshInvariants, PreviewOptions, Scene};
+use alchemesh_core::{limits, Format, MeshInvariants, PreviewOptions, Scene, SceneError};
 use alchemesh_lang::live::{Session, DEFAULT_MEMORY};
 use alchemesh_lang::{eval_script_with_unit, spec_topic, with_limits, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::json;
@@ -55,12 +55,26 @@ impl WasmState {
         }
     }
 
+    fn add_session(&mut self) -> u32 {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.sessions.insert(id, WasmSession { live: Session::new(sandboxed_scene(), DEFAULT_MEMORY), screen: Screen::default() });
+        id
+    }
+
     fn scene(&self, id: u32) -> Option<&Scene> {
         self.sessions.get(&id).map(|session| session.live.scene())
     }
 
     fn scene_mut(&mut self, id: u32) -> Option<&mut Scene> {
         self.sessions.get_mut(&id).map(|session| session.live.scene_mut())
+    }
+
+    /// What `ask` says about a scene without the parts of a JSON list of names.
+    fn of_parts<T>(&self, id: u32, names: Result<String, String>, ask: fn(&Scene, &[String]) -> Result<T, SceneError>) -> Result<T, String> {
+        let scene = self.scene(id).ok_or_else(|| format!("invalid session id {id}"))?;
+        let names: Vec<String> = serde_json::from_str(&names?).map_err(|e| format!("the names of the parts: {e}"))?;
+        ask(scene, &names).map_err(|e| e.to_string())
     }
 
     fn set_ok_bytes(&mut self, bytes: Vec<u8>) -> u32 {
@@ -251,13 +265,7 @@ pub unsafe extern "C" fn alchemesh_spec_topic(topic_ptr: *const u8, topic_len: u
 
 #[no_mangle]
 pub extern "C" fn alchemesh_session_new() -> u32 {
-    STATE.with(|st| {
-        let mut s = st.borrow_mut();
-        let id = s.next_id;
-        s.next_id = s.next_id.wrapping_add(1).max(1);
-        s.sessions.insert(id, WasmSession { live: Session::new(sandboxed_scene(), DEFAULT_MEMORY), screen: Screen::default() });
-        id
-    })
+    STATE.with(|st| st.borrow_mut().add_session())
 }
 
 /// Set the model unit for a session (`m`, `cm`, `mm`, `um`, `in`, `ft`).
@@ -909,6 +917,49 @@ pub unsafe extern "C" fn alchemesh_session_export_scene_without(
         });
         match written {
             Ok(bytes) => s.set_ok_bytes(bytes),
+            Err(e) => s.set_err(e),
+        }
+    })
+}
+
+/// Makes a session with the scene laid flat for a 3D printer, without some of its parts and copies. `names` is as in
+/// [`alchemesh_session_export_scene_without`]. The answer is the number of the new session.
+///
+/// # Safety
+///
+/// A non-empty pointer and length pair must be valid for reads of that many bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_laid_flat(id: u32, names_ptr: *const u8, names_len: usize) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `names_ptr`/`names_len`.
+    let names = unsafe { read_utf8(names_ptr, names_len) };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        match s.of_parts(id, names, laid_flat) {
+            Ok(laid) => {
+                let session = s.add_session();
+                if let Some(empty) = s.scene_mut(session) {
+                    *empty = laid;
+                }
+                s.set_ok_str(session.to_string())
+            }
+            Err(e) => s.set_err(e),
+        }
+    })
+}
+
+/// A sentence about the parts of [`alchemesh_session_laid_flat`] that a common bed is too small for, or nothing.
+///
+/// # Safety
+///
+/// A non-empty pointer and length pair must be valid for reads of that many bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_larger_than_bed(id: u32, names_ptr: *const u8, names_len: usize) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `names_ptr`/`names_len`.
+    let names = unsafe { read_utf8(names_ptr, names_len) };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        match s.of_parts(id, names, larger_than_bed) {
+            Ok(sentence) => s.set_ok_str(sentence.unwrap_or_default()),
             Err(e) => s.set_err(e),
         }
     })
