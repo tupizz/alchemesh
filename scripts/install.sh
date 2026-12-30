@@ -53,11 +53,15 @@ if [ -z "$expected" ] || [ "$expected" != "${digest%% *}" ]; then
   echo "alchemesh: SHA-256 verification failed for $asset" >&2
   exit 1
 fi
-tar -xzf "$tmp/$asset" -C "$tmp" alchemesh alchemesh-mcp
-mkdir -p "$DIR"
+mkdir -p "$DIR" "$tmp/package"
+tar -xzf "$tmp/$asset" -C "$tmp/package"
 for bin in alchemesh alchemesh-mcp; do
-  install -m 0755 "$tmp/$bin" "$DIR/$bin"
+  install -m 0755 "$tmp/package/$bin" "$DIR/$bin"
   echo "alchemesh: installed $DIR/$bin"
+done
+# The programs read their data, such as the body of `person(...)`, from the folders beside them.
+for folder in "$tmp/package"/*/; do
+  cp -R "${folder%/}" "$DIR/"
 done
 
 "$DIR/alchemesh" --version

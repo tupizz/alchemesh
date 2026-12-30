@@ -60,6 +60,7 @@ flowchart LR
 | Add a word to the language | [How to add an operation](how-to/add-an-operation.md) |
 | Write a test that a reviewer will accept | [How to write tests](how-to/write-tests.md) |
 | Check a diff before you open or approve a pull request | [How to review a change](how-to/review-a-change.md) |
+| Sign the Mac programs and publish a version | [How to publish a release](how-to/publish-a-release.md) |
 
 ## Agent entry points
 
