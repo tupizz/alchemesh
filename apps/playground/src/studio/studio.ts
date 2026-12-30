@@ -2394,7 +2394,9 @@ export class Studio {
 
   chooseModel(model: ModelId): void {
     const isOther = modelOf(model).maker !== modelOf(this.#state.model).maker;
-    this.#set({ model, ...(isOther && { along: null }) });
+    // An account that has nothing yet is still the one that the person just connected, whichever model they take.
+    const isKnown = this.#spokenTo?.startsWith(`${this.#connection?.id}/`);
+    this.#set({ model, ...(isOther && isKnown && { along: false }) });
     this.#noteSpoken();
   }
 
@@ -2457,7 +2459,7 @@ export class Studio {
     }
     const connection = this.#connection;
     const [agent, spokenTo] = [this.#agent, this.#spokenTo];
-    const startsAnew = this.#state.moves && this.#state.along !== "here";
+    const startsAnew = this.#state.moves && !this.#state.along;
     // Nobody else can read the thinking in a conversation, so another one gets the words at most.
     if (this.#state.moves) this.#agent = this.#newAgent({ about: agent.about, ...(!startsAnew && { said: agent.said, references: agent.references }) });
     this.#spokenTo = this.#recipient;
@@ -2469,14 +2471,14 @@ export class Studio {
     } else await this.#converse(message, trialLine, this.#agent, TRIAL_MODEL, null, startsAnew);
     // Nobody answered, so the messages of before are still with who had them.
     if (this.#agent.said === said) [this.#agent, this.#spokenTo] = [agent, spokenTo];
-    else this.#set({ along: null });
+    else this.#set({ along: false });
     this.#noteSpoken();
     this.#rememberSaid();
   }
 
-  /** The messages of before may go to this one too, and to no other. `null` takes it back. */
-  takeAlong(along: State["along"]): void {
-    this.#set({ along });
+  /** Whether the messages of before go to the one that is connected, or to the one that gets connected next. */
+  takeAlong(to: "along" | "alongNext", isWanted: boolean): void {
+    this.#set({ [to]: isWanted });
   }
 
   /** Keeps the conversation in this browser with its project, or takes it out again. */
@@ -2489,7 +2491,7 @@ export class Studio {
     this.#agent = this.#newAgent();
     this.#recorder = this.#newRecorder();
     this.#earlier = [];
-    this.#set({ log: [], scripted: false, along: null, dollars: 0 });
+    this.#set({ log: [], scripted: false, along: false, alongNext: true, dollars: 0 });
     this.#noteSpoken();
     this.#rememberSaid();
   }
@@ -2522,7 +2524,7 @@ export class Studio {
 
   askToConnect(step: "ways" | "key", message: Message | null = this.#pendingMessage): void {
     this.#pendingMessage = message;
-    this.#set({ connecting: step, along: null });
+    this.#set({ connecting: step });
   }
 
   /** Returns the message that was waiting, so that it is not lost. */
@@ -2530,7 +2532,7 @@ export class Studio {
     if (!this.#state.linked) this.disconnectMcp();
     const message = this.#pendingMessage;
     this.#pendingMessage = null;
-    this.#set({ connecting: null, connectProblem: null, along: null, attached: [...(message?.pictures ?? []), ...this.#state.attached] });
+    this.#set({ connecting: null, connectProblem: null, attached: [...(message?.pictures ?? []), ...this.#state.attached] });
     return message?.text ?? null;
   }
 
@@ -2560,7 +2562,7 @@ export class Studio {
   disconnect(): void {
     keep(null);
     this.#connection = null;
-    this.#set({ connection: null, connecting: null, along: null });
+    this.#set({ connection: null, connecting: null, along: false });
     this.#noteSpoken();
   }
 
@@ -2568,8 +2570,8 @@ export class Studio {
     this.#connection = connection;
     this.#keys.add(connection.key);
     const { models } = PROVIDERS[connection.provider];
-    const { model, along } = this.#state;
-    this.#set({ along: along === connection.provider ? "here" : null, connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
+    const { model, alongNext } = this.#state;
+    this.#set({ along: alongNext, alongNext: true, connection: connection.provider, connecting: null, connectProblem: null, model: models.includes(model) ? model : models[0] });
     this.#noteSpoken();
     const last = this.#state.log.at(-1);
     const message = this.#pendingMessage ?? (last?.kind === "problem" && last.fix === "connect" ? this.#takeBackLast() : null);
@@ -2705,18 +2707,20 @@ export class Studio {
     const { log } = this.#state;
     const looked = log.findLast((entry) => entry.kind === "step" && (entry.tool !== "look" || entry.state === "done"));
     const { view, part } = (looked?.kind === "step" && looked.tool === "look" ? looked.input : {}) as { view?: string; part?: string };
-    const same = looked?.kind === "step" && view === "iso" && !part ? looked : null;
+    const beside = log.flatMap((entry) => (entry.kind === "person" ? (entry.pictures ?? []) : [])).at(-1)?.url;
+    const same = looked?.kind === "step" && view === (beside ? "front" : "iso") && !part ? looked : null;
     // The answer is there without it, so a card or a canvas that fails takes nothing else along.
-    const wide = await this.#takeWide().catch((error: unknown) => console.warn("no picture of the scene", error));
-    const image = wide ? toUrl(wide) : same?.image;
+    const taken = await this.#takeResult(!!beside).catch((error: unknown) => console.warn("no picture of the scene", error));
+    const image = taken ? toUrl(taken) : same?.image;
     if (!image || this.#disposed) return;
     // Twice the same picture says nothing more.
     if (same) this.#set({ log: this.#state.log.map((entry) => (entry.id === same.id ? { ...same, image: null } : entry)) });
-    this.#log({ kind: "result", image });
+    this.#log({ kind: "result", image, beside });
   }
 
-  async #takeWide(): Promise<Picture | null> {
-    const canvas = this.#viewer?.photographWide();
+  /** From the front to compare it with a picture, as most people take one, and otherwise from the corner. */
+  async #takeResult(isBeside: boolean): Promise<Picture | null> {
+    const canvas = isBeside ? this.#viewer?.photograph("front", null)?.canvas : this.#viewer?.photographWide();
     return canvas ? develop(this.#viewer!, canvas) : null;
   }
 

@@ -5,7 +5,7 @@ import type { Studio } from "./studio.ts";
 /** The pictures that go with the next message, and what the person should know about them before they go. */
 export function Attachments({ studio, state: { attached, attachProblem, shown, moves, along }, leave }: { studio: Studio; state: State; leave: () => void }) {
   const most = studio.mostPictures;
-  const isFull = attached.length > 0 && attached.length + (moves && along !== "here" ? 0 : shown) > most;
+  const isFull = attached.length > 0 && attached.length + (moves && !along ? 0 : shown) > most;
   return (
     <>
       {(attachProblem || isFull) && (
