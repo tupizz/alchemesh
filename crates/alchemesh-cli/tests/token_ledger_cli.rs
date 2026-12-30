@@ -77,7 +77,7 @@ fn ledger_cli_splits_real_mcp_journal_into_five_buckets() {
     assert!(resps[1]["result"]["content"][0]["text"]
         .as_str()
         .unwrap()
-        .contains("200,000"));
+        .contains("4,000,000"));
     assert_eq!(resps[2]["result"]["isError"], json!(true));
     assert!(
         resps[2]["result"]["content"][0]["text"]
@@ -270,7 +270,7 @@ fn spec_limits_topic_and_spec_pipe_document_limits() {
     assert!(core.status.success());
     let core_txt = String::from_utf8_lossy(&core.stdout);
     assert!(core_txt.contains("Limits:"), "{core_txt}");
-    assert!(core_txt.contains("200k faces/part"), "{core_txt}");
+    assert!(core_txt.contains("4M faces/part"), "{core_txt}");
     assert!(core_txt.contains("limits"), "{core_txt}");
 
     let lim = Command::new(env!("CARGO_BIN_EXE_alchemesh"))

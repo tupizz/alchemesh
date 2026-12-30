@@ -58,6 +58,23 @@ fn copy_limit() {
 }
 
 #[test]
+fn every_text_says_how_large_a_part_can_be_and_how_to_divide_it_more_often() {
+    let limits = spec_topic("limits").expect("limits topic exists");
+    for (name, text) in [("limits topic", limits), ("SKILL.md", SKILL), ("language reference", REFERENCE)] {
+        let text = plain(text);
+        // A cube divided 9 times is 6 * 4^9 squares, and twice as many triangles in a file.
+        for phrase in ["4000000", "8000000", "epeat it for more"] {
+            assert!(text.contains(phrase), "{name} does not state \"{phrase}\"");
+        }
+        assert!(!text.contains("200,000 faces per"), "{name} still has the old limit");
+    }
+    assert!(SPEC_PIPE.contains("4M faces/part"));
+    let mut scene = Scene::new();
+    eval_script(&mut scene, Dialect::Pipe, "a = box(1, 1, 1) | subsurf(4) | subsurf(1)").expect("five levels");
+    assert_eq!(scene.get_part("a").expect("the part").faces.len(), 6 * 4usize.pow(5));
+}
+
+#[test]
 fn every_text_states_those_limits() {
     let topic = spec_topic("limits").expect("limits topic exists");
     let texts = [

@@ -268,3 +268,17 @@ test("a program that waits for news of the tools is told at once that there will
   assert.equal(await news.closed, "graceful");
   await client.close();
 });
+
+test("a part here has at most 200,000 faces, whatever the program of a person can do, and the text says so", async () => {
+  // A cube divided 7 times has 6 * 4^7 = 98,304 faces, and one more time makes 393,216.
+  const most = await make({ script: "a = box(1, 1, 1) | subsurf(4) | subsurf(3)" });
+  assert.equal(most.failed, false, most.text);
+  const more = await make({ script: "a = box(1, 1, 1) | subsurf(4) | subsurf(4)" });
+  assert.equal(more.failed, true);
+  assert.match(more.text, /393216 faces.*200000/);
+
+  const { result } = await ask("tools/list", {});
+  assert.match(result.tools[0].inputSchema.properties.script.description, /200k faces\/part/);
+  assert.match((await make({ topic: "limits" })).text, /Faces per part \/ prototype: 200,000 max/);
+  assert.match((await make({ topic: "limits" })).text, /32 MB file size, 200,000 faces/);
+});

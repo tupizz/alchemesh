@@ -178,7 +178,8 @@ pub fn transaction(scene: &mut Scene, action: &str, tag: Option<&str>) -> Result
         "undo" => {
             let before = (!scene.joints().is_empty()).then(|| scene.part_states());
             scene.undo().map_err(|e| e.to_string())?;
-            Ok(format!("OK undo\n{}", scene.observe(0.0, before.as_ref()).text))
+            let left = scene.steps_after_forgetting().map(|left| format!(" ({left} left: older steps were forgotten to make room for large parts)"));
+            Ok(format!("OK undo{}\n{}", left.unwrap_or_default(), scene.observe(0.0, before.as_ref()).text))
         }
         "reset" => {
             let mut fresh = scene.fresh_with_same_cache();

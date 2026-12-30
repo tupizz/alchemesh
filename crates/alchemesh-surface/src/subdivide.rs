@@ -1,6 +1,6 @@
 //! Catmull-Clark subdivision, with sharp creases kept.
 
-use alchemesh_geometry::boolean::{check_self_intersections, OverlapCheck, SELF_INTERSECTION_BUDGET};
+use alchemesh_geometry::boolean::{check_self_intersections, self_intersection_budget, OverlapCheck};
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{Face, PolyMesh};
 use smallvec::smallvec;
@@ -68,7 +68,7 @@ pub fn smooth_within(
                 even.faces.drain(..first_fixed);
                 even.faces.extend_from_slice(&smooth.faces[..first_smooth]);
                 even.verts.clone_from(&smooth.verts);
-                if check_self_intersections(&even, SELF_INTERSECTION_BUDGET) == OverlapCheck::Clear {
+                if check_self_intersections(&even, self_intersection_budget(&even)) == OverlapCheck::Clear {
                     smooth.add_certificates(true, false);
                     return Ok((smooth, true));
                 }

@@ -5,6 +5,7 @@ use crate::fasthash::FastMap;
 use crate::formats::table::{Format, Loaded, ReadInput};
 use crate::formats::weld::VertexWeld;
 use crate::formats::words::words;
+use crate::limits::{check_file_size, limits, set_limits, too_many_faces, Limits, ADVICE};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::units::Unit;
@@ -12,56 +13,29 @@ use serde_json::Value;
 use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-pub const DEFAULT_MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024;
-pub const DEFAULT_MAX_IMPORT_FACES: usize = 200_000;
-
-static MAX_IMPORT_BYTES_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
-static MAX_IMPORT_FACES_OVERRIDE: AtomicUsize = AtomicUsize::new(0);
-
-/// Active byte budget for untrusted/local mesh imports (defaults to 32 MiB; override via
-/// [`set_import_limits`] or `ALCHEMESH_MAX_IMPORT_BYTES` in CLI/MCP).
+/// How many bytes a file can have now.
 pub fn max_import_bytes() -> usize {
-    let v = MAX_IMPORT_BYTES_OVERRIDE.load(Ordering::Relaxed);
-    if v == 0 { DEFAULT_MAX_IMPORT_BYTES } else { v }
+    limits().file_bytes
 }
 
-/// Active face budget for mesh imports and default per-part scene cap (defaults to 200,000;
-/// override via [`set_import_limits`] or `ALCHEMESH_MAX_FACES` in CLI/MCP).
+/// How many faces a file and a part can have now.
 pub fn max_import_faces() -> usize {
-    let v = MAX_IMPORT_FACES_OVERRIDE.load(Ordering::Relaxed);
-    if v == 0 { DEFAULT_MAX_IMPORT_FACES } else { v }
+    limits().faces
 }
 
 /// Override process-wide import byte and/or face budgets (intended for local CLI / MCP startup
 /// flags such as `--max-faces` / `--max-import-bytes`; `alchemesh-server` keeps defaults).
 pub fn set_import_limits(max_bytes: Option<usize>, max_faces: Option<usize>) {
-    if let Some(b) = max_bytes {
-        MAX_IMPORT_BYTES_OVERRIDE.store(b, Ordering::Relaxed);
-    }
-    if let Some(f) = max_faces {
-        MAX_IMPORT_FACES_OVERRIDE.store(f, Ordering::Relaxed);
-    }
+    let now = limits();
+    set_limits(Limits { faces: max_faces.unwrap_or(now.faces), file_bytes: max_bytes.unwrap_or(now.file_bytes) });
 }
 
 /// Apply `ALCHEMESH_MAX_IMPORT_BYTES` and `ALCHEMESH_MAX_FACES` environment overrides if present.
 pub fn apply_env_import_limits() {
-    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_IMPORT_BYTES") {
-        if let Ok(v) = raw.trim().parse::<usize>() {
-            if v > 0 {
-                MAX_IMPORT_BYTES_OVERRIDE.store(v, Ordering::Relaxed);
-            }
-        }
-    }
-    if let Ok(raw) = std::env::var("ALCHEMESH_MAX_FACES") {
-        if let Ok(v) = raw.trim().parse::<usize>() {
-            if v > 0 {
-                MAX_IMPORT_FACES_OVERRIDE.store(v, Ordering::Relaxed);
-            }
-        }
-    }
+    let given = |name| std::env::var(name).ok()?.trim().parse().ok().filter(|limit| *limit > 0);
+    set_import_limits(given("ALCHEMESH_MAX_IMPORT_BYTES"), given("ALCHEMESH_MAX_FACES"));
 }
 
 fn ensure_outward_winding_if_closed(mesh: &mut PolyMesh) {
@@ -165,11 +139,8 @@ pub fn read_obj_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 /// Defaults to Z-up (`false`) unless `# up: Y` appears in the header comments or `yup = Some(true)`.
 /// When Y-up conversion is active, coordinates are mapped `(x, y, z) -> (x, -z, y)` to match GLB import.
 pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyMesh, String> {
-    let max_bytes = max_import_bytes();
     let max_faces = max_import_faces();
-    if bytes.len() > max_bytes {
-        return Err(format!("OBJ exceeds max size ({max_bytes} bytes)"));
-    }
+    check_file_size("OBJ", bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|e| format!("OBJ invalid UTF-8: {e}"))?;
     let convert_yup = yup
         .or_else(|| detect_obj_yup_header(text))
@@ -224,7 +195,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
             raw_verts.push(p);
         } else if tag == "f" {
             if face_count >= max_faces {
-                return Err(format!("OBJ exceeds max face budget ({max_faces})"));
+                return Err(too_many_faces("OBJ"));
             }
             let mut raw_face: SmallVec<[usize; 4]> = SmallVec::new();
             for tok in parts {
@@ -298,11 +269,8 @@ pub(crate) fn stl_left_out(bytes: &[u8], left_out: &mut GlbImportWarnings) {
 
 /// Import a binary or ASCII `.stl` mesh from bytes with automatic vertex welding.
 pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
-    let max_bytes = max_import_bytes();
     let max_faces = max_import_faces();
-    if bytes.len() > max_bytes {
-        return Err(format!("STL exceeds max size ({max_bytes} bytes)"));
-    }
+    check_file_size("STL", bytes)?;
     // Check binary STL exact length match
     if bytes.len() >= 84 {
         let n_tris = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]) as usize;
@@ -310,9 +278,7 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
         // binary layout before reporting the face limit or allocating a mesh.
         if n_tris > 0 && 84 + (n_tris as u64) * 50 == bytes.len() as u64 {
             if n_tris > max_faces {
-                return Err(format!(
-                    "STL exceeds max face budget ({max_faces}). Got {n_tris} triangles"
-                ));
+                return Err(format!("{}. It has {n_tris} triangles", too_many_faces("STL")));
             }
             let est_verts = n_tris / 2 + 2;
             let mut mesh = PolyMesh::new();
@@ -534,7 +500,7 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                     return Err("ASCII STL facet must contain three vertices".into());
                 }
                 if face_count >= max_import_faces() {
-                    return Err(format!("STL exceeds max face budget ({})", max_import_faces()));
+                    return Err(too_many_faces("STL"));
                 }
                 face_count += 1;
                 let mut tri = [0usize; 3];
@@ -612,7 +578,7 @@ pub fn read_stl_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
                 return Err("ASCII STL facet must contain three vertices".into());
             }
             if face_count >= max_import_faces() {
-                return Err(format!("STL exceeds max face budget ({})", max_import_faces()));
+                return Err(too_many_faces("STL"));
             }
             face_count += 1;
             let mut tri = [0usize; 3];
@@ -1582,10 +1548,7 @@ fn read_glb_geometry_with_quads(
     if bytes.len() < 20 {
         return Err("GLB too short".into());
     }
-    let max_bytes = max_import_bytes();
-    if bytes.len() > max_bytes {
-        return Err(format!("GLB exceeds max size ({max_bytes} bytes)"));
-    }
+    check_file_size("GLB", bytes)?;
     let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     if magic != 0x4654_6C67 {
         return Err("GLB invalid magic header (expected 'glTF')".into());
@@ -2035,7 +1998,7 @@ fn read_gltf_document(
             let max_verts = max_faces.saturating_mul(3);
             if pos_count > max_verts {
                 return Err(format!(
-                    "GLB POSITION vertex count ({pos_count}) exceeds vertex budget ({max_verts}, derived from max face budget {max_faces}; raise with --max-faces or ALCHEMESH_MAX_FACES)"
+                    "GLB POSITION vertex count ({pos_count}) exceeds vertex budget ({max_verts}, derived from max face budget {max_faces}). {ADVICE}"
                 ));
             }
 
@@ -2043,7 +2006,7 @@ fn read_gltf_document(
                 vertex_count += pos_count;
                 if vertex_count > max_verts {
                     return Err(format!(
-                        "GLB scene exceeds total position budget ({max_verts} vertices from max face budget {max_faces}; raise with --max-faces or ALCHEMESH_MAX_FACES)"
+                        "GLB scene exceeds total position budget ({max_verts} vertices from max face budget {max_faces}). {ADVICE}"
                     ));
                 }
             }
@@ -2403,7 +2366,7 @@ fn read_gltf_document(
                     return Err("GLB indices buffer out of bounds".into());
                 }
                 if count > max_faces.saturating_mul(3).saturating_add(3) {
-                    return Err(format!("GLB exceeds max face budget ({max_faces})"));
+                    return Err(too_many_faces("GLB"));
                 }
                 let mut v = Vec::with_capacity(count);
                 for i in 0..count {
@@ -2553,7 +2516,7 @@ fn read_gltf_document(
             if quad_partner.is_empty() {
                 for (i, tri_local) in local_indices.windows(3).step_by(stride).enumerate() {
                     if face_count >= max_faces {
-                        return Err(format!("GLB exceeds max face budget ({max_faces})"));
+                        return Err(too_many_faces("GLB"));
                     }
                     let tri = [
                         local_v[tri_local[0]],
@@ -2630,7 +2593,7 @@ fn read_gltf_document(
                         continue;
                     };
                     if face_count >= max_faces {
-                        return Err(format!("GLB exceeds max face budget ({max_faces})"));
+                        return Err(too_many_faces("GLB"));
                     }
                     let s0 = tri_surfs.get(ti).copied().flatten();
                     let partner = quad_partner[ti];

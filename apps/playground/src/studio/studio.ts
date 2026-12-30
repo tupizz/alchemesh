@@ -5,6 +5,7 @@ import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
 import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { base64 } from "../agent/base64.ts";
+import { isEdit } from "../agent/tools.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type Asked, Recorder, toFile } from "../agent/record.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
@@ -26,7 +27,8 @@ import { isPicture, PICTURES, toReference } from "../files/reference.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Picture, Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
+import { hasSides } from "../engine/sides.ts";
+import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { coatOf, materialOf, nameOfColor } from "../language/coat.ts";
 import { differences } from "../language/diff.ts";
@@ -50,6 +52,7 @@ import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
+import { Calculation, forgive, hasFallen } from "./fallen.ts";
 import { type Desk, KeyHand } from "./key-hand.ts";
 import { COPIES, develop, EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
@@ -74,6 +77,8 @@ interface Sizing {
   /** A hand that has the number: the last length that the part got, and the one where it stopped, with what the hand asked for there. */
   drag?: { before: string; last: Sized | null; end: (Sized & { asked: number }) | null } | null;
 }
+
+const FALLEN = "The page closed while it calculated this script, so it did not start by itself. Change the script, or choose Calculate again.";
 
 const withSide = (extent: NonNullable<State["extent"]>, side: Side, length: number): NonNullable<State["extent"]> => ({ ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 });
 /** While many files arrive, the scene is calculated this often. */
@@ -500,6 +505,7 @@ export class Studio {
     this.#forgetUnkept();
     void this.#project?.leave();
     this.#engine.dispose();
+    this.#calculation.dispose();
     this.#viewer?.dispose();
     this.document.view.destroy();
   }
@@ -853,7 +859,13 @@ export class Studio {
     }
     const isSame = this.#measured?.part === part;
     const measured = (this.#measured = { part, script });
-    const size = this.#state.parts.find(({ name }) => name === part)?.measures?.size;
+    const shown = this.#state.parts.find(({ name }) => name === part);
+    const size = shown?.measures?.size;
+    if (shown && !hasSides(shown)) {
+      // The engine would make the part many times to know which numbers change its size.
+      const extent = size && { size, can: [false, false, false] as Extent["can"], also: [[], [], []] as Extent["also"], ways: null, isReady: true };
+      return this.#set({ extent: extent ?? null });
+    }
     if (!isSame && size) {
       const height = heightOf(script, part, IN_A_METRE[this.#state.unit]);
       const [width, depth, tall] = size;
@@ -1053,6 +1065,8 @@ export class Studio {
     const script = this.document.text;
     // While a value is in the hand, the words stay as they are.
     if (script !== this.document.settled || !this.#isCurrent) return;
+    // To know it, the engine makes the part once for each of them.
+    if (this.#state.parts.some((one) => one.name === part && !hasSides(one))) return;
     const far = this.#state.fields!.filter(({ variable, value, file }) => variable && !file && (typeof value === "string" || !isName(variable)));
     const also = await this.#goesWith(part, far, () => !this.#disposed && this.#state.selected === part && this.document.text === script);
     if (also && (also.size || this.#state.also.size)) this.#set({ also });
@@ -1897,7 +1911,7 @@ export class Studio {
         this.document.lock(!this.#canEdit || this.#state.busy);
         this.#set({ opening: null });
         this.#project?.note({ script: this.document.settled });
-        if (!this.#state.ready) void this.#run(this.document.text, false);
+        if (!this.#state.ready) void this.#runUnlessFallen(false);
         this.#choose(this.#state.selection, false);
       },
       received: (at) => this.#received(at),
@@ -2637,11 +2651,13 @@ export class Studio {
     if (this.#typing) void this.#run(this.document.text);
     const built = (this.#built = new Built(this.document.text));
     this.document.lock(true);
-    this.#set({ busy: true });
+    this.#set({ busy: true, since: performance.now() });
+    this.#made = this.#scene.parts;
     this.#project?.suggest(text);
     this.#together?.show({ builds: true });
     this.#choose(this.#state.selection, false);
     this.#log({ kind: "person", text, about: nameParts(this.#state.selection), startsAnew, pictures });
+    this.#log({ kind: "work", started: this.#state.since, seconds: null });
     const references = pictures.flatMap(({ reference }) => reference ?? []);
     const through: Asked["through"] = this.#state.scripted ? "demo" : (this.#connection?.provider ?? "free");
     this.#recorder.begin({ text, about: this.#state.selection, startsAnew, model, through, pictures: references.map(({ full }) => full) });
@@ -2669,7 +2685,7 @@ export class Studio {
     if (this.#disposed) return false;
     this.#set({
       busy: false,
-      log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : thoughtOut(entry))),
+      log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : timed(entry))),
     });
     this.#together?.show({ builds: false });
     this.document.lock(!this.#canEdit);
@@ -2733,6 +2749,8 @@ export class Studio {
   #hear(event: AgentEvent): void {
     const { log } = this.#state;
     const last = log.at(-1);
+    // A thought lasts since the end of what came before it. Its first words can arrive when it is over.
+    if (event.kind === "text" || event.kind === "tool" || event.kind === "result") this.#set({ since: performance.now() });
     switch (event.kind) {
       case "text":
         if (last?.kind === "answer") this.#set({ log: [...log.slice(0, -1), { ...last, text: last.text + event.delta }] });
@@ -2740,24 +2758,39 @@ export class Studio {
         break;
       case "thinking":
         if (last?.kind === "thinking" && last.seconds === null) this.#set({ log: [...log.slice(0, -1), { ...last, text: event.text }] });
-        else this.#log({ kind: "thinking", text: event.text, started: performance.now(), seconds: null });
-        if (event.done) this.#set({ log: this.#state.log.map(thoughtOut) });
+        else this.#log({ kind: "thinking", text: event.text, started: this.#state.since, seconds: null });
+        if (event.done) this.#set({ since: performance.now(), log: this.#state.log.map((entry) => (entry.kind === "thinking" ? timed(entry) : entry)) });
+        break;
+      case "asks":
+        this.#request++;
         break;
       case "tool": {
+        // All steps of a request arrive before the first of them runs, and then each one starts from what the last one left.
+        const before = this.#sceneBefore;
         const known = log.some((entry) => entry.id === event.id);
-        if (known) this.#set({ log: log.map((entry) => (entry.id === event.id ? { ...entry, input: event.input } : entry)) });
-        else this.#set({ log: [...log, { id: event.id, kind: "step", tool: event.name, input: event.input, state: "running", image: null, before: this.#scene, after: null }] });
+        if (known) this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, input: event.input, before } : entry)) });
+        else this.#set({ log: [...log, { id: event.id, kind: "step", tool: event.name, input: event.input, state: "running", image: null, before, after: null, request: this.#request, isEarlier: false }] });
         break;
       }
       case "result": {
         const image = event.image ? toUrl(event.image) : null;
-        this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene } : entry)) });
+        this.#set({ log: log.map((entry) => (entry.id === event.id && entry.kind === "step" ? { ...entry, state: event.ok ? "done" : "failed", image, after: this.#scene, isEarlier: !isEdit(entry.tool) && !this.#isCurrent } : entry)) });
+        if (this.#isCurrent) this.#made = this.#scene.parts;
         break;
       }
       case "answered":
         // The free trial costs the person nothing.
         if (this.#connection) this.#set({ dollars: this.#state.dollars + event.dollars });
     }
+  }
+
+  /** How many requests the model had. */
+  #request = 0;
+  /** The parts of the last script that ran whole. The view can have a part of the next one. */
+  #made: string[] = [];
+  get #sceneBefore(): Scene {
+    const { script, parts } = this.#scene;
+    return { script, parts: this.#drawn === script ? parts : this.#made };
   }
 
   get #scene(): Scene {
@@ -2786,7 +2819,10 @@ export class Studio {
       selected: () => this.#state.selection,
       reference: () => this.#engine.reference(),
       writing: (script) => {
-        if (!this.#arriving) this.#viewer?.follow("scene");
+        if (!this.#arriving) {
+          this.#viewer?.follow("scene");
+          this.#noteEarlier();
+        }
         this.#arriving = "script";
         this.#built?.begins("script");
         document().preview(script, true);
@@ -2820,7 +2856,7 @@ export class Studio {
         if (lines !== null) built?.leaves(text);
         // A page that goes away stops the answer too, and never gets this far. It comes back to the scene from before.
         const played = this.#played;
-        this.#ending = this.#run(text).then((result) => {
+        this.#ending = this.#run(text, true, true, false).then((result) => {
           const isEmpty = result?.ok && !result.parts.length;
           if (lines !== null && result && (isEmpty || (!result.ok && !result.trouble && !this.#isWaiting))) built?.failed(text);
           if (!this.#disposed) this.#keep(played);
@@ -2868,7 +2904,10 @@ export class Studio {
     void this.#engine.run(script, { isNew, isPiece: true }).then((result) => {
       if (!result || this.#disposed) return;
       if (!result.ok) return this.#set({ trouble: result.trouble ?? null });
+      // Numbers and functions come first, and make nothing to look at. The scene of before is worth more until then.
+      if (!result.parts.length && this.#state.parts.length) return this.#noteEarlier();
       this.#show(result, script);
+      this.#isPiece = true;
       void this.#mix();
       performance.measure("alchemesh:line-to-scene", { start });
     });
@@ -2876,17 +2915,44 @@ export class Studio {
 
   /** Runs a scene that this browser kept, which can be too slow for it. The computer of whoever made a link may be faster. */
   #runFirst(): void {
-    void this.#run(this.document.text, false, !this.#isLinked);
+    void this.#runUnlessFallen(!this.#isLinked);
   }
 
-  async #run(script: string, isNew = true, isLimited = isNew): Promise<RunResult | null> {
+  readonly #calculation = new Calculation();
+  /** The script that waits because an earlier page fell on it. */
+  #fallen: string | null = null;
+
+  /** Runs what the page opens with. A script that took an earlier page down waits for the person. */
+  async #runUnlessFallen(isLimited: boolean): Promise<void> {
+    const script = this.document.text;
+    const isFallen = await hasFallen(script);
+    if (this.#disposed || script !== this.document.text) return;
+    if (!isFallen) return void this.#run(script, false, isLimited);
+    this.#fallen = script;
+    this.#blame({ ok: false, line: null, message: FALLEN });
+    this.#set({ trouble: "stopped" });
+    this.showScript();
+    this.#begin();
+  }
+
+  /** The scene in the view is the finished part of a script that arrives. */
+  #isPiece = false;
+  /** The scene in the view is not the one of the script that arrives. */
+  #noteEarlier(): void {
+    if (this.#state.parts.length && !this.#state.isEarlier) this.#set({ isEarlier: true });
+  }
+
+  /** `isWhole` says that a scene without parts is what the script is meant to give, and not a text that broke off. */
+  async #run(script: string, isNew = true, isLimited = isNew, isWhole = true): Promise<RunResult | null> {
     this.#lastLive = "";
     clearTimeout(this.#typing);
     this.#typing = 0;
     this.#set({ trouble: null });
     this.#running++;
+    this.#calculation.begins(script);
     const result = await this.#engine.run(script, { isNew, isLimited });
     this.#running--;
+    if (!this.#running && !result?.ok) this.#calculation.ends();
     // What the hand has now goes on in the new scene.
     if (this.#brush) queueMicrotask(() => void this.#mix());
     if (!result || this.#disposed) return result;
@@ -2895,8 +2961,10 @@ export class Studio {
     this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
     // Only when it begins, so that a person who moves the camera in the meantime keeps it.
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
-    if (result.ok) {
+    if (result.ok && (isWhole || result.parts.length)) {
       this.#show(result, script);
+      void this.#endDrawn();
+      if (this.#fallen === script) void forgive(script);
       this.#lookAsSeen(result.parts.map(({ name }) => name));
       this.#isAnother = false;
       this.#set({ warnings: result.warnings });
@@ -2907,11 +2975,18 @@ export class Studio {
     }
     const trouble = result.ok ? null : (result.trouble ?? null);
     const error = result.ok || trouble ? null : result;
+    if (!result.ok && !this.#isPiece && (this.#state.busy || this.#together?.someoneBuilds)) this.#noteEarlier();
     if (error) this.#lateError = window.setTimeout(() => this.#blame(error), this.#state.busy ? 0 : ERROR_MS);
     else this.#blame(null);
     this.#set({ trouble });
     if (trouble !== "missing") this.#begin();
     return result;
+  }
+
+  /** The graphics card gets the scene with the next frame, and that takes memory too. */
+  async #endDrawn(): Promise<void> {
+    for (let frame = 0; frame < 2; frame++) await new Promise((drawn) => requestAnimationFrame(drawn));
+    if (!this.#running) this.#calculation.ends();
   }
 
   /** The first scene of a link starts as its maker saw it. */
@@ -3023,6 +3098,7 @@ export class Studio {
   #show(scene: Extract<RunResult, { ok: true }>, script: string): void {
     if (this.#drawn === null) performance.mark("alchemesh:first-scene");
     this.#drawn = script;
+    this.#isPiece = false;
     const hand = this.#state.gesture !== null && this.#underHand?.script === script ? this.#underHand.names : null;
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
@@ -3038,7 +3114,7 @@ export class Studio {
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
     const { selection } = this.#state;
-    this.#set({ ready: true, trouble: null, parts: scene.parts, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
+    this.#set({ ready: true, trouble: null, parts: scene.parts, isEarlier: false, dyed: new Map(), unit: scene.unit, absent: scene.absent, ...(!scene.absent.length && { absentWhy: null }) });
     this.#paintLater();
     if (!selection.length) return;
     const names = new Set(scene.parts.map(({ name }) => name));
@@ -3087,8 +3163,9 @@ export class Studio {
   }
 }
 
-const thoughtOut = (entry: Entry): Entry =>
-  entry.kind === "thinking" && entry.seconds === null ? { ...entry, seconds: Math.ceil((performance.now() - entry.started) / 1000) } : entry;
+/** A thought, or the work on a message, that ends now. */
+const timed = (entry: Entry): Entry =>
+  (entry.kind === "thinking" || entry.kind === "work") && entry.seconds === null ? { ...entry, seconds: Math.ceil((performance.now() - entry.started) / 1000) } : entry;
 
 const ENDED: Partial<Record<Closed, string>> = {
   [Closed.TooLong]: "A shared scene has at most 100 KB of script. You now work on a copy of your own.",

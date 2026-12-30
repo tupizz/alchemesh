@@ -150,11 +150,20 @@ test.describe("a scene that this browser kept", () => {
     return { playground, runs };
   };
 
+  test("says what makes a divided part quicker, and only for one", async ({ page, claude }) => {
+    claude.willAnswer();
+    const { playground, runs } = await comeBackTo(page, `${HEAVY}round = box(1, 1, 1) | subsurf(2)\n`);
+    await page.clock.fastForward(20_000);
+    await expect(playground.waiting).toContainText("This takes more than 20 seconds. Try fewer divisions");
+    await runs.letGo();
+  });
+
   test("has the limit after a reload, and goes on when the person wants it", async ({ page, claude }) => {
     claude.willAnswer();
     const { playground, runs } = await comeBackTo(page, HEAVY);
     await page.clock.fastForward(20_000);
     await expect(playground.waiting).toContainText("This takes more than 20 seconds");
+    await expect(playground.waiting).not.toContainText("divisions");
     await expect(playground.scriptError).toBeHidden();
 
     await playground.waiting.getByRole("button", { name: "Calculate anyway" }).click();
@@ -420,7 +429,7 @@ test("an engine that breaks says so, and the next script gets a new one", async 
   await openScript(page.context());
   const playground = new Playground(page);
   await playground.appear(await linkTo("balls = [sphere(5 + k*0.01, segs=200) | move(k * 12, 0, 0) for k in range(60)]\n"));
-  await expect(playground.scriptError).toContainText("The engine stopped on this script");
+  await expect(playground.scriptError).toContainText("This script needs more memory than the page has");
   await expect(playground.waiting).toBeHidden();
   await playground.replaceScript(SMALL);
   await expect(playground.partNames).toHaveText(["a"]);

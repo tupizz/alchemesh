@@ -6,9 +6,9 @@ use alchemesh_app::edit::{edit_script, numbers, points};
 use alchemesh_app::{export_bytes, render, sandboxed_scene, transaction, Preview, Selection};
 use alchemesh_core::scene::MotionNumbers;
 use alchemesh_core::screen::{Screen, ScreenMesh};
-use alchemesh_core::{Format, MeshInvariants, PreviewOptions, Scene};
+use alchemesh_core::{limits, Format, MeshInvariants, PreviewOptions, Scene};
 use alchemesh_lang::live::{Session, DEFAULT_MEMORY};
-use alchemesh_lang::{eval_script_with_unit, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
+use alchemesh_lang::{eval_script_with_unit, spec_topic, with_limits, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::json;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -174,11 +174,11 @@ pub extern "C" fn alchemesh_result_is_err() -> u32 {
 #[no_mangle]
 pub extern "C" fn alchemesh_spec(dialect: u32, gbnf: u32) -> u32 {
     let text = if gbnf != 0 {
-        SPEC_PIPE_GBNF
+        SPEC_PIPE_GBNF.into()
     } else if dialect == 1 {
-        SPEC_COMPACT
+        SPEC_COMPACT.into()
     } else {
-        SPEC_PIPE
+        with_limits(SPEC_PIPE)
     };
     STATE.with(|st| st.borrow_mut().set_ok_str(text))
 }
@@ -216,6 +216,18 @@ pub extern "C" fn alchemesh_set_import_limits(max_bytes: usize, max_faces: usize
     alchemesh_core::import::set_import_limits(given(max_bytes), given(max_faces));
 }
 
+/// The limits of a program that works for strangers, in every session from now on.
+#[no_mangle]
+pub extern "C" fn alchemesh_use_server_limits() {
+    limits::set_limits(limits::SERVER);
+}
+
+/// How many bytes a file can have now.
+#[no_mangle]
+pub extern "C" fn alchemesh_max_file_bytes() -> u32 {
+    limits::limits().file_bytes as u32
+}
+
 /// Return progressive on-demand domain spec for `topic` (`deform|curves|uv|remesh|scene`).
 ///
 /// # Safety
@@ -231,7 +243,7 @@ pub unsafe extern "C" fn alchemesh_spec_topic(topic_ptr: *const u8, topic_len: u
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         match spec_topic(&topic) {
-            Ok(text) => s.set_ok_str(text),
+            Ok(text) => s.set_ok_str(with_limits(text)),
             Err(e) => s.set_err(e),
         }
     })

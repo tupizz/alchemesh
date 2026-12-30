@@ -12,7 +12,7 @@
 
 use alchemesh_app::{arguments, export_bytes, omitted_parts, Selection};
 use alchemesh_core::{Format, MeshInvariants, Unit};
-use alchemesh_lang::{eval_script, spec_topic, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
+use alchemesh_lang::{eval_script, spec_topic, with_limits, Dialect, SPEC_COMPACT, SPEC_PIPE, SPEC_PIPE_GBNF};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fmt::Display;
@@ -562,7 +562,7 @@ fn handle_connection(mut stream: TcpStream, workers: usize) {
             let topic_val = query.split('&').find_map(|kv| kv.strip_prefix("topic="));
             if let Some(topic) = topic_val.filter(|s| !s.is_empty()) {
                 match spec_topic(topic) {
-                    Ok(s) => HttpResponse::text(200, "OK", s.to_string()),
+                    Ok(s) => HttpResponse::text(200, "OK", with_limits(s).into_owned()),
                     Err(e) => HttpResponse::json(400, "Bad Request", json!({ "ok": false, "error": e })),
                 }
             } else if query.split('&').any(|kv| kv == "gbnf=1") {
@@ -570,7 +570,7 @@ fn handle_connection(mut stream: TcpStream, workers: usize) {
             } else if query.split('&').any(|kv| kv == "dialect=compact") {
                 HttpResponse::text(200, "OK", SPEC_COMPACT.to_string())
             } else {
-                HttpResponse::text(200, "OK", SPEC_PIPE.to_string())
+                HttpResponse::text(200, "OK", with_limits(SPEC_PIPE).into_owned())
             }
         }
         ("POST", "/v1/eval") => handle_eval(&body).unwrap_or_else(|refusal| refusal),
@@ -605,6 +605,7 @@ fn send_503(mut s: TcpStream, reason: &'static str) {
 }
 
 fn main() {
+    alchemesh_core::limits::set_limits(alchemesh_core::limits::SERVER);
     alchemesh_app::people::invite();
     let cfg = parse_args().unwrap_or_else(|error| {
         eprintln!("ERR: {error}");

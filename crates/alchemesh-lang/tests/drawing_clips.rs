@@ -462,12 +462,13 @@ fn a_long_clip_that_cuts_many_shapes_ends() {
 fn a_long_clip_leaves_all_of_its_corners() {
     let long = |corners: u32| page(&format!(r#"<clipPath id="c1"><polygon points="{}"/></clipPath>"#, gear(corners)), ONE);
     let start = std::time::Instant::now();
-    let seen = load(&long(50_000), "");
     let area = std::f64::consts::PI * (18.0 * 18.0 + 0.5);
-    assert!((seen.shape.signed_volume / area - 1.0).abs() < 1e-3 && !seen.said.contains("clip"), "{} {}", seen.shape.signed_volume, seen.said);
-    // A part with twice as many has too many faces, with a clip or without it.
-    let error = try_load(&long(100_000), "").err().expect("too many faces");
-    assert!(error.contains("faces") && start.elapsed().as_secs() < A_LONG_WAIT, "{error} {:?}", start.elapsed());
+    // The second one has some 400,000 faces.
+    for corners in [50_000, 100_000] {
+        let seen = load(&long(corners), "");
+        assert!((seen.shape.signed_volume / area - 1.0).abs() < 1e-3 && !seen.said.contains("clip"), "{} {}", seen.shape.signed_volume, seen.said);
+    }
+    assert!(start.elapsed().as_secs() < A_LONG_WAIT, "{:?}", start.elapsed());
 }
 
 #[test]

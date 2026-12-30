@@ -6,10 +6,10 @@
 use super::{
     ensure_outward_winding_if_closed, fmt_coord, mat4_apply, mat4_det3,
     mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, representative_color,
-    scale_parts, scan_xml_events, unit_from_meters, xml_escape, XmlEvent, MAX_IMPORT_BYTES, MAX_IMPORT_FACES,
-    MAX_IMPORT_VERTS,
+    scale_parts, scan_xml_events, unit_from_meters, xml_escape, XmlEvent,
 };
 use super::weld::VertexWeld;
+use crate::limits::{check_file_size, limits, most_unpacked, most_verts, too_many_faces, too_many_verts};
 use crate::codecs::read_zip_entries;
 use crate::curves::triangulate_face_with_holes;
 use crate::import::{GlbImportWarnings, LeftOut};
@@ -336,9 +336,7 @@ pub fn read_dae_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), S
 
 /// [`read_dae_parts`], which also says what it leaves out.
 pub(super) fn read_dae(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, bool, super::NamedParts), String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("DAE exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("DAE", bytes)?;
     let xml = std::str::from_utf8(bytes).map_err(|e| format!("DAE invalid UTF-8: {e}"))?;
     let events = scan_xml_events(xml)?;
 
@@ -454,10 +452,8 @@ pub(super) fn read_dae(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                                 in_float_array = false;
                                 if let (Some(sid), Some(txt)) = (&cur_source_id, captured) {
                                     let vals = parse_f64_list(&txt);
-                                    if vals.len() / 3 > MAX_IMPORT_VERTS {
-                                        return Err(format!(
-                                            "DAE exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                                        ));
+                                    if vals.len() / 3 > most_verts() {
+                                        return Err(too_many_verts("DAE"));
                                     }
                                     if let Some((_, values)) = sources.iter_mut().rfind(|(id, _)| id == sid) {
                                         *values = vals;
@@ -496,8 +492,8 @@ pub(super) fn read_dae(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                                             _ => corners.len().saturating_sub(2),
                                         };
                                         total_faces += count;
-                                        if total_faces > MAX_IMPORT_FACES {
-                                            return Err(format!("DAE exceeds max face budget ({MAX_IMPORT_FACES})"));
+                                        if total_faces > limits().faces {
+                                            return Err(too_many_faces("DAE"));
                                         }
                                         cur_faces.extend((0..count).map(|i| {
                                             let places = match kind {
@@ -516,10 +512,8 @@ pub(super) fn read_dae(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                                                 break;
                                             }
                                             if vc >= 3 {
-                                                if total_faces >= MAX_IMPORT_FACES {
-                                                    return Err(format!(
-                                                        "DAE exceeds max face budget ({MAX_IMPORT_FACES})"
-                                                    ));
+                                                if total_faces >= limits().faces {
+                                                    return Err(too_many_faces("DAE"));
                                                 }
                                                 let mut ring: SmallVec<[usize; 4]> =
                                                     SmallVec::new();
@@ -539,10 +533,8 @@ pub(super) fn read_dae(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                                         // `<polygons>` has one `<p>` per polygon.
                                         let vc = p_vals.len() / stride;
                                         if vc >= 3 {
-                                            if total_faces >= MAX_IMPORT_FACES {
-                                                return Err(format!(
-                                                    "DAE exceeds max face budget ({MAX_IMPORT_FACES})"
-                                                ));
+                                            if total_faces >= limits().faces {
+                                                return Err(too_many_faces("DAE"));
                                             }
                                             let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
                                             for k in 0..vc {
@@ -584,8 +576,8 @@ pub(super) fn read_dae(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                                         let triangles = triangulate_face_with_holes(&positions, outline, holes)
                                             .map_err(|e| format!("DAE geometry '{gid}' has a polygon with holes that cannot be read: {e}"))?;
                                         total_faces += triangles.len();
-                                        if total_faces > MAX_IMPORT_FACES {
-                                            return Err(format!("DAE exceeds max face budget ({MAX_IMPORT_FACES})"));
+                                        if total_faces > limits().faces {
+                                            return Err(too_many_faces("DAE"));
                                         }
                                         cur_faces.extend(triangles.iter().map(|t| SmallVec::from_slice(t)));
                                     }
@@ -1051,12 +1043,10 @@ pub fn read_amf_parts(bytes: &[u8]) -> Result<(Unit, Vec<(String, PolyMesh)>), S
 
 /// [`read_amf_parts`], which also says what it leaves out.
 pub(super) fn read_amf(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, Vec<(String, PolyMesh)>), String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("AMF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("AMF", bytes)?;
     let owned_xml: Vec<u8>;
     let xml_bytes: &[u8] = if bytes.starts_with(b"PK\x03\x04") {
-        let entries = read_zip_entries(bytes, MAX_IMPORT_BYTES.saturating_mul(2))?;
+        let entries = read_zip_entries(bytes, most_unpacked())?;
         let (_, data) = entries
             .into_iter()
             .find(|(n, _)| {
@@ -1138,10 +1128,8 @@ pub(super) fn read_amf(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                             }
                         }
                         "vertex" => {
-                            if raw_verts.len() >= MAX_IMPORT_VERTS {
-                                return Err(format!(
-                                    "AMF exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                                ));
+                            if raw_verts.len() >= most_verts() {
+                                return Err(too_many_verts("AMF"));
                             }
                             if !cur_xyz.iter().all(|v| v.is_finite()) {
                                 return Err("AMF contains non-finite vertex coordinate".into());
@@ -1168,10 +1156,8 @@ pub(super) fn read_amf(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                             }
                         }
                         "triangle" => {
-                            if total_faces >= MAX_IMPORT_FACES {
-                                return Err(format!(
-                                    "AMF exceeds max face budget ({MAX_IMPORT_FACES})"
-                                ));
+                            if total_faces >= limits().faces {
+                                return Err(too_many_faces("AMF"));
                             }
                             raw_tris.push(cur_tri);
                             total_faces += 1;
@@ -1479,9 +1465,7 @@ pub fn read_x3d_parts(bytes: &[u8], convert_yup: bool) -> Result<Vec<(String, Po
 
 /// [`read_x3d_parts`], which also says what it leaves out.
 pub(super) fn read_x3d(bytes: &[u8], convert_yup: bool, left_out: &mut GlbImportWarnings) -> Result<Vec<(String, PolyMesh)>, String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("X3D exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("X3D", bytes)?;
     let xml = std::str::from_utf8(bytes).map_err(|e| format!("X3D invalid UTF-8: {e}"))?;
     let events = scan_xml_events(xml)?;
 
@@ -1549,8 +1533,8 @@ pub(super) fn read_x3d(bytes: &[u8], convert_yup: bool, left_out: &mut GlbImport
         let mut weld = VertexWeld::default();
         let imported_tag = [crate::mesh::Tag::from("imported")];
         for f in faces {
-            if *total_faces >= MAX_IMPORT_FACES {
-                return Err(format!("X3D exceeds max face budget ({MAX_IMPORT_FACES})"));
+            if *total_faces >= limits().faces {
+                return Err(too_many_faces("X3D"));
             }
             let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
             for raw_vi in f {
@@ -1685,10 +1669,8 @@ pub(super) fn read_x3d(bytes: &[u8], convert_yup: bool, left_out: &mut GlbImport
             "Coordinate" => {
                 if let Some(p) = tag.attr("point") {
                     let nums = parse_f64_list(p);
-                    if nums.len() / 3 > MAX_IMPORT_VERTS {
-                        return Err(format!(
-                            "X3D exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                        ));
+                    if nums.len() / 3 > most_verts() {
+                        return Err(too_many_verts("X3D"));
                     }
                     cur_points = nums
                         .chunks_exact(3)

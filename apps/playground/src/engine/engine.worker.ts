@@ -1,14 +1,33 @@
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { loadPeople, personIn } from "../../../../lib/person.mjs";
 import { persist } from "../arrival.ts";
+import { LARGEST_FILE } from "../files/files.ts";
 import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
-import type { Gift, Replies, Reply, Request } from "./types.ts";
+import { type Gift, NO_MEMORY, type Replies, type Reply, type Request } from "./types.ts";
 
 /** What takes long gives its turn after this, and nobody notices the wait. */
 const TURN_MS = 30;
 
-const session = persist(() => loadAlchemesh()).then((engine) => new Session(engine as never));
+let memory: WebAssembly.Memory | null = null;
+/** The engine asks for as much as this at once for the largest parts. In pages of 64 KB. */
+const LARGEST_STEP = 2 ** 14;
+
+/** Why the engine broke. Nobody uses its memory again, so this can ask for more of it. */
+function whyBroken(error: WebAssembly.RuntimeError): Error {
+  try {
+    memory?.grow(LARGEST_STEP);
+    return error;
+  } catch {
+    return new RangeError(NO_MEMORY);
+  }
+}
+
+const session = persist(() => loadAlchemesh()).then((engine) => {
+  engine.setImportLimits({ maxBytes: LARGEST_FILE });
+  memory = engine.memory;
+  return new Session(engine as never);
+});
 session.then(
   (on) => self.postMessage({ isLoaded: true, reference: on.reference() } satisfies Reply),
   () => self.postMessage({ isLoaded: false } satisfies Reply),
@@ -119,7 +138,7 @@ self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request } 
   } catch (error) {
     // After a trap the engine's memory cannot be trusted, so the page replaces this worker.
     // It hears of an error that is reported, and not of one that a promise throws.
-    if (error instanceof WebAssembly.RuntimeError) return reportError(error);
+    if (error instanceof WebAssembly.RuntimeError) return reportError(whyBroken(error));
     reply = { id: data.id, error: error instanceof Error ? error.message : String(error) };
   }
   self.postMessage(reply);

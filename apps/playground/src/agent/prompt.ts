@@ -3,8 +3,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 /** What the reference says about other programs, and about files that a person cannot drop on this page, and what it has twice. */
 const ELSEWHERE = /^Alchemesh-Pipe \/\/ |^(?:Topics:|- (?:`features\(|.*(?:\bMCP\b|`scene: true`|\bdecal_anchor\()|`load\(|Automatic O\(V\)|Statements per eval|`at=\[\.\.\.\]` and boolean|Patterns:|Macros & nesting:)).*\n|, `(?:load_\w+|include)\([^)]*\)`| or "file\.asc"|; last exports, pass --scene\/scene=true for all/gm;
 
-/** How the engine does something, which changes nothing that a script can say. */
-const INSIDE = / sharing 1 `Arc<PolyMesh>` prototype \(O\(1\)[^)]*\)| \(extends \+\/-eps to avoid coplanar caps\)| A scene that uses part pivots keeps one mesh per part \(no deduplication\)\.|guaranteed WT=ok NM=0 B=0; |\. Loops, macro calls, joined lists.* no limit of their own| \(also emits glTF `TANGENT`\)| while keeping `clean: true`| polynomial SDF| deterministic fBM| \(safe on concave\/curved shapes\)| \(accepts `amp=` alias\)| \(`(?:sadd|scut|sintersect)`\)/g;
+/** How the engine does something, which changes nothing that a script can say, and the functions that its first line has too. */
+const INSIDE = / sharing 1 `Arc<PolyMesh>` prototype \(O\(1\)[^)]*\)| \(extends \+\/-eps to avoid coplanar caps\)| A scene that uses part pivots keeps one mesh per part \(no deduplication\)\.|guaranteed WT=ok NM=0 B=0; |\. Loops, macro calls, joined lists.* no limit of their own| \(also emits glTF `TANGENT`\)| while keeping `clean: true`| polynomial SDF| deterministic fBM| \(safe on concave\/curved shapes\)| \(accepts `amp=` alias\)| \(`(?:sadd|scut|sintersect)`\)|(?<=^- Also: )`abs\(x\)`, `sqrt\(x\)`, |(?<=`sign\(x\)`, )`sin\(radians\)`.*?`atan2\(y, x\)`, |`len\(list\)`, `sum\(list\)`, /gm;
 
 /** Stays the same for a whole conversation, so that it is read from the prompt cache. */
 export const systemPrompt = (reference: string): string => `You build 3D models in the Alchemesh playground, a 3D editor in the browser. You write a script in the Alchemesh-Pipe language, and the engine turns it into parts.
@@ -45,7 +45,7 @@ In everything else, this separates a real object from a toy:
 - One statement for each part a person would name, with a short lower-case name (base, post, left_arm). Start the names of helpers with _ so that they stay out of the scene.
 - Give every part a material: | mat("oak", color=(0.62, 0.45, 0.28), roughness=0.6). A variable cannot hold one. For many parts: def oak(m) = m | mat("oak", ...), and end each with | oak(). A property that the request names, such as heavy, shows in material and size.
 - An image is also a file of the person. Its part gets no color, which would tint it.
-- Words need no file: text3d("OPEN", 14, 3) is 14 high and 3 deep, in square capitals without accents. For other letters ask for a font file, and do not draw them.
+- Words need no file: text3d("OPEN", 14, 3) is 14 high and 3 deep, in square capitals without accents. For other letters, as in a picture, draw them or ask for a font file.
 - load("chair.glb") and the font in text3d("Text", 1, 0.2, "Inter.ttf") are files that the person dropped on the page. So is the table in rows = load_csv("sales.csv", header=true), where rows[0][1] is the second cell of the first row. You can make no file and open no other. Keep their lines when you write the script again, and change what comes after the file: | scale(2) | move(1, 0, 0).
 - Put the numbers a person may want to change in variables at the top. One that is alone in a step of its part, as in | move(0, 0, lift), is also in Properties.
 - A human figure is person(...), never balls and cylinders. All they do over time goes in moves, also taking a thing and putting it down. Their line never gets animate.

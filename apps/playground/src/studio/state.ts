@@ -22,10 +22,12 @@ export type Panel = (typeof PANELS)[number];
 export type Entry =
   /** `about` is the part that went along. It `startsAnew` when the model got nothing of what is above it. */
   | { id: string; kind: "person"; text: string; about: string | null; startsAnew?: boolean; pictures?: readonly Attached[]; /** How many an earlier visit sent. */ lost?: number }
+  /** Stands before what the model does for the message above it. `seconds` is `null` until that ends. */
+  | { id: string; kind: "work"; started: number; seconds: number | null }
   | { id: string; kind: "answer"; text: string }
-  /** `seconds` is `null` until the thinking ends. */
+  /** `started` is when the wait for it began, which can be long before its first word. `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
-  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null }
+  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null; /** Which request of the model it came with. */ request: number; /** It was about the scene of before, because the script did not run. */ isEarlier: boolean }
   /** The scene after an answer that changed it. */
   | { id: string; kind: "result"; image: string; /** The picture that it was made after. */ beside?: string }
   /** What the person should know, when nothing went wrong. */
@@ -99,6 +101,8 @@ export interface State {
   /** False until the first scene is on the screen. */
   ready: boolean;
   parts: Part[];
+  /** They are from before a change that arrives, or that did not run, and the script on the page is another one. */
+  isEarlier: boolean;
   /** What the parts are made of while a colour for them is in the hand, by name. */
   dyed: ReadonlyMap<string, Material[]>;
   unit: string;
@@ -181,6 +185,8 @@ export interface State {
   isAimed: boolean;
   /** An answer is arriving. */
   busy: boolean;
+  /** When the model began what it does now, as `performance.now()` had it. */
+  since: number;
   dollars: number;
   model: ModelId;
   /** Who answers with the person's own account. `null` leaves the free trial. */
@@ -245,6 +251,7 @@ export const INITIAL: State = {
   ready: false,
   opening: null,
   parts: [],
+  isEarlier: false,
   dyed: new Map(),
   unit: "m",
   warnings: [],
@@ -289,6 +296,7 @@ export const INITIAL: State = {
   shown: 0,
   isAimed: false,
   busy: false,
+  since: 0,
   dollars: 0,
   model: "claude-opus-5-6",
   connection: null,

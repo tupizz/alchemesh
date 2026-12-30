@@ -5,10 +5,10 @@
 //! - Export voxelizes any `PolyMesh` via Z-ray parity scanline fill into a bounded grid
 //!   (max axis up to 128, default 32) with quantized `RGBA` palette colors.
 
+use crate::limits::{check_file_size, limits, too_many_faces};
 use crate::sorting::SharedSort as _;
 use super::{
-    ensure_outward_winding_if_closed, representative_color, MAX_IMPORT_BYTES,
-    MAX_IMPORT_FACES,
+    ensure_outward_winding_if_closed, representative_color,
 };
 use super::weld::VertexWeld;
 use crate::fasthash::FastSet;
@@ -47,9 +47,7 @@ pub fn read_vox_parts(bytes: &[u8]) -> Result<Vec<(String, PolyMesh)>, String> {
 
 /// [`read_vox_parts`], which also says what it leaves out.
 pub(super) fn read_vox(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<Vec<(String, PolyMesh)>, String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("VOX exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("VOX", bytes)?;
     if bytes.len() < 20 || &bytes[0..4] != b"VOX " {
         return Err("invalid VOX header (expected 'VOX ')".into());
     }
@@ -102,7 +100,7 @@ pub(super) fn read_vox(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                     bytes[content_start + 2],
                     bytes[content_start + 3],
                 ]) as usize;
-                if n > MAX_IMPORT_FACES / 2 || content_start + 4 + n * 4 > content_end {
+                if n > limits().faces / 2 || content_start + 4 + n * 4 > content_end {
                     return Err("VOX XYZI voxel count out of bounds".into());
                 }
                 let mut vox = Vec::with_capacity(n);
@@ -220,8 +218,8 @@ pub(super) fn read_vox(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result
                 if occupied.contains(&(x + dir[0], y + dir[1], z + dir[2])) {
                     continue;
                 }
-                if total_faces >= MAX_IMPORT_FACES {
-                    return Err(format!("VOX exceeds max face budget ({MAX_IMPORT_FACES})"));
+                if total_faces >= limits().faces {
+                    return Err(too_many_faces("VOX"));
                 }
                 let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
                 for c in corners {

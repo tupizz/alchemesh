@@ -169,7 +169,9 @@ test("what is left out of the reference leaves whole lines behind", () => {
 test("every other operation of the reference stays, with the help for parts that people print", () => {
   const operations = new Set([...reference.matchAll(/[`|] ?(\w+)\(|^def (\w+)\(/gm)].map(([, name, macro]) => name ?? macro));
   assert.ok(operations.size > 100, String(operations.size));
-  const lost = [...operations].filter((name) => !new RegExp(`\\b${name}\\(`).test(prompt));
+  // The first line of the language names the common functions, without their brackets.
+  const [math] = /^name = expr.*$/m.exec(prompt) ?? assert.fail("the first line is missing");
+  const lost = [...operations].filter((name) => !new RegExp(`\\b${name}\\(`).test(prompt) && !new RegExp(`\\b${name}\\b`).test(math));
   // A decal only means something to the program that opens the file.
   assert.deepEqual(lost.sort(), ["decal_anchor", "include", "load_json", "load_scene", "load_solid"]);
   for (const macro of ["cbore_hole", "heatset_boss", "snap_hook", "gusset", "pip_hinge_leaf", "living_hinge_cuts", "d_shaft", "oring_groove"]) assert.match(prompt, new RegExp(`^def ${macro}\\(`, "m"));

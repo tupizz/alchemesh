@@ -10,11 +10,12 @@
 //! Off by default. [`crate::Scene::enable_op_cache`] turns it on.
 
 use crate::boolean::OverlapCheck;
-use crate::mesh::PolyMesh;
+use crate::mesh::{Face, PolyMesh};
 use crate::scene::PartChecks;
 use crate::spatial::ContactKind;
 use crate::MeshInvariants;
 use std::collections::HashMap;
+use std::mem::size_of;
 use std::sync::Arc;
 
 pub use alchemesh_geometry::op_key::{OpKey, OpKeyBuilder};
@@ -114,6 +115,10 @@ impl OpCache {
         notes: &[String],
         used: u32,
     ) {
+        // Copying a mesh that does not fit takes its memory a second time for nothing.
+        if mesh.faces.len() * size_of::<Face>() > self.budget / 2 {
+            return;
+        }
         // A copy has none of the room that the lists of the mesh reserved while they grew.
         let mesh = mesh.clone();
         let bytes = mesh.heap_bytes();
