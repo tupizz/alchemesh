@@ -59,10 +59,18 @@ impl WorkBudget {
         if self.fits(units) {
             return Ok(());
         }
-        Err(format!(
+        Err(Self::refusal(line))
+    }
+
+    pub(crate) fn left(&self) -> usize {
+        LIMIT.saturating_sub(self.spent)
+    }
+
+    pub(crate) fn refusal(line: usize) -> String {
+        format!(
             "line {line}: the script needs more than its work budget of {LIMIT} units (values, list items, faces). \
              Repeat less, place copies with inst(), or split it across eval calls"
-        ))
+        )
     }
 
     pub(crate) fn spend_lines(&mut self, lines: usize, line: usize) -> Result<(), String> {

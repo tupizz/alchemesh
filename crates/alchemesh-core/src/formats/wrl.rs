@@ -3,10 +3,10 @@
 use super::{
     ensure_outward_winding_if_closed, fmt_coord, mat4_apply, mat4_det3,
     mat4_identity, mat4_mul, push_unique_name, representative_color,
-    MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
 use super::xml_formats::{VrmlTransform, REPEATED_NODES, VRML_LEFT_OUT};
 use super::weld::VertexWeld;
+use crate::limits::{check_file_size, limits, most_verts, too_many_faces, too_many_verts};
 use crate::import::GlbImportWarnings;
 use crate::math::Vec3;
 use crate::mesh::{Material, PolyMesh};
@@ -485,10 +485,8 @@ impl WrlParser {
                 WrlTok::Word(w) => match w.as_str() {
                     "point" => {
                         let nums = self.parse_f64_array();
-                        if nums.len() / 3 > MAX_IMPORT_VERTS {
-                            return Err(format!(
-                                "VRML exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                            ));
+                        if nums.len() / 3 > most_verts() {
+                            return Err(too_many_verts("VRML"));
                         }
                         pts = nums
                             .chunks_exact(3)
@@ -526,8 +524,8 @@ impl WrlParser {
         for idx in coord_idx.into_iter().chain(std::iter::once(-1)) {
             if idx < 0 {
                 if ring.len() >= 3 {
-                    if self.total_faces >= MAX_IMPORT_FACES {
-                        return Err(format!("VRML exceeds max face budget ({MAX_IMPORT_FACES})"));
+                    if self.total_faces >= limits().faces {
+                        return Err(too_many_faces("VRML"));
                     }
                     if ring.first() == ring.last() {
                         ring.pop();
@@ -573,9 +571,7 @@ pub fn read_wrl_parts(bytes: &[u8], convert_yup: bool) -> Result<Vec<(String, Po
 
 /// [`read_wrl_parts`], which also says what it leaves out.
 pub(super) fn read_wrl(bytes: &[u8], convert_yup: bool, left_out: &mut GlbImportWarnings) -> Result<Vec<(String, PolyMesh)>, String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("VRML exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("VRML", bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|e| format!("VRML invalid UTF-8: {e}"))?;
     let mut parser = WrlParser {
         toks: tokenize_wrl(text),

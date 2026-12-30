@@ -1,7 +1,7 @@
 //! Simplification: fewer triangles for nearly the same shape.
 
 use alchemesh_geometry::boolean::{
-    check_self_intersections, CollapseIndex, OverlapCheck, SELF_INTERSECTION_BUDGET,
+    check_self_intersections, self_intersection_budget, CollapseIndex, OverlapCheck,
 };
 use alchemesh_geometry::fasthash::set_with_capacity;
 use alchemesh_geometry::math::Vec3;
@@ -38,7 +38,7 @@ pub fn decimate_mesh(
         return Ok(mesh.clone());
     }
 
-    let clean = check_self_intersections(mesh, SELF_INTERSECTION_BUDGET) == OverlapCheck::Clear;
+    let clean = check_self_intersections(mesh, self_intersection_budget(mesh)) == OverlapCheck::Clear;
     loop {
         let index = if clean {
             CollapseIndex::new(mesh.aabb(), &mesh.verts, tris.iter().map(|t| t.0))
@@ -49,7 +49,7 @@ pub fn decimate_mesh(
         if !clean {
             return Ok(out);
         }
-        if check_self_intersections(&out, SELF_INTERSECTION_BUDGET) == OverlapCheck::Clear {
+        if check_self_intersections(&out, self_intersection_budget(&out)) == OverlapCheck::Clear {
             out.add_certificates(true, false);
             return Ok(out);
         }

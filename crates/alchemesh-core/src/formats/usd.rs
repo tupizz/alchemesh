@@ -3,9 +3,10 @@
 use super::{
     ensure_outward_winding_if_closed, fmt_coord, mat4_apply, mat4_det3,
     mat4_from_axis_angle, mat4_identity, mat4_mul, push_unique_name, representative_color,
-    scale_parts, unit_from_meters, MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
+    scale_parts, unit_from_meters,
 };
 use super::weld::VertexWeld;
+use crate::limits::{check_file_size, limits, most_unpacked, most_verts, too_many_faces, too_many_verts};
 use crate::codecs::{read_zip_entries, write_zip_aligned_stored};
 use crate::import::{GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
@@ -706,10 +707,8 @@ fn parse_usda_prims(
                 let pnums = parse_numbers(ps);
                 let cnums = parse_numbers(cs);
                 let inums = parse_numbers(is);
-                if pnums.len() / 3 > MAX_IMPORT_VERTS {
-                    return Err(format!(
-                        "USDA exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-                    ));
+                if pnums.len() / 3 > most_verts() {
+                    return Err(too_many_verts("USDA"));
                 }
                 let flip = mat4_det3(&child_xf) < 0.0;
                 let mut raw_pts = Vec::with_capacity(pnums.len() / 3);
@@ -769,8 +768,8 @@ fn parse_usda_prims(
                     if cursor + cnt > inums.len() {
                         return Err("USDA faceVertexIndices truncated".into());
                     }
-                    if ctx.total_faces >= MAX_IMPORT_FACES {
-                        return Err(format!("USDA exceeds max face budget ({MAX_IMPORT_FACES})"));
+                    if ctx.total_faces >= limits().faces {
+                        return Err(too_many_faces("USDA"));
                     }
                     let mut ring: SmallVec<[usize; 4]> = SmallVec::new();
                     for &idx_f in &inums[cursor..cursor + cnt] {
@@ -822,9 +821,7 @@ pub fn read_usda_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), 
 
 /// [`read_usda_parts`], which also says what it leaves out.
 pub(super) fn read_usda(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, bool, super::NamedParts), String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("USDA exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("USDA", bytes)?;
     let raw = std::str::from_utf8(bytes).map_err(|e| format!("USDA invalid UTF-8: {e}"))?;
     let trimmed = raw.trim_start_matches('\u{FEFF}').trim_start();
     if !trimmed.starts_with("#usda") {
@@ -904,10 +901,8 @@ pub fn read_usdz_parts(bytes: &[u8]) -> Result<(Unit, bool, super::NamedParts), 
 
 /// [`read_usdz_parts`], which also says what it leaves out.
 pub(super) fn read_usdz(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<(Unit, bool, super::NamedParts), String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("USDZ exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
-    let entries = read_zip_entries(bytes, MAX_IMPORT_BYTES.saturating_mul(2))?;
+    check_file_size("USDZ", bytes)?;
+    let entries = read_zip_entries(bytes, most_unpacked())?;
     if let Some((_, data)) = entries
         .iter()
         .find(|(n, _)| n.to_ascii_lowercase().ends_with(".usda"))

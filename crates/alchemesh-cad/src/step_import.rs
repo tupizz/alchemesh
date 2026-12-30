@@ -17,37 +17,49 @@ use alchemesh_core::analytic::{AnalyticSurface, SurfaceRef};
 use alchemesh_core::math::Vec3;
 use alchemesh_core::mesh::Material;
 use alchemesh_core::{PolyMesh, Scene, Unit};
+use alchemesh_core::limits::limits;
 use serde::Serialize;
 use smallvec::SmallVec;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 use std::path::Path;
 
-/// Maximum STEP input payload accepted by [`inspect_step_bytes`] and [`import_step_bytes`] (32 MiB).
-pub const MAX_STEP_BYTES: usize = 32 * 1024 * 1024;
 /// Maximum STEP Part 21 entities accepted in a single document.
 pub const MAX_STEP_ENTITIES: usize = 500_000;
-/// Maximum total tessellated output faces across all solids in a single STEP import.
-pub const MAX_STEP_OUTPUT_FACES: usize = 200_000;
-/// Maximum total tessellated output vertices across all solids in a single STEP import.
-pub const MAX_STEP_OUTPUT_VERTS: usize = 600_000;
 
-/// Read a STEP file from disk while enforcing [`MAX_STEP_BYTES`] before buffering it in memory.
+fn too_many(what: &str, most: usize) -> CadError {
+    CadError::StepParse(format!("STEP import exceeds global output {what} budget ({most}). Load a version with fewer faces, or raise the limit with ALCHEMESH_MAX_FACES"))
+}
+
+/// The faces and the corners of all the solids of a file together
+fn check_output(faces: usize, verts: usize) -> Result<()> {
+    let most = limits().faces;
+    if faces > most {
+        return Err(too_many("face", most));
+    }
+    if verts > 3 * most {
+        return Err(too_many("vertex", 3 * most));
+    }
+    Ok(())
+}
+
+/// Read a STEP file from disk while enforcing the limit of the program before buffering it in memory.
 pub fn read_step_file_bounded(path: &Path) -> Result<Vec<u8>> {
+    let most = limits().file_bytes;
     if let Ok(meta) = std::fs::metadata(path) {
-        if meta.len() > MAX_STEP_BYTES as u64 {
+        if meta.len() > most as u64 {
             return Err(CadError::StepParse(format!(
-                "STEP file '{}' exceeds max size ({MAX_STEP_BYTES} bytes)",
+                "STEP file '{}' exceeds max size ({most} bytes)",
                 path.display()
             )));
         }
     }
     let file = std::fs::File::open(path)?;
     let mut bytes = Vec::new();
-    file.take(MAX_STEP_BYTES as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_STEP_BYTES {
+    file.take(most as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > most {
         return Err(CadError::StepParse(format!(
-            "STEP file '{}' exceeds max size ({MAX_STEP_BYTES} bytes)",
+            "STEP file '{}' exceeds max size ({most} bytes)",
             path.display()
         )));
     }
@@ -155,9 +167,10 @@ struct RawEntity {
 
 /// Inspect an ISO 10303-21 STEP file without tessellating geometry.
 pub fn inspect_step_bytes(bytes: &[u8]) -> Result<StepDocumentSummary> {
-    if bytes.len() > MAX_STEP_BYTES {
+    let most = limits().file_bytes;
+    if bytes.len() > most {
         return Err(CadError::StepParse(format!(
-            "STEP input exceeds max size ({MAX_STEP_BYTES} bytes)"
+            "STEP input exceeds max size ({most} bytes)"
         )));
     }
     let text = std::str::from_utf8(bytes)
@@ -169,9 +182,10 @@ pub fn inspect_step_bytes(bytes: &[u8]) -> Result<StepDocumentSummary> {
 /// Import an ISO 10303-21 STEP file into an [`alchemesh_core::Scene`] with named parts, AP214 colors,
 /// declared model units, and preserved [`AnalyticSurface`] tags.
 pub fn import_step_bytes(bytes: &[u8]) -> Result<StepImportedScene> {
-    if bytes.len() > MAX_STEP_BYTES {
+    let most = limits().file_bytes;
+    if bytes.len() > most {
         return Err(CadError::StepParse(format!(
-            "STEP input exceeds max size ({MAX_STEP_BYTES} bytes)"
+            "STEP input exceeds max size ({most} bytes)"
         )));
     }
     let text = std::str::from_utf8(bytes)
@@ -464,16 +478,7 @@ impl ParsedStep {
             }
             total_faces = total_faces.saturating_add(mesh.faces.len());
             total_verts = total_verts.saturating_add(mesh.verts.len());
-            if total_faces > MAX_STEP_OUTPUT_FACES {
-                return Err(CadError::StepParse(format!(
-                    "STEP import exceeds global output face budget ({MAX_STEP_OUTPUT_FACES})"
-                )));
-            }
-            if total_verts > MAX_STEP_OUTPUT_VERTS {
-                return Err(CadError::StepParse(format!(
-                    "STEP import exceeds global output vertex budget ({MAX_STEP_OUTPUT_VERTS})"
-                )));
-            }
+            check_output(total_faces, total_verts)?;
             if !scene.set_part(&name, mesh)?.is_valid_solid() {
                 open_parts.push(name);
             }
@@ -489,16 +494,7 @@ impl ParsedStep {
                         let mesh = nurbs.tessellate(NurbsTessOptions::default())?;
                         total_faces = total_faces.saturating_add(mesh.faces.len());
                         total_verts = total_verts.saturating_add(mesh.verts.len());
-                        if total_faces > MAX_STEP_OUTPUT_FACES {
-                            return Err(CadError::StepParse(format!(
-                                "STEP import exceeds global output face budget ({MAX_STEP_OUTPUT_FACES})"
-                            )));
-                        }
-                        if total_verts > MAX_STEP_OUTPUT_VERTS {
-                            return Err(CadError::StepParse(format!(
-                                "STEP import exceeds global output vertex budget ({MAX_STEP_OUTPUT_VERTS})"
-                            )));
-                        }
+                        check_output(total_faces, total_verts)?;
                         scene.set_part(format!("nurbs_{id}"), mesh)?;
                         added += 1;
                     }
@@ -692,16 +688,7 @@ impl ParsedStep {
                         .entry(self.surface_kind_name(surf_id))
                         .or_insert(0) += 1;
                 }
-                if prior_faces.saturating_add(mesh.faces.len()) > MAX_STEP_OUTPUT_FACES {
-                    return Err(CadError::StepParse(format!(
-                        "STEP import exceeds global output face budget ({MAX_STEP_OUTPUT_FACES})"
-                    )));
-                }
-                if prior_verts.saturating_add(mesh.verts.len()) > MAX_STEP_OUTPUT_VERTS {
-                    return Err(CadError::StepParse(format!(
-                        "STEP import exceeds global output vertex budget ({MAX_STEP_OUTPUT_VERTS})"
-                    )));
-                }
+                check_output(prior_faces.saturating_add(mesh.faces.len()), prior_verts.saturating_add(mesh.verts.len()))?;
             }
         }
 

@@ -9,7 +9,8 @@ use super::stroke2d::{outline, Cap, Join, Pen};
 use super::svg_cut::{self, has_cuts, Cut, Cutter};
 use super::svg_paint::{amount, declared, Defs, Rgba, BLACK};
 use super::svg_use::{Copies, Index};
-use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag, MAX_IMPORT_BYTES, MAX_IMPORT_FACES};
+use super::{fmt_coord, scan_xml_events, unit_from_meters, XmlEvent, XmlTag};
+use crate::limits::check_file_size;
 use crate::curves::make_extrude_2d_with_holes;
 use crate::import::{short_name, Counted, GlbImportWarnings, LeftOut};
 use crate::math::Vec3;
@@ -733,9 +734,7 @@ fn hidden_layers<'a>(pairs: &[(i32, &'a str)]) -> Vec<&'a str> {
 
 /// [`read_dxf_extruded`], which also gives the unit that the file declares and says what it leaves out.
 pub(super) fn read_dxf(bytes: &[u8], depth: f64, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("DXF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("DXF", bytes)?;
     let pairs = dxf_pairs(bytes)?;
     let hidden = hidden_layers(&pairs);
     let mut came_too = Counted::default();
@@ -1784,6 +1783,9 @@ impl SvgShape {
     }
 }
 
+/// With more faces than this, a drawing comes in without the copies that `use` makes.
+const MOST_FACES_WITH_COPIES: usize = 200_000;
+
 /// [`read_svg_extruded`], which also gives the unit that the file declares and says what it leaves out.
 ///
 /// With `colors`, the part is what a person sees. Without, a shape inside another one is its hole,
@@ -1792,9 +1794,7 @@ impl SvgShape {
 ///
 /// When the copies that `use` makes are too much for a part, the drawing comes in without them.
 pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out: &mut GlbImportWarnings) -> Result<(Option<Unit>, PolyMesh), String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("SVG exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("SVG", bytes)?;
     if !depth.is_finite() || depth.abs() <= 1e-9 {
         return Err(format!("the thickness of a drawing must be a number other than 0 (got {depth})"));
     }
@@ -1810,13 +1810,13 @@ pub(super) fn read_svg(bytes: &[u8], depth: f64, colors: Option<bool>, left_out:
     }
     let why = match &whole {
         _ if !copies.has_any => return whole,
-        Ok((_, mesh)) if mesh.faces.len() <= MAX_IMPORT_FACES => return whole,
-        Ok((_, mesh)) => format!("the part has {} faces, and {MAX_IMPORT_FACES} is the most", mesh.faces.len()),
+        Ok((_, mesh)) if mesh.faces.len() <= MOST_FACES_WITH_COPIES => return whole,
+        Ok((_, mesh)) => format!("the part has {} faces, and {MOST_FACES_WITH_COPIES} is the most", mesh.faces.len()),
         Err(why) => why.clone(),
     };
     let mut of_plain = GlbImportWarnings::of("SVG");
     match drawing.read(&Copies::none(&events), &mut of_plain) {
-        Ok(plain) if plain.1.faces.len() <= MAX_IMPORT_FACES => {
+        Ok(plain) if plain.1.faces.len() <= MOST_FACES_WITH_COPIES => {
             of_plain.note(&format!("came in without the copies that it makes with use, because with them {why}"));
             *left_out = of_plain;
             Ok(plain)

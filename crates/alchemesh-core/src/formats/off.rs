@@ -3,10 +3,10 @@
 use super::table::{write_merged, FormatPlugin, Loaded, NOTHING};
 use super::{
     collect_export_vertex_colors, ensure_outward_winding_if_closed, fmt_coord,
-    MAX_IMPORT_BYTES, MAX_IMPORT_FACES, MAX_IMPORT_VERTS,
 };
 use super::weld::VertexWeld;
 use super::words::words;
+use crate::limits::{check_file_size, limits, most_verts, room_for, too_many_faces, too_many_verts};
 use crate::import::GlbImportWarnings;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
@@ -32,9 +32,7 @@ pub fn read_off_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 
 /// [`read_off_bytes`], which also says what it leaves out.
 fn read_off(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(format!("OFF exceeds max size ({MAX_IMPORT_BYTES} bytes)"));
-    }
+    check_file_size("OFF", bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|e| format!("OFF invalid UTF-8: {e}"))?;
     let mut lines = text
         .lines()
@@ -80,18 +78,16 @@ fn read_off(bytes: &[u8], left_out: &mut GlbImportWarnings) -> Result<PolyMesh, 
     let num_faces: usize = count_line_tokens[1]
         .parse()
         .map_err(|e| format!("OFF face count: {e}"))?;
-    if num_verts > MAX_IMPORT_VERTS {
-        return Err(format!(
-            "OFF exceeds max vertex budget ({MAX_IMPORT_VERTS})"
-        ));
+    if num_verts > most_verts() {
+        return Err(too_many_verts("OFF"));
     }
-    if num_faces > MAX_IMPORT_FACES {
-        return Err(format!("OFF exceeds max face budget ({MAX_IMPORT_FACES})"));
+    if num_faces > limits().faces {
+        return Err(too_many_faces("OFF"));
     }
 
-    let mut raw_verts = Vec::with_capacity(num_verts);
+    let mut raw_verts = Vec::with_capacity(room_for(num_verts, bytes));
     let mut vert_colors: Vec<Option<[f32; 4]>> =
-        Vec::with_capacity(if has_colors { num_verts } else { 0 });
+        Vec::with_capacity(if has_colors { room_for(num_verts, bytes) } else { 0 });
 
     for _ in 0..num_verts {
         let line = lines.next().ok_or("truncated OFF vertex list")?;

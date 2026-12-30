@@ -19,6 +19,7 @@ function short(text) {
 }
 
 const engine = await loadAlchemesh(module, { fresh: true });
+engine.useServerLimits();
 try {
   const session = engine.createSession();
   const { text } = await evalWithFiles(engine, session, script, { strict: true }, { allow: nothing });

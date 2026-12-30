@@ -5,7 +5,7 @@ import { extname, join } from "node:path";
 import { loadPeople, personIn } from "../lib/person.mjs";
 import { BLENDER_WRITERS } from "./blender-bridge.mjs";
 
-let maxImportBytes = 32 * 1024 * 1024;
+let maxImportBytes = 0;
 
 /** The value of the variable `ALCHEMESH_<name>`. */
 export function setting(name) {
@@ -24,8 +24,8 @@ export function positiveInteger(text) {
 export function limitImports(engine, options = {}) {
   const inEnvironment = (name) => positiveInteger(setting(name)?.trim());
   const { maxBytes = inEnvironment("MAX_IMPORT_BYTES"), maxFaces = inEnvironment("MAX_FACES") } = options;
-  if (maxBytes) maxImportBytes = maxBytes;
   engine.setImportLimits({ maxBytes, maxFaces });
+  maxImportBytes = engine.maxFileBytes;
 }
 
 /** What to do with the error of the file system about `path`. */

@@ -26,7 +26,8 @@ import { isPicture, PICTURES, toReference } from "../files/reference.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
-import type { Picture, Aimed, Box, Coated, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
+import { hasSides } from "../engine/sides.ts";
+import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, type Field, fields, find, isYUp, patternOf, readsOf, steps } from "../language/change.ts";
 import { coatOf, materialOf, nameOfColor } from "../language/coat.ts";
 import { differences } from "../language/diff.ts";
@@ -50,6 +51,7 @@ import { copy } from "./clipboard.ts";
 import { closed, type CommandId, COMMANDS, untouchable } from "./commands.ts";
 import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
+import { Calculation, forgive, hasFallen } from "./fallen.ts";
 import { type Desk, KeyHand } from "./key-hand.ts";
 import { COPIES, develop, EARLIER, look } from "./look.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
@@ -74,6 +76,8 @@ interface Sizing {
   /** A hand that has the number: the last length that the part got, and the one where it stopped, with what the hand asked for there. */
   drag?: { before: string; last: Sized | null; end: (Sized & { asked: number }) | null } | null;
 }
+
+const FALLEN = "The page closed while it calculated this script, so it did not start by itself. Change the script, or choose Calculate again.";
 
 const withSide = (extent: NonNullable<State["extent"]>, side: Side, length: number): NonNullable<State["extent"]> => ({ ...extent, size: extent.size.map((was, k) => (k === side ? length : was)) as Vec3 });
 /** While many files arrive, the scene is calculated this often. */
@@ -500,6 +504,7 @@ export class Studio {
     this.#forgetUnkept();
     void this.#project?.leave();
     this.#engine.dispose();
+    this.#calculation.dispose();
     this.#viewer?.dispose();
     this.document.view.destroy();
   }
@@ -853,7 +858,13 @@ export class Studio {
     }
     const isSame = this.#measured?.part === part;
     const measured = (this.#measured = { part, script });
-    const size = this.#state.parts.find(({ name }) => name === part)?.measures?.size;
+    const shown = this.#state.parts.find(({ name }) => name === part);
+    const size = shown?.measures?.size;
+    if (shown && !hasSides(shown)) {
+      // The engine would make the part many times to know which numbers change its size.
+      const extent = size && { size, can: [false, false, false] as Extent["can"], also: [[], [], []] as Extent["also"], ways: null, isReady: true };
+      return this.#set({ extent: extent ?? null });
+    }
     if (!isSame && size) {
       const height = heightOf(script, part, IN_A_METRE[this.#state.unit]);
       const [width, depth, tall] = size;
@@ -1053,6 +1064,8 @@ export class Studio {
     const script = this.document.text;
     // While a value is in the hand, the words stay as they are.
     if (script !== this.document.settled || !this.#isCurrent) return;
+    // To know it, the engine makes the part once for each of them.
+    if (this.#state.parts.some((one) => one.name === part && !hasSides(one))) return;
     const far = this.#state.fields!.filter(({ variable, value, file }) => variable && !file && (typeof value === "string" || !isName(variable)));
     const also = await this.#goesWith(part, far, () => !this.#disposed && this.#state.selected === part && this.document.text === script);
     if (also && (also.size || this.#state.also.size)) this.#set({ also });
@@ -1897,7 +1910,7 @@ export class Studio {
         this.document.lock(!this.#canEdit || this.#state.busy);
         this.#set({ opening: null });
         this.#project?.note({ script: this.document.settled });
-        if (!this.#state.ready) void this.#run(this.document.text, false);
+        if (!this.#state.ready) void this.#runUnlessFallen(false);
         this.#choose(this.#state.selection, false);
       },
       received: (at) => this.#received(at),
@@ -2872,7 +2885,24 @@ export class Studio {
 
   /** Runs a scene that this browser kept, which can be too slow for it. The computer of whoever made a link may be faster. */
   #runFirst(): void {
-    void this.#run(this.document.text, false, !this.#isLinked);
+    void this.#runUnlessFallen(!this.#isLinked);
+  }
+
+  readonly #calculation = new Calculation();
+  /** The script that waits because an earlier page fell on it. */
+  #fallen: string | null = null;
+
+  /** Runs what the page opens with. A script that took an earlier page down waits for the person. */
+  async #runUnlessFallen(isLimited: boolean): Promise<void> {
+    const script = this.document.text;
+    const isFallen = await hasFallen(script);
+    if (this.#disposed || script !== this.document.text) return;
+    if (!isFallen) return void this.#run(script, false, isLimited);
+    this.#fallen = script;
+    this.#blame({ ok: false, line: null, message: FALLEN });
+    this.#set({ trouble: "stopped" });
+    this.showScript();
+    this.#begin();
   }
 
   async #run(script: string, isNew = true, isLimited = isNew): Promise<RunResult | null> {
@@ -2881,8 +2911,10 @@ export class Studio {
     this.#typing = 0;
     this.#set({ trouble: null });
     this.#running++;
+    this.#calculation.begins(script);
     const result = await this.#engine.run(script, { isNew, isLimited });
     this.#running--;
+    if (!this.#running && !result?.ok) this.#calculation.ends();
     // What the hand has now goes on in the new scene.
     if (this.#brush) queueMicrotask(() => void this.#mix());
     if (!result || this.#disposed) return result;
@@ -2893,6 +2925,8 @@ export class Studio {
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
     if (result.ok) {
       this.#show(result, script);
+      void this.#endDrawn();
+      if (this.#fallen === script) void forgive(script);
       this.#lookAsSeen(result.parts.map(({ name }) => name));
       this.#isAnother = false;
       this.#set({ warnings: result.warnings });
@@ -2908,6 +2942,12 @@ export class Studio {
     this.#set({ trouble });
     if (trouble !== "missing") this.#begin();
     return result;
+  }
+
+  /** The graphics card gets the scene with the next frame, and that takes memory too. */
+  async #endDrawn(): Promise<void> {
+    for (let frame = 0; frame < 2; frame++) await new Promise((drawn) => requestAnimationFrame(drawn));
+    if (!this.#running) this.#calculation.ends();
   }
 
   /** The first scene of a link starts as its maker saw it. */

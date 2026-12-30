@@ -409,13 +409,13 @@ fn glb_opt_u64_usize(obj: &serde_json::Value, key: &str, default: u64) -> Result
 }
 
 fn validate_glb_bytes(bytes: &[u8]) -> Result<()> {
-    const MAX_IMPORT_BYTES: usize = 32 * 1024 * 1024;
+    let most = alchemesh_core::limits::limits().file_bytes;
     if bytes.len() < 20 {
         return Err(PrintError::InvalidMesh("GLB too short".into()));
     }
-    if bytes.len() > MAX_IMPORT_BYTES {
+    if bytes.len() > most {
         return Err(PrintError::InvalidMesh(format!(
-            "GLB exceeds max size ({MAX_IMPORT_BYTES} bytes)"
+            "GLB exceeds max size ({most} bytes)"
         )));
     }
     let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);

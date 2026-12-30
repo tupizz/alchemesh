@@ -516,6 +516,13 @@ export class AlchemeshEngine {
   mcpTools(): { name: string; description: string; inputSchema: object }[];
   /** Limit the bytes and the faces that `load()` accepts, in the sessions created from now on. */
   setImportLimits(limits: { maxBytes?: number; maxFaces?: number }): void;
+  /**
+   * The limits for a program that works for strangers, in the sessions created from now on: 200,000 faces
+   * in a part, and 32 MB in a file.
+   */
+  useServerLimits(): void;
+  /** How many bytes a file can have now. */
+  readonly maxFileBytes: number;
   /** Create a new stateful modeling session. */
   createSession(): AlchemeshSession;
 }

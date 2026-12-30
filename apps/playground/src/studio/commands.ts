@@ -2,6 +2,7 @@
  * Everything that a person can do with a click or a key, in one table. The buttons, the keys, the
  * tips and the search read it, so a new action is one entry here.
  */
+import { hasSides } from "../engine/sides.ts";
 import type { Format } from "../engine/types.ts";
 import type { Shape } from "../language/parts.ts";
 import type { Shading, Tool, ViewName } from "../viewer/viewer.ts";
@@ -55,6 +56,9 @@ const closedFaces = (state: State): string | null => {
   const why = untouchable(state) ?? (selection.length > 1 ? "Select one part only" : hidden.has(selected!) ? "The part is hidden" : null);
   return why ?? (parts.find(({ name }) => name === selected)?.matrices.length === 1 ? null : "The part has copies");
 };
+
+/** Nobody can choose a side of a part with too many triangles, so nothing speaks of it. */
+const withSides = ({ parts, selected }: State): boolean => parts.every((part) => part.name !== selected || hasSides(part));
 
 const tool = (id: Tool, name: string, keys: string, words: string): Command => ({
   name,
@@ -184,10 +188,10 @@ const table = {
     blocked: ({ hasKeys }) => (hasKeys ? null : "The script has no keys"),
     run: (studio) => studio.showSheet(),
   },
-  "next-face": { name: "Next face", words: "hole side round surface inside part choose", keys: "F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(1) },
-  "previous-face": { name: "Previous face", words: "hole side round surface inside part choose back", keys: "Shift+F", repeats: true, blocked: closedFaces, run: (studio) => studio.nextFace(-1) },
-  "next-edge": { name: "Next edge", words: "rim corner line inside part choose round bevel chamfer", keys: "E", repeats: true, blocked: closedFaces, run: (studio) => studio.nextEdge(1) },
-  "previous-edge": { name: "Previous edge", words: "rim corner line inside part choose back round bevel chamfer", keys: "Shift+E", repeats: true, blocked: closedFaces, run: (studio) => studio.nextEdge(-1) },
+  "next-face": { name: "Next face", words: "hole side round surface inside part choose", keys: "F", repeats: true, offered: withSides, blocked: closedFaces, run: (studio) => studio.nextFace(1) },
+  "previous-face": { name: "Previous face", words: "hole side round surface inside part choose back", keys: "Shift+F", repeats: true, offered: withSides, blocked: closedFaces, run: (studio) => studio.nextFace(-1) },
+  "next-edge": { name: "Next edge", words: "rim corner line inside part choose round bevel chamfer", keys: "E", repeats: true, offered: withSides, blocked: closedFaces, run: (studio) => studio.nextEdge(1) },
+  "previous-edge": { name: "Previous edge", words: "rim corner line inside part choose back round bevel chamfer", keys: "Shift+E", repeats: true, offered: withSides, blocked: closedFaces, run: (studio) => studio.nextEdge(-1) },
   frame: { name: "Frame all", words: "zoom to fit center whole scene everything lost", about: "Fits the whole scene in the view", keys: "Home", run: (studio) => studio.viewer?.frame() },
   "frame-part": {
     name: "Frame the part",
