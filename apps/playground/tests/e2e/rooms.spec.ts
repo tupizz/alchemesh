@@ -1393,6 +1393,28 @@ for (const [where, keys, comment] of [
   await bo.leave();
 });
 
+test("a friend keeps the scene too while the model writes numbers, and gets an empty one when the script ends like that", async ({ browser, claude }) => {
+  const start = 'units("mm")\nwide = 900\ndeep = 400\n';
+  claude.willAnswer({ blocks: [{ tool: "write_script", input: { script: `${start}tall = 700\n` } }], holdAfter: "tall = 7" }, { blocks: [{ text: "Only the sizes." }] });
+  const { ana, bo } = await together(browser);
+  await ana.ask("Take everything away and keep the sizes");
+  await ana.giveKey();
+  await claude.held;
+  await expect(bo.script).toContainText("deep = 400");
+  for (const person of [ana, bo]) {
+    await expect(person.page.locator(".stats")).toContainText("Scene before this change");
+    await expect(person.partNames).toHaveText(["leg", "top"]);
+  }
+  claude.resume();
+  await expect(ana.conversation).toContainText("Only the sizes.");
+  for (const person of [ana, bo]) {
+    await expect(person.parts).toHaveCount(0);
+    await expect(person.page.locator(".stats")).toHaveText(/^0 parts/);
+  }
+  await ana.leave();
+  await bo.leave();
+});
+
 /** Two people at one table, each with the top chosen and the pointer over the view. */
 async function twoAtTheTop(browser: Browser, table = TABLE): Promise<[ana: Guest, bea: Guest]> {
   const ana = await Guest.outside(browser);

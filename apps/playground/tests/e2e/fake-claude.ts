@@ -6,13 +6,19 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Answer, toEvents, toServerSentEvent } from "../../src/agent/replay.ts";
+import { type Answer, type Timed, toEvents, toServerSentEvent } from "../../src/agent/replay.ts";
 
 const PACE = { characters: 5, every: 3, pause: 5 };
 
 interface Streamed extends Answer {
   /** Stops sending once this text went out, until `resume` or `hangUp`. */
   holdAfter?: string;
+  /** How long it thinks before its first block. */
+  thinksMs?: number;
+  /** It thinks at least until each of these, one for each title, or one alone. So a test sees what is there only while it thinks, on a slow computer too. */
+  thinksUntil?: Promise<void>[];
+  /** What a request that asks for titles gets while it thinks, instead of the summary. */
+  titles?: string[];
 }
 interface Refused {
   status: number;
@@ -25,9 +31,14 @@ export interface Received {
   host: string;
   path: string;
   key: string | undefined;
-  body: { model: string; system: { text: string }[]; messages: { role: string; content: Block[] }[] };
+  /** The betas that it asked for. */
+  beta: string | undefined;
+  body: { model: string; thinking: { display: string }; system: { text: string }[]; messages: { role: string; content: Block[] }[] };
 }
 export type Block = { type: string; text?: string; is_error?: boolean; content?: unknown };
+
+/** As https://platform.claude.com/docs/en/build-with-claude/thinking/titles had it on 2026-12-29. */
+const TITLES = "thinking-display-titles-2026-12-01";
 
 /** What openrouter.ai answered to a browser on 2026-12-24. Requests with other headers never leave the page. */
 const OPENROUTER_HEADERS =
@@ -41,6 +52,8 @@ export class FakeClaude {
   readonly signIns: Record<string, string>[] = [];
   /** OpenRouter does not give a key while this is true. */
   refusesKeys = false;
+  /** The account may not use a beta, as one for health data. */
+  refusesBetas = false;
   #answers: (Streamed | Refused)[] = [];
   #server: Server;
   #held: { reached: Promise<void>; reach: () => void; resume: (hangUp: boolean) => void; released: Promise<boolean> } = hold();
@@ -64,8 +77,9 @@ export class FakeClaude {
         if (path === "/api/v1/auth/keys") return claude.#exchange(JSON.parse(body), response);
         if (!path.endsWith("/v1/messages")) return void response.writeHead(404).end();
         const key = request.headers.authorization?.replace("Bearer ", "") ?? (request.headers["x-api-key"] as string | undefined);
-        claude.received.push({ host, path, key, body: JSON.parse(body) });
-        void claude.#answer(response);
+        const asked: Received = { host, path, key, beta: request.headers["anthropic-beta"] as string | undefined, body: JSON.parse(body) };
+        claude.received.push(asked);
+        void claude.#answer(asked, response);
       });
     }));
     await new Promise<void>((resolve) => claude.#server.listen(0, "127.0.0.1", resolve));
@@ -79,7 +93,7 @@ export class FakeClaude {
   willAnswer(...answers: (Streamed | Refused)[]): void {
     this.received.length = 0;
     this.signIns.length = 0;
-    this.refusesKeys = false;
+    this.refusesKeys = this.refusesBetas = false;
     this.#answers = answers;
     this.#held = hold();
   }
@@ -120,8 +134,11 @@ export class FakeClaude {
     response.end(JSON.stringify(right ? { key: OPENROUTER_KEY, user_id: "user_1" } : { error: { code: 403, message: "Invalid code or code_verifier" } }));
   }
 
-  async #answer(response: ServerResponse): Promise<void> {
-    const answer = this.#answers.shift();
+  async #answer({ beta, body }: Received, response: ServerResponse): Promise<void> {
+    const wantsTitles = body.thinking?.display === "titles";
+    const isRefused = beta ? this.refusesBetas : wantsTitles;
+    const refusal: Refused = { status: 400, type: "invalid_request_error", message: beta ? `anthropic-beta: ${beta} is not available for this organization.` : "thinking.display: titles needs a beta header." };
+    const answer = isRefused ? refusal : this.#answers.shift();
     if (!answer || "status" in answer) {
       const { status, type, message, headers } = answer ?? { status: 500, type: "api_error", message: "The test has no more answers.", headers: undefined };
       response.writeHead(status, { "content-type": "application/json", "x-should-retry": "false", ...headers });
@@ -131,7 +148,8 @@ export class FakeClaude {
     let sent = "";
     let held = false;
     const usage = { input_tokens: 1000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 1000 };
-    for (const { wait, event } of toEvents(answer, String(this.received.length), PACE, usage)) {
+    const events = toEvents(answer, String(this.received.length), PACE, usage);
+    for await (const { wait, event } of thinking(events, answer, wantsTitles && beta === TITLES)) {
       if (response.destroyed) return;
       if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
       response.write(toServerSentEvent(event));
@@ -143,6 +161,32 @@ export class FakeClaude {
       }
     }
     response.end();
+  }
+}
+
+/** Opus and Sonnet send the summary of their thinking when it ends, all at once. Titles arrive one by one, and empty pieces fill the time between them. */
+async function* thinking(events: Iterable<Timed>, { thinksMs = 0, thinksUntil = [], titles }: Streamed, hasTitles: boolean): AsyncGenerator<Timed> {
+  let left = thinksMs;
+  let isOver = false;
+  for (const timed of events) {
+    const { index, content_block, delta } = timed.event as { index?: number; content_block?: { type: string }; delta?: { type: string; thinking?: string } };
+    if (content_block && !(hasTitles && content_block.type === "thinking")) {
+      if (!isOver) await Promise.all(thinksUntil);
+      yield { ...timed, wait: timed.wait + left };
+      isOver = true;
+      left = 0;
+    } else if (hasTitles && delta?.type === "thinking_delta") {
+      const all = titles ?? [delta.thinking!];
+      const piece = (thinking: string, wait: number) => ({ wait, event: { type: "content_block_delta", index, delta: { type: "thinking_delta", thinking } } });
+      for (const [i, title] of all.entries()) {
+        let isSeen = !thinksUntil[i];
+        void thinksUntil[i]?.then(() => (isSeen = true));
+        yield piece(`${title}\n`, 5);
+        for (let rest = left / all.length; rest > 0 || !isSeen; rest -= 100) yield piece("", rest > 0 ? Math.min(rest, 100) : 100);
+      }
+      isOver = true;
+      left = 0;
+    } else yield timed;
   }
 }
 

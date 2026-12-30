@@ -1679,6 +1679,10 @@ ul.message {
   margin-top: auto;
 }
 
+.log > [hidden] {
+  display: none;
+}
+
 .person {
   align-self: flex-end;
   max-width: 88%;
@@ -1694,8 +1698,40 @@ ul.message {
 }
 
 .answer {
+  scroll-margin-top: 12px;
+  display: grid;
+  gap: 8px;
   white-space: pre-wrap;
   text-wrap: pretty;
+}
+
+.answer :is(ul, ol) {
+  display: grid;
+  gap: 4px;
+  padding-left: 16px;
+  white-space: normal;
+}
+
+.answer ul {
+  list-style: disc;
+}
+
+.answer ol {
+  padding-left: 20px;
+  list-style: decimal;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer li {
+  white-space: pre-wrap;
+}
+
+.answer li > :is(ul, ol) {
+  margin-top: 4px;
+}
+
+.answer li::marker {
+  color: var(--text-quiet);
 }
 
 .answer code {
@@ -1717,11 +1753,13 @@ ul.message {
   color: var(--text-quiet);
 }
 
-.line small {
+.line small,
+.clock {
+  flex: none;
   font-variant-numeric: tabular-nums;
 }
 
-summary.line {
+.line:is(summary, button) {
   position: relative;
   isolation: isolate;
   width: fit-content;
@@ -1733,20 +1771,21 @@ summary.line::-webkit-details-marker {
   display: none;
 }
 
-summary.line::before {
+.line:is(summary, button)::before {
   content: "";
   position: absolute;
   z-index: -1;
   inset: -5px -6px;
 }
 
-summary.line > svg:last-child {
+.line:is(summary, button) > svg:last-child {
   color: var(--text-quiet);
   margin-left: -5px;
   transition: rotate 0.15s var(--ease-out);
 }
 
-[open] > summary.line > svg:last-child {
+[open] > summary.line > svg:last-child,
+[aria-expanded="true"].line > svg:last-child {
   rotate: 90deg;
 }
 
@@ -1920,10 +1959,11 @@ summary.line > svg:last-child {
   outline-offset: -1px;
 }
 
+/* In a low window it is smaller, so that the words above it stay in sight too. */
 .result {
   position: relative;
   width: 100%;
-  max-width: 300px;
+  max-width: min(300px, 33vh);
 }
 
 /* Each has its height before it is there: a conversation that grows later looks as if the person had scrolled up. */
@@ -3347,7 +3387,7 @@ kbd {
   }
 
   .controls select:hover,
-  summary.line:hover,
+  .line:is(summary, button):hover,
   .about button:hover svg {
     color: var(--text);
   }

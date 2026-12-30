@@ -16,6 +16,8 @@ export interface Line {
   references: Taken;
   /** What tells a server that counts messages that a request goes on with one. The others do not know it, and could refuse it. */
   goesOn?: Record<string, string>;
+  /** It can say what the model works out while it thinks. */
+  hasTitles?: boolean;
 }
 
 /** Under the 100,000 tokens where some prices go up, and far from what the models can read. */
@@ -35,7 +37,7 @@ export const PROVIDERS: Record<ProviderId, Provider> = {
   anthropic: {
     name: "Anthropic",
     models: ALL.filter((id) => modelOf(id).maker === "Claude"),
-    connect: async (apiKey) => ({ client: await open({ apiKey }), name: (model) => model, limits: WIDE, references: ALL_REFERENCES }),
+    connect: async (apiKey) => ({ client: await open({ apiKey }), name: (model) => model, limits: WIDE, references: ALL_REFERENCES, hasTitles: true }),
   },
   openrouter: {
     name: "OpenRouter",
