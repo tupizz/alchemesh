@@ -821,7 +821,7 @@ impl ColorSrc {
 
     /// The color at `p`: interpolated at the point of the face nearest to `p`.
     pub(crate) fn color_at(&self, p: Vec3) -> [f32; 4] {
-        crate::spatial::nearest_corner_color(p, self.tris.iter().map(|(v, c)| (v, c))).unwrap_or([1.0; 4])
+        crate::spatial::nearest_corners(p, self.tris.iter().map(|(v, c)| (v, c))).unwrap_or([1.0; 4])
     }
 }
 
