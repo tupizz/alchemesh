@@ -9,6 +9,7 @@ use alchemesh_geometry::cdt::CdtScratch;
 use alchemesh_geometry::fasthash::FastMap;
 use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::{Material, PolyMesh};
+use alchemesh_geometry::polygon2d::poly_area_2d;
 use alchemesh_geometry::sorting::SharedSort as _;
 use std::cell::Cell;
 use std::slice::from_ref;
@@ -132,6 +133,7 @@ const MAX_OVER: u64 = 100_000_000;
 
 /// What these outlines cover when each one inside another one is its hole, and those that cross count once.
 /// With it comes whether some cross, or are the same: then an area is in two of them, and neither is inside the other.
+/// One that crosses itself says so too: it covers another area than its corners give.
 ///
 /// # Errors
 /// When there are too many sides.
@@ -182,7 +184,7 @@ pub fn nest(outlines: &[Vec<Pt2>]) -> Result<(Flat, bool), String> {
             let outer = around[one].iter().flatten().rev().find(|&&other| is_inside(one, other));
             is_hole[one] = outer.is_some_and(|&outer| !is_hole[outer]);
         }
-        let mut twice = 0.0;
+        let mut twice: f64 = outlines.iter().zip(&areas).map(|(outline, area)| (poly_area_2d(outline).abs() - area).abs()).sum();
         let mut colors = Vec::with_capacity(spots.len());
         for (spot, over) in spots.iter().zip(&over) {
             if over.windows(2).any(|pair| !is_inside(pair[1], pair[0])) {
@@ -197,27 +199,47 @@ pub fn nest(outlines: &[Vec<Pt2>]) -> Result<(Flat, bool), String> {
     Ok((Flat(pieces), do_cross.get()))
 }
 
+/// What a shape covers by its own rule, when its outlines cross themselves or each other, as outlines that do not.
+/// `None` when they do not cross.
+///
+/// # Errors
+/// When there are too many sides.
+pub fn uncross(outlines: &[Vec<Pt2>], even_odd: bool) -> Result<Option<Vec<Vec<Pt2>>>, String> {
+    if !do_sides_meet(outlines, true) || !nest(outlines)?.1 {
+        return Ok(None);
+    }
+    Ok(Some(flat_where(&[(outlines, even_odd)], &|_, over| !over.is_empty())?.outlines()))
+}
+
 /// Whether a side of one outline meets a side of another one.
 #[must_use]
 pub fn do_meet(outlines: &[Vec<Pt2>]) -> bool {
-    let mut sides: Vec<(Pt2, Pt2, usize)> = Vec::new();
+    do_sides_meet(outlines, false)
+}
+
+/// With `itself`, two sides of one outline that are not neighbors count too.
+fn do_sides_meet(outlines: &[Vec<Pt2>], itself: bool) -> bool {
+    let mut sides: Vec<(Pt2, Pt2, usize, usize)> = Vec::new();
     let mut far = 0.0_f64;
+    let mut counts = Vec::with_capacity(outlines.len());
     for (number, line) in outlines.iter().enumerate() {
-        for (a, b) in sides_of(line) {
+        let first = sides.len();
+        for (a, b) in sides_of(line).filter(|(a, b)| !itself || a != b) {
             far = far.max(a.0.abs()).max(a.1.abs());
-            sides.push((a, b, number));
+            sides.push((a, b, number, sides.len() - first));
         }
+        counts.push(sides.len() - first);
     }
     let near = far * 1e-9;
     sides.sort_shared_by(|a, b| a.0 .0.min(a.1 .0).total_cmp(&b.0 .0.min(b.1 .0)));
     let is_on = |p: Pt2, from: Pt2, to: Pt2| (p.0 - from.0).hypot(p.1 - from.1) <= near || project_pt_on_seg_param(p, from, to, near).is_some();
-    for (n, &(a, b, number)) in sides.iter().enumerate() {
+    for (n, &(a, b, number, at)) in sides.iter().enumerate() {
         let (right, low, high) = (a.0.max(b.0) + near, a.1.min(b.1) - near, a.1.max(b.1) + near);
-        for &(c, d, other) in &sides[n + 1..] {
+        for &(c, d, other, place) in &sides[n + 1..] {
             if c.0.min(d.0) > right {
                 break;
             }
-            if other == number || c.1.max(d.1) < low || c.1.min(d.1) > high {
+            if c.1.max(d.1) < low || c.1.min(d.1) > high || (other == number && (!itself || [1, counts[number] - 1].contains(&at.abs_diff(place)))) {
                 continue;
             }
             if seg_intersection_params(a, b, c, d).is_some() || is_on(c, a, b) || is_on(d, a, b) || is_on(a, c, d) || is_on(b, c, d) {
