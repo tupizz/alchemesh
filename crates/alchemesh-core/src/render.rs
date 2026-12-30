@@ -7,7 +7,7 @@
 use crate::sorting::SharedSort as _;
 use crate::invariants::{length_text, precise_length_text};
 use crate::math::Vec3;
-use crate::mesh::{Material, PolyMesh};
+use crate::mesh::{AlphaRule, Material, PolyMesh};
 use alchemesh_raster::{to_linear, Framebuffer, Patch, Surface};
 use std::cell::RefCell;
 use std::fs::File;
@@ -536,6 +536,8 @@ fn render_framebuffer(
         corners: [u32; 3],
         blend_slot: u32,
         is_trans: bool,
+        /// Some of it is not there, as its image or the colours of its corners say.
+        is_cut_out: bool,
         double_sided: bool,
     }
 
@@ -553,6 +555,10 @@ fn render_framebuffer(
     surfaces.push(Surface { base: [1.0; 3], ..surfaces[no_material] });
     let only_paint = surfaces.len() - 1;
     let has_paint = |f: &crate::mesh::Face| !wire && !f.colors.is_empty() && f.colors.len() == f.verts.len();
+
+    let corner_alpha = |f: &crate::mesh::Face, corner: usize| {
+        surfaces[f.mat_id as usize].opacity * if has_paint(f) { f.colors[corner][3].clamp(0.0, 1.0) } else { 1.0 }
+    };
 
     let (corner_normals, corner_offsets) = if mesh.has_any_smooth() {
         mesh.compute_corner_normals_flat()
@@ -574,9 +580,24 @@ fn render_framebuffer(
         if has_paint(f) {
             alpha *= f.colors.iter().map(|c| c[3].clamp(0.0, 1.0)).sum::<f32>() / f.colors.len() as f32;
         }
-        let is_trans = alpha < 0.995;
+        let image = material.and_then(|_| surfaces[f.mat_id as usize].image).filter(|_| f.uvs.len() == f.verts.len());
+        let least_of_image = image.map_or(1.0, |image| image.least_alpha);
+        let (mut is_trans, mut is_cut_out) = (alpha < 0.995, false);
+        match material.and_then(|m| m.alpha_rule) {
+            Some(AlphaRule::Mask(level)) if surfaces[f.mat_id as usize].glass <= 1e-4 => {
+                let alphas = (0..f.verts.len()).map(|corner| corner_alpha(f, corner));
+                if alphas.clone().fold(0.0, f32::max) < level {
+                    continue;
+                }
+                // What is there hides what is behind it.
+                is_cut_out = alphas.fold(1.0, f32::min) * least_of_image < level;
+                is_trans = false;
+            }
+            Some(AlphaRule::Blend) => is_trans |= least_of_image < 0.995,
+            _ => {}
+        }
         let nv_f = f.verts.len();
-        if !is_trans {
+        if !is_trans && !is_cut_out {
             for i in 0..nv_f {
                 let u = f.verts[i];
                 let v = f.verts[(i + 1) % nv_f];
@@ -599,6 +620,7 @@ fn render_framebuffer(
             corners: corners.map(|i| i as u32),
             blend_slot,
             is_trans,
+            is_cut_out,
             double_sided,
         }));
         if is_trans {
@@ -837,6 +859,12 @@ fn render_framebuffer(
                 if t.is_trans {
                     let group = blend_faces[t.blend_slot as usize].group;
                     translucent_indices.push((depths[group] as f32, group, ti));
+                    continue;
+                }
+                let f = &mesh.faces[t.face as usize];
+                if let (true, Some(AlphaRule::Mask(level))) = (t.is_cut_out, materials.get(f.mat_id as usize).and_then(|m| m.alpha_rule)) {
+                    let alphas = t.corners.map(|corner| corner_alpha(f, corner as usize));
+                    fb.place_cut_out(ti as u32, &describe(t, &proj_verts, to_eye(t)), alphas, level, eye_depth, vp);
                     continue;
                 }
                 fb.place(ti as u32, vertices(t).map(|v| proj_verts[v]), vp);

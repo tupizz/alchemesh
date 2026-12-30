@@ -56,6 +56,8 @@ struct Level {
 #[derive(Clone, Debug)]
 pub struct Image {
     levels: Vec<Level>,
+    /// The alpha of its most see-through pixel, from 0 to 1.
+    pub least_alpha: f32,
 }
 
 impl Image {
@@ -79,6 +81,7 @@ impl Image {
     /// `rgba` has `w * h` pixels, first row at the top.
     pub fn new(w: usize, h: usize, rgba: Vec<[u8; 4]>, side: usize) -> Self {
         assert!(w > 0 && h > 0 && rgba.len() == w * h, "{w} x {h} is not {} pixels", rgba.len());
+        let least_alpha = f32::from(rgba.iter().fold(255, |least, pixel| pixel[3].min(least))) / 255.0;
         let mut last = Level { w, h, rgba };
         while last.w.max(last.h) > side.max(1) {
             last = last.half();
@@ -88,7 +91,7 @@ impl Image {
             let next = last.half();
             levels.push(next);
         }
-        Self { levels }
+        Self { levels, least_alpha }
     }
 
     /// How many pixels it keeps, with its smaller copies.
