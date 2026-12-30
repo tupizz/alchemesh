@@ -492,7 +492,11 @@ pub unsafe extern "C" fn alchemesh_session_run(id: u32, code_ptr: *const u8, cod
                 let start = performance.numbers.as_ptr() as usize;
                 answer["motion"]["people"] = performance.people.iter().map(|person| {
                     let [first, count] = person.numbers;
-                    json!({"mesh": person.mesh, "bones": person.bones, "numbers": [start + 4 * first, count]})
+                    let mut one = json!({"mesh": person.mesh, "bones": person.bones, "numbers": [start + 4 * first, count]});
+                    if let Some(alchemesh_core::screen::Recorded { seconds, moments, shapes, clip, clips }) = &person.recorded {
+                        one["recorded"] = json!({"seconds": seconds, "moments": moments, "shapes": shapes, "clip": clip, "clips": clips});
+                    }
+                    one
                 }).collect();
             }
             // The numbers do not move with the lists that hold them.
@@ -563,7 +567,7 @@ pub unsafe extern "C" fn alchemesh_session_mesh(id: u32, mesh_ptr: *const u8, me
         let Some(mesh) = session.screen.mesh(&name) else {
             return s.set_err(format!("no mesh '{name}' in the last run"));
         };
-        let answer = json!({
+        let mut answer = json!({
             "positions": place(&mesh.positions),
             "normals": place(&mesh.normals),
             "colors": (!mesh.colors.is_empty()).then(|| place(&mesh.colors)),
@@ -573,6 +577,13 @@ pub unsafe extern "C" fn alchemesh_session_mesh(id: u32, mesh_ptr: *const u8, me
             "groups": mesh.groups,
             "materials": mesh.materials,
         });
+        if let Some(recorded) = &mesh.recorded {
+            answer["recorded"] = json!({
+                "positions": place(&recorded.positions),
+                "follows": place(&recorded.follows),
+                "shapes": [recorded.shapes.as_ptr() as usize, recorded.shapes.len()],
+            });
+        }
         // The arrays do not move with the struct that holds them.
         s.mesh = mesh;
         s.set_ok_str(answer.to_string())

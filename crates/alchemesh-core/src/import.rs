@@ -1858,10 +1858,10 @@ fn read_gltf_document(
                     for transform in
                         gpu_instance_matrices(ext, accessors, buffer_views, buffers, remaining)?
                     {
-                        mesh_instances.push((mesh_idx, mat4_mul(&world, &transform), name, group, ni, Some(transform)));
+                        mesh_instances.push((mesh_idx, mat4_mul(&world, &transform), name, group, ni));
                     }
                 } else {
-                    mesh_instances.push((mesh_idx, world, name, group, ni, None));
+                    mesh_instances.push((mesh_idx, world, name, group, ni));
                 }
             }
             if let Some(ch) = nodes[ni].get("children").and_then(|v| v.as_array()) {
@@ -1923,7 +1923,6 @@ fn read_gltf_document(
                 mesh.get("name").and_then(Value::as_str),
                 None,
                 0,
-                None,
             ));
         }
     }
@@ -1941,7 +1940,7 @@ fn read_gltf_document(
     let mut names = HashSet::new();
     let mut face_count = 0;
     let mut vertex_count = 0;
-    for (mesh_idx, world_m, name, group, node, inner) in mesh_instances {
+    for (mesh_idx, world_m, name, group, node) in mesh_instances {
         if separate_parts && name.is_some_and(is_helper_node) {
             continue;
         }
@@ -2093,7 +2092,7 @@ fn read_gltf_document(
             let quant = *weld_quant.get_or_insert_with(|| weld_quant_from_aabb(&prim_bb));
             let mut local_v: Vec<usize> = Vec::with_capacity(pos_count);
             if let Some(recording) = moving.as_deref_mut() {
-                let bound = recording.bind(gltf, buffers[0], node, inner.as_ref(), prim, &mut world_pts)?;
+                let bound = recording.bind(gltf, buffers[0], node, prim, &world_pts)?;
                 flip_winding = bound.is_mirrored;
                 let mut new = Vec::new();
                 for (at, wp) in world_pts.iter().enumerate() {

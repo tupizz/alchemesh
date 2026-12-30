@@ -16,7 +16,6 @@ use crate::rig::Motion;
 use crate::scene::{after, back, slerp, Timeline};
 use crate::sorting::SharedSort as _;
 use serde_json::Value;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 /// How long a scene can be, in seconds.
@@ -254,7 +253,7 @@ pub(crate) struct Recording {
     nodes: Vec<Node>,
     /// Parents before children
     order: Vec<usize>,
-    channels: Vec<Channel>,
+    pub channels: Vec<Channel>,
     bones: Vec<Bone>,
     faces: Vec<Face>,
     /// Each point in the space of its mesh
@@ -312,6 +311,9 @@ impl Recording {
         let clips = names_of(&root);
         if clips.is_empty() {
             return Err("it has no clips. Take clip= out".to_string());
+        }
+        if list(&root, "extensionsRequired").iter().any(|name| name == "EXT_mesh_gpu_instancing") {
+            return Err("it has copies that a graphics card makes, and clip= does not read those".to_string());
         }
         let at = clips.iter().position(|name| name == clip).ok_or_else(|| format!("it has no clip \"{clip}\". It has {}", quoted(&clips)))?;
         let mut all = Self { file: Arc::clone(file), clips, clip: at, ..Self::default() };
@@ -378,11 +380,6 @@ impl Recording {
         Some(())
     }
 
-    /// The clip as its channels, in the order of the file, with the number of each node.
-    pub fn channels(&self) -> &[Channel] {
-        &self.channels
-    }
-
     /// Whether a jump is among what the clip does.
     fn jumps(&self) -> Vec<f64> {
         let mut all: Vec<f64> = self.channels.iter().filter(|channel| channel.way == Way::Jumps).flat_map(|channel| channel.times.iter().copied().filter(|time| *time > 0.0)).collect();
@@ -428,17 +425,13 @@ impl Recording {
         u16::try_from(at).ok()
     }
 
-    /// Finds what the points of a piece follow. `inner` is where a copy is in its node.
-    pub fn bind(&mut self, root: &Value, bin: &[u8], node: usize, inner: Option<&Matrix>, piece: &Value, points: &mut [Vec3]) -> Result<Bound, String> {
-        self.try_bind(root, bin, node, inner, piece, points).ok_or_else(|| UNREADABLE.to_string())
+    /// Finds what the points of a piece follow.
+    pub fn bind(&mut self, root: &Value, bin: &[u8], node: usize, piece: &Value, points: &[Vec3]) -> Result<Bound, String> {
+        self.try_bind(root, bin, node, piece, points).ok_or_else(|| UNREADABLE.to_string())
     }
 
-    fn try_bind(&mut self, root: &Value, bin: &[u8], node: usize, inner: Option<&Matrix>, piece: &Value, points: &mut [Vec3]) -> Option<Bound> {
+    fn try_bind(&mut self, root: &Value, bin: &[u8], node: usize, piece: &Value, points: &[Vec3]) -> Option<Bound> {
         let count = points.len();
-        if let Some(inner) = inner {
-            let inner = motion_of(inner);
-            points.iter_mut().for_each(|point| *point = to(&inner, *point));
-        }
         let mut follows = Vec::with_capacity(count);
         if let Some(skin) = index(&root["nodes"][node]["skin"]) {
             let skin = root["skins"].get(skin)?;
@@ -581,9 +574,23 @@ impl Recording {
         self.first.iter().zip(&mesh.verts).all(|(from, there)| (to(&place, *from) - *there).len_sq() <= near * near).then_some(place)
     }
 
-    /// The part with every point in the space of its mesh, which is where the bones take it from.
-    pub fn mesh_at_rest(&self, mesh: &PolyMesh, place: &Motion) -> PolyMesh {
-        with_points(mesh, self.points.iter().map(|point| to(place, *point)).collect())
+    /// Where a player has these points before a bone takes them anywhere, and how far each shape moves them.
+    pub fn starts(&self, place: &Motion, which: &[u32]) -> (Vec<[f32; 3]>, Vec<f32>) {
+        let points = which.iter().map(|at| to(place, self.points[*at as usize]).to_f32_array()).collect();
+        let mut shapes = Vec::with_capacity(3 * which.len() * self.shapes.len());
+        let mut moved = vec![Vec3::ZERO; self.points.len()];
+        for shape in &self.shapes {
+            for (at, by) in shape {
+                moved[*at as usize] = by.mul_mat3(&place.turn);
+            }
+            for at in which {
+                shapes.extend(moved[*at as usize].to_f32_array());
+            }
+            for (at, _) in shape {
+                moved[*at as usize] = Vec3::ZERO;
+            }
+        }
+        (points, shapes)
     }
 
     /// The part at a second of a scene, in which the clip starts again when it ends.
@@ -613,25 +620,13 @@ impl Recording {
         out.extend(seconds.iter().map(|(second, _)| *second as f32));
         for (_, second) in &seconds {
             let (bones, amounts) = self.pose(*second);
-            for bone in bones {
-                let Motion { turn, shift } = after(&after(place, &bone), &home);
+            for bone in &bones {
+                let Motion { turn, shift } = after(&after(place, bone), &home);
                 turn.iter().zip(shift).for_each(|(row, shift)| out.extend(row.iter().chain([&shift]).map(|number| *number as f32)));
             }
             out.extend(amounts.iter().map(|amount| *amount as f32));
         }
         [self.bones.len(), seconds.len()]
-    }
-
-    /// The way that the surface looks at each point that `of` names, at the first moment, from the way at rest.
-    pub fn turned(&self, place: &Motion, of: &[u32], ways: &[[f32; 3]]) -> Vec<[f32; 3]> {
-        let (home, (bones, _)) = (back(place).unwrap_or(Motion::REST), self.pose(0.0));
-        let bones: Vec<Motion> = bones.iter().map(|bone| after(&after(place, bone), &home)).collect();
-        of.iter().zip(ways).map(|(at, way)| {
-            let follows = &self.follows[*at as usize];
-            let way = Vec3::new(way[0].into(), way[1].into(), way[2].into());
-            let sum = (0..MOST).fold(Vec3::ZERO, |sum, side| sum + way.mul_mat3(&bones[usize::from(follows[side])].turn) * f64::from(follows[MOST + side]));
-            sum.normalized().to_f32_array()
-        }).collect()
     }
 }
 
@@ -735,21 +730,10 @@ impl crate::Scene {
         name.bytes(&file);
         let turned = yup.map_or("", |yup| if yup { "y" } else { "z" });
         let asked = format!("{CLIP}{:032x}{turned} \"{clip}\" of {path}", name.content());
-        let mut key = OpKeyBuilder::default();
-        key.text(&asked);
-        key.word(self.unit as u64);
-        key.op_id(0);
-        let key = self.op_key(key);
-        if self.recordings().iter().any(|(known, _)| *known == asked) {
-            if let Some(hit) = key.as_ref().and_then(|key| self.lock_op_cache()?.get(key)) {
-                return Ok((hit.mesh, hit.notes.into_iter().next()));
-            }
-        }
         let (recording, mesh, said) = self.read_clip(&file, asked, yup, clip).map_err(|why| format!("{path}: {why}"))?;
-        self.recordings().push((recording.asked.clone(), Arc::new(recording)));
-        if let Some((key, mut cache)) = key.zip(self.lock_op_cache()) {
-            cache.put(key, (&mesh, None, (None, None)), said.as_slice(), 0);
-        }
+        let recording = Arc::new(recording);
+        // The scene looks for it when the script ends.
+        self.recordings().push((recording.asked.clone(), recording));
         Ok((mesh, said))
     }
 
@@ -804,21 +788,14 @@ impl crate::Scene {
     }
 }
 
-/// Which piece of the file each changed colour is for.
-pub(crate) type Looks<'a> = HashMap<(usize, usize), (Option<&'a Material>, bool)>;
-
 impl Recording {
-    /// The pieces that have another material in the part than in the file, and whether each of those is one colour again.
-    pub fn changes<'a>(&self, mesh: &'a PolyMesh) -> Looks<'a> {
-        let mut changes = Looks::new();
-        for piece in self.pieces.iter().filter(|piece| !piece.faces.is_empty()) {
-            let Some(face) = mesh.faces.get(piece.faces.start) else { continue };
-            let look = mesh.materials.get(usize::from(face.mat_id));
-            let is_plain = piece.is_painted && face.colors.is_empty();
-            if look != piece.look.as_ref() || is_plain {
-                changes.entry((piece.mesh, piece.primitive)).or_insert((look, is_plain));
-            }
-        }
-        changes
+    /// The pieces that have another material in the part than in the file, by their place.
+    pub fn changed(&self, mesh: &PolyMesh) -> Vec<usize> {
+        (0..self.pieces.len()).filter(|at| {
+            let piece = &self.pieces[*at];
+            mesh.faces.get(piece.faces.start).is_some_and(|face| {
+                !piece.faces.is_empty() && (mesh.materials.get(usize::from(face.mat_id)) != piece.look.as_ref() || piece.is_painted && face.colors.is_empty())
+            })
+        }).collect()
     }
 }

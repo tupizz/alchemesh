@@ -1924,6 +1924,11 @@ impl Scene {
                 if mesh.faces.is_empty() {
                     return Err(SceneError::OpFailed(NO_FACES.into()));
                 }
+                // A file that moves has nodes and clips, which only a scene has.
+                if self.timeline().is_some_and(|timeline| timeline.recording(mesh).is_some()) {
+                    let others: Vec<&str> = self.placed_nodes().map(|node| node.name).filter(|other| *other != name).collect();
+                    return self.without(&others)?.export_scene_glb_bytes(true);
+                }
                 return write_glb_bytes_opts_named(mesh, &self.glb_options(true), name)
                     .and_then(|bytes| self.mark_approximate_glb(bytes))
                     .map_err(SceneError::OpFailed);
