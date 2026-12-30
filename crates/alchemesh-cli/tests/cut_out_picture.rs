@@ -110,7 +110,9 @@ fn picture(leaf: &[u8], camera: &str) -> Result<Vec<[u8; 3]>, Box<dyn std::error
     let mut pixels = Vec::new();
     for row in rows.chunks_exact(3 * SIZE + 1) {
         // Each byte is the difference to the pixel on its left, which is what the first byte says.
-        assert_eq!(row[0], 1, "another kind of row");
+        if row[0] != 1 {
+            return Err("another kind of row".into());
+        }
         let mut last = [0u8; 3];
         pixels.extend(row[1..].chunks_exact(3).map(|more| {
             last = [0, 1, 2].map(|k| last[k].wrapping_add(more[k]));
