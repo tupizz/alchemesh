@@ -28,12 +28,15 @@ try {
   if ((Get-Content (Join-Path $Tmp "checksums")) -notcontains "$Digest  $Asset") {
     throw "SHA-256 verification failed for $Asset"
   }
-  Expand-Archive -Path (Join-Path $Tmp $Asset) -DestinationPath $Tmp -Force
+  $Package = Join-Path $Tmp "package"
+  Expand-Archive -Path (Join-Path $Tmp $Asset) -DestinationPath $Package -Force
   New-Item -ItemType Directory -Path $Dir -Force | Out-Null
   foreach ($bin in "alchemesh.exe", "alchemesh-mcp.exe") {
-    Copy-Item (Join-Path $Tmp $bin) (Join-Path $Dir $bin) -Force
+    Copy-Item (Join-Path $Package $bin) (Join-Path $Dir $bin) -Force
     Write-Host "alchemesh: installed $(Join-Path $Dir $bin)"
   }
+  # The programs read their data, such as the body of `person(...)`, from the folders beside them.
+  Get-ChildItem $Package -Directory | Copy-Item -Destination $Dir -Recurse -Force
 } finally {
   Remove-Item $Tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
