@@ -4,8 +4,9 @@
   python3 scripts/release.py sign v0.4.9 --team TEAM   # or the number of a run of release-macos-windows.yml
   python3 scripts/release.py draft v0.4.9
 
-`sign` runs on a Mac with Xcode, signed in to the Apple account of the team. It keeps each finished step in
-target/release-files/<run>, so the same command goes on after a stop and never sends the programs twice.
+`sign` runs on a Mac with Xcode and the "Apple Distribution" certificate of the team. It keeps each finished step in
+target/release-files/<run>, and the archive where the window of Xcode lists it, so the same command goes on after a
+stop and never sends the programs twice.
 """
 from __future__ import annotations
 
@@ -16,6 +17,8 @@ import io
 import json
 import os
 import plistlib
+import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -87,12 +90,22 @@ def programs(package: Path):
                 yield member.name, PROCESSORS[data[:8]], data
 
 
-def make_archive(packages: Path, archive: Path) -> None:
+def certificate(team: str) -> tuple[str, str]:
+    """The number and the name of the certificate that signs an archive for this team."""
+    found = re.search(rf'([0-9A-F]{{40}}) "(Apple Distribution: .* \({re.escape(team)}\))"',
+                      must("security", "find-identity", "-v", "-p", "codesigning"))
+    if not found:
+        sys.exit(f"this Mac has no Apple Distribution certificate of the team {team}: make it in Xcode > Settings > Accounts")
+    return found[1], found[2]
+
+
+def make_archive(packages: Path, archive: Path, team: str) -> None:
     """An app that does nothing, with the programs inside: `xcodebuild` signs and sends an app, not a loose program.
 
     Each program has both processors in one file. One send then covers all of them, and `lipo` takes them apart
     again without touching the signatures.
     """
+    number, signer = certificate(team)
     contents = archive / "Products/Applications" / APP / "Contents"
     for folder in "MacOS", "Helpers":
         (contents / folder).mkdir(parents=True)
@@ -122,59 +135,72 @@ def make_archive(packages: Path, archive: Path) -> None:
     (archive / "Info.plist").write_bytes(plistlib.dumps({
         "ArchiveVersion": 2, "Name": "Alchemesh", "SchemeName": "Alchemesh", "CreationDate": datetime.datetime.now(),
         "ApplicationProperties": {**IDENTITY, "ApplicationPath": f"Applications/{APP}", "Architectures": architectures,
-                                  "SigningIdentity": ""},
+                                  "SigningIdentity": signer, "Team": team},
     }))
-    # Xcode sends only programs that already have the hardened runtime. Its own signature replaces this one.
+    # Xcode sends only programs that already have the hardened runtime, and its window only an archive that a
+    # certificate of the team signed. Its own signature replaces this one.
     for name in sorted(halves):
-        must("codesign", "--force", "--sign", "-", "--options", "runtime", "--identifier", f"dev.alchemesh.{name}",
+        must("codesign", "--force", "--sign", number, "--options", "runtime", "--identifier", f"dev.alchemesh.{name}",
              contents / "Helpers" / name)
-    must("codesign", "--force", "--sign", "-", "--options", "runtime", contents.parent)
+    must("codesign", "--force", "--sign", number, "--options", "runtime", contents.parent)
 
 
-def was_sent(archive: Path) -> bool:
-    """Xcode writes each send in the archive."""
+def last_send(archive: Path) -> dict | None:
+    """Xcode writes each send in the archive, from its window and from `xcodebuild`."""
     sends = plistlib.loads((archive / "Info.plist").read_bytes()).get("Distributions", [])
-    return any(one.get("uploadEvent", {}).get("state") == "success" for one in sends)
+    done = [one for one in sends if one.get("uploadDestination") == "Developer ID"
+            and one.get("uploadEvent", {}).get("state") == "success"]
+    return max(done, key=lambda one: one["uploadEvent"]["date"], default=None)
 
 
-def xcodebuild(log: Path, *args: object) -> tuple[bool, str]:
-    result = run("xcodebuild", *args)
-    text = result.stdout + result.stderr
-    with log.open("a") as file:
-        file.write(text)
-    errors = [line for line in text.splitlines() if line.startswith("error:")]
-    return result.returncode == 0, "\n".join(errors) or f"xcodebuild failed, and {log} has its answer"
-
-
-def send(archive: Path, team: str, log: Path) -> None:
-    if was_sent(archive):
+def send(archive: Path, team: str, work: Path) -> None:
+    if last_send(archive):
         return
-    started = archive.with_name("send-started")
+    started = work / "send-started"
     try:
         started.touch(exist_ok=False)
     except FileExistsError:
         sys.exit(f"a send stopped before Xcode wrote its end, so Apple may already have it. To send again, delete {started}")
     print("signing and sending to Apple", flush=True)
-    options = archive.with_name("send.plist")
+    options = work / "send.plist"
     options.write_bytes(plistlib.dumps({"method": "developer-id", "signingStyle": "automatic", "destination": "upload",
                                         "teamID": team}))
-    done, errors = xcodebuild(log, "-exportArchive", "-archivePath", archive, "-exportOptionsPlist", options,
-                              "-exportPath", archive.with_name("sent"), "-allowProvisioningUpdates")
-    if not was_sent(archive):
-        if done:
-            sys.exit(f"Xcode ended without writing the send in {archive}")
-        started.unlink()
-        sys.exit(f"Xcode did not send the programs:\n{errors}")
+    result = run("xcodebuild", "-exportArchive", "-archivePath", archive, "-exportOptionsPlist", options,
+                 "-exportPath", work / "sent", "-allowProvisioningUpdates")
+    text = result.stdout + result.stderr
+    log = work / "xcodebuild.log"
+    with log.open("a") as file:
+        file.write(text)
+    if last_send(archive):
+        return
+    if result.returncode == 0:
+        sys.exit(f"Xcode ended without writing the send in {archive}")
+    started.unlink()
+    if "No Accounts" in text:
+        sys.exit("xcodebuild has no Apple account. Send the archive from the window of Xcode, with Distribute App > "
+                 f"Direct Distribution: open -g -a Xcode {shlex.quote(str(archive))}\n"
+                 "When the window says that the upload is complete, run this same command again")
+    errors = [line for line in text.splitlines() if line.startswith("error:")]
+    sys.exit("Xcode did not send the programs:\n" + ("\n".join(errors) or f"{log} has its answer"))
 
 
-def wait_for_apple(archive: Path, folder: Path, log: Path) -> None:
-    print("waiting for Apple, from minutes to half an hour. You can stop, and run the same command again later", flush=True)
-    while True:
-        done, errors = xcodebuild(log, "-exportNotarizedApp", "-archivePath", archive, "-exportPath", folder)
-        if done:
-            return
-        if "processing" not in errors:
-            sys.exit(f"Apple did not accept the programs, or did not answer:\n{errors}")
+def wait_for_apple(archive: Path, folder: Path) -> None:
+    """Put Apple's approval on the copy that Xcode sent, which stays in the archive. This needs no account."""
+    app = folder / APP
+    shutil.copytree(archive / "Submissions" / last_send(archive)["identifier"] / APP, app, symlinks=True)
+    waiting = False
+    while (answer := run("xcrun", "stapler", "staple", app)).returncode:
+        if "Record not found" not in answer.stdout + answer.stderr:
+            sys.exit(f"stapler did not get the approval of Apple:\n{(answer.stdout + answer.stderr).strip()}")
+        if not waiting:
+            print("waiting for Apple, from minutes to half an hour. You can stop, and run the same command again later",
+                  flush=True)
+            # Apple has no approval to give when it refuses. Xcode writes a refusal while its window shows the archive.
+            must("open", "-g", "-a", "Xcode", archive)
+            waiting = True
+        event = last_send(archive).get("processingCompletedEvent", {"state": "success"})
+        if event["state"] != "success":
+            sys.exit("\n".join(["Apple did not accept the programs:", event.get("title", ""), *map(str, event.get("errors", []))]))
         time.sleep(30)
 
 
@@ -235,7 +261,8 @@ def sign(args: argparse.Namespace) -> None:
         sys.exit("say which Apple team signs: --team TEAM, or ALCHEMESH_APPLE_TEAM")
     number = args.release if args.release.isdigit() else built_run(MAC, args.release)
     work = args.work / number
-    log = work / "xcodebuild.log"
+    # The window of Xcode lists the archives of this folder, one folder for each day.
+    archives, name = Path.home() / "Library/Developer/Xcode/Archives", f"Alchemesh-{number}.xcarchive"
 
     def download(folder: Path) -> None:
         state = json.loads(must("gh", "run", "view", number, "--json", "status,conclusion"))
@@ -249,9 +276,10 @@ def sign(args: argparse.Namespace) -> None:
         check_as_a_download(folder, args.team)
 
     packages = whole(work / "packages", download)
-    archive = whole(work / "Alchemesh.xcarchive", lambda folder: make_archive(packages, folder))
-    send(archive, args.team, log)
-    app = whole(work / "notarized", lambda folder: wait_for_apple(archive, folder, log))
+    archive = whole(next(archives.glob(f"*/{name}"), archives / str(datetime.date.today()) / name),
+                    lambda folder: make_archive(packages, folder, args.team))
+    send(archive, args.team, work)
+    app = whole(work / "notarized", lambda folder: wait_for_apple(archive, folder))
     signed = work / "signed"
     if signed.exists():
         check_as_a_download(signed, args.team)

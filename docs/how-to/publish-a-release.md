@@ -3,7 +3,8 @@
 macOS refuses a program from the browser that Apple has not checked.
 The Mac programs are signed on the owner's Mac, so the files go into a draft first, and people see the release only when it is complete.
 
-You need a Mac with Xcode, signed in to the Apple account of the team (Xcode > Settings > Accounts), and the [GitHub CLI](https://cli.github.com).
+You need a Mac with the [GitHub CLI](https://cli.github.com) and Xcode, signed in to the Apple account of the team (Xcode > Settings > Accounts).
+Its keychain needs the "Apple Distribution" certificate of the team: Xcode makes one in the same place, under Manage Certificates.
 The examples publish `v0.4.9`. Start after steps 1 and 2 of the [release checklist](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#release-checklist).
 
 ## 1. Build the tag
@@ -26,8 +27,20 @@ The programs of both processors go to Apple in one send, and the answer takes fr
 Then the script opens each package as a download and asks macOS about every program.
 It says which programs this Mac cannot run: an Apple Silicon Mac needs Rosetta for the Intel ones.
 
-If it stops, run the same command again: it goes on from the last finished step, in `target/release-files/`.
-If Xcode asks for the account, sign in there first.
+If it stops, run the same command again: it goes on from the last finished step.
+The steps are in `target/release-files/`, and the archive with the programs is in `~/Library/Developer/Xcode/Archives/`, where the window of Xcode lists it.
+
+`xcodebuild` can say "No Accounts" on a Mac where Xcode itself is signed in.
+The script then prints the command that opens the archive in the window of Xcode:
+
+1. Run that command, and choose Distribute App > Direct Distribution.
+2. When the window says that the upload is complete, run the `sign` command again.
+
+The window has nothing more to do: you do not need its "Export Notarized App".
+The copy that went to Apple stays in the archive, under `Submissions/`, and the script puts Apple's approval on it with `stapler`, which needs no account.
+While Apple has not approved it, the script also opens the archive in Xcode, in the background, because Xcode writes a refusal in the archive only while its window shows it.
+If Apple needs much longer than half an hour, look at the archive in that window.
+
 To try the signature before there is a tag, give the number of a run of `release-macos-windows.yml` instead of the tag.
 
 ## 3. Make the draft
