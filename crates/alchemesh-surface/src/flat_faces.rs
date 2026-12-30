@@ -16,7 +16,7 @@ use alchemesh_geometry::math::Vec3;
 use alchemesh_geometry::mesh::PolyMesh;
 use alchemesh_geometry::polygon2d::{poly_area_2d, pt_in_poly_2d, triangulate_polygon_with_holes_2d};
 
-use crate::subdivide::{edge_runs, face_normals, sort_edges, HalfEdge};
+use crate::subdivide::{edge_runs, face_normals, sort_edges, FlatFaces, HalfEdge};
 
 mod round_walls;
 use round_walls::Wall;
@@ -30,9 +30,9 @@ pub(crate) const TURNS: f64 = 0.819;
 const SHARP: f64 = 1.217;
 /// An edge shorter than this part of the one beside it has no direction of its own where round walls cross.
 const SHORT: f64 = 0.45;
-/// A point of a strip closer to a fold of a round wall than this, in widths of the strip, is on it. Without that slivers
-/// are left.
-const CLOSE: f64 = 0.001;
+/// A point of a strip closer to a fold of a round wall than this, in widths of the strip, is on it. With more, points
+/// that lie one after the other across the fold would all be on it, and their order would be lost.
+const CLOSE: f64 = 1e-5;
 /// How much of the way to the nearest thing in front of it a strip takes.
 const ROOM: f64 = 0.2;
 
@@ -1044,8 +1044,10 @@ impl Net<'_> {
 ///
 /// The last number is how much of a plate a square tube is: 0 for a tube, and close to 1 when its hole takes little
 /// more than a third of it. With a smaller hole, and with `is_plate`, it is no tube.
+///
+/// `became` says when round walls needed strips and what is left inside them could not be written.
 #[inline(never)]
-pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool, is_plate: bool) -> Option<(PolyMesh, usize, f64)> {
+pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool, is_plate: bool, became: &mut FlatFaces) -> Option<(PolyMesh, usize, f64)> {
     // Quick, because every smoothed part pays for it: most are even, or have no two faces side by side in
     // one plane.
     let mut faces_at = vec![0u32; mesh.verts.len()];
@@ -1086,6 +1088,9 @@ pub(crate) fn even_out(mesh: &PolyMesh, half_edges: &[HalfEdge], is_retry: bool,
         out: &mut out,
     };
     let first_fixed = net.even_out(half_edges, is_retry);
+    if first_fixed.is_none() && !net.walls.is_empty() {
+        *became = FlatFaces::GivenUp;
+    }
     let plate = net.plate;
     drop(net);
     first_fixed.map(|first| (out, first, plate))

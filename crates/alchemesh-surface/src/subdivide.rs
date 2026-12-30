@@ -48,7 +48,7 @@ pub enum FlatFaces {
     /// Nothing had to be done.
     AsTheyWere,
     MadeAgain,
-    /// The surface would have crossed itself, so the mesh was smoothed as it was.
+    /// The surface would have crossed itself, or had a gap, so the mesh was smoothed as it was.
     GivenUp,
 }
 
@@ -89,7 +89,7 @@ fn smooth_as(
     let mut faces_became = FlatFaces::AsTheyWere;
     if crease_deg.is_none() {
         for is_retry in [false, true] {
-            let Some((mut even, first_fixed, part)) = even_out(mesh, &half_edges, is_retry, plate.is_some()) else { break };
+            let Some((mut even, first_fixed, part)) = even_out(mesh, &half_edges, is_retry, plate.is_some(), &mut faces_became) else { break };
             let half_edges = sorted_half_edges(&even);
             if faces(&half_edges) <= max_faces {
                 let mut first_smooth = first_fixed;
