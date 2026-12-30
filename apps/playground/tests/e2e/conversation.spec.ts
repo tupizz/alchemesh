@@ -46,10 +46,10 @@ async function remember(page: Page, isWanted = true): Promise<void> {
 }
 
 /** Brings another account. */
-async function connect(playground: Playground, page: Page, key: string, { takesAlong = false, keeps = false } = {}): Promise<void> {
+async function connect(playground: Playground, page: Page, key: string, { leavesBehind = false, keeps = false } = {}): Promise<void> {
   await page.getByRole("button", { name: "Connection", exact: true }).click();
   await playground.connect.getByRole("button", { name: "Anthropic API key" }).click();
-  if (takesAlong) await playground.connect.getByRole("checkbox", { name: "Also send the earlier messages to Anthropic" }).check();
+  if (leavesBehind) await playground.connect.getByRole("checkbox", { name: "Also send the earlier messages to Anthropic" }).uncheck();
   await playground.connect.getByLabel("Anthropic API key", { exact: true }).fill(key);
   if (keeps) await playground.connect.getByLabel("Keep in this browser").check();
   await page.getByRole("button", { name: "Use key" }).click();
@@ -158,13 +158,14 @@ test("the person sends the words on to one company, and to no other one", async 
   await model(page).selectOption({ label: "GPT-6.2 Sol" });
   await expect(along(page)).not.toBeChecked();
 
-  // A try that failed does not carry the choice to somebody else.
+  // A try that failed goes on with nobody else when the person takes the tick out for them.
   await along(page).check();
   claude.willAnswer({ status: 400, type: "invalid_request_error", message: "No." });
   await playground.ask("And more");
   await expect(playground.conversation.getByRole("alert")).toBeVisible();
   await connect(playground, page, "sk-ant-second");
-  await expect(along(page)).not.toBeChecked();
+  await expect(along(page)).toBeChecked();
+  await along(page).uncheck();
   await turn(playground, claude, "And more", say("More."));
   expect(whole(claude)).not.toContain(PRIVATE);
 });
@@ -178,21 +179,49 @@ test("the words go along when the person says so, without the thinking, the pict
   expect(JSON.stringify(claude.received[0].body.messages)).not.toMatch(/tool_use|tool_result|"type":"image"|A secret plan/);
 });
 
-test("closing the dialog takes back the choice to send the messages on", async ({ playground, page, claude }) => {
+test("the box is ticked for an account that somebody connects, and once they take the tick out nothing puts it back", async ({ playground, page, claude }) => {
   await largerHandle(playground, page, claude);
   const open = () => page.getByRole("button", { name: "Connection", exact: true }).click();
   await open();
-  await along(page).check();
+  await expect(along(page)).toBeChecked();
+  await along(page).uncheck();
+  // Neither another look at the dialog, nor the other way to connect, nor the key.
   await page.keyboard.press("Escape");
   await open();
   await expect(along(page)).not.toBeChecked();
-  // What was allowed for one way does not count for the other.
-  await along(page).check();
   await playground.connect.getByRole("button", { name: "Anthropic API key" }).click();
+  await expect(along(page)).not.toBeChecked();
+  await playground.connect.getByLabel("Anthropic API key", { exact: true }).fill("sk-ant-second");
+  await page.getByRole("button", { name: "Use key" }).click();
+  await expect(playground.connect).toHaveCount(0);
+  await expect(along(page)).not.toBeChecked();
+  await turn(playground, claude, "A bit more", say("More."));
+  expect(whole(claude)).not.toContain("Make this larger");
+  await expect(playground.conversation).toContainText("Sent without the messages above");
+});
+
+test("the tick of an account that nobody spoke with yet stays for each of its models, and the free choice of a company comes after it", async ({ playground, page, claude }) => {
+  await largerHandle(playground, page, claude);
+  await page.getByRole("button", { name: "Connection", exact: true }).click();
+  await allow(page);
+  await expect(along(page)).toBeChecked();
+  await model(page).selectOption({ label: "GPT-6.2 Sol" });
+  await expect(page.getByRole("checkbox", { name: "Also send the earlier messages to GPT at OpenRouter" })).toBeChecked();
+  await turn(playground, claude, "A bit more", say("More."));
+  expect(whole(claude)).toContain("Make this larger");
+  // The account is known now, and this only changes who answers.
+  await model(page).selectOption({ label: "Opus 5.6" });
   await expect(along(page)).not.toBeChecked();
 });
 
-test("a project that remembers a talk with one company does not send it to another one after a reload", async ({ playground, page, claude }) => {
+test("whoever goes back to no account does not send it what they said to theirs", async ({ playground, page, claude }) => {
+  await largerHandle(playground, page, claude);
+  await page.getByRole("button", { name: "Connection", exact: true }).click();
+  await playground.connect.getByRole("button", { name: "Disconnect Anthropic" }).click();
+  await expect(along(page)).not.toBeChecked();
+});
+
+test("a project that remembers a talk with one company sends it to another one after a reload only with the tick", async ({ playground, page, claude }) => {
   await talkToClaude(playground, page, claude);
   await model(page).selectOption({ label: "GPT-6.2 Sol" });
   await turn(playground, claude, `Hello, ${PRIVATE}`, say("Hi."));
@@ -202,6 +231,9 @@ test("a project that remembers a talk with one company does not send it to anoth
   await expect(playground.conversation).toContainText("Quenilda");
   await playground.ask("And more");
   claude.willAnswer(say("More."));
+  const box = playground.connect.getByRole("checkbox", { name: "Also send the earlier messages to Claude at OpenRouter" });
+  await expect(box).toBeChecked();
+  await box.uncheck();
   await playground.giveKey();
   await expect(playground.conversation).toContainText("More.");
   expect(whole(claude)).not.toContain("Quenilda");
@@ -350,9 +382,9 @@ test("an answer that is late for its project changes no other one, and is not re
   expect(await kept(page)).not.toContain("Late.");
 });
 
-test("another account gets the scene and the part, and the messages of before only when the person says so", async ({ playground, page, claude }) => {
+test("another account gets the messages of before with the scene and the part, and only the scene and the part without the tick", async ({ playground, page, claude }) => {
   await largerHandle(playground, page, claude);
-  await connect(playground, page, "sk-ant-second");
+  await connect(playground, page, "sk-ant-second", { leavesBehind: true });
   await expect(along(page)).not.toBeChecked();
   const alone = await turn(playground, claude, "A bit more", edit("torus(28, 5)", "torus(32, 5)"), say("Even larger."));
   expect(claude.received[0].key).toBe("sk-ant-second");
@@ -364,7 +396,7 @@ test("another account gets the scene and the part, and the messages of before on
   await expect(along(page)).toHaveCount(0);
 
   await connect(playground, page, "sk-ant-third");
-  await along(page).check();
+  await expect(along(page)).toBeChecked();
   const together = await turn(playground, claude, "Now make it red", RED, say("Red."));
   expect(together).toContain("Person: A bit more");
   expect(together).not.toContain("A secret plan");
@@ -374,7 +406,7 @@ test("another account gets the scene and the part, and the messages of before on
 
 test("a new account that answers nothing leaves the conversation with the one before it", async ({ playground, page, claude }) => {
   await largerHandle(playground, page, claude);
-  await connect(playground, page, "sk-ant-wrong");
+  await connect(playground, page, "sk-ant-wrong", { leavesBehind: true });
   claude.willAnswer({ status: 401, type: "authentication_error", message: "invalid x-api-key" });
   await playground.ask("A bit more");
   await expect(playground.conversation.getByRole("alert")).toBeVisible();
@@ -383,7 +415,7 @@ test("a new account that answers nothing leaves the conversation with the one be
 
   // The message that got no answer goes out again with the right key.
   claude.willAnswer(say("More."));
-  await connect(playground, page, "sk-ant-right", { takesAlong: true });
+  await connect(playground, page, "sk-ant-right");
   await expect(playground.conversation.locator(".answer").last()).toHaveText("More.");
   expect(sent(claude)).toMatch(/handle selected\): Make this larger/);
 });
