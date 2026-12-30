@@ -61,14 +61,14 @@ function tube({ x = 0, z = 0, from, to, radius, rings = 6, sides = 6 }) {
 }
 
 /** A tube that is not there when its clip starts, and grows. Its place cannot be read from its first moment. */
-export const grows = () =>
+export const grows = (seconds = 2) =>
   glb(({ put }) => {
     const { points, corners } = tube({ x: 0.2, from: 0, to: 1.7, radius: 0.2 });
     return {
       scenes: [{ nodes: [0] }],
       nodes: [{ name: "plant", mesh: 0 }],
       meshes: [{ primitives: [{ attributes: { POSITION: put(points, "VEC3") }, indices: put(corners, "SCALAR", SHORT) }] }],
-      animations: [{ name: "Grow", samplers: [{ input: put([0, 2], "SCALAR"), output: put([[0, 0, 0], [1, 1, 1]], "VEC3") }], channels: [{ sampler: 0, target: { node: 0, path: "scale" } }] }],
+      animations: [{ name: "Grow", samplers: [{ input: put([0, seconds], "SCALAR"), output: put([[0, 0, 0], [1, 1, 1]], "VEC3") }], channels: [{ sampler: 0, target: { node: 0, path: "scale" } }] }],
     };
   });
 

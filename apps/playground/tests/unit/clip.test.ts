@@ -72,6 +72,13 @@ for (const [file, clips, index, takes] of [
   });
 }
 
+test("a file that moves comes in with its first clip, and one that the engine cannot play comes in still, as before", () => {
+  assert.equal(session.measure("a.glb", new Uint8Array(kinds())).clip, "Jumps");
+  const long = session.measure("a.glb", new Uint8Array(grows(300)));
+  assert.equal(long.clip, undefined);
+  assert.ok(Math.abs(long.max[2] - long.min[2] - 1.7) < 1e-5);
+});
+
 test("the clip of a part changes in its line, and only there", () => {
   const script = 'units("m")\nhero = load("a.glb", yup=true, clip="Walk") | move(1, 0, 0)\nother = load("a.glb", clip="Walk")\n';
   assert.equal(clipIn(script, "hero"), "Walk");
