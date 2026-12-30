@@ -134,8 +134,10 @@ jobs:
           sh scripts/install.sh
           # The second time is an update.
           sh scripts/install.sh
-          installed/alchemesh eval --out installed.glb person.alchemesh
-          test -s installed.glb
+          for made in person round plain; do
+            installed/alchemesh eval --out "installed-$made.glb" "$made.alchemesh"
+            test -s "installed-$made.glb"
+          done
       - name: Install the package with install.ps1
         if: runner.os == 'Windows'
         shell: pwsh
@@ -146,8 +148,10 @@ jobs:
           ./scripts/install.ps1
           # The second time is an update.
           ./scripts/install.ps1
-          installed/alchemesh.exe eval --out installed.glb person.alchemesh
-          if ($LASTEXITCODE) { exit 1 }
+          foreach ($made in "person", "round", "plain") {
+            installed/alchemesh.exe eval --out "installed-$made.glb" "$made.alchemesh"
+            if ($LASTEXITCODE) { exit 1 }
+          }
 
       - uses: actions/upload-artifact@v4
         with:
