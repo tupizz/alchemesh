@@ -29,7 +29,7 @@ pub(crate) fn write_stdout_line(line: &str) -> bool {
     }
 }
 
-const SCRIPT_OPTIONS: &str = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--chord-tol LEN] [--strict|--no-strict] [--no-fs] [--allow-import-dir|--fs-root DIR] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--contact-tolerance LEN] [--report-disjoint] [--scene] [--pivot origin|center|base] [--smooth DEG] [--editor-link]";
+const SCRIPT_OPTIONS: &str = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--chord-tol LEN] [--strict|--no-strict] [--no-fs] [--allow-import-dir|--fs-root DIR] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--contact-tolerance LEN] [--report-disjoint] [--scene] [--laid-flat] [--pivot origin|center|base] [--smooth DEG] [--editor-link]";
 const PREVIEW_OPTIONS: &str =
     "[--size PX] [--view quad|front|back|right|left|top|iso] [--mode shaded|section|wire|scale] [--aa]";
 const DRAW_OPTIONS: &str = "[--callouts] [--fit SPEC]";
@@ -76,6 +76,7 @@ fn print_help() {
          KEY OPTIONS:\n\
            --scene               Export/render/draw ALL named parts together\n\
                                  (default without --scene exports ONLY the last-modified part)\n\
+           --laid-flat           For a 3D printer: ALL named parts, each on its best side, beside the others\n\
            --out, -o FILE        Write a mesh or PNG. Repeat or separate paths with commas for eval and lint.\n\
            --render PNG          Render studio preview PNG (combine with --scene for full assembly)\n\
            --view VIEW           Preview angle: quad|front|back|right|left|top|iso (default: quad)\n\
@@ -624,6 +625,7 @@ fn main() {
     let mut report_disjoint = false;
     let mut as_json = false;
     let mut export_scene = false;
+    let mut laid_flat = false;
     let mut wants_link = false;
     let mut pivot_line = None;
     let mut out_paths: Vec<PathBuf> = Vec::new();
@@ -909,6 +911,11 @@ fn main() {
                 export_scene = true;
                 i += 1;
             }
+            "--laid-flat" => {
+                laid_flat = true;
+                export_scene = true;
+                i += 1;
+            }
             "--editor-link" => {
                 wants_link = true;
                 i += 1;
@@ -1050,6 +1057,23 @@ fn main() {
                     );
                 }
             }
+            // The files and the pictures are of this scene. The answer and the link are about the script.
+            let mut laid = None;
+            if laid_flat {
+                match alchemesh_app::laid_flat(&scene, &[]) {
+                    Ok((scene, note)) => {
+                        laid = Some(scene);
+                        if let Some(note) = note {
+                            eprintln!("NOTE: {note}");
+                            if as_json {
+                                obs.warnings.push(note);
+                            }
+                        }
+                    }
+                    Err(e) => fail_io(e.to_string()),
+                }
+            }
+            let shown = laid.as_mut().unwrap_or(&mut scene);
             let fail_output = |msg: String| -> ! {
                 if as_json {
                     let mut payload = serde_json::json!({ "ok": false, "error": msg });
@@ -1081,7 +1105,7 @@ fn main() {
                     .cloned()
                     .unwrap_or_else(|| PathBuf::from("frames"));
                 if let Err(e) =
-                    camera::render_turntable(&scene, what, frames, render_size, &target_dir)
+                    camera::render_turntable(shown, what, frames, render_size, &target_dir)
                 {
                     fail_output(format!("turntable render failed: {e}"));
                 }
@@ -1093,8 +1117,8 @@ fn main() {
             for out in out_paths.iter().chain(render_paths.iter()) {
                 let is_png = has_extension(out, "png");
                 let res = match &camera_path {
-                    Some(camera) if is_png => camera::render(&scene, what, camera, out).map_err(|e| e.to_string()),
-                    _ => export_file(&mut scene, out, what, &preview).map(|_| ()).map_err(|e| e.to_string()),
+                    Some(camera) if is_png => camera::render(shown, what, camera, out).map_err(|e| e.to_string()),
+                    _ => export_file(shown, out, what, &preview).map(|_| ()).map_err(|e| e.to_string()),
                 };
                 if let Err(e) = res {
                     let step = match what {
@@ -1105,7 +1129,7 @@ fn main() {
                     fail_output(format!("{step} failed: {e}"));
                 }
             }
-            let posed = scene.posed();
+            let posed = shown.posed();
             for draw_path in &draw_paths {
                 let ext = draw_path
                     .extension()

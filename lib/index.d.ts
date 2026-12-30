@@ -478,6 +478,12 @@ export class AlchemeshSession {
    * `run` gives them, and what was made from them stays: a hole that one cut, or its copies. An unknown name throws.
    */
   exportSceneBytes(format?: AlchemeshExportFormat, opts?: { without?: readonly string[] }): Uint8Array;
+  /**
+   * The scene for a 3D printer, in a session of its own: every part on its best side, beside the others, on z = 0.
+   * `without` is as in `exportSceneBytes`. `warnings` names the parts that a common bed is too small for. Free the
+   * session after use.
+   */
+  laidFlat(opts?: { without?: readonly string[] }): { session: AlchemeshSession; warnings: string[] };
   /** Render a studio PNG preview (`quad|front|back|right|left|top|iso`) of all named scene parts combined. */
   exportScenePngBytes(size?: number, view?: AlchemeshView | string): Uint8Array;
   /** Render a named view (`quad|front|back|right|left|top|iso`) PNG for a part or the full scene. */

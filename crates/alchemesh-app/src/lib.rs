@@ -4,6 +4,7 @@
 //! the result for its protocol. Exit codes, HTTP statuses, JSON-RPC and allowed folders stay there.
 
 use alchemesh_core::render::{render_view_png_with_options, PreviewOptions};
+use alchemesh_core::scene::COMMON_BED_MM;
 use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
 use std::borrow::Cow;
 use std::path::Path;
@@ -92,8 +93,17 @@ pub fn export_without(scene: &mut Scene, extension: &str, names: &[String]) -> R
 }
 
 /// The scene for a 3D printer: every part on its best side and beside the others, without the ones with these names.
-pub fn laid_flat(scene: &Scene, without: &[String]) -> Result<Scene, SceneError> {
-    Ok(posed_without(scene, without)?.laid_flat())
+/// With it comes a sentence for the person, when a common bed is too small for one of them.
+pub fn laid_flat(scene: &Scene, without: &[String]) -> Result<(Scene, Option<String>), SceneError> {
+    let laid = posed_without(scene, without)?.laid_flat();
+    let large = laid.larger_than_bed();
+    let who = match &large[..] {
+        [] => return Ok((laid, None)),
+        [one] => format!("{one} is"),
+        [one, two] => format!("{one} and {two} are"),
+        [one, two, more @ ..] => format!("{one}, {two} and {} more are", more.len()),
+    };
+    Ok((laid, Some(format!("{who} larger than a common bed ({COMMON_BED_MM} x {COMMON_BED_MM} mm)"))))
 }
 
 /// The joints of a part that stays can hang from one that goes, so everything is in its place before.

@@ -28,7 +28,7 @@ fn read(bytes: &[u8]) -> BTreeMap<String, PolyMesh> {
 
 fn written(scene: &Scene, without: &[&str]) -> BTreeMap<String, PolyMesh> {
     let without: Vec<String> = without.iter().map(ToString::to_string).collect();
-    read(&laid_flat(scene, &without).and_then(|laid| laid.export_scene_bytes("3mf")).expect("a 3MF"))
+    read(&laid_flat(scene, &without).and_then(|(laid, _)| laid.export_scene_bytes("3mf")).expect("a 3MF"))
 }
 
 /// The parts in the file of this script, by name.
@@ -36,9 +36,10 @@ fn flat(script: &str) -> BTreeMap<String, PolyMesh> {
     written(&scene(script), &[])
 }
 
-fn larger_than_bed(scene: &Scene, without: &[&str]) -> Vec<String> {
+/// What the person reads.
+fn told(scene: &Scene, without: &[&str]) -> Option<String> {
     let without: Vec<String> = without.iter().map(ToString::to_string).collect();
-    laid_flat(scene, &without).expect("a scene").larger_than_bed()
+    laid_flat(scene, &without).expect("a scene").1
 }
 
 fn size(mesh: &PolyMesh) -> [f64; 3] {
@@ -264,8 +265,11 @@ fn a_part_larger_than_a_common_bed_is_whole_in_the_file_and_has_its_name_told() 
     assert_ready(&parts, GAP, "large parts");
     let [wide, deep, high] = size(&parts["beam"]);
     assert!((wide.max(deep) - 300.).abs() < 0.02 && (high - 20.).abs() < 0.02, "{wide} {deep} {high}");
-    assert_eq!(larger_than_bed(&scene(script), &[]), ["beam", "panel", "pole"]);
-    assert_eq!(larger_than_bed(&scene(script), &["beam", "pole"]), ["panel"]);
+    let told = |without: &[&str]| told(&scene(script), without);
+    assert_eq!(told(&[]).as_deref(), Some("beam, panel and 1 more are larger than a common bed (220 x 220 mm)"));
+    assert_eq!(told(&["pole"]).as_deref(), Some("beam and panel are larger than a common bed (220 x 220 mm)"));
+    assert_eq!(told(&["pole", "beam"]).as_deref(), Some("panel is larger than a common bed (220 x 220 mm)"));
+    assert_eq!(told(&["pole", "beam", "panel"]), None);
 }
 
 /// 220 mm are 0.22 m and 8.66 inches.
@@ -277,7 +281,7 @@ fn the_gap_and_the_bed_have_the_same_size_in_every_unit() {
         let mut scene = Scene::new();
         eval_script(&mut scene, Dialect::Pipe, &format!("units(\"{unit}\")\nlong = box({long}, {side}, {side})\nsmall = box({side}, {side}, {side})")).expect("the script works");
 
-        assert_eq!(larger_than_bed(&scene, &[]), ["long"], "{unit}");
+        assert_eq!(told(&scene, &[]).as_deref(), Some("long is larger than a common bed (220 x 220 mm)"), "{unit}");
         let mut parts = written(&scene, &[]);
         for mesh in parts.values_mut() {
             mesh.scale(Vec3::splat(mm));

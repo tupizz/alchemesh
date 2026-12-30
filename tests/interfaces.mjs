@@ -269,9 +269,21 @@ const REFUSED_OPTIONS = {
   "an unknown mode": [{ mode: "xray" }, "unknown render mode 'xray'"],
 };
 
+/** Where the parts of a 3MF are, by name: the lowest and the highest point of each one. */
+function heights(file) {
+  const objects = file.toString("latin1").matchAll(/<object id="\d+" name="([^"]+)".*?<\/object>/g);
+  return Object.fromEntries([...objects].map(([xml, name]) => {
+    const z = [...xml.matchAll(/ z="([^"]+)"/g)].map(([, number]) => Number(number));
+    return [name, [Math.min(...z), Math.max(...z)].map((number) => Math.round(number * 100) / 100 + 0)];
+  }));
+}
+
+const SIGN = 'units("mm")\nboard = box(180, 90, 4) | rot(90, 0, 0)\nletter = text3d("A", 22, 3, at=(0, 0, 2)) | rot(90, 0, 0)\nbeam = box(20, 20, 300)\n';
+const FLAT = { beam: [0, 20], board: [0, 4], letter: [0, 3] };
+
 /**
- * { args, env, input, status = 0, out, err, absent }: the exit code, what stdout and stderr must contain,
- * and a file that must not be there.
+ * { args, env, input, status = 0, out, err, absent, flat }: the exit code, what stdout and stderr must contain,
+ * a file that must not be there, and the `heights` of the parts in `a.3mf`.
  * The folder has `part.alchemesh`, `inside/main.alchemesh`, which includes a file beside it, and `cube.obj`.
  */
 const COMMANDS = {
@@ -295,6 +307,20 @@ const COMMANDS = {
   "a preview that is too large is made smaller, and the answer says so": {
     args: ["eval", "part.alchemesh", "--size", "9999", "--out", "a.png"],
     err: /WARN: --size 9999 clamped to 2048 \(supported range 128\.\.=2048\)/,
+  },
+  "one word lays every part flat, and the answer names the one that a common bed is too small for": {
+    args: ["eval", "sign.alchemesh", "--laid-flat", "--out", "a.3mf", "--render", "a.png"],
+    err: /^NOTE: beam is larger than a common bed \(220 x 220 mm\)$/m,
+    flat: FLAT,
+  },
+  "the JSON answer names it too": {
+    args: ["eval", "sign.alchemesh", "--laid-flat", "--json", "--out", "a.3mf"],
+    out: /"warnings":\[[^\]]*beam is larger than a common bed/,
+    flat: FLAT,
+  },
+  "without that word the parts are where the script has them": {
+    args: ["eval", "sign.alchemesh", "--scene", "--out", "a.3mf"],
+    flat: { beam: [-150, 150], board: [-45, 45], letter: [-10.94, 10.94] },
   },
   "a missing script says so": {
     args: ["eval", "nothing.alchemesh"], status: 1, err: /cannot read 'nothing\.alchemesh': .*no such file or directory/i,
@@ -599,6 +625,7 @@ for (const [name, [options, refusal]] of Object.entries(REFUSED_OPTIONS)) {
 const FOLDER = {
   "cube.obj": CUBE,
   "part.alchemesh": "p = box(1, 2, 3)\n",
+  "sign.alchemesh": SIGN,
   "cube.alchemesh": 'm = load("cube.obj")\n',
   "shifted.alchemesh": "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))\n",
   "missing.alchemesh": 'm = load("nothing.obj")\n',
@@ -608,7 +635,7 @@ const FOLDER = {
 };
 
 async function runEach(rows, programs) {
-  for (const [name, { args = [], env, input, status = 0, out = "", err = "", absent }] of Object.entries(rows)) {
+  for (const [name, { args = [], env, input, status = 0, out = "", err = "", absent, flat }] of Object.entries(rows)) {
     await Promise.all(
       Object.entries(programs).map(([who, [command, ...first]]) =>
         check(name, who, async (cwd) => {
@@ -619,6 +646,7 @@ async function runEach(rows, programs) {
           assert.ok(got.stdout.search(out) >= 0, `stdout has no ${out}: ${got.stdout}`);
           assert.ok(got.stderr.search(err) >= 0, `stderr has no ${err}: ${got.stderr}`);
           assert.ok(!absent || !existsSync(join(cwd, absent)), `${absent} was written`);
+          if (flat) assert.deepEqual(heights(readFileSync(join(cwd, "a.3mf"))), flat);
         })
       )
     );
@@ -626,6 +654,19 @@ async function runEach(rows, programs) {
 }
 await runEach(COMMANDS, COMMAND_LINES);
 await runEach(CONVERSIONS, CONVERTERS);
+await check("a session gives the scene laid flat, without the parts that it is told to leave out", "npm package", async () => {
+  const session = (await loadAlchemesh()).createSession();
+  session.eval(SIGN);
+  const before = session.exportSceneBytes("3mf");
+  const laid = session.laidFlat({ without: ["letter"] });
+  const { letter, ...rest } = FLAT;
+  assert.deepEqual(heights(Buffer.from(laid.session.exportSceneBytes("3mf"))), rest);
+  assert.deepEqual(laid.warnings, ["beam is larger than a common bed (220 x 220 mm)"]);
+  assert.throws(() => session.laidFlat({ without: ["lid"] }), /lid/);
+  laid.session.free();
+  assert.deepEqual(session.exportSceneBytes("3mf"), before, "the scene stays as it is");
+  session.free();
+});
 await runEach(STARTS, MCP_SERVERS);
 await runEach(CALLS, MCP_SERVERS);
 

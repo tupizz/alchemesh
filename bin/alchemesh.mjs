@@ -15,7 +15,7 @@ const VERSION = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8")
 ).version;
 
-const scriptOptions = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--strict|--no-strict] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--scene] [--pivot origin|center|base] [--smooth DEG] [--editor-link]";
+const scriptOptions = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--strict|--no-strict] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--scene] [--laid-flat] [--pivot origin|center|base] [--smooth DEG] [--editor-link]";
 const previewOptions = "[--size PX] [--view quad|front|back|right|left|top|iso]";
 const scriptUsage = `${scriptOptions} [--out|-o FILE] [--render PNG] [--draw SVG] ${previewOptions} [file|-]`;
 const commandUsage = new Map([
@@ -38,6 +38,7 @@ function printHelp() {
       `KEY OPTIONS:\n` +
       `  --scene               Export/render/draw ALL named parts together\n` +
       `                        (default without --scene exports ONLY the last-modified part)\n` +
+      `  --laid-flat           For a 3D printer: ALL named parts, each on its best side, beside the others\n` +
       `  --out, -o FILE        Write a mesh or PNG. Repeat or separate paths with commas for eval and lint.\n` +
       `  --render PNG          Render studio preview PNG (combine with --scene for full assembly)\n` +
       `  --view VIEW           Preview angle: quad|front|back|right|left|top|iso (default: quad)\n` +
@@ -255,6 +256,7 @@ async function main() {
   let includeRawBox = false;
   let asJson = false;
   let exportScene = false;
+  let laidFlat = false;
   let pivot = null;
   let smoothDeg = null;
   let editorLink = false;
@@ -326,6 +328,9 @@ async function main() {
     } else if (a === "--editor-link") {
       editorLink = true;
     } else if (a === "--scene") {
+      exportScene = true;
+    } else if (a === "--laid-flat") {
+      laidFlat = true;
       exportScene = true;
     } else if (a === "--pivot") {
       pivot = requireVal(args, i++, a, "value (origin|center|base)").trim().toLowerCase();
@@ -411,13 +416,24 @@ async function main() {
       }
     }
 
+    // The files and the pictures are of this scene. The answer and the link are about the script.
+    let shown = session;
+    if (laidFlat) {
+      const laid = session.laidFlat();
+      shown = laid.session;
+      for (const note of laid.warnings) {
+        process.stderr.write(`NOTE: ${note}\n`);
+        if (asJson) (obs.warnings ??= []).push(note);
+      }
+    }
+
     if (renderPath) outPaths.push(renderPath);
     // Render PNG bytes before writing any file so an invalid --view never clobbers earlier outputs (#842).
     let pngBytes;
     if (outPaths.some((p) => extname(p).replace(/^\./, "").toLowerCase() === "png")) {
       pngBytes = exportScene
-        ? session.exportScenePngBytes(renderSize, renderView)
-        : session.exportBytes("png", { size: renderSize, view: renderView });
+        ? shown.exportScenePngBytes(renderSize, renderView)
+        : shown.exportBytes("png", { size: renderSize, view: renderView });
     }
     for (const outPath of outPaths) {
       const ext = extname(outPath).replace(/^\./, "").toLowerCase();
@@ -426,13 +442,13 @@ async function main() {
       } else {
         const throughBlender = ext in BLENDER_WRITERS;
         const format = throughBlender ? "glb" : ext;
-        const bytes = exportScene ? session.exportSceneBytes(format) : session.exportBytes(format);
+        const bytes = exportScene ? shown.exportSceneBytes(format) : shown.exportBytes(format);
         if (throughBlender) await writeThroughBlender(bytes, outPath);
         else await writeFile(outPath, bytes);
       }
     }
     if (drawPath) {
-      const svgData = exportScene ? session.exportSceneSvg() : session.exportBytes("svg");
+      const svgData = exportScene ? shown.exportSceneSvg() : shown.exportBytes("svg");
       await writeFile(drawPath, svgData);
     }
 
