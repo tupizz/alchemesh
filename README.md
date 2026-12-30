@@ -7,26 +7,26 @@
 Alchemesh is a 3D modelling program in Rust, for the browser and the terminal.
 Every model is a short script: change it by hand, in code, or through an AI agent, and take it out as GLB, 3MF, STEP and more.
 
+**[Try it in the browser](https://editor.alchemesh.dev)**, with no account and nothing to install.
+Or draw a cup in `cup.png` with one command, if you have Node.js 18 or newer:
+
+```bash
+echo 'cup = cyl(1, 2) | shell(0.1, open_top=true)' | npx -y alchemesh eval --render cup.png -
+```
+
 <p align="center">
   <a href="https://editor.alchemesh.dev"><img src="https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/editor.webp" alt="The editor in the browser: a hand drags the numbers tall and reach, the desk lamp gets lower and taller and its arm shorter and longer, and the script on the left changes along" width="1040" /></a>
 </p>
 
-**[Try it in the browser](https://editor.alchemesh.dev)**, with no account and nothing to install.
-Or run it in a terminal with Node.js 18 or newer:
-
-```bash
-echo 'cup = cyl(0.04, 0.09) | shell(0.004, open_top=true)' | npx -y alchemesh eval --render cup.png --out cup.glb -
-```
-
 ## In numbers
 
-| | Before | Now | Check it |
-|---|---:|---:|---|
-| Move a drawing of 156,816 triangles that is already in the scene | 3.2 s | 0.05 s | [`bench/move_drawing.mjs`](https://github.com/tupizz/alchemesh/blob/main/bench/move_drawing.mjs), versions 0.4.8 and 0.4.9 |
-| How often the engine rebuilds the scene while you drag a colour | at every tone | once, at the end | [#251](https://github.com/tupizz/alchemesh/pull/251), on the desk lamp |
-| Faces that one part can have | 200,000 | 4,000,000 | [#292](https://github.com/tupizz/alchemesh/pull/292) |
+| | Before | Now |
+|---|---:|---:|
+| [Move a drawing of 156,816 triangles](https://github.com/tupizz/alchemesh/blob/main/bench/move_drawing.mjs) | 3.2 s | 0.05 s |
+| [Rebuild the scene while you drag the colour of a part](https://github.com/tupizz/alchemesh/pull/251) | at every tone | once, at the end |
+| [Faces that one part can have](https://github.com/tupizz/alchemesh/pull/292) | 200,000 | 4,000,000 |
 
-The time is processor time of the engine on an Apple M5 Max, the middle one of five moves.
+The time is processor time of the engine on an Apple M5 Max, in versions 0.4.8 and 0.4.9, and the middle one of five moves.
 The first move after you open the drawing takes longer: 1.8 s now, and 3.3 s before.
 
 The npm package is a download of 2.0 MB, and takes 4.3 MB when installed.
@@ -43,7 +43,7 @@ Everything else in the script stays as you wrote it.
 
 ### Put people in a scene, one line each
 
-![A woman carries a cup to a desk, two people talk at a café table, and fifteen people of different heights, hair and clothes move in a row](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/people.webp)
+![A woman carries a cup to a desk, two people talk at a café table, and the camera passes fifteen people of different heights, hair and clothes](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/people.webp)
 
 They walk, talk, sit, wave, and carry a thing by its name.
 Each one has a face, a body and clothes of their own:
@@ -62,7 +62,7 @@ Save the motion in a GLB, or the scene as a video.
 
 ### Go from a sentence to named parts
 
-![A sentence asks for a toy camper van, and the van appears part by part next to its script](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/assistant.webp)
+![A sentence asks for a toy camper van, the van appears part by part, and three more sentences paint it green, put a surfboard on the roof and make the wheels bigger](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/assistant.webp)
 
 This is one of the demos on the page, with answers written in advance and played faster here.
 Type your own sentence in the same box, and change the parts by hand after that.
@@ -77,7 +77,7 @@ Text can use your own font, and an SVG drawing becomes a solid.
 
 ### Send it to a printer or a workshop
 
-![A red and blue stand in its colours, its parts laid flat for the printer, and a drawing with the sizes](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/files.png)
+![A stand in orange, green and grey, its four parts laid flat for the printer, and a drawing with the sizes in millimetres](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/files.png)
 
 A 3MF keeps the colours and can lay every part flat for the printer.
 `--draw` makes a drawing with the sizes, and STEP goes to a CAD program.
