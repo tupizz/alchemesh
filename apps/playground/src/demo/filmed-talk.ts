@@ -20,7 +20,7 @@ counter_top = box(2.28, 0.56, 0.05, at=(1.36, 1.36, 0), z0=0.95) | bevel(sharp, 
 machine = box(0.55, 0.36, 0.36, at=(0.85, 1.4, 0), z0=1.06) | bevel(sharp, 0.03, segs=3) | add(box(0.45, 0.2, 0.06, at=(0.85, 1.36, 0), z0=1)) | dark()
 shelves = box(1.7, 0.22, 0.04, at=[(1.55, 1.54, 1.6), (1.55, 1.54, 1.97)]) | oak()
 jars = [cyl(0.055, 0.13 + 0.04*(i % 2), segs=48, at=(0.88 + 0.19*i, 1.53, 0), z0=1.62 + 0.37*k) for i in range(8) for k in range(2)] | china()
-lamp = cone(0.2, 0.05, 0.2, segs=96, z0=2.15) | add(cyl(0.008, 0.36, segs=24, z0=2.34)) | mat("brass", color=(0.75, 0.52, 0.2), metallic=0.8, roughness=0.3)
+lamp = cone(0.2, 0.05, 0.2, segs=96, z0=2.15) | add(cyl(0.008, 0.36, segs=24, z0=2.34)) | add(box(0.03, 1.7, 0.03, at=(0, 0.83, 0), z0=2.67)) | mat("brass", color=(0.75, 0.52, 0.2), metallic=0.8, roughness=0.3)
 
 # A table to stand at, with two cups and a gift
 table = cyl(0.28, 0.03, segs=96, z0=table_height - 0.03) | bevel(sharp, 0.006, segs=2) | oak()
