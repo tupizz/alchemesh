@@ -93,18 +93,20 @@ pub fn export_without(scene: &mut Scene, extension: &str, names: &[String]) -> R
 }
 
 /// The scene for a 3D printer: every part on its best side and beside the others, without the ones with these names.
-/// With it comes a sentence for the person, when a common bed is too small for one of them.
-pub fn laid_flat(scene: &Scene, without: &[String]) -> Result<(Scene, Option<String>), SceneError> {
-    let laid = posed_without(scene, without)?.laid_flat();
-    let large = laid.larger_than_bed();
-    let who = match &large[..] {
-        [] => return Ok((laid, None)),
+pub fn laid_flat(scene: &Scene, without: &[String]) -> Result<Scene, SceneError> {
+    Ok(posed_without(scene, without)?.laid_flat())
+}
+
+/// A sentence for the person who prints the scene, when one of these parts is larger, as it stands, than a common bed.
+pub fn larger_than_bed(scene: &Scene, without: &[String]) -> Result<Option<String>, SceneError> {
+    let who = match &posed_without(scene, without)?.larger_than_bed()[..] {
+        [] => return Ok(None),
         [one] => format!("{one} is"),
         [one, two] => format!("{one} and {two} are"),
         [one, two, three] => format!("{one}, {two} and {three} are"),
         [one, two, more @ ..] => format!("{one}, {two} and {} more are", more.len()),
     };
-    Ok((laid, Some(format!("{who} larger than a common bed ({COMMON_BED_MM} x {COMMON_BED_MM} mm)"))))
+    Ok(Some(format!("{who} larger than a common bed ({COMMON_BED_MM} x {COMMON_BED_MM} mm)")))
 }
 
 /// The joints of a part that stays can hang from one that goes, so everything is in its place before.

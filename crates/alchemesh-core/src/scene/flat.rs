@@ -6,7 +6,7 @@
 //! A part is never cut, scaled or taken apart. A ball is as good on every side, so it only comes down to the bed.
 
 use super::Scene;
-use crate::instancing::mat3_mul;
+use crate::instancing::{mat3_mul, SceneExportNode};
 use crate::math::{Aabb, Vec3};
 use crate::mesh::PolyMesh;
 use crate::ops::convex_hull_points;
@@ -30,6 +30,8 @@ const NEAR: f64 = 0.985;
 const MOST_SIDES: usize = 64;
 /// A hull of this many points takes two milliseconds. A part with more gives the ones that stand out.
 const HULL_POINTS: usize = 1000;
+/// How many of them a part with many points tries again, at rest.
+const FIRST_LOOKS: usize = 6;
 /// A side has to be better by this much of the surface of the part to be worth a turn.
 const WORTH: f64 = 0.01;
 /// A side that is this much higher is not as good.
@@ -77,14 +79,16 @@ impl Scene {
         laid
     }
 
-    /// The parts and copies that are longer or wider, as they stand, than a common bed.
+    /// The parts and copies with a side longer than a common bed, as they stand.
     pub fn larger_than_bed(&self) -> Vec<String> {
-        let bed = COMMON_BED_MM / self.millimetres();
-        let is_larger = |mesh: &PolyMesh| {
-            let size = mesh.aabb().size();
-            size.x.max(size.y) > bed * (1.0 + 1e-9)
+        let bed = COMMON_BED_MM / self.millimetres() * (1.0 + 1e-9);
+        let is_larger = |node: &SceneExportNode<'_>| {
+            let around = node.mesh.aabb().size().len() * node.trs.scale.into_iter().map(f64::abs).fold(0.0, f64::max);
+            let size = || node.world_mesh().aabb().size();
+            // Most parts are too short for that whichever way they stand.
+            !node.mesh.faces.is_empty() && around > bed && size().to_array().into_iter().fold(0.0, f64::max) > bed
         };
-        self.placed_nodes().filter(|node| !node.mesh.faces.is_empty() && is_larger(&node.world_mesh())).map(|node| node.name.to_string()).collect()
+        self.placed_nodes().filter(is_larger).map(|node| node.name.to_string()).collect()
     }
 
     /// The length of one unit of the scene.
@@ -171,24 +175,30 @@ fn best_turn(mesh: &PolyMesh) -> Turn {
     const AS_IT_IS: Turn = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let part = Part::of(mesh);
     let as_it_is = part.side(-Vec3::Z);
-    let Some(best) = part.directions().into_iter().map(|down| part.side(down)).max_by(|a, b| a.score.total_cmp(&b.score)) else {
+    let mut sides: Vec<Side> = part.directions().into_iter().map(|down| part.side(down)).collect();
+    if part.is_dense {
+        // The hull was a first look, so the best ones have to come to rest before one of them wins.
+        sides.sort_by(|a, b| b.score.total_cmp(&a.score));
+        sides.truncate(FIRST_LOOKS);
+        sides = sides.iter().map(|side| part.at_rest(side.down)).collect();
+    }
+    let Some(best) = sides.into_iter().max_by(|a, b| a.score.total_cmp(&b.score)) else {
         return AS_IT_IS;
     };
     let (least, most_high) = (best.score - WORTH * part.surface, best.high * (1.0 + HIGHER));
     let is_as_good = |side: &Side| side.score >= least && side.high <= most_high;
-    let stays = is_as_good(&as_it_is);
-    let chosen = if stays { as_it_is } else { best };
-    let other = part.side(-chosen.down);
+    let chosen = if is_as_good(&as_it_is) { as_it_is } else { best };
+    let other = part.at_rest(-chosen.down);
     let hides = |side: &Side| (side.back, side.down.dot(UNSEEN));
     let down = if is_as_good(&other) && hides(&other) > hides(&chosen) { other.down } else { chosen.down };
-    square_up(&mesh.verts, lay_down(if part.is_dense && !stays { settle(&mesh.verts, down) } else { down }))
+    square_up(&mesh.verts, lay_down(down))
 }
 
 impl<'a> Part<'a> {
     fn of(mesh: &'a PolyMesh) -> Self {
         let faces = normals(mesh);
         let is_dense = mesh.verts.len() > HULL_POINTS;
-        let mut hull = if is_dense { hull_around(&standing_out(&mesh.verts, Vec3::Z, -1.0)) } else { hull_around(&mesh.verts) };
+        let mut hull = if is_dense { hull_around(&standing_out(&outermost(&mesh.verts, mesh.aabb().center()), Vec3::Z, -1.0)) } else { hull_around(&mesh.verts) };
         if hull.is_empty() {
             hull = faces.iter().flat_map(|&(normal, area)| [(normal, area), (-normal, area)]).collect();
         }
@@ -217,6 +227,11 @@ impl<'a> Part<'a> {
             }
         }
         directions
+    }
+
+    /// The side near this direction that the part comes to rest on.
+    fn at_rest(&self, down: Vec3) -> Side {
+        self.side(if self.is_dense { settle(&self.mesh.verts, down) } else { down })
     }
 
     fn side(&self, down: Vec3) -> Side {
@@ -275,29 +290,59 @@ fn standing_out(points: &[Vec3], middle: Vec3, cap: f64) -> Vec<Vec3> {
     let [x, y, z] = lay_down(-middle).map(Vec3::from_array);
     let step = std::f64::consts::PI * (3.0 - 5_f64.sqrt());
     let mut far: Vec<usize> = (0..DIRECTIONS)
-        .filter_map(|at| {
+        .map(|at| {
             let high = 1.0 - (1.0 - cap) * (at as f64 + 0.5) / DIRECTIONS as f64;
             let wide = (1.0 - high * high).sqrt();
             let (sin, cos) = (step * at as f64).sin_cos();
             let direction = x * (wide * cos) + y * (wide * sin) + z * high;
-            (0..points.len()).max_by(|&a, &b| points[a].dot(direction).total_cmp(&points[b].dot(direction)))
+            let mut far = (f64::NEG_INFINITY, 0);
+            for (at, point) in points.iter().enumerate() {
+                let reach = point.dot(direction);
+                if reach > far.0 {
+                    far = (reach, at);
+                }
+            }
+            far.1
         })
         .collect();
     far.sort_unstable();
     far.dedup();
-    far.into_iter().map(|at| points[at]).collect()
+    far.into_iter().filter_map(|at| points.get(at).copied()).collect()
+}
+
+/// Of many points, the farthest one from the middle in each direction. It is enough for a first look at the hull.
+fn outermost(points: &[Vec3], middle: Vec3) -> Vec<Vec3> {
+    const STEPS: f64 = 12.0;
+    let mut far: BTreeMap<[i8; 3], (f64, Vec3)> = BTreeMap::new();
+    for &point in points {
+        let arm = point - middle;
+        let long = arm.len();
+        let known = far.entry((arm / long.max(f64::MIN_POSITIVE)).to_array().map(|axis| (axis * STEPS).round() as i8)).or_insert((long, point));
+        if long > known.0 {
+            *known = (long, point);
+        }
+    }
+    far.into_values().map(|(_, point)| point).collect()
 }
 
 /// How a part with many points comes to rest when it goes down near this direction: on the plane under the points that
 /// are the lowest there. Each look is closer than the one before.
 fn settle(points: &[Vec3], mut down: Vec3) -> Vec3 {
-    for cap in [0.97, 0.9995, 0.999_99] {
-        let mut low = standing_out(points, down, cap);
+    let across = points.iter().map(|point| (*point - points[0]).len()).fold(0.0, f64::max) * 2.0;
+    for cap in [0.97_f64, 0.9995, 0.999_99] {
+        // Whoever is higher than this is not the lowest in any direction of the cap.
+        let bed = points.iter().map(|point| point.dot(down)).fold(f64::NEG_INFINITY, f64::max) - across * (1.0 - cap * cap).sqrt() / cap;
+        let mut near: Vec<Vec3> = points.iter().copied().filter(|point| point.dot(down) >= bed).collect();
+        if cap < 0.98 {
+            // The first look only says where to look closer.
+            near = near.iter().copied().step_by(near.len() / 2000 + 1).collect();
+        }
+        let mut low = standing_out(&near, down, cap);
         let Some(first) = low.first().copied() else { break };
         // Something above them, so that they have a hull.
-        let across = low.iter().map(|point| (*point - first).len()).fold(0.0, f64::max);
+        let wide = low.iter().map(|point| (*point - first).len()).fold(0.0, f64::max);
         let middle = low.iter().fold(Vec3::ZERO, |sum, point| sum + *point) / low.len() as f64;
-        low.push(middle - down * across);
+        low.push(middle - down * wide);
         let ground = hull_around(&low).into_iter().filter(|(normal, _)| normal.dot(down) > cap - 0.03).max_by(|a, b| a.1.total_cmp(&b.1));
         let Some((normal, _)) = ground else { break };
         down = normal;

@@ -3,7 +3,7 @@
 //! Each file is read again, and the sizes and places come from the triangles in it. What is expected comes from the
 //! measures in the script and from how a person would put the thing on a table.
 
-use alchemesh_app::{export_without, laid_flat};
+use alchemesh_app::{export_without, laid_flat, larger_than_bed};
 use alchemesh_core::convert::load_scene_from_bytes;
 use alchemesh_core::math::Vec3;
 use alchemesh_core::{ConvertOptions, Format, PolyMesh, Scene};
@@ -28,7 +28,7 @@ fn read(bytes: &[u8]) -> BTreeMap<String, PolyMesh> {
 
 fn written(scene: &Scene, without: &[&str]) -> BTreeMap<String, PolyMesh> {
     let without: Vec<String> = without.iter().map(ToString::to_string).collect();
-    read(&laid_flat(scene, &without).and_then(|(laid, _)| laid.export_scene_bytes("3mf")).expect("a 3MF"))
+    read(&laid_flat(scene, &without).and_then(|laid| laid.export_scene_bytes("3mf")).expect("a 3MF"))
 }
 
 /// The parts in the file of this script, by name.
@@ -39,7 +39,7 @@ fn flat(script: &str) -> BTreeMap<String, PolyMesh> {
 /// What the person reads.
 fn told_of(scene: &Scene, without: &[&str]) -> Option<String> {
     let without: Vec<String> = without.iter().map(ToString::to_string).collect();
-    laid_flat(scene, &without).expect("a scene").1
+    laid_flat(scene, &without).and_then(|laid| larger_than_bed(&laid, &[])).expect("a scene")
 }
 
 fn size(mesh: &PolyMesh) -> [f64; 3] {
@@ -232,6 +232,20 @@ fn a_smooth_part_with_many_points_lies_straight_too() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Someone of 1.7 m who stands is 0.3 m from the back to the toes.
+#[test]
+fn a_person_lies_down_and_not_on_a_shoulder() {
+    alchemesh_app::made::invite();
+    for turn in ["0, 0, 0", "0, 0, 70", "80, 0, 0", "25, 30, 10"] {
+        let mut scene = Scene::new();
+        eval_script(&mut scene, Dialect::Pipe, &format!("ana = person(height=1.7) | rot({turn})")).expect("a person");
+
+        let [_, _, high] = size(&written(&scene, &[])["ana"]);
+
+        assert!(high < 0.35, "after {turn}: {high} high");
+    }
+}
+
 /// A ball is as good on every side, so it stays as somebody turned it: its red cap looks where it looked.
 #[test]
 fn a_ball_keeps_its_turn_and_touches_the_bed() {
@@ -272,6 +286,16 @@ fn a_part_larger_than_a_common_bed_is_whole_in_the_file_and_has_its_name_told() 
     assert_eq!(told(&["pole", "beam", "panel"]), None);
     let many = scene("post = box(300, 5, 5)\nposts = inst(post, at=[(0, 20, 0), (0, 40, 0), (0, 60, 0)])");
     assert_eq!(told_of(&many, &[]).as_deref(), Some("post, post_0 and 2 more are larger than a common bed (220 x 220 mm)"));
+}
+
+/// The file with the parts in place has them as they stand, so nobody looks for a better side.
+#[test]
+fn a_part_in_place_is_too_large_when_a_side_of_it_is_as_it_stands() {
+    let script = "post = box(10, 10, 300)\nbeam = box(300, 10, 10) | rot(0, 0, 45)\nleg = box(5, 5, 200)\nlegs = inst(leg, at=[(50, 0, 0), (90, 0, 0)], scale=[(1, 1, 1), (1, 1, 2)])\n";
+    let told = |without: &[&str]| larger_than_bed(&scene(script), &without.iter().map(ToString::to_string).collect::<Vec<_>>()).expect("a scene");
+
+    assert_eq!(told(&[]).as_deref(), Some("post and leg_1 are larger than a common bed (220 x 220 mm)"));
+    assert_eq!(told(&["post", "leg_1"]), None);
 }
 
 /// 220 mm are 0.22 m and 8.66 inches.
