@@ -203,12 +203,8 @@ fn extract_planar_patches(mesh: &PolyMesh) -> Vec<PlanarPatch> {
             continue;
         }
         // Skip explicitly non-planar analytic surfaces (cylinders/cones/spheres/tori).
-        if let Some(sref) = f.surface {
-            if let Some(surf) = mesh.surfaces.get(sref.id as usize) {
-                if !matches!(surf, AnalyticSurface::Plane { .. }) {
-                    continue;
-                }
-            }
+        if mesh.surface_of(f).is_some_and(|surf| !matches!(surf, AnalyticSurface::Plane { .. })) {
+            continue;
         }
         let n_raw = mesh.face_normal(fi);
         let len = n_raw.len();

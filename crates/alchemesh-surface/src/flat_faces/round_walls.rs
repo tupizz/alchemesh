@@ -210,6 +210,10 @@ impl Net<'_> {
             }
             return;
         }
+        // No smooth face is on an exact surface, but a round wall still gets its light from where its axis is.
+        for surface in &mut self.out.surfaces {
+            *surface = surface.light();
+        }
         // From here on the corners of a wall are where they are in it, and its facets are one side.
         for c in 0..self.corners.len() {
             let (side, wall) = (self.side(c), self.wall_of(c));

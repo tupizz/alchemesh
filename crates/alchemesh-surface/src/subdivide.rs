@@ -416,7 +416,8 @@ fn catmull_clark_step(
                 } else if crease_seams && dot < seam_cos {
                     let df = face_pts[f1] - face_pts[f0];
                     let is_concave = df.dot(face_normals[f0]) > 1e-6 * df.len();
-                    let cross_surface = mesh.faces[f0].surface != mesh.faces[f1].surface
+                    let on = |f: &Face| mesh.surface_of(f).and(f.surface);
+                    let cross_surface = on(&mesh.faces[f0]) != on(&mesh.faces[f1])
                         || mesh.faces[f0].tags != mesh.faces[f1].tags;
                     is_concave || cross_surface
                 } else {
@@ -521,6 +522,8 @@ fn catmull_clark_step(
             let e_prev = edge_pt_base + idx_prev as usize;
             let mut nf = Face::new(smallvec![v_curr, e_next, fp_idx, e_prev], f.lineage, op_id);
             nf.tags = f.tags.clone();
+            // A smooth face is on no exact surface any more. What gives a round wall its light stays.
+            nf.surface = mesh.light_of(f);
             nf.mat_id = f.mat_id;
             nf.colors = colors_around(&f.colors, ci);
             out.faces.push(nf);

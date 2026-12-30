@@ -278,7 +278,7 @@ pub fn verify_anchors(
 
 fn classify_face_surface(mesh: &PolyMesh, face_idx: usize, fallback_normal: Vec3) -> ProbedSurfaceKind {
     if let Some(sref) = mesh.faces[face_idx].surface {
-        if let Some(surf) = mesh.surfaces.get(sref.id as usize) {
+        if let Some(surf) = mesh.surface_of(&mesh.faces[face_idx]) {
             return match *surf {
                 AnalyticSurface::Plane { normal, .. } => {
                     let n = if !sref.same_sense { -normal } else { normal };

@@ -285,8 +285,7 @@ fn a_gradient_goes_on_across_the_new_faces() {
 fn parts_without_a_cut_are_smoothed_as_they_are() {
     for script in [
         "box(3, 2, 1)",
-        "cyl(1, 2)",
-        "cone(1, 0, 2)",
+        "cyl(1, 2, segs=12)",
         "sphere(1)",
         "torus(2, 0.5)",
         "loft([(0, [(0,0),(3,0),(3,1),(1,1),(1,3),(0,3)]), (1, [(0,0),(3,0),(3,1),(1,1),(1,3),(0,3)]), (2, [(0,0),(3,0),(3,1),(1,1),(1,3),(0,3)])])",
@@ -1114,4 +1113,112 @@ fn smoothing_a_drilled_bar_keeps_what_its_faces_are() {
 fn a_part_that_is_smoothed_as_it_was_says_that_it_wrinkles() {
     let error = part("cyl(1, 2) | cut(box(5, 5, 5, at=(2.5, 0, 0))) | subsurf(1)").expect_err("a warning");
     assert!(error.contains("creased/wrinkled"), "{error}");
+}
+
+/// The largest angle, in degrees, between the stored direction of the light and that of a circle, over the corners on the
+/// middle part of a round wall: up to `reach` along `axis` from the middle of the part, and at least 0.3 from any other
+/// wall that crosses it. How many corners there are comes with it.
+fn off_the_circle(mesh: &PolyMesh, axis: Vec3, radius: f64, least: f64, reach: f64) -> (usize, f64) {
+    let (mut count, mut worst) = (0, 0.0_f64);
+    for (fi, lights) in mesh.compute_corner_normals().into_iter().enumerate() {
+        for (&v, light) in mesh.faces[fi].verts.iter().zip(lights) {
+            let (p, along) = (mesh.verts[v], mesh.verts[v].dot(axis));
+            let out = p - axis * along;
+            if along.abs() < least || along.abs() > reach || out.len() > radius + 1e-6 || out.len() < radius * 0.98 {
+                continue;
+            }
+            // A later cut leaves flat faces beside the wall.
+            if out.normalized().dot(mesh.face_normal(fi)).abs() < 0.9 {
+                continue;
+            }
+            count += 1;
+            worst = worst.max((out.normalized().dot(light).abs()).min(1.0).acos().to_degrees());
+        }
+    }
+    (count, worst)
+}
+
+/// A facet between two folds of a wall with 32 sides is up to 360 / 64 = 5.6 degrees away from the circle.
+#[test]
+fn light_falls_on_a_smoothed_round_wall_as_on_a_circle() {
+    let drilled = format!("cyl(1, 3) | cut({})", lying(0.4, 4.0));
+    let (up, across) = (Vec3::Z, Vec3::Y);
+    for (script, axis, radius, least, reach) in [
+        (format!("{drilled} | subsurf(1)"), up, 1.0, 0.7, 1.0),
+        (format!("{drilled} | subsurf(2)"), up, 1.0, 0.7, 1.0),
+        (format!("{drilled} | subsurf(2)"), across, 0.4, 0.0, 0.6),
+        (format!("{drilled} | subsurf(1) | subsurf(1)"), up, 1.0, 0.7, 1.0),
+        (format!("cyl(1, 4) | add({}) | subsurf(2)", lying(0.6, 4.0)), up, 1.0, 0.9, 1.5),
+        (format!("cyl(1, 4) | add({}) | subsurf(2)", lying(0.6, 4.0)), across, 0.6, 1.3, 1.7),
+        (format!("box(2, 2, 2) | cut(cyl(0.6, 3)) | cut({}) | subsurf(2)", lying(0.3, 3.0)), up, 0.6, 0.6, 0.8),
+        // What comes after smoothing takes the light along.
+        (format!("{drilled} | subsurf(2) | rot(0, 90, 0) | rot(0, -90, 0) | scale(2)"), up, 2.0, 1.4, 2.0),
+        (format!("{drilled} | subsurf(2) | cut(box(4, 4, 4, at=(0, 2.3, 0)))"), up, 1.0, 0.7, 1.0),
+        // A tube has no such facets, and was right before.
+        ("cyl(1, 3) | cut(cyl(0.7, 4)) | subsurf(2)".to_owned(), up, 1.0, 0.0, 1.0),
+    ] {
+        let (count, off) = off_the_circle(&part(&script).expect("a closed part"), axis, radius, least, reach);
+        assert!(count > 100 && off < 0.1, "{script}: the light is up to {off:.2} degrees off at {count} corners");
+    }
+}
+
+/// `flat()` shows the facets, whatever the wall was.
+#[test]
+fn a_smoothed_round_wall_still_shows_its_facets_when_asked() {
+    let mesh = part(&format!("cyl(1, 3) | cut({}) | subsurf(2) | flat()", lying(0.4, 4.0))).expect("a closed part");
+    for (fi, lights) in mesh.compute_corner_normals().iter().enumerate() {
+        assert!(lights.iter().all(|light| light.dot(mesh.face_normal(fi)) > 1.0 - 1e-9), "face {fi}");
+    }
+}
+
+/// A bar has flat ends and a round wall, so that is what it keeps. Between two folds a wall is closer to its axis by the
+/// cosine of half a side, and more than that is a rib.
+#[test]
+fn a_plain_bar_becomes_a_bar_with_round_rims() {
+    for (script, segs, height, widths) in [
+        ("cyl(1, 3)", 32.0, 3.0, [1.0, 1.0]),
+        ("cyl(1, 0.2)", 32.0, 0.2, [1.0, 1.0]),
+        ("cyl(0.5, 2, segs=16)", 16.0, 2.0, [0.5, 0.5]),
+        ("cone(1, 0.5, 2)", 32.0, 2.0, [1.0, 0.5]),
+    ] {
+        let sharp = part(script).expect("a part");
+        for levels in [1, 2, 3] {
+            let script = format!("{script} | subsurf({levels})");
+            let mesh = part(&script).expect("a closed part without warnings");
+            let (low, high) = (mesh.aabb().min.z, mesh.aabb().max.z);
+            assert!((high - low - height).abs() < 1e-9, "{script}: {} high", high - low);
+            for share in [0.3, 0.5, 0.7] {
+                let expected = widths[0] + (widths[1] - widths[0]) * share;
+                for i in 0..60 {
+                    let (across, along) = (f64::from(i) * 0.105 + 0.01).sin_cos();
+                    let from = Vec3::new(3.0 * across, 3.0 * along, low + share * height);
+                    let first = meets(&mesh, from, Vec3::new(-across, -along, 0.0)).into_iter().fold(f64::MAX, f64::min);
+                    let part = (3.0 - first) / expected;
+                    let least = (std::f64::consts::PI / segs).cos();
+                    // Rounding a polygon takes it in by at most as much again.
+                    assert!(part > least * least - 0.001 && part < 1.0 + 1e-6, "{script}: {part:.4} of the radius at {share}");
+                }
+            }
+            let kept = mesh.signed_volume() / sharp.signed_volume();
+            assert!(kept > 0.93 && kept < 1.0, "{script}: {kept:.4} of the volume");
+            assert_eq!(crossings(&mesh), 0, "{script}");
+        }
+    }
+}
+
+/// Smoothing a pipe is how one gets a soft bend. Its ends are round lids, and what keeps those flat leaves the bend alone.
+#[test]
+fn a_pipe_with_flat_ends_keeps_a_soft_bend() {
+    let corner = Vec3::new(0.0, 0.0, 1.0);
+    for way in [Vec3::new(1.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0)] {
+        let to = corner + way;
+        let script = format!("tube([(0, 0, 0), (0, 0, 1), ({}, 0, {})], r=0.2, segs=16) | subsurf(2)", to.x, to.z);
+        let mesh = part(&script).expect("a closed pipe without warnings");
+        let end = mesh.verts.iter().filter(|p| p.z.abs() < 1e-9).map(|p| p.x.hypot(p.y)).fold(0.0, f64::max);
+        assert!(end > 0.12, "{script}: the end is flat only {end:.3} far from its middle");
+        // Out of the bend, between its two arms. A sharp one is as far there as two cylinders that meet: more than the radius.
+        let out = (Vec3::Z - way.normalized()).normalized();
+        let far = meets(&mesh, corner, out).into_iter().fold(f64::NEG_INFINITY, f64::max);
+        assert!(far < 0.15, "{script}: the bend is {far:.3} away from its corner, as if it were sharp");
+    }
 }
