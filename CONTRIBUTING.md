@@ -80,7 +80,7 @@ Review changes on Mondays while development is active. Skip the release if there
 
 1. Keep `main` on the next development version (for example, `0.4.8-dev`). For the release commit, set the stable version in the Cargo workspace, npm package and both lockfiles. Update the version examples in the documentation.
 2. Run `npm run build:wasm && npm test` and commit the rebuilt `wasm/alchemesh.wasm`. The packed-package tests check the CLI, the version embedded in GLB exports and the examples in `SKILL.md`.
-3. Wait for CI and test native packaging with the Linux and macOS/Windows workflows. Publish the GitHub release at the verified release commit on `main` with a matching tag such as `v0.4.8`. This triggers the npm and native release workflows. To retry npm publication manually, select the same tag.
+3. Wait for CI, then follow [How to publish a release](docs/how-to/publish-a-release.md): tag the verified commit on `main`, build, sign the Mac programs, check the draft and publish it. Publishing starts the npm workflow. To retry npm publication manually, select the same tag.
 4. Verify the public npm package using `npx -y alchemesh@latest --version`, run the documented examples against the registry tarball using `ALCHEMESH_TARBALL=/path/to/package.tgz node tests/npm_docs_examples.mjs` from the tag, and check the native downloads and SHA-256 files.
 5. Immediately advance both manifests and lockfiles to the next `-dev` version. Rebuild the WASM file and commit it with the version changes. Keep the published examples on the stable version.
 
