@@ -10,6 +10,7 @@ use crate::export::{
     write_named_glb_bytes, write_part_bytes, write_part_file, write_scene_glb_bytes_with_options,
 };
 use crate::formats::table::PartInput;
+use crate::glb::object;
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
 use crate::math::Vec3;
 use crate::mesh::{Pivot, PolyMesh, DEFAULT_SMOOTH_ANGLE_DEG};
@@ -175,14 +176,14 @@ pub fn add_glb_provenance_with_decals(
 ) -> Result<Vec<u8>, String> {
     patch_glb_json(glb, |root| {
         let asset = &mut root["asset"];
-        asset["generator"] = serde_json::json!(concat!("alchemesh-core ", env!("CARGO_PKG_VERSION")));
+        asset["generator"] = concat!("alchemesh-core ", env!("CARGO_PKG_VERSION")).into();
         if !asset["extras"].is_object() {
-            asset["extras"] = serde_json::json!({});
+            asset["extras"] = object(&mut []);
         }
-        asset["extras"]["alchemesh_unit"] = serde_json::json!(unit.symbol());
-        asset["extras"]["alchemesh_version"] = serde_json::json!(env!("CARGO_PKG_VERSION"));
+        asset["extras"]["alchemesh_unit"] = unit.symbol().into();
+        asset["extras"]["alchemesh_version"] = env!("CARGO_PKG_VERSION").into();
         if !asset_decals.is_empty() {
-            asset["extras"]["alchemesh_decals"] = serde_json::json!(asset_decals);
+            asset["extras"]["alchemesh_decals"] = asset_decals.into();
         }
         if node_extras.is_empty() {
             return;
@@ -285,7 +286,7 @@ pub fn write_glb_bytes_opts_named(
                     .iter()
                     .map(|a| a.to_gltf_json(opts.yup, mpu, None))
                     .collect();
-                serde_json::json!({ "alchemesh": { "decal_anchors": local } })
+                object(&mut [("alchemesh", object(&mut [("decal_anchors", local.into())]))])
             });
             let asset_decals: Vec<serde_json::Value> = mesh
                 .decal_anchors()

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::time::Instant;
 
-use crate::{option_value, write_stdout_line};
+use crate::{option_value, say_error, write_stdout_line};
 
 pub(crate) fn run(args: &[String]) {
     let mut opts = ConvertOptions::new();
@@ -298,11 +298,7 @@ pub(crate) fn run(args: &[String]) {
 
     let fail_runtime = |err: ConvertError| -> ! {
         let msg = err.to_string();
-        if as_json {
-            write_stdout_line(&serde_json::json!({ "ok": false, "error": msg }).to_string());
-        } else {
-            eprintln!("ERR: {msg}");
-        }
+        say_error(as_json, &msg);
         process::exit(1);
     };
 
