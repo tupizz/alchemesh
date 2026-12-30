@@ -480,10 +480,11 @@ export class AlchemeshSession {
   exportSceneBytes(format?: AlchemeshExportFormat, opts?: { without?: readonly string[] }): Uint8Array;
   /**
    * The scene for a 3D printer, in a session of its own: every part on its best side, beside the others, on z = 0.
-   * `without` is as in `exportSceneBytes`. `warnings` names the parts that a common bed is too small for. Free the
-   * session after use.
+   * `without` is as in `exportSceneBytes`. Free it after use.
    */
-  laidFlat(opts?: { without?: readonly string[] }): { session: AlchemeshSession; warnings: string[] };
+  laidFlat(opts?: { without?: readonly string[] }): AlchemeshSession;
+  /** A sentence with the names of the parts that are larger, as they stand, than a common bed of a 3D printer, or `null`. */
+  largerThanBed(opts?: { without?: readonly string[] }): string | null;
   /** Render a studio PNG preview (`quad|front|back|right|left|top|iso`) of all named scene parts combined. */
   exportScenePngBytes(size?: number, view?: AlchemeshView | string): Uint8Array;
   /** Render a named view (`quad|front|back|right|left|top|iso`) PNG for a part or the full scene. */

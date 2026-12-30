@@ -660,10 +660,12 @@ await check("a session gives the scene laid flat, without the parts that it is t
   const before = session.exportSceneBytes("3mf");
   const laid = session.laidFlat({ without: ["letter"] });
   const { letter, ...rest } = FLAT;
-  assert.deepEqual(heights(Buffer.from(laid.session.exportSceneBytes("3mf"))), rest);
-  assert.deepEqual(laid.warnings, ["beam is larger than a common bed (220 x 220 mm)"]);
+  assert.deepEqual(heights(Buffer.from(laid.exportSceneBytes("3mf"))), rest);
+  assert.equal(laid.largerThanBed(), "beam is larger than a common bed (220 x 220 mm)");
+  assert.equal(session.largerThanBed(), "beam is larger than a common bed (220 x 220 mm)");
+  assert.equal(session.largerThanBed({ without: ["beam"] }), null);
   assert.throws(() => session.laidFlat({ without: ["lid"] }), /lid/);
-  laid.session.free();
+  laid.free();
   assert.deepEqual(session.exportSceneBytes("3mf"), before, "the scene stays as it is");
   session.free();
 });

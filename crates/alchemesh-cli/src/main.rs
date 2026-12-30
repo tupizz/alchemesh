@@ -1058,19 +1058,11 @@ fn main() {
                 }
             }
             // The files and the pictures are of this scene. The answer and the link are about the script.
-            let mut laid = None;
-            if laid_flat {
-                match alchemesh_app::laid_flat(&scene, &[]) {
-                    Ok((scene, note)) => {
-                        laid = Some(scene);
-                        if let Some(note) = note {
-                            eprintln!("NOTE: {note}");
-                            if as_json {
-                                obs.warnings.push(note);
-                            }
-                        }
-                    }
-                    Err(e) => fail_io(e.to_string()),
+            let mut laid = laid_flat.then(|| scene.laid_flat());
+            if let Some(note) = laid.as_ref().and_then(|laid| alchemesh_app::larger_than_bed(laid, &[]).ok().flatten()) {
+                eprintln!("NOTE: {note}");
+                if as_json {
+                    obs.warnings.push(note);
                 }
             }
             let shown = laid.as_mut().unwrap_or(&mut scene);

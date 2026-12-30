@@ -417,14 +417,11 @@ async function main() {
     }
 
     // The files and the pictures are of this scene. The answer and the link are about the script.
-    let shown = session;
-    if (laidFlat) {
-      const laid = session.laidFlat();
-      shown = laid.session;
-      for (const note of laid.warnings) {
-        process.stderr.write(`NOTE: ${note}\n`);
-        if (asJson) (obs.warnings ??= []).push(note);
-      }
+    const shown = laidFlat ? session.laidFlat() : session;
+    const note = laidFlat && shown.largerThanBed();
+    if (note) {
+      process.stderr.write(`NOTE: ${note}\n`);
+      if (asJson) (obs.warnings ??= []).push(note);
     }
 
     if (renderPath) outPaths.push(renderPath);
