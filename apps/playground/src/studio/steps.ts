@@ -5,6 +5,7 @@
 import { history, invertedEffects, redo, undo } from "@codemirror/commands";
 import { Annotation, type ChangeDesc, ChangeSet, type EditorState, type Extension, StateEffect, type Text, Transaction } from "@codemirror/state";
 import { differences } from "../language/diff.ts";
+import type { Range } from "../language/reading.ts";
 import { isSameStep } from "../language/values.ts";
 
 /** One place that was changed: what is there, and what was there before. */
@@ -134,16 +135,42 @@ export interface Held {
   back: ChangeSet;
 }
 
+/**
+ * What is left of a place, in the text of before, once somebody else took away the rest of its line. They had not heard of the last move of the
+ * hand, so they could not take that away too, and it is no word of theirs.
+ */
+function leftovers({ from, to }: Range, text: Text, gone: readonly Range[]): Range[] {
+  const isGone = (from: number, to: number) => from < to && gone.some((range) => range.from <= from && to <= range.to);
+  const kept: Range[] = [];
+  let last = from;
+  for (const range of gone) {
+    if (range.from >= to) break;
+    if (range.from > last) kept.push({ from: last, to: range.from });
+    last = Math.max(last, range.to);
+  }
+  if (last < to) kept.push({ from: last, to });
+  return kept.filter((piece) => {
+    const line = text.lineAt(piece.from);
+    // More than one line is no rest of a line.
+    if (piece.to > line.to || !isGone(line.from, piece.from)) return false;
+    return piece.to === text.length || isGone(piece.to, Math.min(line.to + 1, text.length));
+  });
+}
+
 /** The same after somebody else changed `text`, which has the gesture. What they wrote over it stays when the hand gives up. */
 export function under({ state, back }: Held, text: Text, changes: ChangeSet, annotations: Annotation<unknown>[]): Held {
   const now = changes.apply(text);
   const left: Place[] = [];
   const mapped = mappedBy(changes);
+  const gone: Range[] = [];
+  changes.iterChangedRanges((from, to) => void gone.push({ from, to }));
   let isWhole = true;
   back.iterChanges((from, to, _from, _to, old) => {
+    const rests = leftovers({ from, to }, text, gone);
     const place = own(moved({ from, to, text: text.sliceString(from, to), old: old.toString() }, mapped), now);
-    if (place) left.push(place);
-    else isWhole = false;
+    if (rests.length) left.push(...rests.map(({ from, to }) => ({ from: mapped(from, "from", false), to: mapped(to, "to", false), text: null, old: "" })));
+    else if (place) left.push(place);
+    if (rests.length || !place) isWhole = false;
   });
   if (isWhole) return { state: state.update({ changes: changes.map(back), annotations }).state, back: back.map(changes, true) };
   const rest = ChangeSet.of(left.map(({ from, to, old }) => ({ from, to, insert: old })), now.length);
