@@ -1,14 +1,15 @@
 """How a release is signed and drafted, seen from outside: `python3 tests/release.py`, on a Mac.
 
 The packages, `lipo`, `tar` and `scripts/release.py` are real. Small programs take the place of what Apple and GitHub
-decide: `xcodebuild`, `codesign`, `spctl`, `xattr` and `gh`. They write each call to a file, and Apple's list of
-accepted programs is a folder with one file per SHA-256.
+decide: `xcodebuild`, `open` for the window of Xcode, `stapler`, `security`, `codesign`, `spctl`, `xattr` and `gh`.
+They write each call to a file, and Apple's list of accepted programs is a folder with one file per SHA-256.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import plistlib
 import shutil
 import signal
 import subprocess
@@ -31,35 +32,49 @@ with (world / "calls").open("a") as calls:
 state = json.loads((world / "state").read_text())
 value = lambda flag: args[args.index(flag) + 1]
 
+def write_in(archive, **event):
+    info = plistlib.loads((archive / "Info.plist").read_bytes())
+    sends = info.setdefault("Distributions", [{"identifier": "ID-1", "uploadDestination": "Developer ID"}])
+    sends[-1].update(event)
+    (archive / "Info.plist").write_bytes(plistlib.dumps(info))
+
 if name == "xcodebuild":
     archive = pathlib.Path(value("-archivePath"))
-    app = archive / "Products/Applications/Alchemesh.app"
-    if "-exportArchive" in args:
-        if state["send"] == "refused":
-            sys.exit("error: exportArchive No Accounts")
-        for program in (app / "Contents/Helpers").iterdir():
-            about = subprocess.run(["/usr/bin/codesign", "-dv", program], capture_output=True, text=True).stderr
-            if "runtime" not in about:
-                sys.exit("error: exportArchive Hardened Runtime is Not Enabled")
-            subprocess.run(["/usr/bin/codesign", "--force", "-s", "-", program], check=True, capture_output=True)
-            for arch in "arm64", "x86_64":
-                slice_ = world / "slice"
-                subprocess.run(["lipo", program, "-thin", arch, "-output", slice_], check=True)
-                (world / "accepted" / hashlib.sha256(slice_.read_bytes()).hexdigest()).touch()
-        if state["send"] == "interrupted":
-            os.kill(os.getppid(), 9)
-            sys.exit(1)
-        info = plistlib.loads((archive / "Info.plist").read_bytes())
-        info["Distributions"] = [{"uploadEvent": {"state": "success"}}]
-        (archive / "Info.plist").write_bytes(plistlib.dumps(info))
-    elif state["apple"] == "processing":
-        os.kill(os.getppid(), 2)
-        sys.exit("error: exportNotarizedApp The archive is processing")
-    elif state["apple"] == "invalid":
-        sys.exit("error: exportNotarizedApp The archive was rejected")
-    else:
-        shutil.copytree(app, pathlib.Path(value("-exportPath")) / app.name)
+    if state["send"] == "refused":
+        sys.exit("error: exportArchive No Accounts\n  Add a new account in Accounts settings.")
+    app = archive / "Submissions/ID-1/Alchemesh.app"
+    shutil.copytree(archive / "Products/Applications/Alchemesh.app", app)
+    for program in (app / "Contents/Helpers").iterdir():
+        about = subprocess.run(["/usr/bin/codesign", "-dv", program], capture_output=True, text=True).stderr
+        if "runtime" not in about:
+            sys.exit("error: exportArchive Hardened Runtime is Not Enabled")
+        subprocess.run(["/usr/bin/codesign", "--force", "-s", "-", program], check=True, capture_output=True)
+        for arch in "arm64", "x86_64":
+            slice_ = world / "slice"
+            subprocess.run(["lipo", program, "-thin", arch, "-output", slice_], check=True)
+            (world / "accepted" / hashlib.sha256(slice_.read_bytes()).hexdigest()).touch()
+    if state["send"] == "interrupted":
+        os.kill(os.getppid(), 9)
+        sys.exit(1)
+    write_in(archive, uploadEvent={"state": "success", "date": "2026-12-30T12:53:23Z"})
+elif name == "open":
+    if state["apple"] == "invalid":
+        write_in(pathlib.Path(args[-1]), processingCompletedEvent={"state": "failed", "title": "Notarization Failed"})
+elif name == "xcrun" and args[0] == "stapler":
+    if state["apple"] != "accepted":
+        print('CloudKit query for Alchemesh.app failed due to "Record not found".')
+        if state["apple"] == "processing":
+            os.kill(os.getppid(), 2)
+        sys.exit(65)
+    (pathlib.Path(args[-1]) / "Contents/CodeResources").touch()
+elif name == "xcrun":
+    sys.exit(subprocess.run(["/usr/bin/xcrun", *args]).returncode)
+elif name == "security":
+    print('  1) ' + "A" * 40 + ' "Apple Development: Somebody (TEAM123456)"')
+    print('  2) ' + "B" * 40 + ' "Apple Distribution: Somebody Else (OTHER12345)"')
+    print('  3) ' + "C" * 40 + ' "Apple Distribution: Somebody (TEAM123456)"')
 elif name == "codesign" and "--sign" in args:
+    args[args.index("--sign") + 1] = "-"
     sys.exit(subprocess.run(["/usr/bin/codesign", *args]).returncode)
 elif name in ("codesign", "spctl"):
     accepted = world / "accepted" / hashlib.sha256(pathlib.Path(args[-1]).read_bytes()).hexdigest()
@@ -122,7 +137,7 @@ class Release(unittest.TestCase):
         cls.built = Path(folder.name) / "runs"
         cls.outside = Path(folder.name) / "bin"
         cls.outside.mkdir()
-        for one in "xcodebuild", "codesign", "spctl", "xattr", "gh":
+        for one in "xcodebuild", "open", "xcrun", "security", "codesign", "spctl", "xattr", "gh":
             (cls.outside / one).write_text(f"#!{sys.executable}{OUTSIDE}")
             (cls.outside / one).chmod(0o755)
         for cpu in ARCHS:
@@ -157,7 +172,8 @@ class Release(unittest.TestCase):
         file.write_text(json.dumps({**before, **changes}))
 
     def release(self, *args: str) -> subprocess.CompletedProcess[str]:
-        env = {**os.environ, "WORLD": str(self.world), "PATH": f"{self.outside}:{os.environ['PATH']}"}
+        env = {**os.environ, "WORLD": str(self.world), "HOME": str(self.world / "home"),
+               "PATH": f"{self.outside}:{os.environ['PATH']}"}
         env.pop("ALCHEMESH_APPLE_TEAM", None)
         command = [sys.executable, ROOT / "scripts/release.py", *args, "--work", self.work]
         # A shell job in the background ignores Ctrl+C, and the script would inherit that from this test.
@@ -167,8 +183,16 @@ class Release(unittest.TestCase):
     def sign(self) -> subprocess.CompletedProcess[str]:
         return self.release("sign", "1", "--team", "TEAM123456")
 
+    def calls(self, name: str) -> list[list[str]]:
+        return [one for one in map(json.loads, (self.world / "calls").read_text().splitlines()) if one[0] == name]
+
     def sends(self) -> int:
-        return sum("-exportArchive" in json.loads(one) for one in (self.world / "calls").read_text().splitlines())
+        return len(self.calls("xcodebuild"))
+
+    def archive(self) -> Path:
+        """The archive, in the folder that the window of Xcode lists."""
+        (found,) = (self.world / "home/Library/Developer/Xcode/Archives").glob("*/*.xcarchive")
+        return found
 
     def assert_stops(self, result: subprocess.CompletedProcess[str], reason: str) -> None:
         self.assertNotEqual(result.returncode, 0, result.stdout)
@@ -214,14 +238,41 @@ class Release(unittest.TestCase):
 
     def test_a_send_that_xcode_refused_can_be_repeated(self) -> None:
         self.state(send="refused")
-        self.assert_stops(self.sign(), "No Accounts")
+        self.sign()
 
         self.state(send="works")
         self.assertEqual(self.sign().returncode, 0)
 
+    def test_the_archive_is_signed_for_the_team_as_the_window_of_xcode_asks(self) -> None:
+        self.sign()
+        about = plistlib.loads((self.archive() / "Info.plist").read_bytes())["ApplicationProperties"]
+        self.assertEqual(about["Team"], "TEAM123456")
+        self.assertEqual(about["SigningIdentity"], "Apple Distribution: Somebody (TEAM123456)")
+        signatures = [one[one.index("--sign") + 1] for one in self.calls("codesign") if "--sign" in one]
+        self.assertEqual(set(signatures), {"C" * 40})
+
+    def test_a_mac_without_the_certificate_of_the_team_sends_nothing(self) -> None:
+        self.assert_stops(self.release("sign", "1", "--team", "NOBODY1234"), "NOBODY1234")
+        self.assertEqual(self.sends(), 0)
+
+    def test_without_an_account_a_send_in_the_window_of_xcode_is_enough(self) -> None:
+        self.state(send="refused")
+        result = self.sign()
+        self.assert_stops(result, f"open -g -a Xcode {self.archive()}")
+        self.assertEqual(len(result.stderr.splitlines()), 2, result.stderr)
+
+        # The person sends the same archive in the window, which writes what `xcodebuild` writes.
+        self.state(send="works")
+        subprocess.run([self.outside / "xcodebuild", "-archivePath", self.archive()], check=True,
+                       env={**os.environ, "WORLD": str(self.world)})
+        self.state(send="refused")
+        result = self.sign()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.sends(), 2)
+
     def test_nothing_is_ready_when_apple_rejects(self) -> None:
         self.state(apple="invalid")
-        self.assert_stops(self.sign(), "rejected")
+        self.assert_stops(self.sign(), "Notarization Failed")
         self.assertFalse((self.work / "1/signed").exists())
 
     def test_a_damaged_package_is_not_sent(self) -> None:
@@ -249,8 +300,7 @@ class Release(unittest.TestCase):
         self.assertEqual(set(draft), built)
         for one in (self.work / "1/signed").iterdir():
             self.assertEqual(draft[one.name], digest(one))
-        create = next(one for one in map(json.loads, (self.world / "calls").read_text().splitlines())
-                      if one[1:3] == ["release", "create"])
+        create = next(one for one in self.calls("gh") if one[1:3] == ["release", "create"])
         self.assertIn("--draft", create)
         self.assertIn("--verify-tag", create)
 
