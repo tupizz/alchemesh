@@ -5,11 +5,12 @@
 
 use crate::export::pack_glb_primitives;
 use crate::export_motion::{append, Added, NodeTracks};
+use crate::glb::object;
 use crate::instancing::Trs;
 use crate::math::Vec3;
 use crate::mesh::PolyMesh;
 use crate::person::{bind, to_file, Skin};
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::sync::Arc;
 
 /// Someone who moves, by the node of the file that has the body.
@@ -38,7 +39,7 @@ pub(crate) fn add_people(glb: &[u8], people: &[Performer], yup: bool, scale: f64
 
 fn list<'a>(root: &'a mut Value, name: &str) -> Option<&'a mut Vec<Value>> {
     if root[name].is_null() {
-        root[name] = json!([]);
+        root[name] = Value::Array(Vec::new());
     }
     root[name].as_array_mut()
 }
@@ -60,7 +61,7 @@ fn add(root: &mut Value, added: &mut Added, person: &Performer, yup: bool, scale
                     std::array::from_fn::<u8, 4, _>(|k| if all[4 + k] == 0 { 0 } else { all[first + k] })
                 }).collect();
                 let accessor = added.bytes(root, &bytes, follows.len(), &format!(r#""componentType":5121,"type":"VEC4","normalized":{}"#, first == 4));
-                root["meshes"][own]["primitives"][at]["attributes"][name] = json!(accessor);
+                root["meshes"][own]["primitives"][at]["attributes"][name] = accessor.into();
             }
         }
     }
@@ -76,17 +77,17 @@ fn add(root: &mut Value, added: &mut Added, person: &Performer, yup: bool, scale
     let nodes = list(root, "nodes")?;
     let first = nodes.len() + 1;
     let children = |of: Option<usize>| -> Vec<usize> { (0..skin.bones.len()).filter(|at| skin.bones[*at].parent == of).map(|at| first + at).collect() };
-    nodes.push(json!({
-        "name": format!("{name} bones"), "children": children(None),
-        "translation": carrier.translation, "rotation": carrier.rotation, "scale": carrier.scale,
-    }));
+    nodes.push(object(&mut [
+        ("name", format!("{name} bones").into()), ("children", children(None).into()),
+        ("translation", carrier.translation.into()), ("rotation", carrier.rotation.into()), ("scale", carrier.scale.into()),
+    ]));
     let (hips, turns) = skin.pose(0);
     for (at, bone) in skin.bones.iter().enumerate() {
         let translation = if bone.parent.is_some() { skin.offset(at) } else { hips };
-        let mut node = json!({"name": bone.name, "translation": translation.to_array(), "rotation": turns[at]});
+        let mut node = object(&mut [("name", bone.name.as_str().into()), ("translation", translation.to_array().into()), ("rotation", turns[at].into())]);
         let children = children(Some(at));
         if !children.is_empty() {
-            node["children"] = json!(children);
+            node["children"] = children.into();
         }
         nodes.push(node);
     }
@@ -101,9 +102,10 @@ fn add(root: &mut Value, added: &mut Added, person: &Performer, yup: bool, scale
     tracks.extend(places);
 
     let skins = list(root, "skins")?;
-    skins.push(json!({"name": name, "joints": (first..first + skin.bones.len()).collect::<Vec<_>>(), "skeleton": first, "inverseBindMatrices": binds}));
+    let joints: Vec<usize> = (first..first + skin.bones.len()).collect();
+    skins.push(object(&mut [("name", name.into()), ("joints", joints.into()), ("skeleton", first.into()), ("inverseBindMatrices", binds.into())]));
     let number = skins.len() - 1;
-    root["nodes"][*node]["skin"] = json!(number);
-    root["scenes"][0]["nodes"].as_array_mut()?.push(json!(first - 1));
+    root["nodes"][*node]["skin"] = number.into();
+    root["scenes"][0]["nodes"].as_array_mut()?.push((first - 1).into());
     Some(first - 1)
 }
