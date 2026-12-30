@@ -30,11 +30,13 @@ jobs:
           rustup toolchain install --no-self-update
           rustup target add ${{ matrix.target }}
       - name: Install musl & zip tools
-        run: sudo apt-get update && sudo apt-get install -y musl-tools zip
+        run: sudo apt-get update && sudo apt-get install -y musl-tools zip lld
 
       - name: Build static alchemesh CLI & alchemesh-server (${{ matrix.target }})
         env:
-          RUSTFLAGS: "--remap-path-prefix=/home/runner=/home -C target-feature=+crt-static -C force-frame-pointers=yes"
+          # The table of addresses that a program adjusts when it starts is packed: 240 KB less on x86_64.
+          # The usual linker does not do that for ARM, and lld does it for both.
+          RUSTFLAGS: "--remap-path-prefix=/home/runner=/home -C target-feature=+crt-static -C force-frame-pointers=yes -C link-arg=-fuse-ld=lld -C link-arg=-Wl,-z,pack-relative-relocs"
         run: |
           out="target/${{ matrix.target }}/static-release"
           cargo build --locked --profile static-release --target ${{ matrix.target }} -p alchemesh-mcp -p alchemesh-server
