@@ -59,14 +59,14 @@ export function Conversation({ studio, state, isOpen, leave }: { studio: Studio;
   );
 }
 
-/** The messages of before only go to somebody else when the person says so, and names who. */
-export function TakeAlong({ studio, state: { along, connection, model }, to }: { studio: Studio; state: State; to: "here" | ProviderId }) {
+/** The messages of before go to somebody else only with this tick, which names who gets them and what is in them. */
+export function TakeAlong({ studio, state: { along, alongNext, shown, connection, model }, to }: { studio: Studio; state: State; to: "here" | ProviderId }) {
   const provider = to === "here" ? connection : to;
   const name = provider === null ? "the free messages" : provider === "openrouter" ? `${modelOf(model).maker} at OpenRouter` : PROVIDERS[provider].name;
   return (
     <label className="keep">
-      <input type="checkbox" checked={along === to} onChange={(event) => studio.takeAlong(event.target.checked ? to : null)} />
-      Also send the earlier messages to {name}
+      <input type="checkbox" checked={to === "here" ? along : alongNext} onChange={(event) => studio.takeAlong(to === "here" ? "along" : "alongNext", event.target.checked)} />
+      Also send the earlier messages{shown > 0 && ` and your ${shown === 1 ? "picture" : `${shown} pictures`}`} to {name}
     </label>
   );
 }
