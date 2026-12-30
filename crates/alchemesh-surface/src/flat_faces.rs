@@ -561,6 +561,10 @@ impl Net<'_> {
     #[inline(never)]
     fn write(&mut self, c: usize, points: &[Point]) {
         let mut face = self.mesh.faces[self.corners[c].face].clone();
+        // Of the exact surfaces only those of the round walls that are unrolled become a light.
+        if self.wall_of(c) == NONE {
+            face.surface = self.mesh.light_of(&face);
+        }
         face.uvs.clear();
         face.verts.clear();
         face.colors.clear();

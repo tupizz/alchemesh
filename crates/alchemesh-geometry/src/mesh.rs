@@ -1221,23 +1221,13 @@ impl PolyMesh {
     #[must_use]
     pub fn infer_radial_axis(&self) -> (Vec3, Vec3) {
         for f in &self.faces {
-            if let Some(sr) = f.surface {
-                if let Some(&surf) = self.surfaces.get(sr.id as usize) {
-                    match surf {
-                        AnalyticSurface::Cylinder { origin, axis, .. }
-                        | AnalyticSurface::Cone { origin, axis, .. } => {
-                            if axis.len_sq() > 1e-12 {
-                                return (origin, axis.normalized());
-                            }
-                        }
-                        AnalyticSurface::Torus { center, axis, .. } => {
-                            if axis.len_sq() > 1e-12 {
-                                return (center, axis.normalized());
-                            }
-                        }
-                        AnalyticSurface::Plane { .. } | AnalyticSurface::Sphere { .. } => {}
-                    }
+            match self.surface_of(f) {
+                Some(&AnalyticSurface::Cylinder { origin, axis, .. } | &AnalyticSurface::Cone { origin, axis, .. } | &AnalyticSurface::Torus { center: origin, axis, .. })
+                    if axis.len_sq() > 1e-12 =>
+                {
+                    return (origin, axis.normalized());
                 }
+                _ => {}
             }
         }
         let c = if self.verts.is_empty() {
@@ -1461,6 +1451,18 @@ impl PolyMesh {
         let id = self.surfaces.len() as u32;
         self.surfaces.push(surf);
         id
+    }
+
+    /// The exact surface that a face of this mesh is on. An axis that only gives it light is none.
+    #[must_use]
+    pub fn surface_of(&self, face: &Face) -> Option<&AnalyticSurface> {
+        self.surfaces.get(face.surface?.id as usize).filter(|s| !s.is_light())
+    }
+
+    /// The axis that gives a face of this mesh its light, and to which side.
+    #[must_use]
+    pub fn light_of(&self, face: &Face) -> Option<SurfaceRef> {
+        face.surface.filter(|s| self.surfaces.get(s.id as usize).is_some_and(AnalyticSurface::is_light))
     }
 
     /// Clear all analytic surface metadata (e.g. after nonlinear deformation or remeshing).
@@ -1713,6 +1715,7 @@ impl PolyMesh {
             let ct_opt = face_cos_thresh[fi];
             let wt_here = face_weighted[fi];
             let sid_here = face_span_id[fi];
+            let wall = ct_opt.and_then(|_| self.light_of(f));
             for &vi in &f.verts {
                 let mut acc = Vec3::ZERO;
                 if let Some(ct) = ct_opt {
@@ -1785,6 +1788,7 @@ impl PolyMesh {
                         }
                     }
                 };
+                let n = wall.map_or(n, |s| self.surfaces[s.id as usize].lit(self.verts[vi], n, s.same_sense));
                 flat.push(n);
             }
         }

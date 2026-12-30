@@ -599,14 +599,9 @@ fn count_sharp_concave_internal_edges(mesh: &PolyMesh) -> usize {
         }
         let (f0, f1) = (inc[0], inc[1]);
         // Only count crisp plane-plane concave junctions (skip curved tessellation edges).
-        let is_plane_pair = mesh.faces[f0]
-            .surface
-            .and_then(|sr| mesh.surfaces.get(sr.id as usize))
-            .is_none_or(|s| matches!(s, AnalyticSurface::Plane { .. }))
-            && mesh.faces[f1]
-                .surface
-                .and_then(|sr| mesh.surfaces.get(sr.id as usize))
-                .is_none_or(|s| matches!(s, AnalyticSurface::Plane { .. }));
+        let is_plane_pair = [f0, f1]
+            .iter()
+            .all(|&fi| mesh.surface_of(&mesh.faces[fi]).is_none_or(|s| matches!(s, AnalyticSurface::Plane { .. })));
         if !is_plane_pair {
             continue;
         }

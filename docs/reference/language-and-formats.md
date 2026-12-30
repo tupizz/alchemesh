@@ -163,6 +163,7 @@ Write a thicker wall if it has to keep its measure, or `crease=true` to keep the
 
 Round walls that something crosses keep their size, and their edges are rounded by the same width: a hole across a cylinder, two cylinders that are joined, a block with two round holes.
 The width follows the place with the least room, and a place with less than a quarter of the room of the others makes only its own edges finer.
+Such a wall still has the facets of its `segs`, and `.stl` and `.3mf` files show them. In the editor, a preview, a `.glb` and an `.obj` it catches the light like a round one. `flat()` shows the facets there too.
 
 `mat(texture=...)` shows the colors of the image. `color=` multiplies them, so leave it out unless the image needs a tint.
 

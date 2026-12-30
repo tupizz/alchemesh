@@ -1679,7 +1679,7 @@ fn collect_z_cylinder_surfaces(mesh: &PolyMesh) -> Vec<(AnalyticSurface, bool)> 
             if seen.contains(&(sr.id, sr.same_sense)) {
                 continue;
             }
-            if let Some(&surf) = mesh.surfaces.get(sr.id as usize) {
+            if let Some(&surf) = mesh.surface_of(f) {
                 if let AnalyticSurface::Cylinder { axis, .. } = surf {
                     if axis.z.abs() > 1.0 - 1e-7 {
                         seen.push((sr.id, sr.same_sense));

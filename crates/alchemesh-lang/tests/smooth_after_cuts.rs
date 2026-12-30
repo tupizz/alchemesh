@@ -1115,3 +1115,59 @@ fn a_part_that_is_smoothed_as_it_was_says_that_it_wrinkles() {
     let error = part("cyl(1, 2) | cut(box(5, 5, 5, at=(2.5, 0, 0))) | subsurf(1)").expect_err("a warning");
     assert!(error.contains("creased/wrinkled"), "{error}");
 }
+
+/// The largest angle, in degrees, between the stored direction of the light and that of a circle, over the corners on the
+/// middle part of a round wall: up to `reach` along `axis` from the middle of the part, and at least 0.3 from any other
+/// wall that crosses it. How many corners there are comes with it.
+fn off_the_circle(mesh: &PolyMesh, axis: Vec3, radius: f64, least: f64, reach: f64) -> (usize, f64) {
+    let (mut count, mut worst) = (0, 0.0_f64);
+    for (fi, lights) in mesh.compute_corner_normals().into_iter().enumerate() {
+        for (&v, light) in mesh.faces[fi].verts.iter().zip(lights) {
+            let (p, along) = (mesh.verts[v], mesh.verts[v].dot(axis));
+            let out = p - axis * along;
+            if along.abs() < least || along.abs() > reach || out.len() > radius + 1e-6 || out.len() < radius * 0.98 {
+                continue;
+            }
+            // A later cut leaves flat faces beside the wall.
+            if out.normalized().dot(mesh.face_normal(fi)).abs() < 0.9 {
+                continue;
+            }
+            count += 1;
+            worst = worst.max((out.normalized().dot(light).abs()).min(1.0).acos().to_degrees());
+        }
+    }
+    (count, worst)
+}
+
+/// A facet between two folds of a wall with 32 sides is up to 360 / 64 = 5.6 degrees away from the circle.
+#[test]
+fn light_falls_on_a_smoothed_round_wall_as_on_a_circle() {
+    let drilled = format!("cyl(1, 3) | cut({})", lying(0.4, 4.0));
+    let (up, across) = (Vec3::Z, Vec3::Y);
+    for (script, axis, radius, least, reach) in [
+        (format!("{drilled} | subsurf(1)"), up, 1.0, 0.7, 1.0),
+        (format!("{drilled} | subsurf(2)"), up, 1.0, 0.7, 1.0),
+        (format!("{drilled} | subsurf(2)"), across, 0.4, 0.0, 0.6),
+        (format!("{drilled} | subsurf(1) | subsurf(1)"), up, 1.0, 0.7, 1.0),
+        (format!("cyl(1, 4) | add({}) | subsurf(2)", lying(0.6, 4.0)), up, 1.0, 0.9, 1.5),
+        (format!("cyl(1, 4) | add({}) | subsurf(2)", lying(0.6, 4.0)), across, 0.6, 1.3, 1.7),
+        (format!("box(2, 2, 2) | cut(cyl(0.6, 3)) | cut({}) | subsurf(2)", lying(0.3, 3.0)), up, 0.6, 0.6, 0.8),
+        // What comes after smoothing takes the light along.
+        (format!("{drilled} | subsurf(2) | rot(0, 90, 0) | rot(0, -90, 0) | scale(2)"), up, 2.0, 1.4, 2.0),
+        (format!("{drilled} | subsurf(2) | cut(box(4, 4, 4, at=(0, 2.3, 0)))"), up, 1.0, 0.7, 1.0),
+        // A tube has no such facets, and was right before.
+        ("cyl(1, 3) | cut(cyl(0.7, 4)) | subsurf(2)".to_owned(), up, 1.0, 0.0, 1.0),
+    ] {
+        let (count, off) = off_the_circle(&part(&script).expect("a closed part"), axis, radius, least, reach);
+        assert!(count > 100 && off < 0.1, "{script}: the light is up to {off:.2} degrees off at {count} corners");
+    }
+}
+
+/// `flat()` shows the facets, whatever the wall was.
+#[test]
+fn a_smoothed_round_wall_still_shows_its_facets_when_asked() {
+    let mesh = part(&format!("cyl(1, 3) | cut({}) | subsurf(2) | flat()", lying(0.4, 4.0))).expect("a closed part");
+    for (fi, lights) in mesh.compute_corner_normals().iter().enumerate() {
+        assert!(lights.iter().all(|light| light.dot(mesh.face_normal(fi)) > 1.0 - 1e-9), "face {fi}");
+    }
+}

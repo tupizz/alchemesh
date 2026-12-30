@@ -78,7 +78,7 @@ impl AnalyticSolid {
 
         for (fi, f) in mesh.faces.iter().enumerate() {
             if let Some(sref) = f.surface {
-                if (sref.id as usize) < mesh.surfaces.len() {
+                if mesh.surface_of(f).is_some() {
                     groups.entry((sref.id, sref.same_sense)).or_default().push(fi);
                     continue;
                 }
@@ -89,7 +89,7 @@ impl AnalyticSolid {
         // Build adjacency between distinct surface IDs across shared mesh edges.
         let mut edge_surfs: BTreeMap<(usize, usize), BTreeSet<u32>> = BTreeMap::new();
         for f in &mesh.faces {
-            let Some(sref) = f.surface else { continue };
+            let Some(sref) = f.surface.filter(|_| mesh.surface_of(f).is_some()) else { continue };
             let m = f.verts.len();
             for k in 0..m {
                 let a = f.verts[k];

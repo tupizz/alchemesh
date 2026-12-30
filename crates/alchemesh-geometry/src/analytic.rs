@@ -248,6 +248,31 @@ impl AnalyticSurface {
         }
     }
 
+    /// The axis of a cylinder, as a cylinder of no radius. It is no surface, as [`Self::is_valid`] says: a face that
+    /// refers to it is a flat piece of a round wall, and takes nothing but the direction of its light from there.
+    #[must_use]
+    pub fn light(self) -> Self {
+        match self {
+            Self::Cylinder { origin, axis, ref_dir, .. } => Self::Cylinder { origin, axis, ref_dir, radius: 0.0 },
+            other => other,
+        }
+    }
+
+    /// Whether this is only an axis that gives light its direction, from [`Self::light`].
+    #[must_use]
+    pub fn is_light(&self) -> bool {
+        matches!(self, Self::Cylinder { radius: 0.0, .. })
+    }
+
+    /// The direction of the light at `p` on a piece of a round wall whose own direction there is `n`. A facet differs from the
+    /// round wall by up to 11 degrees, with 16 around. More than that is the wall turning into something else, such as a rim.
+    #[must_use]
+    pub fn lit(&self, p: Vec3, n: Vec3, same_sense: bool) -> Vec3 {
+        let round = self.oriented_normal(p, same_sense);
+        let part = ((round.dot(n) - 0.866) / (0.98 - 0.866)).clamp(0.0, 1.0);
+        (n + (round - n) * part).normalized()
+    }
+
     /// Exact Euclidean signed distance `f(p)` (`0` on the surface, positive outside).
     #[must_use]
     pub fn signed_distance(&self, p: Vec3) -> f64 {
@@ -261,7 +286,8 @@ impl AnalyticSurface {
             } => {
                 let d = p - origin;
                 let radial = d - axis * d.dot(axis);
-                radial.len() - radius
+                // A light has no surface that a point could be away from.
+                if radius == 0.0 { 0.0 } else { radial.len() - radius }
             }
             Self::Cone {
                 origin,
@@ -689,6 +715,10 @@ impl AnalyticSurface {
     pub fn offset(&self, d: f64) -> Option<Self> {
         if !d.is_finite() {
             return None;
+        }
+        // The two sides of a wall have one axis.
+        if self.is_light() {
+            return Some(*self);
         }
         match *self {
             Self::Plane {
