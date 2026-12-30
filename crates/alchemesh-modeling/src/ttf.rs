@@ -461,14 +461,19 @@ pub fn make_letters(text: &str, name: &str, font_bytes: &[u8], capital: f64, dep
             .collect();
         return Err(format!("text3d: the font \"{name}\" has no {}. Use other letters, or a font file that has them: font=\"file.ttf\"", list.join(" ")));
     }
-    let tallest = |ch| font.extract_contours(font.glyph_id(ch), 0).iter().flatten().map(|&(_, y)| y).fold(0.0, f64::max);
-    let of_capital = tallest('H');
-    if of_capital <= 0.0 {
+    // Round ends go a little below the line, so both ends of the capital count.
+    let (foot, head) = font
+        .extract_contours(font.glyph_id('H'), 0)
+        .iter()
+        .flatten()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(foot, head), &(_, y)| (foot.min(y), head.max(y)));
+    if head <= foot {
         return Err(format!("text3d: the font \"{name}\" has no capitals"));
     }
-    let mut line = set_line(&font, text, capital / of_capital, [0.0, depth], op_id)?;
+    let scale = capital / (head - foot);
+    let mut line = set_line(&font, text, scale, [0.0, depth], op_id)?;
     let bb = line.aabb();
-    line.translate(Vec3::new(-0.5 * (bb.min.x + bb.max.x), -0.5 * capital, 0.0));
+    line.translate(Vec3::new(-0.5 * (bb.min.x + bb.max.x), -0.5 * capital - foot * scale, 0.0));
     Ok(line)
 }
 
