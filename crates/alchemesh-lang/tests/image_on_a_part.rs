@@ -248,3 +248,40 @@ fn a_round_part_that_is_cut_keeps_the_image_on_each_side_of_a_seam() {
         assert!(looked > 100, "{cut}: {looked} triangles");
     }
 }
+
+#[test]
+fn the_new_faces_of_a_cut_have_the_image_as_large_as_the_faces_around_it_on_the_page_and_in_the_file() {
+    // A board with the image once on its front, a hole through it and a corner off, in two units and far from the origin.
+    for (unit, by) in [("mm", 1000.), ("m", 1.)] {
+        let n = |meters: f64| meters * by;
+        let script = format!(
+            "units(\"{unit}\")\na = box({}, {}, {}) | move({}, 0, 0) | box_uv(size=({}, {})) | {WOOD} | cut(cyl({}, {}) | rot(90, 0, 0) | move({}, 0, 0)) | cut(box({}, {}, {}, at=({}, 0, {})))",
+            n(0.08), n(0.012), n(0.04), n(0.5), n(0.08), n(0.04), n(0.009), n(0.06), n(0.51), n(0.016), n(0.04), n(0.014), n(0.46), n(0.02)
+        );
+        let page = seen(&script).mesh;
+        let on_page = page.indices.iter().map(|&i| i as usize).map(|i| (page.positions[i].map(|x| f64::from(x) / by), page.uvs[i]));
+        let in_file = corners_of_file(&script).expect("the file has the image");
+        let in_file = in_file.iter().map(|&[place, _, [u, v, _]]| (place.map(f64::from), [u, v]));
+        for (place, corners) in [("page", on_page.collect::<Vec<_>>()), ("file", in_file.collect())] {
+            let (mut new, mut widest) = (0, 0f64);
+            for piece in corners.chunks_exact(3) {
+                // The wall of the hole, and the floor and the side of the missing corner.
+                let is_new = |&(p, _): &([f64; 3], [f32; 2])| (p[0] - 0.51).hypot(p[2]) < 0.00901 || (p[2] - 0.013).abs() < 1e-6 || (p[0] - 0.468).abs() < 1e-6;
+                if !piece.iter().all(is_new) {
+                    continue;
+                }
+                new += 1;
+                for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                    let [(p, uv), (q, st)] = [piece[a], piece[b]];
+                    let far = (0..3).map(|k| (p[k] - q[k]).powi(2)).sum::<f64>().sqrt();
+                    let [u, v] = [0, 1].map(|k| f64::from(uv[k] - st[k]).abs());
+                    // On the front, the image is 80 mm wide and 40 mm high.
+                    assert!(u <= far / 0.08 * 1.01 + 1e-5 && v <= far / 0.04 * 1.01 + 1e-5, "{place}, {unit}: {u} {v} of the image in {far} m");
+                    widest = widest.max(u * 0.08 / far).max(v * 0.04 / far);
+                }
+            }
+            assert!(new > 20, "{place}, {unit}: {new} new triangles");
+            assert!(widest > 0.99, "{place}, {unit}: the image is stretched, {widest}");
+        }
+    }
+}
