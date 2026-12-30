@@ -14,4 +14,4 @@ We will acknowledge reports and coordinate a fix before public disclosure.
 
 - **MCP file-access confinement:** Start `alchemesh-mcp` (the native binary or `node bin/alchemesh-mcp.mjs`), `alchemesh-cad --mcp`, and `alchemesh-print --mcp` with `--root <project-dir>` (repeatable) or `ALCHEMESH_MCP_ROOT=<dir>` whenever an agent may process untrusted inputs.
 - **CLI filesystem sandboxing:** Pass `--no-fs` (or `--fs-root <dir>`) when evaluating untrusted scripts via `alchemesh eval`.
-- **Release verification:** Static release archives ship with `.sha256` checksums, and npm versions that GitHub Actions publishes have `--provenance` attestations. Version 0.4.8 was published by hand and has none.
+- **Release verification:** Static release archives ship with `.sha256` checksums, and npm versions that GitHub Actions publishes have `--provenance` attestations. Versions 0.4.8 and 0.4.9 were published by hand and have none.
