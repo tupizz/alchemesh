@@ -267,3 +267,32 @@ fn the_flat_patch_at_a_pocket_corner_belongs_to_the_end() {
     let top = 24.0 - 4.0 * 0.2 * 0.2 / 2.0;
     check_material_areas(&scene, top, seen.parts["p"].surface_area - top);
 }
+
+#[test]
+fn repair_preserves_a_closed_imprinted_bevel_even_when_volume_cannot_detect_a_fold() {
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    let script = r#"
+plate = extrude2d([(0,10),(90,0),(100,80),(50,45),(10,100)],z0=0,z1=20)
+    | imprint(rect2d(10,10,at=(16,19)),faces=top,tag="mark") | bevel(vertical,0.1,1)
+p = plate | repair()
+"#;
+    let seen = eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    assert!(seen.parts["p"].watertight);
+    assert_eq!(seen.parts["p"].volume, seen.parts["plate"].volume);
+    assert!((marked_area(&scene) - 100.0).abs() < 1e-8);
+}
+
+#[test]
+fn repair_removes_a_duplicate_closed_shell_even_with_a_drawing() {
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    let script = r#"
+plate = box(4,4,1) | imprint(rect2d(1,1),faces=top,tag="mark")
+p = merge([plate,plate]) | repair()
+"#;
+    let seen = eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    assert_eq!(seen.parts["p"].components, 1);
+    assert!((seen.parts["p"].volume - 16.0).abs() < 1e-9);
+    assert!((marked_area(&scene) - 1.0).abs() < 1e-9);
+}

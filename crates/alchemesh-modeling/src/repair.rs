@@ -131,7 +131,16 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
         ..Default::default()
     };
 
-    if mesh.verts.is_empty() || mesh.faces.is_empty() {
+    // A default weld can fold a fine bevel without changing its volume.
+    // Separate closed shells can still need repair, for example two copies
+    // of the same marked plate occupying the same space.
+    let keep_drawing = opts.weld_tol == 0.0
+        && before.watertight
+        && before.components == 1
+        && before.signed_volume > 0.0
+        && before.degenerate_faces == 0
+        && before.tags.contains_key("imprint");
+    if keep_drawing || mesh.verts.is_empty() || mesh.faces.is_empty() {
         rep.watertight_after = before.watertight;
         rep.non_manifold_after = before.non_manifold_edges;
         rep.boundary_after = before.boundary_edges;
@@ -514,20 +523,6 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
     }
 
     let after = MeshInvariants::compute(&out);
-    // On long imprinted plates the default, diagonal-based weld can be
-    // wider than a whole fillet. Keep a sound bevel if that weld tears it
-    // or removes material. An explicit tolerance still takes precedence.
-    if opts.weld_tol == 0.0 && rep.welded_verts > 0 && before.watertight
-        && (!after.watertight || (after.volume - before.volume).abs() > before.volume * 1e-13)
-        && mesh.faces.iter().any(|f| f.has_tag("imprint"))
-        && mesh.faces.iter().any(|f| f.has_tag("bevel"))
-    {
-        return (mesh.clone(), RepairReport {
-            watertight_before: true,
-            watertight_after: true,
-            ..Default::default()
-        });
-    }
     rep.watertight_after = after.watertight;
     rep.non_manifold_after = after.non_manifold_edges;
     rep.boundary_after = after.boundary_edges;
