@@ -4,12 +4,14 @@ import type { State } from "./state.ts";
 const BACK = "alchemesh.mcp.reload";
 /** Characters of a script that one answer has. A motion can have millions, and nobody can read that. */
 export const LONGEST = 100_000;
+/** Pixels of the longer side of what the person has on the screen. */
+export const SEEN = 1280;
 /** An agent goes on from what it read lately. */
 const MOST = 20;
 
 export interface Request {
   name: "inspect" | "eval" | "tx" | "export";
-  args: { revision?: string; code?: string; replace?: string; part?: string; action?: string };
+  args: { revision?: string; code?: string; replace?: string; part?: string; view?: string; action?: string };
 }
 
 /** A script that the agent knows, by its revision. */

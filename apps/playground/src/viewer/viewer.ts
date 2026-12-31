@@ -928,14 +928,14 @@ export class Viewer {
     return photo;
   }
 
-  /** What the person sees, large and without the handles, the outlines and the other people. `null` when the graphics card does not answer. */
-  picture(hasBackground: boolean): OffscreenCanvas | null {
+  /** What the person sees, `size` pixels long and without the handles, the outlines and the other people. `null` when the graphics card does not answer. */
+  picture(hasBackground: boolean, size = PICTURE): OffscreenCanvas | null {
     const card = this.#renderer.getContext();
     if (card.isContextLost()) return null;
     // What went wrong before says nothing about this picture.
     hasRefused(card);
     const { clientWidth, clientHeight } = this.#container;
-    const scale = Math.min(PICTURE, this.#renderer.capabilities.maxTextureSize) / Math.max(clientWidth, clientHeight);
+    const scale = Math.min(size, this.#renderer.capabilities.maxTextureSize) / Math.max(clientWidth, clientHeight);
     const film = new Film(this.#renderer, Math.round(clientWidth * scale), Math.round(clientHeight * scale));
     const thin = this.#thicken();
     this.#lighting.line = scale / this.#renderer.getPixelRatio();

@@ -2,10 +2,10 @@
 import { wornBy } from "../language/person.ts";
 import { toLinear } from "./color.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
-import { describeProject, linkProject, keepLast, LONGEST, type Made, type Request as EditorRequest, returning, stepsOf, type Told } from "./local-mcp.ts";
+import { describeProject, linkProject, keepLast, LONGEST, type Made, type Request as EditorRequest, returning, SEEN, stepsOf, type Told } from "./local-mcp.ts";
 import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { base64 } from "../agent/base64.ts";
-import { isEdit } from "../agent/tools.ts";
+import { isEdit, VIEWS } from "../agent/tools.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type Asked, Recorder, toFile } from "../agent/record.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
@@ -28,7 +28,7 @@ import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import { hasSides } from "../engine/sides.ts";
-import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
+import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sight, Sized, Spot, Vec3, View } from "../engine/types.ts";
 import { another, type Change, clipIn, type Field, fields, find, isYUp, patternOf, readsOf, splice, steps, write } from "../language/change.ts";
 import { merge, place } from "../language/merge.ts";
 import { findNumber, numbersOf, type SceneNumber } from "../language/numbers.ts";
@@ -817,6 +817,10 @@ export class Studio {
       }
     };
     const { scene, text } = await read();
+    if (name === "inspect" && args.view) {
+      const { picture, words } = await this.#seenFrom(args.view, args.part ?? "");
+      return { picture: base64(picture.bytes), words };
+    }
     // A revision counts from the answer that has it. One that the agent only guessed could write over what it never read.
     if (name === "inspect") keepLast(this.#told, scene.revision, text);
     if (name === "inspect") return args.part ? { ...scene, parts: scene.parts.filter(({ name }) => name === args.part || name === args.part + COPIES), script: stepsOf(text, args.part) } : scene;
@@ -868,6 +872,17 @@ export class Studio {
     // An agent that knows the script by now does not get it again.
     if (undone === null && done.text === after && "script" in saved) delete (saved as { script?: string }).script;
     return saved;
+  }
+
+  /** `screen` is what the person has in the view now, without the handles. */
+  async #seenFrom(view: string, part: string): Promise<Sight> {
+    const named = VIEWS.find((one) => one === view);
+    if (named) return this.#look(named, part);
+    if (view !== "screen") throw Error(`The views are screen, ${VIEWS.join(", ")}.`);
+    const canvas = this.#viewer?.picture(true, SEEN);
+    const picture = canvas && (await develop(this.#viewer!, canvas));
+    if (!picture) throw Error("The page cannot draw now. Ask for another view.");
+    return { picture, words: this.#isCurrent ? "" : EARLIER };
   }
 
   /** What the agent wants, from the script that it read. */
@@ -2961,6 +2976,12 @@ export class Studio {
     return { script: this.document.settled, parts: this.#state.parts.map(({ name }) => name) };
   }
 
+  async #look(view: View, part: string): Promise<Sight> {
+    // A change by hand may still be on its way.
+    await this.#engine.turn();
+    return look({ viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent, moves: this.#state.time !== null }, view, part);
+  }
+
   #workspace(): Workspace {
     const document = () => this.document;
     const write = (script: string) => {
@@ -3026,12 +3047,7 @@ export class Studio {
           if (!this.#disposed) this.#keep(played);
         });
       },
-      look: async (view, part) => {
-        // A change by hand may still be on its way.
-        await this.#engine.turn();
-        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent, moves: this.#state.time !== null };
-        return look(stage, view, part);
-      },
+      look: (view, part) => this.#look(view, part),
       check: async (part, expected) => {
         const findings = await this.#engine.check(part, expected, this.#asked);
         return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
