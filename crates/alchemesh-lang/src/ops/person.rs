@@ -21,6 +21,13 @@ const COLOURS: [(&str, &str); 6] = [("skin", "skin"), ("top", "top"), ("trousers
 const ONE_HAND: f64 = 0.15;
 /// How far a hand opens around a thing
 const OPEN_HAND: f64 = 0.12;
+/// How long someone can move, in seconds, and the least that one walk takes. Nobody walks faster, in metres each
+/// second, and a point that is nearer than the last one, in metres, is where they already are. `alchemesh-person`
+/// has the exact times.
+const MOST_SECONDS: f64 = 120.0;
+const SHORTEST: f64 = 0.5;
+const FASTEST: f64 = 2.0;
+const NEAR: f64 = 0.02;
 /// Brows are darker than the hair by the first, and the second is the share of skin that shows between them.
 const BROWS: [f32; 2] = [0.65, 0.2];
 
@@ -203,7 +210,8 @@ fn moves(given: &Given, work: &Work, ground: Option<&Ground>) -> Result<String, 
     };
     let start = ground.map_or(start, |ground| ground.start);
     let (sin, cos) = given.get::<f64>("turn").to_radians().sin_cos();
-    let mut walked = Vec::new();
+    // The heights along a walk take memory, so a walk that is too long ends here, and not where the host counts.
+    let (mut walked, mut last, mut seconds) = (Vec::new(), [0.0, 0.0], 0.0);
     let mut words = Vec::with_capacity(moves.len());
     let near = |point: Vec3| {
         let way = point - start;
@@ -232,7 +240,15 @@ fn moves(given: &Given, work: &Work, ground: Option<&Ground>) -> Result<String, 
                     return Err(format!("a person walks on the floor where they stand, and this point is at z = {} and not {}. On a hill or stairs, name the part that they walk on, as in ground=land", point.z, start.z));
                 }
                 let [x, y, _] = near(point);
-                walked.push([x, y]);
+                let far = (x - last[0]).hypot(y - last[1]);
+                if ground.is_some() && far >= NEAR {
+                    seconds += (far / FASTEST).max(SHORTEST);
+                    if seconds > MOST_SECONDS {
+                        return Err(format!("the moves of a person take at most {MOST_SECONDS} seconds together"));
+                    }
+                    last = [x, y];
+                    walked.push(last);
+                }
                 format!("walk {x} {y}")
             }
             "take" => {

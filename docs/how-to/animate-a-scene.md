@@ -235,6 +235,8 @@ The ground says how high a person is, so the z of `at` and of each `"walk"` does
 A step goes up or down by 0.15 of the height of the person at most, which is 0.26 m for 1.70 m.
 They step over something low in their way, such as a log. For a wall, a hole or the end of the land, the answer says how far they get.
 Then end the walk before it, or go around it with one more point.
+Where two of the parts are one over the other, such as a bridge over a path, the highest one counts: for a walk under the bridge, leave it out of `ground`.
+Somebody with a point for a hand, a foot or the head, as in `left_hand=`, only stands at the height of the ground, and their feet stay level.
 `height_at(land, x, y)` is the height of the land there, for a lamp or a tree.
 
 `| move(...)` after the person carries all of it, for someone who walks on a ship.

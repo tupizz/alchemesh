@@ -5,12 +5,21 @@ use alchemesh_core::math::Vec3;
 use alchemesh_core::Scene;
 use alchemesh_lang::{eval_script, Dialect};
 use alchemesh_person::Body;
+use std::cell::Cell;
 use std::sync::LazyLock;
 
 static BODY: LazyLock<Body> = LazyLock::new(|| Body::read(include_bytes!("../../../assets/person/person.bin")).expect("the pack"));
 
+thread_local! {
+    /// How long the longest question to the host was
+    static LONGEST: Cell<usize> = const { Cell::new(0) };
+}
+
 fn run(script: &str) -> Result<Scene, String> {
-    alchemesh_core::made::make_with(|name| Ok(BODY.answer(name.trim_start_matches("person:"))));
+    alchemesh_core::made::make_with(|name| {
+        LONGEST.set(LONGEST.get().max(name.len()));
+        Ok(BODY.answer(name.trim_start_matches("person:")))
+    });
     let mut scene = Scene::new();
     eval_script(&mut scene, Dialect::Pipe, script).map(|_| scene)
 }
@@ -121,4 +130,32 @@ fn what_nobody_can_walk_on_says_what_to_do() {
         println!("{error}\n");
         assert!(words.iter().all(|word| error.contains(word)), "{script}\n{error}");
     }
+}
+
+/// The page has little memory, and the heights along a walk take some for each metre.
+#[test]
+fn a_walk_that_takes_too_long_is_refused_before_its_heights_are_worked_out() {
+    let land = "land = box(100000, 10, 1, z0=-1)\n";
+    let walks = |walks: &str| format!("{land}ana = person(height=2.05, at=(-49000, 0, 0), ground=land, moves={walks})");
+    let asked = |script: &str| {
+        LONGEST.set(0);
+        (run(script).err().unwrap_or_default(), LONGEST.get())
+    };
+    for script in [
+        walks("[(\"walk\", (-45000, 0))]"),
+        // Together they are as long, and nobody walks 1,500 times in two minutes.
+        walks("[(\"walk\", (-49000 + 100*(i % 2), 0)) for i in range(1, 40)]"),
+        walks("[(\"walk\", (-49000 + 0.1*(i % 2), 0)) for i in range(1, 1500)]"),
+    ] {
+        let (said, longest) = asked(&script);
+        assert!(said.contains("the moves of a person take at most 120 seconds together"), "{script}\n{said}");
+        assert_eq!(longest, 0, "{script}\nthe host was asked with {longest} bytes");
+    }
+    // A place where they already are needs no more heights.
+    let [once, often] = [1, 1000].map(|count| asked(&walks(&format!("[(\"walk\", (-49000, 0)) for i in range({count})]"))));
+    assert!(once.0.is_empty() && often.0.is_empty(), "{} {}", once.0, often.0);
+    assert!(often.1 < once.1 + 30_000, "{} bytes for one and {} for a thousand", once.1, often.1);
+    // The longest walk that somebody finishes in the time
+    let (said, _) = asked(&walks("[(\"walk\", (-48850, 0))]"));
+    assert!(said.is_empty(), "{said}");
 }
