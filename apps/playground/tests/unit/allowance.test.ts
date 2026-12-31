@@ -94,10 +94,10 @@ test("who has no free message left is refused without the store until the next d
 
 test("a stranger who asks for scenes that do not exist is stopped by what that costs", async (t) => {
   if (!redis) return t.skip("There is no Redis here.");
-  const store = new RedisStore(redis.url, crypto.randomUUID());
-  t.after(() => store.close());
   const bill = await startBill(redis.url);
   t.after(bill.stop);
+  const store = new RedisStore(bill.url, crypto.randomUUID());
+  t.after(() => store.close());
   const hub = new Hub(store);
   const me = nobody();
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
@@ -112,7 +112,7 @@ test("a stranger who asks for scenes that do not exist is stopped by what that c
   await settle(200);
   const { commands } = bill;
   t.diagnostic(`${tries} connections and ${commands} commands`);
-  assert.ok(commands <= 16_000, `${commands} commands`);
+  assert.ok(commands >= 5000 && commands <= 16_000, `${commands} commands`);
   for (let i = 0; i < 20; i++) assert.equal((await Visitor.enter(hub, newKey(), undefined, me)).closed, Closed.Busy);
   await settle(200);
   assert.equal(bill.commands, commands);
