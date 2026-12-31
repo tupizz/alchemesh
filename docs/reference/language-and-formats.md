@@ -393,7 +393,7 @@ wall = box(3.6, 0.12, 2.7) | box_uv(size=0.9) | mat("brick", texture="brick.png"
 jar = box(60, 60, 90) | box_uv(rect=(0, 0, 1, 1), faces="front") | mat("label", texture="label.png", faces="front")
 ```
 
-The image stays where it is when `cut`, `add`, `intersect` or `bisect` changes the part. The new faces of a cut show it as large as the faces around them do, in the preview and in the `.glb`. A `box_uv` after the cut puts it where you want it.
+The image stays where it is when `cut`, `add`, `intersect` or `bisect` changes the part. The new faces of a cut show it as large as the faces around them do, in the preview and in the `.glb`. The script only leaves a warning when the image looks different there, as after `unwrap`, which gives each face a piece of its own. A `box_uv` after the cut puts it where you want it.
 `box_uv(scale=)` counts from the origin of the world and not from the part, so an image can start in the middle of it.
 An image that cannot be read is magenta.
 Lights that a script adds with `light()` are in the `.glb`.
