@@ -1,16 +1,19 @@
 name: Publish npm package
 
+# Run by hand on the tag, before the release is public. docs/how-to/publish-a-release.md has the order.
+# On a branch with a stable version, it does everything except the last step: npm accepts this workflow and keeps nothing.
 on:
   release:
     types: [published]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  # The owner can publish a version by hand. The release then has nothing left to do here.
-  check:
+  # The version can be on npm before its release is public. The release then has nothing left to do here.
+  pack:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     outputs:
       is_published: ${{ steps.npm.outputs.is_published }}
     steps:
@@ -18,17 +21,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
       - name: Require a stable version with its tag, and look for it on npm
         id: npm
         run: |
           v=$(node -p "require('./package.json').version")
-          if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF" != "refs/tags/v$v" ]]; then
-            echo "::error::Expected a stable version and tag v$v, got $GITHUB_REF"
+          if [[ ! "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ( "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$v" ) ]]; then
+            echo "::error::Expected a stable version and tag v$v, got $v on $GITHUB_REF"
             exit 1
           fi
-          # Before the first version, npm answers that there is no such package.
-          versions=$(npm view alchemesh versions --json) || versions='[]'
+          versions=$(npm view alchemesh versions --json)
           if ! jq -e --arg v "$v" '[.] | flatten | index($v) != null' <<< "$versions"; then
             exit 0
           fi
@@ -39,31 +40,44 @@ jobs:
           fi
           echo "::notice::alchemesh@$v is already on npm with the files of this tag, so there is nothing to publish"
           echo "is_published=true" >> "$GITHUB_OUTPUT"
-
-  publish:
-    needs: check
-    if: needs.check.outputs.is_published != 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
-      - name: Install the Rust version of rust-toolchain.toml
-        run: rustup toolchain install --no-self-update
-      - name: Install Binaryen (wasm-opt)
-        run: sudo apt-get update && sudo apt-get install -y binaryen
-      - name: Build and optimize the WebAssembly modules from source
-        run: npm run build:wasm && npm run build:rig && npm run build:person && ls -lh wasm/
-      - name: Pack once and test the release tarball
+      # The modules are the ones of the commit, so that anybody can compare the package with its tag. CI builds them from source.
+      - name: Pack once and test the tarball
+        if: steps.npm.outputs.is_published != 'true'
         run: |
           tarball=$(npm pack --silent)
           ALCHEMESH_TARBALL="$PWD/$tarball" npm test
-          echo "TARBALL=$tarball" >> "$GITHUB_ENV"
-      - run: npm publish "$TARBALL" --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          sha256sum "$tarball"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.npm.outputs.is_published != 'true'
+        with:
+          name: npm-package
+          path: alchemesh-*.tgz
+          if-no-files-found: error
+
+  # npm trusts this workflow in this environment, so there is no key. Nothing of the package runs here.
+  publish:
+    needs: pack
+    if: needs.pack.outputs.is_published != 'true'
+    runs-on: ubuntu-latest
+    environment: alchemesh
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: npm-package
+      # No `registry-url`: it would write an .npmrc with an empty key, and a refusal of npm would then look like a wrong key.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Publish, or only ask npm when this is not a tag
+        shell: bash
+        run: |
+          npm install --global npm@11.21.3
+          node --version && npm --version && sha256sum alchemesh-*.tgz
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            npm publish ./alchemesh-*.tgz --provenance --access public
+          else
+            npm publish ./alchemesh-*.tgz --provenance --access public --dry-run --loglevel verbose 2>&1 | tee answer
+            grep -q 'oidc Successfully retrieved' answer || { echo "::error::npm does not trust this workflow"; exit 1; }
+          fi
