@@ -71,6 +71,11 @@ return 1`;
 const LEASE = `
 local places = KEYS[1]
 local name, owner, before, now, life, most, each, isHeld = unpack(ARGV)
+-- One whose time is over is still here only when nobody asked since, so nobody has it.
+if before == "" and redis.call("ZADD", places, "XX", "CH", now + life, owner .. " " .. name) == 1 then
+  redis.call("PEXPIRE", places, life)
+  return "again"
+end
 redis.call("ZREMRANGEBYSCORE", places, "-inf", now)
 local all, mine, old = 0, 0, {}
 for _, place in ipairs(redis.call("ZRANGE", places, 0, -1)) do
@@ -106,6 +111,7 @@ export class RedisStore implements RoomStore {
   #mostChanges: number;
   #space: Space;
   #ledger: [ends: string, bytes: string, sum: string];
+  #all: string;
   /** The bytes that this server may still add to each room before it measures it. */
   #left = new Map<string, number>();
 
@@ -113,6 +119,7 @@ export class RedisStore implements RoomStore {
     this.#prefix = `${environment}:room`;
     this.#mostChanges = mostChanges;
     this.#space = space;
+    this.#all = `${ledger}:day`;
     this.#ledger = [`${ledger}:until`, `${ledger}:bytes`, `${ledger}:sum`];
     // Without `ready` checks and without its name: they are commands too.
     this.#redis = new Redis(url, { enableReadyCheck: false, disableClientInfo: true, maxRetriesPerRequest: MOST_TRIES, connectTimeout: SILENCE_MS, socketTimeout: SILENCE_MS, lazyConnect: true });
@@ -184,6 +191,14 @@ export class RedisStore implements RoomStore {
     const key = `${this.#prefix}:count:${name}`;
     const [value] = await soon(all(this.#redis.multi().incrby(key, by).expire(key, seconds, "NX")));
     return value as number;
+  }
+
+  async add(name: string, seconds: number, by: Record<string, number>): Promise<Record<string, number>> {
+    const key = `${this.#all}:${name}`;
+    const work = this.#redis.multi();
+    for (const [field, value] of Object.entries(by)) work.hincrby(key, field, value);
+    const values = await soon(all(work.expire(key, seconds, "NX")));
+    return Object.fromEntries(Object.keys(by).map((field, i) => [field, values[i] as number]));
   }
 
   async lease({ name, owner, seconds, most, each, before = "", isHeld = false }: Lease): Promise<Leased> {

@@ -43,6 +43,8 @@ export interface RoomStore {
   tell(room: string, message: Uint8Array): Promise<number>;
   /** Adds to a counter that starts again after some seconds, and returns it. */
   count(name: string, seconds: number, by?: number): Promise<number>;
+  /** The same for several numbers under one name, in one step. Every environment that shares the store shares them. */
+  add(name: string, seconds: number, by: Record<string, number>): Promise<Record<string, number>>;
   /** Takes a place for some seconds, or keeps the one that `name` has. When it gets none, nothing changes. */
   lease(wanted: Lease): Promise<Leased>;
   release(name: string, owner: string): Promise<void>;
@@ -62,8 +64,8 @@ export interface Lease {
   isHeld?: boolean;
 }
 
-/** `full` means that all places are taken, and `enough` that this owner has as many as one can. `none` answers `isHeld`. */
-export type Leased = "kept" | "full" | "enough" | "none";
+/** `full` means that all places are taken, and `enough` that this owner has as many as one can. `none` answers `isHeld`, and `again` says that it had this very place. */
+export type Leased = "kept" | "again" | "full" | "enough" | "none";
 
 const DAY_MS = 86_400_000;
 
@@ -138,9 +140,17 @@ export class MemoryStore implements RoomStore {
     return (counter.value += by);
   }
 
+  async add(name: string, seconds: number, by: Record<string, number>): Promise<Record<string, number>> {
+    return Object.fromEntries(await Promise.all(Object.entries(by).map(async ([field, value]) => [field, await this.count(`${name} ${field}`, seconds, value)])));
+  }
+
   async lease({ name, owner, seconds, most, each, before, isHeld }: Lease): Promise<Leased> {
     for (const [other, { until }] of this.#places) if (until <= this.#now()) this.#places.delete(other);
     const others = [...this.#places].filter(([other]) => other !== name && other !== before);
+    if (!before && this.#places.get(name)?.owner === owner) {
+      this.#places.set(name, { owner, until: this.#now() + seconds * 1000 });
+      return "again";
+    }
     if (isHeld && others.length === this.#places.size) return "none";
     if (others.length >= most) return "full";
     if (others.filter(([, place]) => place.owner === owner).length >= each) return "enough";

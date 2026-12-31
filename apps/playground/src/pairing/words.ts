@@ -13,5 +13,6 @@ export const whyEnded: Record<Ended, string> = {
   full: "Too many agents are connected to Alchemesh right now. Try again in a few minutes.",
   enough: "Three agents are connected from your network already. Disconnect one of them first.",
   spent: "Agents have reached the limit of this site for today. Try again tomorrow.",
+  share: "Agents from your network have reached their limit for today. Try again tomorrow.",
   lost: "The server does not answer. Try again.",
 };

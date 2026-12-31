@@ -1,4 +1,5 @@
 /** What the page and the server of a pairing agree on. */
+import { EDITOR } from "../addresses.ts";
 
 /**
  * Whether a public site offers it. An agent needs a package that knows how to pair, so this waits for its
@@ -8,26 +9,40 @@ export const IS_PUBLIC = false;
 /** The first package that can pair. */
 export const PACKAGE = "0.4.10";
 
-export const isOffered = (host: string): boolean => IS_PUBLIC || /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+/** By name: a preview of the site has another one, and shares the Redis of the site. */
+export const isOffered = (host: string): boolean => (IS_PUBLIC && host === new URL(EDITOR).host) || /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
 
 /** Pairings that are open at the same time. */
 export const PLACES = 20;
 /** And from one address. */
 export const PLACES_EACH = 3;
+/** Commands of Redis, and bytes in and out of it. */
+export interface Use {
+  commands: number;
+  bytes: number;
+}
 /**
- * Redis commands that all pairings together use in a day before no `new` one starts, and before `all` of them
- * stop. The free plan has 500,000 in a month for everything. The count of visits can take 190,000 of them
- * (`src/visits/visits.ts`) and the second line, reached every day, 198,400. The rest is for the shared scenes
- * and the free messages.
+ * What all pairings together use in a day before no `new` one starts, and before `all` of them stop. The free
+ * plan has 500,000 commands and 10 GB in a month for everything. The count of visits can take 190,000 commands
+ * (`src/visits/visits.ts`) and the second line, reached every day, 198,400 and 5 GB. The rest is for the shared
+ * scenes and the free messages.
  */
-export const COMMANDS_PER_DAY = { new: 3_200, all: 6_400 };
-/** Bytes of one message. */
+export const PER_DAY: Record<"new" | "all", Use> = { new: { commands: 3_200, bytes: 80_000_000 }, all: { commands: 6_400, bytes: 160_000_000 } };
+/**
+ * And what one address uses of that before only its own pairings stop. When the page and its agent are on the same
+ * server, a call takes nothing, and a day of eight hours takes about 660 commands for its 110 connections.
+ * On two servers a call takes 4, so 230 calls fit in the same day, and 60 pictures of 300 KB.
+ */
+export const SHARE: Use = { commands: 1_600, bytes: 40_000_000 };
+/** Bytes of one message. An answer can have a picture or a file in it. */
 export const LARGEST = 1_000_000;
+/** A question is at most a whole script. */
+export const LARGEST_QUESTION = 200_000;
 /** Letters of a name, and of the number of an answer. */
 export const NAME = 22;
 
 /** Why the server closed a connection. */
-export const Closed = { Lost: 4408, Moved: 4409, Full: 4429, Enough: 4430, Spent: 4431 } as const;
+export const Closed = { Lost: 4408, Moved: 4409, Full: 4429, Enough: 4430, Spent: 4431, Share: 4432 } as const;
 
 /** Milliseconds. */
 export const LIMITS = {
@@ -43,5 +58,5 @@ export const LIMITS = {
 };
 export type Limits = typeof LIMITS;
 
-/** `full`, `enough`, `spent` and `lost` can come before there was a pairing. */
-export type Ended = "door" | "idle" | "longest" | "full" | "enough" | "spent" | "lost";
+/** `full`, `enough`, `spent`, `share` and `lost` can come before there was a pairing. */
+export type Ended = "door" | "idle" | "longest" | "full" | "enough" | "spent" | "share" | "lost";
