@@ -1,4 +1,5 @@
 import { statements } from "../language/statements.ts";
+import { LONGEST_NAME } from "../room/person.ts";
 import type { State } from "./state.ts";
 
 const BACK = "alchemesh.mcp.reload";
@@ -11,6 +12,8 @@ const MOST = 20;
 
 export interface Request {
   name: "inspect" | "eval" | "tx" | "export";
+  /** What the agent calls itself. */
+  by?: string;
   args: { revision?: string; code?: string; replace?: string; part?: string; view?: string; action?: string };
 }
 
@@ -24,6 +27,9 @@ export function keepLast<T>(all: Map<string, T>, revision: string, value: T): vo
   all.set(revision, value);
   if (all.size > MOST) all.delete(all.keys().next().value!);
 }
+
+/** The page shows it beside each change, so it is short and has no signs of its own. */
+export const callerOf = (by: unknown): string => String(by ?? "").replace(/[^\p{L}\p{N} ._-]/gu, "").trim().slice(0, LONGEST_NAME) || "Agent";
 
 /** What an agent reads of the open project. All of it is data that people wrote. */
 export function describeProject({ selected, unit, parts, error, warnings }: State, project: string, version: number, script: string) {

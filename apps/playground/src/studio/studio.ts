@@ -2,7 +2,7 @@
 import { wornBy } from "../language/person.ts";
 import { toLinear } from "./color.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
-import { describeProject, linkProject, keepLast, LONGEST, type Made, type Request as EditorRequest, returning, SEEN, stepsOf, type Told } from "./local-mcp.ts";
+import { describeProject, linkProject, keepLast, LONGEST, type Made, callerOf, type Request as EditorRequest, returning, SEEN, stepsOf, type Told } from "./local-mcp.ts";
 import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { base64 } from "../agent/base64.ts";
 import { isEdit, VIEWS } from "../agent/tools.ts";
@@ -797,7 +797,7 @@ export class Studio {
   #told: Told = new Map();
   #agentMade: Made = new Map();
 
-  async #fromMcp({ name, args }: EditorRequest, project: OpenProject, live: () => boolean): Promise<object> {
+  async #fromMcp({ name, args, by }: EditorRequest, project: OpenProject, live: () => boolean): Promise<object> {
     if (Object.values(args).some((value) => typeof value !== "string" || value.length > LONGEST)) throw Error(`Each argument is a text of at most ${LONGEST} characters.`);
     const until = performance.now() + MCP_READY_MS;
     /** Waits while a hand or the engine has the scene. Nothing that a person holds is taken from them. */
@@ -859,8 +859,10 @@ export class Studio {
       }
     } finally { trial.dispose(); }
     this.#viewer?.follow("nothing");
+    const was = { script: now, parts: this.#state.parts.map(({ name }) => name) };
     const sizes = new Map(this.#state.parts.map(({ name, measures }) => [name, `${measures?.size}`]));
     await this.#write(script, this.#state.selection.filter((name) => names.includes(name)), false);
+    this.#log({ kind: "step", tool: "edit_script", input: {}, state: "done", image: null, before: was, after: { script, parts: names }, request: 0, isEarlier: false, by: callerOf(by), isUndo: undone !== null });
     if (undone !== null) this.#agentMade.delete(undone);
     const done = await read().catch(() => {
       if (undone === null) keepLast(this.#agentMade, "", { before: now, after: script });
@@ -2884,7 +2886,7 @@ export class Studio {
   async #showResult(): Promise<void> {
     if (this.#disposed || !this.#isCurrent || !this.#state.parts.length) return;
     const { log } = this.#state;
-    const looked = log.findLast((entry) => entry.kind === "step" && (entry.tool !== "look" || entry.state === "done"));
+    const looked = log.findLast((entry) => entry.kind === "step" && !entry.by && (entry.tool !== "look" || entry.state === "done"));
     const { view, part } = (looked?.kind === "step" && looked.tool === "look" ? looked.input : {}) as { view?: string; part?: string };
     const beside = log.flatMap((entry) => (entry.kind === "person" ? (entry.pictures ?? []) : [])).at(-1)?.url;
     const same = looked?.kind === "step" && view === (beside ? "front" : "iso") && !part ? looked : null;

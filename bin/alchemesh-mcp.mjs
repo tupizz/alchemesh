@@ -794,6 +794,8 @@ async function runServer() {
   let session = engine.createSession();
   // A paired session works in the editor itself.
   const link = new EditorLink(editor ? "off" : LINK_MODE, (path) => assertInsideRoots(path, "filesystem import path"));
+  /** Who asks. A paired page shows the name beside each change. */
+  let client;
   let recSeq = 0;
   let journalWarningShown = false;
   let prevCallFailed = false;
@@ -826,6 +828,7 @@ async function runServer() {
     const { id, method } = req;
 
     if (method === "initialize") {
+      client = req.params?.clientInfo;
       send({
         jsonrpc: "2.0",
         id,
@@ -869,7 +872,7 @@ async function runServer() {
       const [isError, text, pngs, editorVersion = null] = argError
         ? [true, argError, []]
         : editor
-          ? await editor.call(name, args, path => assertInsideRoots(path, "output path")).catch(error => [true, "ERR: " + error.message, []])
+          ? await editor.call(name, args, path => assertInsideRoots(path, "output path"), client?.title ?? client?.name).catch(error => [true, "ERR: " + error.message, []])
           : await callTool(engine, session, name, args);
       if (engine._trapped) {
         engine = await loadAlchemesh(undefined, { fresh: true });
