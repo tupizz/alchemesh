@@ -241,10 +241,11 @@ fn test_native_cli_multipart_scene_ergonomics_and_spec() {
         "expected --scene hint on stderr, got: {stderr}"
     );
 
-    // 2. Passing --scene with .obj + --render exports all parts silently (no NOTE)
+    // 2. With --scene the only note is about opacity, and only for translucent steam.
     let scene_obj = dir.join("scene.obj");
     let scene_png = dir.join("scene.png");
-    let mut child2 = Command::new(bin)
+    let mut command = Command::new(bin);
+    command
         .args([
             "eval",
             "--scene",
@@ -257,17 +258,18 @@ fn test_native_cli_multipart_scene_ergonomics_and_spec() {
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn alchemesh --scene");
-    child2.stdin.as_mut().unwrap().write_all(script.as_bytes()).unwrap();
-    let out2 = child2.wait_with_output().unwrap();
-    assert!(out2.status.success(), "stderr={}", String::from_utf8_lossy(&out2.stderr));
-    assert!(
-        String::from_utf8_lossy(&out2.stderr).trim().is_empty(),
-        "unexpected stderr with --scene: {}",
-        String::from_utf8_lossy(&out2.stderr)
-    );
+        .stderr(Stdio::piped());
+    for (code, note) in [
+        (script.to_owned(), "NOTE: OBJ omits opacity for steam (use GLB)"),
+        (script.replace("alpha=0.25", "alpha=1"), ""),
+    ] {
+        let mut child = command.spawn().expect("spawn alchemesh --scene");
+        child.stdin.as_mut().unwrap().write_all(code.as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "stderr={stderr}");
+        assert_eq!(stderr.trim(), note);
+    }
     let obj_text = std::fs::read_to_string(&scene_obj).unwrap();
     assert!(obj_text.contains("o floor") && obj_text.contains("o steam"));
     assert!(std::fs::metadata(&scene_png).unwrap().len() > 500);
