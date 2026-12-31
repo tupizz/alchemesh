@@ -340,7 +340,7 @@ Everything else that is round comes out in flat facets, closed and as fine as th
 | Exact | In facets |
 | --- | --- |
 | `box`, and `cyl`, `pipe`, `cone`, `sphere`, `torus`, `capsule` and `arc_tube` with 16 sides or more | The round ones with fewer sides, which are flat on purpose |
-| `extrude2d(circle2d(...))`, and a `revolve` whose profile has straight lines | `text3d`, `thread`, `gear`, `nurbs_surface`, and a `sweep` along a path |
+| `extrude2d(circle2d(...))`, and a `revolve` whose profile has straight lines | `text3d` with a `font`, `thread`, `gear`, `nurbs_surface`, and a `sweep` along a path |
 | A union, a cut and `shell` of exact shapes | `smooth_add`, `subsurf` and `hull` |
 | `bevel(..., segs=1)`, also on the rim of a cylinder | A round `bevel` on the rim of a cylinder, or on edges of a box that meet in a corner |
 | A round `bevel` on edges that do not meet, such as `vertical` | The wall of a hole whose rim has a `bevel` |
@@ -349,7 +349,7 @@ Everything else that is round comes out in flat facets, closed and as fine as th
 
 The edge between two crossing cylinders is a curve that comes close to the exact one.
 
-Only [`alchemesh-cad`](../../crates/alchemesh-cad/README.md) reads a STEP file. The main program, its MCP server and the editor do not.
+Only [`alchemesh-cad`](https://github.com/tupizz/alchemesh/blob/main/crates/alchemesh-cad/README.md) reads a STEP file. The main program, its MCP server and the editor do not.
 
 ### What an import leaves out
 
