@@ -77,7 +77,7 @@ pub(crate) enum When {
 }
 use When::{With, WithAll, Without};
 
-const fn no_effect(arguments: &'static [&'static str], when: When) -> NoEffect {
+pub(crate) const fn no_effect(arguments: &'static [&'static str], when: When) -> NoEffect {
     NoEffect { arguments, when }
 }
 
@@ -205,7 +205,7 @@ impl Operation {
         self
     }
 
-    const fn ignores(mut self, no_effect: &'static [NoEffect]) -> Self {
+    pub(crate) const fn ignores(mut self, no_effect: &'static [NoEffect]) -> Self {
         self.no_effect = no_effect;
         self
     }

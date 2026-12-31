@@ -14,7 +14,8 @@ use alchemesh_geometry::math::Vec3;
 use alchemesh_rig::reach;
 
 use crate::bend::{SIDES, Turn, after, around, back, between, lowest, mix, turn};
-use crate::number::sin_cos;
+use crate::ground::{stops, Ground, Stand, Stride, NOTHING};
+use crate::number::{self, sin_cos};
 use crate::points::THERE;
 use crate::{Body, Part, Pose, Shaped};
 
@@ -115,6 +116,19 @@ const MOST_NOD: f64 = 36.0 * PI / 180.0;
 /// further to a side than the second.
 const THINK: &str = "think";
 const THINKS: [f64; 2] = [8.0 * PI / 180.0, 35.0 * PI / 180.0];
+/// The highest step up or down, for someone 1.7 m tall, in metres
+const HIGHEST: f64 = 0.26;
+/// A foot in the air stays so far over the ground, in metres, and this is at how many moments of a step it is looked at
+const OVER: f64 = 0.015;
+const WAY: usize = 24;
+/// How long before and after a high place the foot goes up and down for it, as a part of the way
+const REACHES: f64 = 0.3;
+/// How far they lean ahead going up and down, in degrees for each metre up on a metre ahead
+const UPHILL: f64 = 22.0;
+const DOWNHILL: f64 = 8.0;
+/// How wide the prints of a walk are, beside those of someone who stands, and how far the toes are up when a heel lands
+const NARROW: f64 = 0.55;
+const LANDS: f64 = -20.0 * (PI / 180.0);
 /// How far a person leans for each metre that the hips go back, in radians
 const LEAN: f64 = 1.5;
 
@@ -123,6 +137,8 @@ const LEAN: f64 = 1.5;
 struct Print {
     ankle: Vec3,
     yaw: f64,
+    /// How the ground leans there
+    lie: Turn,
 }
 
 /// A foot that goes to a new print.
@@ -133,6 +149,10 @@ struct Step {
     print: Print,
     /// How long it is, 1 for a whole one
     size: f64,
+    /// How far the toes are up when it lands, in radians
+    heel: f64,
+    /// How much higher the foot has to go on the way, to pass over the ground
+    over: [f64; WAY],
 }
 
 /// Where a foot is at some moment.
@@ -144,6 +164,7 @@ struct Foot {
     /// How far the toes stay behind the foot, to lie on the floor
     toes: f64,
     yaw: f64,
+    lie: Turn,
 }
 
 /// What brings a leg to its foot.
@@ -159,8 +180,8 @@ struct Leg {
 }
 
 impl From<Foot> for Leg {
-    fn from(Foot { ankle, pitch, toes, yaw }: Foot) -> Self {
-        let level = yawed(yaw);
+    fn from(Foot { ankle, pitch, toes, yaw, lie }: Foot) -> Self {
+        let level = after(lie, yawed(yaw));
         Self { ankle, foot: after(level, around(LEFT, pitch)), toes, from: [level; 2], ahead: turn(level, -BEHIND) }
     }
 }
@@ -220,6 +241,10 @@ impl Moment {
 struct Walker<'a> {
     body: &'a Body,
     shaped: &'a Shaped,
+    /// Without it they are on a floor
+    ground: Option<&'a Ground>,
+    /// The two corners of each sole, from the ankle
+    under: [[Vec3; 2]; 2],
     stand: Pose,
     /// Where they go of someone who waves with the left hand, and with the right one
     waves: [OnceCell<Pose>; 2],
@@ -267,6 +292,11 @@ fn smooth(t: f64) -> f64 {
 fn curve([a, from]: [Vec3; 2], [b, to]: [Vec3; 2], t: f64) -> Vec3 {
     let (t2, t3) = (t * t, t * t * t);
     a * (2.0 * t3 - 3.0 * t2 + 1.0) + from * (t3 - 2.0 * t2 + t) + b * (3.0 * t2 - 2.0 * t3) + to * (t3 - t2)
+}
+
+/// 1 in the middle and 0 from -1 and 1 on, without a corner.
+fn bump(t: f64) -> f64 {
+    (1.0 - t * t).max(0.0).powi(2)
 }
 
 /// How much of a gesture there is `now`: it comes and goes without a jerk.
@@ -332,9 +362,14 @@ impl Body {
     ///
     /// # Errors
     /// Says which hand a pose needs when it has to go to a point.
-    #[inline(never)]
     pub fn act(&self, shaped: &Shaped, moves: &[Move]) -> Result<Act, String> {
-        let walker = Walker::new(self, shaped);
+        self.act_on(shaped, moves, None)
+    }
+
+    /// The same on some ground, or on the floor without it. The feet stay on the ground.
+    #[inline(never)]
+    pub fn act_on(&self, shaped: &Shaped, moves: &[Move], ground: Option<&Ground>) -> Result<Act, String> {
+        let walker = Walker::new(self, shaped, ground);
         let mut place = Place { at: Vec3::ZERO, yaw: 0.0 };
         let mut moments = Vec::new();
         let mut late = 0.0;
@@ -434,7 +469,7 @@ impl Body {
             }
             let start = place;
             let busy = [0, 1].map(|side| [goal, thing].iter().flatten().any(|goal| goal.side == side));
-            let steps = walker.steps(&mut place, one);
+            let steps = walker.steps(&mut place, one)?;
             let seconds = match one {
                 Move::Walk(_) | Move::Turn(_) => steps.last().map_or(0.0, |step| step.lands + 0.2 * walker.step_time()),
                 Move::Look(_) => TO_LOOK,
@@ -491,7 +526,7 @@ impl Body {
 }
 
 impl<'a> Walker<'a> {
-    fn new(body: &'a Body, shaped: &'a Shaped) -> Self {
+    fn new(body: &'a Body, shaped: &'a Shaped, ground: Option<&'a Ground>) -> Self {
         let of = |parts: [&str; 4]| SIDES.map(|side| body.limb(side, parts));
         let joints = Joints {
             hips: body.joint("hips"),
@@ -511,9 +546,15 @@ impl<'a> Walker<'a> {
             let own = shaped.verts.iter().zip(&body.weights).filter(|(p, bones)| usize::from(bones[0].0) == foot && p.z < low + 0.03);
             own.map(|(p, _)| *p - shaped.joints[foot]).collect()
         };
+        let under = |[_, _, foot, toes]: [usize; 4]| {
+            let own = shaped.verts.iter().zip(&body.weights).filter(|(p, bones)| [foot, toes].contains(&usize::from(bones[0].0)) && p.z < low + 0.06);
+            own.map(|(p, _)| *p - shaped.joints[foot]).fold([Vec3::splat(f64::MAX), Vec3::splat(f64::MIN)], |[least, most], p| [least.min(p), most.max(p)])
+        };
         let mut walker = Self {
             body,
             shaped,
+            ground,
+            under: joints.legs.map(under),
             waves: [OnceCell::new(), OnceCell::new()],
             talk: OnceCell::new(),
             fist: OnceCell::new(),
@@ -538,11 +579,30 @@ impl<'a> Walker<'a> {
     fn print(&self, foot: usize, place: Place, wide: f64) -> Print {
         let ankle = self.hips + self.ankles[foot];
         let own = Vec3::new(ankle.x * wide, ankle.y, ankle.z);
-        Print { ankle: place.at + turn(yawed(place.yaw), own), yaw: place.yaw }
+        let ankle = place.at + turn(yawed(place.yaw), own);
+        let Some(Stand { height, lie, .. }) = self.stand(foot, ankle, place) else { return Print { ankle, yaw: place.yaw, lie: REST } };
+        Print { ankle: Vec3::new(ankle.x, ankle.y, height) + turn(lie, UP * own.z), yaw: place.yaw, lie }
+    }
+
+    /// How a foot is on the ground, for someone who has some. One that is beside it stays as high as the ground
+    /// under the person.
+    fn stand(&self, foot: usize, ankle: Vec3, place: Place) -> Option<Stand> {
+        let ground = self.ground?;
+        let stand = ground.stand(ankle, yawed(place.yaw), self.under[foot]);
+        Some(if stand.height == NOTHING { Stand { height: ground.height(place.at).max(-1e3), ..stand } } else { stand })
+    }
+
+    /// How far the ground is over the floor of someone who stands in `place`, by both feet.
+    fn rise(&self, place: Place) -> f64 {
+        if self.ground.is_none() {
+            return 0.0;
+        }
+        let [left, right] = [0, 1].map(|foot| self.print(foot, place, 1.0).ankle.z - self.hips.z - self.ankles[foot].z);
+        0.5 * (left + right)
     }
 
     /// The steps of a move. The person is where they lead after them.
-    fn steps(&self, place: &mut Place, one: Move) -> Vec<Step> {
+    fn steps(&self, place: &mut Place, one: Move) -> Result<Vec<Step>, String> {
         let mut steps = Vec::new();
         let (way, turning) = match one {
             Move::Walk([x, y]) => {
@@ -550,12 +610,13 @@ impl<'a> Walker<'a> {
                 (way, turned(place.yaw, towards(way)))
             }
             Move::Turn(by) => (Vec3::ZERO, by),
-            _ => return steps,
+            _ => return Ok(steps),
         };
         let far = way.len();
+        let before = [0, 1].map(|foot| self.print(foot, *place, 1.0));
         let walks = far >= 0.02;
         if !walks && matches!(one, Move::Walk(_)) || turning == 0.0 && !walks {
-            return steps;
+            return Ok(steps);
         }
         let time = self.step_time();
         let mut now = 0.0;
@@ -563,7 +624,7 @@ impl<'a> Walker<'a> {
         let mut foot = usize::from(turning <= 0.0);
         let mut step = |foot: usize, place: Place, wide: f64, size: f64| {
             now += time;
-            steps.push(Step { foot, lands: now, print: self.print(foot, place, wide), size });
+            steps.push(Step { foot, lands: now, print: self.print(foot, place, wide), size, heel: LANDS * size, over: [0.0; WAY] });
         };
         if turning.abs() > FREE_TURN || !walks {
             let turns = (turning.abs() / MOST_TURN).ceil();
@@ -580,28 +641,78 @@ impl<'a> Walker<'a> {
             place.yaw += turning;
         }
         if !walks {
-            return steps;
+            return Ok(self.over_the_ground(before, steps));
         }
-        let count = (far / (STEP * self.size)).ceil();
-        let size = far / count / (STEP * self.size);
         let start = place.at;
-        for nth in 1..=count as usize {
-            place.at = start + way * (nth as f64 / count);
-            let is_last = nth == count as usize;
-            step(foot, *place, if is_last { 1.0 } else { 0.55 }, if nth == 1 { 0.5 * size } else { size });
+        let mut size = 0.0;
+        for (nth, part) in self.parts(*place, way, foot)?.into_iter().enumerate() {
+            place.at = start + way * part.0;
+            size = part.1;
+            step(foot, *place, if part.0 == 1.0 { 1.0 } else { NARROW }, if nth == 0 { 0.5 * size } else { size });
             foot = 1 - foot;
         }
         step(foot, *place, 1.0, 0.5 * size);
+        Ok(self.over_the_ground(before, steps))
+    }
+
+    /// Where the feet land on a walk, as parts of the way, and how long each step is beside a whole one.
+    fn parts(&self, start: Place, way: Vec3, foot: usize) -> Result<Vec<(f64, f64)>, String> {
+        let far = way.len();
+        let Some(ground) = self.ground else {
+            let count = (far / (STEP * self.size)).ceil();
+            let size = far / count / (STEP * self.size);
+            return Ok((1..=count as usize).map(|nth| (nth as f64 / count, size)).collect());
+        };
+        let at = |part: f64| Place { at: start.at + way * part, yaw: start.yaw };
+        let stand = |foot: usize, part: f64| {
+            let ankle = self.hips + self.ankles[foot];
+            let place = at(part);
+            let own = Vec3::new(ankle.x * if part > 0.0 && part < 1.0 { NARROW } else { 1.0 }, ankle.y, 0.0);
+            ground.stand(place.at + turn(yawed(place.yaw), own), yawed(place.yaw), self.under[foot])
+        };
+        let stride = Stride { long: STEP * self.size, high: HIGHEST * self.size };
+        let found = stops(far, foot, &stride, &stand, &|part| ground.height(at(part).at)).map_err(|(gets, more)| {
+            let [gets, high] = [gets, more.abs()].map(|metres| number::write((metres * 10.0).round() / 10.0));
+            let why = match more {
+                _ if !more.is_finite() => "has nothing more".to_string(),
+                _ if more.abs() <= stride.high => "is too narrow or uneven for a foot".to_string(),
+                _ => [if more > 0.0 { "goes up " } else { "goes down " }, &high, " m, which is too steep for a step"].concat(),
+            };
+            ["they get ", &gets, " m along a \"walk\", and there the ground ", &why, ". End it before, walk around it with another point, or change the ground"].concat()
+        })?;
+        let mut last = 0.0;
+        Ok(found.into_iter().map(|part| (part, (part - std::mem::replace(&mut last, part)) * far / stride.long)).collect())
+    }
+
+    /// Lifts the feet that would go through the ground on their way, and lands them flat where it goes up or down.
+    fn over_the_ground(&self, first: [Print; 2], mut steps: Vec<Step>) -> Vec<Step> {
+        let Some(ground) = self.ground else { return steps };
+        for nth in 0..steps.len() {
+            let Step { foot, lands, print, .. } = steps[nth];
+            let from = steps[..nth].iter().rev().find(|step| step.foot == foot).map_or(first[foot], |step| step.print);
+            steps[nth].heel *= (1.0 - (print.ankle.z - from.ankle.z).abs() / (0.6 * HIGHEST * self.size)).max(0.0);
+            let air = IN_AIR * self.step_time();
+            let [low, high] = self.under[foot];
+            let over = std::array::from_fn(|at| {
+                let part = (at as f64 + 0.5) / WAY as f64;
+                let margin = OVER * bump(2.0 * part - 1.0);
+                let Foot { ankle, pitch, yaw, lie, .. } = self.foot(foot, first[foot], &steps, lands - air * (1.0 - part));
+                let turned = after(after(lie, yawed(yaw)), around(LEFT, pitch));
+                let points = (0..6).map(|at| Vec3::new([low.x, high.x][at % 2], low.y + 0.5 * (high.y - low.y) * (at / 2) as f64, low.z));
+                points.map(|p| ankle + turn(turned, p)).map(|p| ground.height(p) + margin - p.z).fold(0.0, f64::max)
+            });
+            steps[nth].over = over;
+        }
         steps
     }
 
     fn standing(&self, place: Place) -> Moment {
         let legs = [0, 1].map(|foot| {
-            let Print { ankle, yaw } = self.print(foot, place, 1.0);
-            Foot { ankle, pitch: 0.0, toes: 0.0, yaw }.into()
+            let Print { ankle, yaw, lie } = self.print(foot, place, 1.0);
+            Foot { ankle, pitch: 0.0, toes: 0.0, yaw, lie }.into()
         });
         let level = yawed(place.yaw);
-        Moment::new(self.stand.clone(), place.at + turn(level, self.hips), level, legs)
+        Moment::new(self.stand.clone(), place.at + turn(level, self.hips) + UP * self.rise(place), level, legs)
     }
 
     fn staying(&self, place: Place, held: Option<&Held>) -> Moment {
@@ -653,7 +764,8 @@ impl<'a> Walker<'a> {
         let tilt = after(bow(0.5), mix(from[self.joints.hips].0, to[self.joints.hips].0, much));
 
         let level = yawed(place.yaw);
-        let there = |p: Vec3| place.at + turn(level, p);
+        let rise = UP * self.rise(place);
+        let there = |p: Vec3| place.at + turn(level, p) + rise;
         let legs = [0, 1].map(|side| {
             let [leg, knee, foot, _] = self.joints.legs[side];
             let step = (part / TO_PRINT - side as f64).clamp(0.0, 1.0);
@@ -664,9 +776,14 @@ impl<'a> Walker<'a> {
             let [thigh, shank] = [knee, foot].map(|joint| to[joint].1 - to[leg].1);
             let along = shank.normalized();
             let side_of = (thigh - along * thigh.dot(along)).normalized();
+            let mut ankle = there(from[foot].1 + way * smooth(step) + lift);
+            let mut lie = REST;
+            if let Some(stand) = self.stand(side, ankle, place) {
+                (ankle.z, lie) = (ankle.z + stand.height - rise.z, stand.lie);
+            }
             Leg {
-                ankle: there(from[foot].1 + way * smooth(step) + lift),
-                foot: own(foot, smooth(step)),
+                ankle,
+                foot: after(lie, own(foot, smooth(step))),
                 toes: 0.0,
                 from: [own(leg, much), own(knee, much)],
                 ahead: turn(level, side_of * much - BEHIND * (1.0 - much)),
@@ -689,8 +806,8 @@ impl<'a> Walker<'a> {
             let way = over - turn(roll, over);
             Vec3::new(way.x, way.y, lowest(REST) - lowest(roll))
         };
-        let ankle = print.ankle + turn(yawed(print.yaw), ankle);
-        Foot { ankle, pitch, toes: pitch.max(0.0), yaw: print.yaw }
+        let ankle = print.ankle + turn(print.lie, turn(yawed(print.yaw), ankle));
+        Foot { ankle, pitch, toes: pitch.max(0.0), yaw: print.yaw, lie: print.lie }
     }
 
     /// Where a foot is `now`, from its prints before and after.
@@ -699,13 +816,12 @@ impl<'a> Walker<'a> {
         let own = || steps.iter().filter(|step| step.foot == foot);
         let next = own().find(|step| step.lands > now);
         let last = own().take_while(|step| step.lands <= now).last();
-        let start = Step { foot, lands: f64::MIN, print: first, size: 0.0 };
+        let start = Step { foot, lands: f64::MIN, print: first, size: 0.0, heel: 0.0, over: [0.0; WAY] };
         let last = last.copied().unwrap_or(start);
 
         // On the floor: it lands on the heel, and leaves from the toes.
-        let landing = |step: Step| -20.0_f64.to_radians() * step.size;
         let on_floor = |from: Step, next: Option<Step>, now: f64| {
-            let lands = landing(from) * (1.0 - smooth((now - from.lands) / (0.3 * time)));
+            let lands = from.heel * (1.0 - smooth((now - from.lands) / (0.3 * time)));
             let leaves = next.map_or(0.0, |next| {
                 let end = next.lands - IN_AIR * time;
                 let start = (end - 0.62 * time).max(0.0).max(from.lands);
@@ -735,11 +851,13 @@ impl<'a> Walker<'a> {
         // A short step lands flat, and has to be there sooner than one that lands on the heel.
         let over = curve([left.ankle, go], [there.ankle, come], (part / (0.8 + 0.15 * next.size)).min(1.0));
         let up = curve([left.ankle, go], [there.ankle, come], part).z;
+        let ground = next.over.iter().enumerate().map(|(at, high)| high * bump((part - (at as f64 + 0.5) / WAY as f64) / REACHES)).fold(0.0, f64::max) * (1.0 - (2.0 * part - 1.0).powi(16));
         Foot {
-            ankle: Vec3::new(over.x, over.y, up) + lift,
+            ankle: Vec3::new(over.x, over.y, up + ground) + lift,
             pitch: curve([Vec3::X * left.pitch, tip], [Vec3::X * there.pitch, drop], part).x,
             toes: left.toes * (1.0 - smooth(1.4 * part)),
             yaw: left.yaw + turned(left.yaw, there.yaw) * smooth(part),
+            lie: if self.ground.is_some() { mix(left.lie, there.lie, smooth(part)) } else { REST },
         }
     }
 
@@ -764,6 +882,10 @@ impl<'a> Walker<'a> {
         let part = (now / time - nth as f64).min(1.0);
         let is_end = |at: isize| at <= 0 || at >= steps.len() as isize;
         let speed = |at: isize, a: Vec3, b: Vec3| if is_end(at) { Vec3::ZERO } else { (b - a) * 0.5 };
+        // Uphill they lean ahead, and downhill a little back.
+        let climbs = |a: Vec3, b: Vec3| (b.z - a.z) / (b - a).len().max(STEP * self.size);
+        let climb = climbs(before.0, to) + (climbs(from, later.0) - climbs(before.0, to)) * smooth(part);
+        let lean = 3.0 + if climb > 0.0 { UPHILL } else { DOWNHILL } * climb;
         let mut hips = curve([from, speed(nth, before.0, to)], [to, speed(nth + 1, from, later.0)], part);
         let angle = |to: f64| Vec3::X * turned(yaw, to);
         let ahead = angle(knot(nth + 1).1);
@@ -785,7 +907,8 @@ impl<'a> Walker<'a> {
         // They are a little before the middle, over the leg that comes. So it lands nearly straight, and the
         // body goes up over it and down to the next one.
         hips += turn(yawed(yaw), LEFT) * (0.022 * self.size * much * across) - turn(yawed(yaw), BEHIND) * (self.size * much * (0.024 + 0.02 * round));
-        hips.z = self.hips.z - self.size * much * (0.013 + 0.013 * round);
+        let rise = if self.ground.is_some() { hips.z - self.hips.z } else { 0.0 };
+        hips.z = self.hips.z - self.size * much * (0.013 + 0.013 * round) + rise;
         let bow = |degrees: f64| around(LEFT, degrees.to_radians());
         let hip_yaw = -5.0_f64.to_radians() * much * along;
         let list = -3.0_f64.to_radians() * much * across;
@@ -793,7 +916,7 @@ impl<'a> Walker<'a> {
 
         let mut pose = self.stand.clone();
         // The chest goes against the hips, and the head stays where it looks.
-        let chest = after(around(UP, -0.8 * hip_yaw), bow(3.0 * much));
+        let chest = after(around(UP, -0.8 * hip_yaw), bow(lean * much));
         let spine = after(back(tilt), chest);
         let third = around_part(spine, 1.0 / 3.0);
         for joint in self.joints.spine {
