@@ -46,7 +46,12 @@ pub fn extrude_faces(
     if sorted_selected.is_empty() {
         return Err("extrude: face selector matched 0 faces".into());
     }
-    let selected: FastSet<usize> = sorted_selected.iter().copied().collect();
+    if !dist.is_finite() {
+        return Err(format!("extrude: distance must be finite (got {dist})"));
+    }
+    if dist == 0.0 {
+        return Err(format!("extrude: distance must be non-zero (got {dist})"));
+    }
     let avg_normal = if let Some(d) = dir {
         d.normalized()
     } else {
@@ -54,19 +59,21 @@ pub fn extrude_faces(
         for &fi in &sorted_selected {
             s += mesh.face_normal(fi);
         }
-        s.normalized()
+        // On a full turn, normalizing the rounding error picks an arbitrary direction.
+        let length = s.len();
+        // A rounded rim can leave only a vertical component. Moving the
+        // sides along it would lift the rim and hollow out the top.
+        let span = if matches!(sel, FaceSelector::Sides) { s.x.hypot(s.y) } else { length };
+        if span <= 1e-10 * sorted_selected.len() as f64 {
+            return extrude_cylinder_wall(mesh, &sorted_selected, dist, op_id);
+        }
+        s / length
     };
-    if avg_normal.len_sq() < 1e-12 {
+    if !avg_normal.is_finite() || avg_normal.len_sq() < 1e-12 {
         return Err("extrude: selected faces have zero average normal".into());
     }
     let offset = avg_normal * dist;
-    if !offset.is_finite() {
-        return Err(format!("extrude: distance must be finite (got {dist})"));
-    }
-    // A zero distance would stitch zero-area walls onto a duplicated cap.
-    if dist == 0.0 {
-        return Err(format!("extrude: distance must be non-zero (got {dist})"));
-    }
+    let selected: FastSet<usize> = sorted_selected.iter().copied().collect();
 
     // Inward extrusion (offset against the selected faces' own normals) cannot be built by
     // stitching walls: they would fold back through the solid and the moved cap would pass
@@ -138,6 +145,36 @@ pub fn extrude_faces(
 
     out.compact_unused_verts();
     out.ensure_outward_winding();
+    Ok(out)
+}
+
+/// A whole cylinder wall moves radially. A hole, a trimmed wall or a selection
+/// that includes other faces cannot be resized by moving every vertex.
+fn extrude_cylinder_wall(mesh: &PolyMesh, faces: &[usize], dist: f64, op_id: u32) -> Result<PolyMesh, String> {
+    let hint = "extrude: select one flat face or resize the original shape";
+    let first = &mesh.faces[faces[0]];
+    let Some(surface @ AnalyticSurface::Cylinder { axis, radius, .. }) = mesh.surface_of(first) else {
+        return Err(hint.into());
+    };
+    let wall = first.surface.ok_or(hint)?;
+    if !wall.same_sense
+        || faces.len() + 2 != mesh.faces.len()
+        || faces.iter().any(|&i| mesh.faces[i].surface != Some(wall))
+        || mesh.faces.iter().enumerate().any(|(i, f)| f.surface != Some(wall) && mesh.face_normal(i).dot(*axis).abs() < 1.0 - 1e-9)
+        || mesh.verts.iter().any(|&p| surface.signed_distance(p).abs() > radius * 1e-8)
+    {
+        return Err(hint.into());
+    }
+    let moved = surface.offset(dist).ok_or("extrude: use a distance that leaves a positive radius")?;
+    let mut out = mesh.clone();
+    out.surfaces[wall.id as usize] = moved;
+    for p in &mut out.verts {
+        *p = moved.project_point(*p);
+    }
+    for &fi in faces {
+        out.faces[fi].add_tag("cap");
+        out.faces[fi].op_id = op_id;
+    }
     Ok(out)
 }
 
