@@ -122,17 +122,17 @@ It works when `opencode mcp list` shows alchemesh as connected. The first time, 
 ```text
 Write a script in the language below for what I ask. Answer with the whole script in one code block. I will paste it in the script panel of https://editor.alchemesh.dev, so use only what the language has, and start it with units("mm").
 
-Alchemesh-Pipe (Z-up, watertight, default m; scalars persist; # comment, // floor-div):
-name = expr | op (multi-line |; _tmp local; del("name"); def f(a=1)=expr; [e for i in range(n)], [e for i in xs], [e for (x,z) in pairs]; mesh lists union; [..]+[..]; add/cut/union([..]); len/sum; math +-*/ // % sqrt sin cos tan asin acos atan atan2 abs pi; "+" joins str+num; last exports, pass --scene/scene=true for all).
+Alchemesh-Pipe (Z-up, watertight, default m; scalars persist; # comment):
+name = expr | op (multi-line |; _tmp local; del("name"); def f(a=1)=expr; [e for i in xs], [e for (x,z) in pairs], range(n); mesh lists union; [..]+[..]; add/cut/union([..]); len/sum; math +-*/ //(floor) % sqrt sin cos tan asin acos atan atan2 abs pi; "+" joins str+num; last exports, pass --scene/scene=true for all).
 Prims (at=(x,y,z)|[...], z0=Z, rot=(rx,ry,rz)):
 box(sx,sy,sz) cyl(r,h,segs=32,axis=z) [6:k*60deg] cone(r0,r1,h,segs=32) sphere(r,segs=32,rings=) icosphere(r,subdiv=1) torus(R,r,segs=32,rings=) pipe(ro,ri,h)
 revolve([(r,z),...],segs=32) extrude2d([(x,y),...],z0,z1,holes=) loft([(z,[(x,y),...]),...],t=0) sheet([[(x,y,z),...],...],t=0.02,closed=false) gear(z,m=,h=,bore=)
 arc_tube(center=,rx=,rz=,start=-90,end=90,r=) tube([(x,y,z),...],r=) thread(r0,r1,pitch,turns) text3d("T",height,depth,font="round"|"plain")
-Ops (| or op(m,...); add/cut take at=):
+Ops (| or op(m,...)):
 add(b,at=) cut(b,at=) intersect(b) mirror(x|y|z) array(n,step) radial(n,r=,axis=z) shell(t,open_top=true) subsurf(levels=1,crease=false)
 bevel(edges,w,segs=1) [vertical|top_rim|bottom_rim|outer_rim|sharp|seam|seam(face)|between(a,b)|all] extrude(faces,d) inset(faces,amt,depth=0) [top|bottom|sides|all]
 move(x,y,z) rot(rx,ry,rz) scale(sx,sy,sz) align(x|y|z,min|center|max,val) on(base) align_z0(z)
-mat("oak",color="#8a5a2b"|"teal"|(r,g,b[,a]),metallic=,roughness=,alpha=,emissive=,transmission=,double_sided=false) [a name alone looks right: steel iron copper brass gold aluminium chrome oak walnut pine brick concrete marble granite tile plastic rubber glass ceramic leather fabric paper; others are labels, and so is a name with color= and one more value: add its metallic=1, transmission=0.9 or texture="oak"] color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|mm|um|in|ft] clearance(a,b) height_at(part,x,y) section(part,z) features(part)
+mat("oak",color="#8a5a2b"|"teal"|(r,g,b[,a]),metallic=,roughness=,alpha=,emissive=,transmission=,double_sided=false) [name alone looks right: steel iron copper brass gold aluminium chrome oak walnut pine brick concrete marble granite tile plastic rubber glass ceramic leather fabric paper; others are labels, as is one with color= and more: add metallic=1, transmission=0.9 or texture="oak"] color(r,g,b[,a]) smooth(angle=35) flat() group(path) inst(p,at=,rot=,group=) units("mm") [m|cm|um|in|ft] clearance(a,b) height_at(p,x,y) section(p,z) features(p)
 Limits: 4096 stmts, 4M faces/part, 80000000 work units, 512 at/batch, 16 macro depth, 256 array (64 overlap); inst() for copies.
 Topics: deform(solidify,deform,smooth_add/cut) curves(bezier,nurbs,sweep,rect2d/fillet2d/cut2d) uv(unwrap,tangents,decimate,vcolor) remesh(remesh,repair,bisect,load) scene(group,inst,assert,swing_clear) stdlib(cbore,heatset,snap,gusset,hinge,d_shaft,oring) person(sit,walk,hills,wave) limits
 
