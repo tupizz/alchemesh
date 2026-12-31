@@ -1,6 +1,6 @@
 # CLI reference
 
-Alchemesh ships two command-line executables backed by the same `alchemesh-lang` and `alchemesh-core` crates (`v0.4.9`):
+Alchemesh ships two command-line executables backed by the same `alchemesh-lang` and `alchemesh-core` crates (`v0.4.10`):
 
 - `alchemesh`, native: Rust binary compiled from `crates/alchemesh-cli/src/main.rs`.
 - `alchemesh` of the npm package: Node.js (`>=18.0.0`) WebAssembly wrapper at `bin/alchemesh.mjs`.
@@ -18,7 +18,7 @@ Alchemesh ships two command-line executables backed by the same `alchemesh-lang`
 | `convert` | Yes | No | Convert 3D/2D files and `.alchemesh` scripts across 21 formats with unit scaling, axis conversion, 2D↔3D extrude/section, voxelization, ASCII/binary encoding, pivot/smoothing, and multi-part preservation (use `alchemesh-cad convert` when input is `.step`/`.stp`). |
 | `spec` | Yes | Yes | Print the compiled `Alchemesh-Pipe` or `Alchemesh-DSL` specification, a progressive `--topic` spec, or the `--gbnf` grammar. |
 | `mcp` | Separate binary (`alchemesh-mcp`) | Yes (`alchemesh mcp` / `alchemesh-mcp`) | Start the stdio JSON-RPC 2.0 MCP server. |
-| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.9`). |
+| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.10`). |
 | `help` / `--help` / `-h` | Yes | Yes | Print usage summary. |
 
 Run `alchemesh help <subcommand>` or `alchemesh <subcommand> --help` (also `-h`) for focused usage.
