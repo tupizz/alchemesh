@@ -21,10 +21,14 @@ import { startRelay } from "../fakes/relay.ts";
 import { closeAll, makeRoom, until as wait, Visitor } from "../fakes/people.ts";
 
 const until = (condition: () => boolean) => wait(condition, `${condition}`);
+const pages: { stop: () => void }[] = [];
+// Also when a test failed before it closed its page: an open one tries to reach its server without end.
+after(() => pages.forEach((page) => page.stop()));
 /** Opens a page and tells why it could not, or "". */
 const enter = (address: string) =>
   new Promise<{ why: string; stop: () => void }>((resolve) => {
     const { stop } = openDoor({ address, code: newCode(), limits: LIMITS, respond: async () => ({}), ready: () => resolve({ why: "", stop }), ended: (why) => resolve({ why, stop: () => {} }) });
+    pages.push({ stop });
   });
 
 /** What Redis has under these names. */
@@ -155,7 +159,13 @@ describe("the person decides", () => {
     const long = await scene(t, { limits: { longest: 400, ping: 50 } });
     await long.ready();
     const talk = await long.pair();
-    const talking = (async () => { while (!long.ended.length) await talk(ask("x"), { patience: 100 }).catch(() => {}); })();
+    const talking = (async () => {
+      while (!long.ended.length) {
+        await talk(ask("x"), { patience: 100 }).catch(() => {});
+        // An agent that missed the page six times fails without asking anybody. Without a pause the page would never have its turn.
+        await settle(5);
+      }
+    })();
     await until(() => long.ended.length > 0);
     await talking;
     assert.deepEqual(long.ended, ["longest"]);
@@ -621,7 +631,7 @@ test("what the pairings used is what Upstash bills, and to count it takes few co
   const prefix = crypto.randomUUID();
   const bill = await startBill(redis.url);
   t.after(bill.stop);
-  const store = new RedisStore(redis.url, prefix);
+  const store = new RedisStore(bill.url, prefix);
   t.after(() => store.close());
   const { ready, pair, relay, door } = await scene(t, { store, limits: { renew: 50 } });
   relay.person = () => crypto.randomUUID();
@@ -639,7 +649,7 @@ test("what the pairings used is what Upstash bills, and to count it takes few co
   const { commands } = bill;
   t.diagnostic(`${commands} commands: ${JSON.stringify(bill.by)}`);
   assert.ok(bill.by.incrby <= commands / 100 + relay.connections() + 8, `${bill.by.incrby} counters`);
-  const [key] = await keysOf(redis.url, `${prefix}*pairing-commands`);
+  const [key] = await keysOf(bill.url, `${prefix}*pairing-commands`);
   // The new page took its place after that.
   assert.ok(key.value >= commands - 15 && key.value <= commands * 1.05, `${key.value} written of ${commands}`);
   other.stop();
@@ -648,10 +658,11 @@ test("what the pairings used is what Upstash bills, and to count it takes few co
 /** One Redis for the pairings, a shared scene and the free messages, as on the site. */
 test("a stranger who never stops gets the part of the day, and the rest of the site goes on", async (t) => {
   if (!redis) return t.skip("There is no Redis here.");
-  const store = new RedisStore(redis.url, crypto.randomUUID());
-  t.after(() => store.close());
   const bill = await startBill(redis.url);
   t.after(bill.stop);
+  const store = new RedisStore(bill.url, crypto.randomUUID());
+  t.after(() => store.close());
+  t.after(closeAll);
 
   const midnight = Date.UTC(2030, 0, 1);
   t.mock.timers.enable({ apis: ["Date"], now: midnight });
@@ -703,7 +714,7 @@ test("a stranger who never stops gets the part of the day, and the rest of the s
   await closeAll();
 
   // A free message, over the REST interface of the same Redis.
-  const rest = new Redis(redis.url);
+  const rest = new Redis(bill.url);
   t.after(() => rest.disconnect());
   const said = await trial(
     new Request("https://alchemesh.dev/api/trial/v1/messages", { method: "POST", headers: { "sec-fetch-site": "same-origin", "x-real-ip": "192.0.2.77" }, body: JSON.stringify({ messages: [{ role: "user", content: "A stool" }] }) }),
