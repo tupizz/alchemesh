@@ -53,21 +53,24 @@ const BENT = /* glsl */ `
   uniform bool uIsPlain;
   vec3 glassNormal;
 
-  const int STEPS = 12;
-  const float NEAR = 0.005, GAP = 0.015;
+  const int STEPS = 48;
+  /** What touches the glass, as a part of the distance, and how many points inside its edge a thing has its own colour. */
+  const float NEAR = 0.005, INNER = 6.0;
 
   /** Where light comes from. */
   struct Seen {
     vec2 at;
+    /** Where the camera sees the glass. */
+    vec2 from;
     /** How much of it comes from behind everything. */
     float far;
-    /** What it passes the edge of on the way, and how much of it that thing takes. */
-    vec2 edge;
-    float taken;
+    /** What the things that it met give, and how much of the light that is. */
+    vec4 near;
     /** It turned around inside the glass and left at a side that no drawing has. */
     bool isLost;
-    /** Where it left the glass, how the glass leans there, how steep it got out, and how long it went on. Zero is so flat that it stays inside. */
-    vec3 leaves, lean;
+    /** Where it left the glass, how the glass leans there, and where it went. */
+    vec3 leaves, lean, outside;
+    /** How steep it got out, where zero is so flat that it stays inside, and how long it went on. */
     float steep, way;
   };
 
@@ -87,20 +90,25 @@ const BENT = /* glsl */ `
   /** One is nothing. */
   float depthAt( vec2 at ) { return texture2D( uSceneDepth, at ).r; }
   bool isThere( float depth, float z, float near ) { return depth < 1.0 && abs( zOf( depth ) - z ) < near; }
-  /** How much of the four points around has something at this depth. An edge is between them. What is nearer only hides it. */
-  float shareAt( vec2 at, float z, float near ) {
-    vec2 spot = at * vec2( textureSize( uSceneDepth, 0 ) ) - 0.5;
-    ivec2 corner = ivec2( floor( spot ) ), last = textureSize( uSceneDepth, 0 ) - 1;
-    vec2 part = fract( spot );
-    float there = 0.0, open = 1e-5;
+  /** What the screen shows there hides it. */
+  bool isHidden( vec3 spot ) {
+    float depth = depthAt( spot.xy );
+    return depth < 1.0 && spot.z > depth;
+  }
+  /** How much of the four points around has something that is not much deeper than the spot, and how far behind that the spot is. */
+  vec2 around( vec3 spot, float near ) {
+    vec2 at = spot.xy * vec2( textureSize( uSceneDepth, 0 ) ) - 0.5;
+    ivec2 corner = ivec2( floor( at ) ), last = textureSize( uSceneDepth, 0 ) - 1;
+    vec2 part = fract( at ), sum = vec2( 1e-5, 0.0 );
+    float z = zOf( spot.z );
     for ( int i = 0; i < 4; i ++ ) {
       ivec2 beside = ivec2( i & 1, i >> 1 );
       float depth = texelFetch( uSceneDepth, clamp( corner + beside, ivec2( 0 ), last ), 0 ).r;
+      float gap = zOf( depth ) - z;
       vec2 close = mix( 1.0 - part, part, vec2( beside ) );
-      if ( isThere( depth, z, near ) ) there += close.x * close.y;
-      else if ( depth >= 1.0 || zOf( depth ) < z ) open += close.x * close.y;
+      if ( depth < 1.0 && gap > - near ) sum += vec2( 1.0, gap ) * close.x * close.y;
     }
-    return there / ( there + open );
+    return vec2( sum.x, sum.y / sum.x );
   }
 
   /** How much deeper it is one point away. A floor that is seen from low above it is much deeper there. The lesser of both sides, because an edge is not steep. */
@@ -148,78 +156,93 @@ const BENT = /* glsl */ `
     return vec2( max( max( first.x, first.y ), max( first.z, 0.0 ) ), min( last.x, min( last.y, last.z ) ) );
   }
 
-  /** Which part of the way from one spot to another the light goes until it meets something. Less than zero is never. */
-  float meets( vec3 from, vec3 to, float grain, inout Seen seen, out vec3 hidden, out float plane ) {
+  /** The light met something here, for a part of it. What it met before takes its part first. */
+  void meet( inout Seen seen, vec3 spot, float part, float blur ) {
+    part *= 1.0 - seen.near.a;
+    if ( part <= 0.0 ) return;
+    seen.near += vec4( textureLod( transmissionSamplerMap, spot.xy, blur ).rgb, 1.0 ) * part;
+    seen.way = mix( seen.way, distance( placeOf( spot.xy, spot.z ), seen.leaves ), part / seen.near.a );
+  }
+
+  /** How much of a thing counts. What stands before the glass is not behind it. Nothing is drawn past the edge of the picture, so what is bent fades near it, or it would jump there. */
+  float counts( vec3 spot, float gap, float glass, float grain, float bend ) {
+    vec2 inner = min( spot.xy, 1.0 - spot.xy );
+    return smoothstep( 0.0, grain * NEAR, glass - zOf( spot.z ) - gap ) * ( 1.0 - bend * ( 1.0 - smoothstep( 0.0, 0.04, min( inner.x, inner.y ) ) ) );
+  }
+
+  /**
+   * Looks for what the light meets from one spot to another. The screen knows only the front of each thing. Light that
+   * goes by behind one is taken for a part, less and less the farther behind it stays, because nobody knows how thick it is.
+   */
+  void search( vec3 from, vec3 to, float glass, float blur, inout Seen seen ) {
+    // How far it is to here says how small a thing can be and still be seen.
+    float bulk = uReach * 0.1, grain = isOrthographic ? bulk : - glass;
     vec3 way = to - from;
     // Past the edge of the picture nothing is known.
     vec2 edge = ( step( 0.0, way.xy ) - from.xy ) / ( way.xy + vec2( equal( way.xy, vec2( 0.0 ) ) ) * 1e-9 );
     float end = clamp( min( edge.x, edge.y ), 0.0, 1.0 );
-    float met = - 1.0, before = 0.0, passed = - 1.0;
-    hidden = vec3( - 1.0 );
-    plane = - 1.0;
-    int steps = int( clamp( ceil( length( way.xy * vec2( textureSize( uSceneDepth, 0 ) ) ) * end / 6.0 ), 1.0, float( STEPS ) ) );
-    float stride = end / float( steps );
-    for ( int i = 0; i <= steps; i ++ ) {
-      if ( before >= end ) break;
-      float now = min( stride * float( i ), end );
-      vec3 spot = from + way * now;
-      float depth = depthAt( spot.xy );
-      if ( depth < 1.0 ) {
-        // A cup stands on the table, and water fills it up to the glass.
-        if ( i == 0 && isThere( depth, zOf( spot.z ), grain * NEAR ) ) return 0.0;
-        // Most things are about as deep a little farther, so this is where it would meet this one. That also finds what is too thin for the steps.
-        float there = ( depth - from.z ) / way.z;
-        if ( there > 0.0 && there < end ) {
-          vec3 on = from + way * there;
-          float next = depthAt( on.xy );
-          float deeper = zOf( next ) - zOf( on.z );
-          if ( next < 1.0 && deeper > grain * NEAR ) hidden = on;
-          // A wall that leans is deeper or less deep there.
-          if ( next < 1.0 && abs( deeper ) < grain * 0.1 ) there = ( next - from.z ) / way.z;
-        }
-        if ( there > 0.0 && there < end - 1e-4 && abs( there - passed ) > 1e-3 ) {
-          vec3 on = from + way * there;
-          float share = shareAt( on.xy, zOf( on.z ), grain * GAP );
-          plane = there;
-          if ( share > 0.99 ) met = end = there;
-          else if ( share > seen.taken ) {
-            seen.edge = on.xy;
-            seen.taken = share;
-            passed = there;
-          }
-        }
-        bool isBehind = spot.z >= depth;
-        // Light that goes along a floor can leave the box before it is under the floor.
-        if ( ! isBehind && i == steps && met < 0.0 ) {
-          float z = zOf( depth );
-          if ( z - zOf( spot.z ) > - max( grain * NEAR, steepAt( spot.xy, z ) ) ) return now;
-        }
-        if ( i > 0 && now <= end && isBehind ) {
-          vec2 ends = vec2( before, now );
-          for ( int k = 0; k < 5; k ++ ) {
-            float middle = ( ends.x + ends.y ) * 0.5;
-            vec3 on = from + way * middle;
-            ends = on.z >= depthAt( on.xy ) ? vec2( ends.x, middle ) : vec2( middle, ends.y );
-          }
-          vec3 on = from + way * ends.y;
-          float at = depthAt( on.xy ), z = zOf( at );
-          // Between the last two places. Or it went by behind something, and goes on.
-          if ( z - max( zOf( on.z ), zOf( from.z + way.z * ends.x ) ) < max( grain * GAP, steepAt( on.xy, z ) ) ) return clamp( ( at - from.z ) / way.z, ends.x, ends.y );
-        }
-      }
-      before = now;
+    float points = length( way.xy * vec2( textureSize( uSceneDepth, 0 ) ) );
+    int steps = int( clamp( ceil( points * end / 3.0 ), 8.0, float( STEPS ) ) );
+    float depth = depthAt( from.xy );
+    // A cup stands on the table, and water fills it up to the glass.
+    if ( isThere( depth, zOf( from.z ), grain * NEAR ) ) {
+      meet( seen, from, 1.0, blur );
+      return;
     }
-    return met;
+    // Some points on, where a round thing is not as steep as at its edge.
+    vec3 inner = way * min( INNER / max( points, 1e-6 ), 0.2 * end );
+    bool wasIn = depth < 1.0 && from.z > depth;
+    float stride = end / float( steps ), plane = - 1.0;
+    for ( int i = 1; i <= steps; i ++ ) {
+      vec3 spot = from + way * stride * float( i );
+      depth = depthAt( spot.xy );
+      bool isIn = depth < 1.0 && spot.z > depth;
+      if ( depth < 1.0 ) plane = depth;
+      if ( isIn != wasIn ) {
+        vec2 ends = vec2( i - 1, i ) * stride;
+        for ( int k = 0; k < 5; k ++ ) {
+          float middle = ( ends.x + ends.y ) * 0.5;
+          ends = isHidden( from + way * middle ) == isIn ? vec2( ends.x, middle ) : vec2( middle, ends.y );
+        }
+        vec3 on = from + way * ( isIn ? ends.y : ends.x );
+        // The light goes through the front of a thing here, or gets behind it at its side.
+        float front = depthAt( on.xy ), at = ( front - from.z ) / way.z, side = 0.0;
+        if ( at >= ends.x - 1e-4 && at <= ends.y + 1e-4 ) on = from + way * at;
+        else side = smoothstep( 0.0, bulk * 0.2, zOf( front ) - zOf( on.z ) );
+        // The more it is the side, the farther in it looks: the edge of a round thing is too steep to say much, and its colour is mixed with what is beside it.
+        side = max( side, 1.0 - smoothstep( 0.8, 1.0, around( on, bulk * 0.2 ).x ) );
+        vec3 deeper = isIn ? inner : - inner;
+        // A thing counts for as long as the light stays behind it, or its edge would have a tooth for each point of the screen. Light that hardly moves on the screen crosses no edge.
+        float crosses = smoothstep( INNER, INNER * 5.0, points * end ), stays = crosses > 0.0 ? around( on + deeper * 0.5, 0.0 ).x : 1.0;
+        // The same for a side that it comes to just before it leaves the scene.
+        stays *= mix( 1.0, smoothstep( 0.0, INNER * 2.0, ( end - ends.x ) * points ), side );
+        stays = mix( 1.0, stays, crosses );
+        on += deeper * side;
+        float least = side > 0.0 ? max( around( on, bulk ).y, 0.0 ) * side : 0.0;
+        meet( seen, on, stays * ( 1.0 - smoothstep( bulk * 0.2, bulk * 2.4, least ) ) * counts( on, least, glass, grain, seen.far ), mix( blur, max( blur, 3.0 ), side ) );
+        if ( seen.near.a > 0.99 ) return;
+      }
+      wasIn = isIn;
+    }
+    // Light that goes along a floor can leave the box before it is under the floor.
+    if ( ! wasIn && depth < 1.0 ) {
+      vec3 spot = from + way * end;
+      float z = zOf( depth );
+      if ( zOf( spot.z ) - z < max( grain * NEAR, steepAt( spot.xy, z ) ) ) meet( seen, spot, 1.0, blur );
+    }
+    // Next to everything it would be as far as what it saw last.
+    if ( plane >= 0.0 ) {
+      vec3 spot = from + way * clamp( ( plane - from.z ) / way.z, 0.0, 1.0 );
+      seen.way = mix( distance( placeOf( spot.xy, spot.z ), seen.leaves ), seen.way, seen.near.a );
+    }
   }
 
-  /** Follows the light that leaves the glass at this place back to where it comes from. */
-  Seen follow( vec3 place, vec3 normal, bool isRough ) {
+  /** Follows the light that the camera sees at this place through the glass, to where it seems to come from when it meets nothing. */
+  Seen through( vec3 place, vec3 normal ) {
     vec2 straight = spotOf( place ).xy;
-    // How far it is to here says how small a thing can be and still be seen.
-    float grain = isOrthographic ? uReach * 0.1 : length( place );
     vec3 inside = refract( isOrthographic ? vec3( 0.0, 0.0, - 1.0 ) : normalize( place ), normal, 1.0 / ior );
     vec4 back = backAt( straight );
-    Seen seen = Seen( straight, 0.0, straight, 0.0, false, place, normal, 1.0, 0.0 );
+    Seen seen = Seen( straight, straight, 0.0, vec4( 0.0 ), false, place, normal, vec3( 0.0 ), 1.0, 0.0 );
     // A sheet without a back has no inside.
     if ( back.w >= 1.0 ) return seen;
     vec2 at = straight;
@@ -250,60 +273,24 @@ const BENT = /* glsl */ `
       return seen;
     }
 
+    seen.outside = outside;
     vec3 end = leaves + outside * uReach;
     if ( isOrthographic || end.z < 0.0 ) seen.at = spotOf( end ).xy;
-    vec2 part = insideBox( leaves, outside );
+    return seen;
+  }
+
+  /** Follows it on through the scene. */
+  Seen follow( Seen seen, float glass, float turned, float blur ) {
+    if ( seen.isLost || seen.outside == vec3( 0.0 ) ) return seen;
+    vec2 part = insideBox( seen.leaves, seen.outside );
     // Never behind the camera.
-    if ( ! isOrthographic && outside.z > 0.0 ) part.y = min( part.y, leaves.z * - 0.98 / outside.z );
-    float met = - 1.0;
-    if ( part.x < part.y ) {
-      vec3 from = spotOf( leaves + outside * part.x ), to = spotOf( leaves + outside * part.y );
-      vec3 hidden;
-      float plane;
-      met = meets( from, to, grain, seen, hidden, plane );
-      // Rough glass mixes a thing with what is beside it, so where it is matters and not its edge. Next to everything it is at the end of the box.
-      if ( isRough ) {
-        seen.taken = 0.0;
-        if ( met < 0.0 ) met = plane < 0.0 ? 1.0 : plane;
-      }
-      if ( met >= 0.0 ) {
-        vec3 spot = mix( from, to, met );
-        seen.at = spot.xy;
-        seen.way = distance( placeOf( spot.xy, spot.z ), leaves );
-      }
-      // Something else hides where it would meet this one. What is seen close beside that goes on behind it.
-      else if ( hidden.x >= 0.0 ) for ( int i = 0; i < 8; i ++ ) {
-        vec2 beside = hidden.xy + ( i % 4 < 2 ? vec2( 1.0, 0.0 ) : vec2( 0.0, 1.0 ) ) * float( i % 2 * 2 - 1 ) * ( i < 4 ? 0.01 : 0.025 );
-        if ( ! isThere( depthAt( beside ), zOf( hidden.z ), grain * NEAR ) ) continue;
-        seen.at = beside;
-        return seen;
-      }
-    }
-    float bend = smoothstep( 0.02, 0.06, distance( seen.at, straight ) );
-    // Nothing is drawn past the edge of the picture. What comes near the edge fades, or it would jump there.
-    vec2 inner = min( seen.at, 1.0 - seen.at );
-    seen.far = bend * ( 1.0 - smoothstep( 0.0, 0.04, min( inner.x, inner.y ) ) );
+    if ( ! isOrthographic && seen.outside.z > 0.0 ) part.y = min( part.y, seen.leaves.z * - 0.98 / seen.outside.z );
+    seen.far = max( turned, smoothstep( 0.02, 0.06, distance( seen.at, seen.from ) ) );
+    seen.way = part.x < part.y ? part.y : uReach;
+    if ( part.x < part.y ) search( spotOf( seen.leaves + seen.outside * part.x ), spotOf( seen.leaves + seen.outside * part.y ), glass, blur, seen );
     seen.at = clamp( seen.at, 0.0, 1.0 );
-    float depth = depthAt( seen.at );
-    // What stands before the glass is not behind it.
-    if ( met >= 0.0 ) {
-      if ( depth < 1.0 && zOf( depth ) > place.z ) {
-        seen.at = straight;
-        seen.far = 0.0;
-      }
-    }
-    // The light went by everything. The screen has that place only when nothing stands before it, and the shadows on the floor are where they seem only when the light goes almost straight.
-    else if ( depth < 1.0 ) seen.far = 1.0;
-    else {
-      seen.far = max( seen.far, bend );
-      // Beside a thing the screen has a little of its colour too, so what is a little farther from it is taken.
-      vec2 beside = 1.5 / vec2( textureSize( uSceneDepth, 0 ) ), away = vec2( 0.0 );
-      for ( int i = 0; i < 4 && seen.far < 1.0; i ++ ) {
-        vec2 side = vec2( i % 2 * 2 - 1, i / 2 * 2 - 1 );
-        if ( depthAt( seen.at + beside * side ) < 1.0 ) away -= side;
-      }
-      seen.at += sign( away ) * beside;
-    }
+    // The light went by the rest. The screen has that place only when nothing stands before it, and the shadows on the floor are where they seem only when the light goes almost straight.
+    if ( depthAt( seen.at ) < 1.0 ) seen.far = 1.0;
     return seen;
   }
 
@@ -311,8 +298,7 @@ const BENT = /* glsl */ `
     return seen.far == 0.0 ? light : mix( light, vec4( uIsPlain ? uFarColor : texture2D( uFar, seen.at ).rgb, 1.0 ), seen.far );
   }
   float blurOf( float roughness, float ior ) { return log2( transmissionSamplerSize.x ) * applyIorToRoughness( roughness, ior ); }
-  vec4 withEdge( vec4 light, Seen seen, float blur ) { return seen.taken == 0.0 ? light : mix( light, textureLod( transmissionSamplerMap, seen.edge, blur ), seen.taken ); }
-  vec4 lightOf( Seen seen, float blur ) { return withEdge( withFar( textureLod( transmissionSamplerMap, seen.at, blur ), seen ), seen, blur ); }
+  vec4 lightOf( Seen seen, float blur ) { return seen.near + ( 1.0 - seen.near.a ) * withFar( textureLod( transmissionSamplerMap, seen.at, blur ), seen ); }
 
   /** What the light that leaves the glass here brings. */
   vec4 bentSample( float roughness, float ior ) {
@@ -321,26 +307,35 @@ const BENT = /* glsl */ `
     float rough = applyIorToRoughness( roughness, ior );
     float blur = blurOf( roughness, ior ), lost = blurOf( max( roughness, 0.6 ), ior );
     vec4 sum = vec4( 0.0 );
-    // Three.js takes no glass for smoother than 0.0525.
-    if ( rough < 0.06 ) {
-      Seen first;
-      int samples = 2;
-      for ( int i = 0; i < samples; i ++ ) {
-        // Two places in this point of the screen, and four more when they do not see the same.
-        vec2 off = i < 2 ? vec2( 0.25, 0.1 ) * float( 1 - i * 2 ) : vec2( i % 2 * 2 - 1, i / 2 * 2 - 3 ) * mat2( 0.12, 0.35, - 0.35, 0.12 );
-        Seen seen = follow( place + across * off.x + up * off.y, normalize( glassNormal + turnAcross * off.x + turnUp * off.y ), false );
-        if ( i == 0 ) first = seen;
-        else if ( i == 1 ) {
-          vec3 apart = abs( vec3( ( first.at - seen.at ) * 60.0, first.far - seen.far ) );
-          if ( first.isLost != seen.isLost || abs( first.taken - seen.taken ) > 0.2 || max( apart.x, max( apart.y, apart.z ) ) > 0.2 ) samples = 6;
-        }
-        sum += lightOf( seen, seen.isLost ? lost : blur );
+    Seen seen = through( place, glassNormal ), first;
+    // A ball shows all that is around it, so what is straight behind it has no place of its own there. A pane leaves it in its place.
+    vec2 moved = seen.at - seen.from;
+    float turned = smoothstep( 0.3, 1.2, length( vec4( dFdx( moved ), dFdy( moved ) ) ) / length( vec4( dFdx( seen.from ), dFdy( seen.from ) ) ) * 1.4 );
+    // Two places in this point of the screen, and more when they do not see the same. Three.js takes no glass for smoother than 0.0525, and what is small for rougher.
+    int samples = rough < 0.06 ? 2 : 1;
+    for ( int i = 0; i < samples; i ++ ) {
+      if ( i > 0 ) {
+        float angle = float( i ) * 1.5708 + 0.5;
+        vec2 off = vec2( cos( angle ), sin( angle ) ) * 0.4;
+        seen = through( place + across * off.x + up * off.y, normalize( glassNormal + turnAcross * off.x + turnUp * off.y ) );
       }
-      return sum / float( samples );
+      seen = follow( seen, place.z, turned, blur );
+      if ( i == 0 ) first = seen;
+      else if ( i == 1 ) {
+        vec2 apart = abs( first.at - seen.at ) * 60.0;
+        if ( first.isLost != seen.isLost || max( max( apart.x, apart.y ), abs( first.far - seen.far ) ) > 0.2 || any( greaterThan( abs( first.near - seen.near ), vec4( 0.1 ) ) ) ) samples = 6;
+      }
+      sum += lightOf( seen, seen.isLost ? lost : blur );
     }
+    if ( rough < 0.15 ) return sum / float( samples );
     // Rough glass leans another way at each place. The light of the middle is followed, and what is beside it goes as far.
-    Seen seen = follow( place, glassNormal, true );
-    if ( seen.isLost ) return lightOf( seen, lost );
+    if ( seen.isLost ) return sum;
+    sum = vec4( 0.0 );
+    // It mixes a thing with what is beside it, so how far away it is matters and not its edge.
+    seen.near = vec4( 0.0 );
+    seen.at = spotOf( seen.leaves + seen.outside * seen.way ).xy;
+    vec2 inner = min( seen.at, 1.0 - seen.at );
+    seen.far = 1.0 - smoothstep( 0.0, 0.04, min( inner.x, inner.y ) );
     vec3 side = normalize( cross( glassNormal, abs( glassNormal.z ) < 0.9 ? vec3( 0.0, 0.0, 1.0 ) : vec3( 1.0, 0.0, 0.0 ) ) );
     vec3 above = cross( glassNormal, side );
     vec3 way = isOrthographic ? vec3( 0.0, 0.0, - 1.0 ) : normalize( place );

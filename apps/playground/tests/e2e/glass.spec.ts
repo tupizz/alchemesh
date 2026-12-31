@@ -81,3 +81,48 @@ test("what stands before the glass is not seen in it", async ({ playground, page
   expect(wide(top + 10)).toBeGreaterThan(3);
   expect(Math.abs(wide(picture.height >> 1) - wide(top + 10))).toBeLessThanOrEqual(2);
 });
+
+/** Four balls close together. The glass one is in front from the first view, and shows the others from their sides. */
+const balls = (front: string) => `front = sphere(0.45, segs=48, at=(1, -1, 0.45)) | ${front}
+left = sphere(0.45, segs=48, at=(0, -1, 0.45)) | mat("blue", color=(0.03, 0.05, 0.7), roughness=0.9)
+right = sphere(0.45, segs=48, at=(1, 0, 0.45)) | mat("red", color=(0.7, 0.03, 0.03), roughness=0.9)
+behind = sphere(0.45, segs=48, at=(0, 0, 0.45)) | mat("green", color=(0.03, 0.6, 0.05), roughness=0.9)
+`;
+
+/**
+ * How much longer the outline of a colour is than the box around it, along the rows and the columns. A plain round shape
+ * is as long as its box at any size. Each tooth, hole or loose piece makes it longer.
+ */
+function ragged(points: [number, number][]): number {
+  const all = new Set(points.map(([column, row]) => `${column} ${row}`));
+  const outline = points.flatMap(([column, row]) => [[column + 1, row], [column - 1, row], [column, row + 1], [column, row - 1]]).filter(([column, row]) => !all.has(`${column} ${row}`)).length;
+  const long = (values: number[]) => values.reduce((a, b) => Math.max(a, b)) - values.reduce((a, b) => Math.min(a, b)) + 1;
+  return outline / 2 / (long(points.map(([column]) => column)) + long(points.map(([, row]) => row)));
+}
+
+test("other balls have clean edges in a glass ball, and its middle has no mark", async ({ playground, page }) => {
+  const isPurple = (red: number, green: number, blue: number) => red > green + 40 && blue > green + 40;
+  const isGreen = (red: number, green: number, blue: number) => green > red + 40 && green > blue + 40;
+  const take = async (front: string) => {
+    await playground.work(balls(front), "front");
+    await page.keyboard.press("Escape");
+    return Picture.take(page);
+  };
+  // The same ball in a colour that nothing else has says where the glass is.
+  const place = (await take('mat("purple", color=(0.7, 0.03, 0.7), roughness=0.9)')).find(isPurple);
+  const [columns, rows] = [0, 1].map((k) => place.map((point) => point[k]));
+  const ends = (values: number[]) => [values.reduce((a, b) => Math.min(a, b)), values.reduce((a, b) => Math.max(a, b))];
+  const [[left, right], [top, bottom]] = [ends(columns), ends(rows)];
+  const [column, row, wide] = [(left + right) / 2, (top + bottom) / 2, right - left];
+
+  const picture = await take(glass());
+  await test.info().attach("glass", { body: await page.locator(".viewport canvas").screenshot(), contentType: "image/png" });
+  const inside = (part: number) => ([x, y]: [number, number]) => Math.hypot(x - column, y - row) < (wide / 2) * part;
+  const green = picture.find(isGreen).filter(inside(0.95));
+  expect(green.length).toBeGreaterThan(wide ** 2 / 20);
+  expect.soft(ragged(green), "teeth and loose pieces").toBeLessThan(1.3);
+
+  const middle = picture.find(() => true).filter(inside(0.12)).map(([x, y]) => picture.point(x, y).slice(0, 3).reduce((sum, value) => sum + value, 0) / 3);
+  const [darkest, lightest] = ends(middle);
+  expect.soft(lightest - darkest, "a mark in the middle").toBeLessThan(15);
+});
