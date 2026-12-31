@@ -1089,10 +1089,6 @@ fn bevel_edges_unchecked(
         }
     }
 
-    // Rebuilding a prism from its outline loses the interior of an imprinted
-    // face. Intersect with the original on the left to keep its boundaries.
-    let has_imprint = || mesh.faces.iter().any(|face| face.has_tag("imprint"));
-
     // Specialized exact path 1: Vertical edges of a Z-prism/box (with or without holes)
     if matches!(sel, EdgeSelector::Vertical) {
         if let Some((mut filleted, clamped_w)) =
@@ -1103,15 +1099,8 @@ fn bevel_edges_unchecked(
                     "bevel: width={width} clamped to {w_used:.4} to fit edge geometry"
                 ));
             }
-            if has_imprint() {
-                let kept = boolean_op(mesh, &filleted, BoolOp::Intersect, None, op_id)?;
-                // An inside corner gains material. Restore it with the
-                // marked faces on the left, so their outlines still win.
-                filleted = if kept.signed_volume() < filleted.signed_volume() * (1.0 - 1e-9) {
-                    boolean_op(&kept, &filleted, BoolOp::Union, None, op_id)?
-                } else {
-                    kept
-                };
+            if mesh.faces.iter().any(|f| f.has_tag("imprint")) {
+                filleted = keep_imprint(mesh, filleted, true, op_id, &mut warnings);
             }
             return Ok((filleted, join_warnings(warnings)));
         }
@@ -1146,7 +1135,9 @@ fn bevel_edges_unchecked(
             // Intersect with the original as the left operand to retain its faces
             // and material boundaries, including boundaries inside a planar cap.
             let base_material = mesh.faces[0].mat_id;
-            if mesh.faces.iter().any(|face| face.mat_id != base_material) || has_imprint() {
+            if mesh.faces.iter().any(|f| f.has_tag("imprint")) {
+                beveled = keep_imprint(mesh, beveled, false, op_id, &mut warnings);
+            } else if mesh.faces.iter().any(|face| face.mat_id != base_material) {
                 beveled = boolean_op(mesh, &beveled, BoolOp::Intersect, None, op_id)?;
             } else if base_material != 0 {
                 for face in &mut beveled.faces {
@@ -1195,6 +1186,39 @@ fn bevel_edges_unchecked(
         ));
     }
     Ok((out, join_warnings(warnings)))
+}
+
+// Rebuilding a prism from its outline can erase a drawing. The drawing
+// can split faces but must never add or remove material from the bevel.
+fn keep_imprint(
+    mesh: &PolyMesh,
+    rounded: PolyMesh,
+    vertical: bool,
+    op_id: u32,
+    warnings: &mut Vec<String>,
+) -> PolyMesh {
+    use alchemesh_geometry::boolean::with_tool_nudge_report;
+
+    let volume = rounded.signed_volume();
+    let tolerance = volume.abs() * 1e-13;
+    let attempt = with_tool_nudge_report(|| {
+        let kept = boolean_op(mesh, &rounded, BoolOp::Intersect, None, op_id)?;
+        // Rounding an inside corner adds material outside the old outline.
+        if vertical && kept.signed_volume() < volume - tolerance {
+            boolean_op(&kept, &rounded, BoolOp::Union, None, op_id)
+        } else {
+            Ok(kept)
+        }
+    });
+    if let Ok((kept, nudges)) = attempt {
+        if nudges.is_empty() && (kept.signed_volume() - volume).abs() <= tolerance
+            && kept.faces.iter().any(|f| f.has_tag("imprint"))
+        {
+            return kept;
+        }
+    }
+    warnings.push("bevel: left out the imprint to preserve the rounded part. Apply the imprint after the bevel".into());
+    rounded
 }
 
 fn simplify_collinear_2d(pts: &[(f64, f64)], rel_eps: f64) -> Vec<(f64, f64)> {

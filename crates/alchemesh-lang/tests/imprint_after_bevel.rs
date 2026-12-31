@@ -152,3 +152,37 @@ p = plate | cut(cyl({r},3,16,at=({x},{y},0)))
         assert!(ink > 0.0 && (marked_area(&scene) - ink).abs() < 1e-5, "{drawing}: {ink} vs {}", marked_area(&scene));
     }
 }
+
+#[test]
+fn a_fine_bevel_keeps_its_volume_and_reports_a_lost_drawing() {
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    let script = r#"
+base = extrude2d([(0,0),(100,0),(100,40),(40,40),(40,100),(0,100)],z0=0,z1=20)
+control = base | bevel(vertical,0.005,3)
+p = base | imprint(rect2d(10,10,at=(20,20)),faces=top,tag="mark") | bevel(vertical,0.005,3)
+"#;
+    let seen = eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    assert!((seen.parts["control"].volume - 127999.9995).abs() < 1e-8);
+    assert!((seen.parts["p"].volume - seen.parts["control"].volume).abs() < 1e-8, "{:?}", seen.parts["p"]);
+    assert_eq!(marked_area(&scene), 0.0);
+    assert!(seen.warnings.iter().any(|w| w.contains("left out the imprint")), "{:?}", seen.warnings);
+}
+
+#[test]
+fn reapplying_a_drawing_never_moves_a_rim_or_accepts_a_shifted_cut() {
+    for (script, volume) in [
+        (r#"p = cyl(3,1.2,32)
+            | imprint(rect2d(0.6,0.6,at=(0.9,0.9)),faces=top,tag="mark")
+            | bevel(outer_rim,0.00012,1)"#, 33.711607373393),
+        (r#"p = extrude2d([(0,0),(10,0),(10,4.8272),(4.8272,4.8272),(4.8272,10),(0,10)],z0=0,z1=2)
+            | imprint(rect2d(1,1,at=(1.5,1.5)),faces=top,tag="mark")
+            | bevel(vertical,0.0002,2)"#, 146.484280226274),
+    ] {
+        let mut scene = Scene::new();
+        scene.strict_manifold = true;
+        let seen = eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+        assert!((seen.parts["p"].volume - volume).abs() < 1e-10, "{script}: {:?}", seen.parts["p"]);
+        assert!(marked_area(&scene) > 0.0 || seen.warnings.iter().any(|w| w.contains("left out the imprint")));
+    }
+}
