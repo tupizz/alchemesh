@@ -1,9 +1,13 @@
 /** Two people, each in a browser of their own, in the same scene. */
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
+import { WebSocket } from "ws";
+import { applyUpdate, createRelativePositionFromTypeIndex, Doc, encodeStateAsUpdate, encodeStateVector } from "yjs";
 import { TRIAL_PORT } from "../../playwright.config.ts";
-import { Closed } from "../../src/room/protocol.ts";
-import { fromHash, toLink } from "../../src/studio/share.ts";
+import { fromHash, type Key } from "../../src/room/key.ts";
+import { Closed, Kind, pack, unpack } from "../../src/room/protocol.ts";
+import { scriptOf } from "../../src/room/script.ts";
+import { toLink } from "../../src/studio/share.ts";
 import { arm, armWithCrate, FORE_AFTER, FORE_BEFORE, Front, isCrate, isFore, WITH_CRATE } from "./arm.ts";
 import { drop, filesOnDisk, LOGO } from "./dropping.ts";
 import { Picture } from "./picture.ts";
@@ -192,6 +196,47 @@ async function together(browser: Browser): Promise<{ ana: Guest; bo: Guest; link
   await expect(ana.faces).toHaveCount(1);
   await expect(bo.faces).toHaveCount(1);
   return { ana, bo, link };
+}
+
+/** A guest with the link to edit and a program of their own instead of the page. */
+class Stranger {
+  readonly doc = new Doc();
+  readonly #socket: WebSocket;
+
+  constructor(baseURL: string, key: Key) {
+    this.#socket = new WebSocket(`${baseURL.replace("http", "ws")}/api/rooms/live`, { origin: baseURL });
+    this.#socket.on("open", () => this.#socket.send(JSON.stringify({ ...key, person: this.doc.clientID, secret: crypto.randomUUID() })));
+    this.#socket.on("message", (data: Buffer) => {
+      const { kind, body } = unpack(new Uint8Array(data));
+      if (kind === Kind.Change) applyUpdate(this.doc, body);
+    });
+  }
+
+  get text(): string {
+    return scriptOf(this.doc).toString();
+  }
+
+  /** Whoever wrote these words. */
+  async writerOf(words: string): Promise<number> {
+    await expect.poll(() => this.text).toContain(words);
+    return createRelativePositionFromTypeIndex(scriptOf(this.doc), this.text.indexOf(words)).item!.client;
+  }
+
+  /** Sends a change under any number. */
+  change(person: number, write: (doc: Doc) => void): void {
+    const doc = new Doc();
+    applyUpdate(doc, encodeStateAsUpdate(this.doc));
+    doc.clientID = person;
+    const before = encodeStateVector(doc);
+    write(doc);
+    const change = encodeStateAsUpdate(doc, before);
+    applyUpdate(this.doc, change);
+    this.#socket.send(pack(Kind.Change, change));
+  }
+
+  leave(): void {
+    this.#socket.close();
+  }
 }
 
 const same = (ana: Guest, bo: Guest) => expect(async () => expect(await bo.text).toBe(await ana.text)).toPass();
@@ -2025,4 +2070,112 @@ test("a key in the hand of somebody stays in the sheet of the other one, who ask
   // The key is still there to take, and still the chosen one.
   await bea.page.keyboard.press("Delete");
   await bothHave([ana, bea], crate("[(0, 1), (4, 9)]"));
+});
+
+const CANNOT_REACH = "Your changes cannot reach the shared scene. You now work on a copy of your own.";
+/** The server keeps the place of somebody whose connection dropped for five seconds. */
+const FORGOTTEN_MS = 6_000;
+
+test("a guest who writes nonsense beside the script does not stop what a person writes", async ({ browser, baseURL }) => {
+  const { ana, bo, link } = await together(browser);
+  const stranger = new Stranger(baseURL!, fromHash(new URL(link).hash)!);
+  await ana.writeAtEndOf("leg", " # hello");
+  const number = await stranger.writerOf("# hello");
+  stranger.change(stranger.doc.clientID, (doc) => doc.getMap("turns").set(String(number), 5));
+  stranger.change(stranger.doc.clientID, (doc) => scriptOf(doc).insert(0, "# sent\n"));
+  await expect.poll(() => ana.text).toContain("# sent");
+  await ana.writeAtEndOf("leg", " and work");
+  await expect.poll(() => bo.text).toContain("# hello and work");
+  await ana.page.reload();
+  await expect(ana.script).toContainText("# hello and work");
+  stranger.leave();
+});
+
+test("somebody who comes back after a guest used their number is still in the scene, and what they write arrives", async ({ browser, baseURL }) => {
+  const { ana, bo, link } = await together(browser);
+  const stranger = new Stranger(baseURL!, fromHash(new URL(link).hash)!);
+  await ana.writeAtEndOf("leg", " # hello");
+  const number = await stranger.writerOf("# hello");
+  await ana.cut();
+  await ana.page.waitForTimeout(FORGOTTEN_MS);
+  stranger.change(number, (doc) => scriptOf(doc).insert(0, "# stranger\n"));
+  await expect.poll(() => bo.text).toContain("# stranger");
+  ana.mend();
+  await expect.poll(() => ana.text).toContain("# stranger");
+  await expect(bo.faces).toHaveCount(1);
+  await ana.writeAtEndOf("leg", " and work");
+  await expect.poll(() => bo.text).toContain("# hello and work");
+  await expect(ana.faces).toHaveCount(1);
+  stranger.leave();
+});
+
+test("what somebody writes without a connection arrives, also when a guest used their number in the meantime", async ({ browser, baseURL }) => {
+  const { ana, bo, link } = await together(browser);
+  const stranger = new Stranger(baseURL!, fromHash(new URL(link).hash)!);
+  await ana.writeAtEndOf("leg", " # hello");
+  const number = await stranger.writerOf("# hello");
+  await ana.cut();
+  await ana.writeAtEndOf("leg", " and work");
+  await ana.page.waitForTimeout(FORGOTTEN_MS);
+  stranger.change(number, (doc) => scriptOf(doc).insert(0, "# stranger\n"));
+  await expect.poll(() => bo.text).toContain("# stranger");
+  await bo.writeAtEndOf("top", " # by bo");
+  ana.mend();
+  await expect.poll(() => bo.text).toContain("# hello and work");
+  await expect.poll(() => ana.text).toContain("# by bo");
+  await same(ana, bo);
+  await ana.writeAtEndOf("top", " and ana");
+  await expect.poll(() => bo.text).toContain("# by bo and ana");
+  await expect(bo.faces).toHaveCount(1);
+  await expect(ana.page.getByText(CANNOT_REACH)).toHaveCount(0);
+  stranger.leave();
+});
+
+/** The room is the first that hears of a letter. A defect that nobody knows yet strikes there. */
+const breakWriting = (guest: Guest, times: number) =>
+  guest.page.evaluate((times) => {
+    const { findLast } = Array.prototype;
+    addEventListener("beforeinput", () => {
+      if (!times--) return void (times = 0);
+      Array.prototype.findLast = () => {
+        Array.prototype.findLast = findLast;
+        throw new Error("a defect");
+      };
+    }, true);
+  }, times);
+
+test("a page that fails to write once tries again, and the words arrive", async ({ browser }) => {
+  const { ana, bo } = await together(browser);
+  await ana.writeAtEndOf("leg", "");
+  // The first letter gets lost on the way.
+  await breakWriting(ana, 1);
+  await ana.page.keyboard.type("# work");
+  await expect.poll(() => bo.text).toContain("# work");
+  await bo.writeAtEndOf("top", " # by bo");
+  await expect.poll(() => ana.text).toContain("# by bo");
+  await expect(ana.page.getByText(CANNOT_REACH)).toHaveCount(0);
+});
+
+test("a page that fails to write again and again says so, and keeps the words", async ({ browser }) => {
+  const { ana, bo } = await together(browser);
+  await ana.writeAtEndOf("leg", "");
+  await breakWriting(ana, 2);
+  await ana.page.keyboard.type("# work");
+  await expect(ana.page.getByText(CANNOT_REACH)).toBeVisible();
+  expect(await ana.text).toContain("# work");
+  await expect(bo.faces).toHaveCount(0);
+  await ana.page.reload();
+  await expect(ana.script).toContainText("# work");
+});
+
+test("two people change one number while one of them is cut off: both have the same one, and both stay", async ({ browser }) => {
+  const { ana, bo } = await together(browser);
+  await ana.cut();
+  await ana.replaceScript(TABLE.replace("57", "40"));
+  await bo.replaceScript(TABLE.replace("57", "30"));
+  ana.mend();
+  await same(ana, bo);
+  expect(await bo.text).toMatch(/cyl\(5, (40|30)\)/);
+  await expect(ana.faces).toHaveCount(1);
+  await expect(ana.page.getByText(CANNOT_REACH)).toHaveCount(0);
 });

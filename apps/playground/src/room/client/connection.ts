@@ -6,6 +6,7 @@
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates } from "yjs";
 import type { Key } from "../key.ts";
+import { scriptOf } from "../script.ts";
 import { Closed, type Join, Kind, LEFT, pack, unpack } from "../protocol.ts";
 import { type Presence, toPresence } from "../person.ts";
 
@@ -16,6 +17,8 @@ export interface Person extends Presence {
 export interface RoomEvents {
   /** The script is here. It comes once. */
   joined: () => void;
+  /** The script goes on in another `doc`, which may miss something that this page wrote. */
+  renewed: () => void;
   /** Someone moved, came or went. */
   people: () => void;
   /** The connection is down, or back. */
@@ -40,10 +43,10 @@ const BUSY_MS = 60_000;
 const SERVER = Symbol("server");
 
 export class RoomConnection {
-  readonly doc = new Doc();
-  readonly #presence = new Awareness(this.doc);
+  #doc!: Doc;
+  #presence!: Awareness;
   readonly #canEdit: boolean;
-  readonly #join: Join;
+  #join: Join;
   readonly #events: RoomEvents;
   /** Whether the page has work that needs the room, even when nobody looks at it. */
   readonly #isBusy: () => boolean;
@@ -57,25 +60,36 @@ export class RoomConnection {
 
   constructor(key: Key, me: Presence, events: RoomEvents, isBusy: () => boolean) {
     this.#canEdit = key.access === "edit";
-    this.#join = { ...key, person: this.doc.clientID, secret: crypto.randomUUID() };
     this.#events = events;
     this.#isBusy = isBusy;
-    this.#presence.setLocalState(me);
-    this.doc.on("update", (change: Uint8Array, from: unknown) => {
-      if (from === SERVER || !this.#isLive) return;
-      this.#changes.push(change);
-      this.#later("change", CHANGE_MS, () => this.#sendChanges());
-    });
-    this.#presence.on("change", (_: unknown, from: unknown) => from !== "local" && events.people());
-    // Also when nothing changed: that is how the others know that this page is still there.
-    this.#presence.on("update", (_: unknown, from: unknown) => {
-      if (from === "local") this.#later("presence", PRESENCE_MS, () => this.#sendPresence());
-    });
+    const doc = new Doc();
+    this.#join = { ...key, person: doc.clientID, secret: crypto.randomUUID() };
+    this.#use(doc, me);
     document.addEventListener("visibilitychange", this.#looked);
     addEventListener("online", this.#open);
     addEventListener("pagehide", this.#hide);
     addEventListener("pageshow", this.#open);
     this.#open();
+  }
+
+  get doc(): Doc {
+    return this.#doc;
+  }
+
+  #use(doc: Doc, me: Presence): void {
+    this.#doc = doc;
+    this.#presence = new Awareness(doc);
+    this.#presence.setLocalState(me);
+    doc.on("update", (change: Uint8Array, from: unknown) => {
+      if (from === SERVER || !this.#isLive) return;
+      this.#changes.push(change);
+      this.#later("change", CHANGE_MS, () => this.#sendChanges());
+    });
+    this.#presence.on("change", (_: unknown, from: unknown) => from !== "local" && this.#events.people());
+    // Also when nothing changed: that is how the others know that this page is still there.
+    this.#presence.on("update", (_: unknown, from: unknown) => {
+      if (from === "local") this.#later("presence", PRESENCE_MS, () => this.#sendPresence());
+    });
   }
 
   get me(): Presence {
@@ -104,6 +118,28 @@ export class RoomConnection {
   /** Deletes the room for everyone. The server answers by ending the connection. */
   delete(): void {
     this.#send(Kind.Delete, new Uint8Array());
+  }
+
+  /** Comes back as somebody new, with a copy of what is in these states. The number of before may stand for letters of somebody else. */
+  renew(states: Uint8Array[] = [encodeStateAsUpdate(this.doc)]): void {
+    const { me } = this;
+    const old = this.doc;
+    const doc = new Doc();
+    for (const state of states) applyUpdate(doc, state);
+    this.#disconnect(LEFT);
+    this.#join = { ...this.#join, person: doc.clientID };
+    this.#use(doc, { ...me, holds: me.holds === null ? null : 0 });
+    old.destroy();
+    this.#events.renewed();
+    this.#drop();
+  }
+
+  /** What this page writes does not reach the room any more. */
+  fail(): void {
+    if (this.#isOver) return;
+    this.#changes = [];
+    this.leave();
+    this.#events.ended(Closed.Garbled);
   }
 
   leave(): void {
@@ -168,8 +204,9 @@ export class RoomConnection {
   #hear(message: Uint8Array): void {
     this.#cancel("answer");
     const { kind, body } = unpack(message);
-    if (kind === Kind.Change) applyUpdate(this.doc, body, SERVER);
-    else if (kind === Kind.Presence) applyAwarenessUpdate(this.#presence, body, SERVER);
+    if (kind === Kind.Change) {
+      if (!this.#take(body)) return;
+    } else if (kind === Kind.Presence) applyAwarenessUpdate(this.#presence, body, SERVER);
     else if (this.#canEdit) this.#send(Kind.Change, encodeStateAsUpdate(this.doc, body));
     if (this.#isLive) return;
     this.#isLive = true;
@@ -181,6 +218,22 @@ export class RoomConnection {
     this.#events.live(true);
     this.#presence.setLocalState(this.me);
     this.#ask();
+  }
+
+  /** Returns false when this connection ends with it. */
+  #take(change: Uint8Array): boolean {
+    try {
+      const mine = this.#hasJoined && !this.#isLive ? encodeStateAsUpdate(this.doc) : null;
+      const isForked = mine !== null && !agree(change, mine);
+      applyUpdate(this.doc, change, SERVER);
+      // Somebody wrote under the number of this page while it was away.
+      if (!isForked && this.doc.clientID === this.#join.person) return true;
+      this.renew(mine ? [change, mine] : undefined);
+    } catch (error) {
+      console.error(error);
+      this.fail();
+    }
+    return false;
   }
 
   /** Also finds out whether the server is still there. */
@@ -239,4 +292,16 @@ export class RoomConnection {
     clearTimeout(this.#timers.get(name));
     this.#timers.delete(name);
   }
+}
+
+/** Whether two states come to the same script, whichever comes first. They do not when one number stands for other letters in each. */
+function agree(one: Uint8Array, other: Uint8Array): boolean {
+  const [text, same] = [[one, other], [other, one]].map((states) => {
+    const doc = new Doc();
+    for (const state of states) applyUpdate(doc, state);
+    const text = scriptOf(doc).toString();
+    doc.destroy();
+    return text;
+  });
+  return text === same;
 }

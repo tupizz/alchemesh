@@ -3435,6 +3435,7 @@ const ENDED: Partial<Record<Closed, string>> = {
   [Closed.Deleted]: "The shared scene was deleted. You now work on a copy of your own.",
   [Closed.NoSpace]: "There is no space left for changes to shared scenes. You now work on a copy of your own.",
   [Closed.Missing]: "The shared scene does not exist any more. You now work on a copy of your own.",
+  [Closed.Garbled]: "Your changes cannot reach the shared scene. You now work on a copy of your own.",
 };
 
 const loadRooms = () => persist(() => import("./together.ts"));
