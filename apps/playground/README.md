@@ -38,6 +38,7 @@ On a phone the name stands beside the tabs, and the cross ends it.
   Previews count in the same budget as the site.
 - People behind one address, such as an office, share its limits: three pages, 60 connections, 1,800 calls and 200 MB in an hour, and the share of the day.
   Somebody there who asks for things that do not exist does not stop an agent that works.
+  Somebody there who has the three pages, or opened all the connections, keeps the next page of the network out, but not one that works.
   Somebody there who works with an agent of their own all the time can use up the calls of the hour or the share of the day, and then the others wait too.
 - `IS_PUBLIC` in `src/pairing/limits.ts` is the switch.
   While it is off, only a page on this computer offers the pairing, and the route of a public site answers 404.
