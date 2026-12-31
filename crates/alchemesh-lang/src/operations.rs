@@ -516,6 +516,8 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("scene"),
     call(&["size_z"], args(1, &["part p"]))
         .topic("scene"),
+    call(&["height_at"], args(3, &["part p", "x", "y"])).yields()
+        .topic("scene").usage("height_at(part, x, y)"),
     call(&["clearance"], args(2, &["a", "b", "analytic"])),
     call(&["swing_clear"], args(7, &["moving part a", "obstacle other b", "origin pivot at", "axis", "deg angle max_deg", "steps: whole", "tol"]))
         .topic("scene")
