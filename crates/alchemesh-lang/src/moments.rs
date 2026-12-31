@@ -104,6 +104,9 @@ pub(crate) struct Moments {
     given: usize,
     /// The line that made each part and each set of copies
     lines: Vec<(String, usize)>,
+    /// Which copy each `change(...)` and `without(...)` takes, by the place of the step and the name of the set. A
+    /// copy that moves is only at the place of `was=` in the scene itself.
+    pub(crate) taken: Vec<(String, usize)>,
 }
 
 fn address(mesh: &Arc<PolyMesh>) -> u64 {
@@ -605,7 +608,7 @@ impl Evaluator<'_> {
         (self.scene.mark(), sizes, self.pending_group.clone(), self.copies.clone())
     }
 
-    /// Whether a statement is an `inst(...)` that nothing but `move`, `rot` and `scale` comes after.
+    /// Whether a statement is an `inst(...)` with nothing after it but steps for copies.
     pub(crate) fn only_places_copies(&self, statement: &Statement) -> bool {
         let (StatementKind::Assign { value, .. } | StatementKind::Expression(value)) = &statement.kind else { return false };
         let (input, steps) = match &value.kind {
@@ -614,7 +617,7 @@ impl Evaluator<'_> {
         };
         let is_known = |name: &str| !self.macros.contains_key(name);
         matches!(&input.kind, ExprKind::Call(call) if call.name == "inst" && is_known("inst"))
-            && steps.iter().all(|step| Placement::is_one(&step.name) && is_known(&step.name))
+            && steps.iter().all(|step| (Placement::is_one(&step.name) || Placement::is_of_one_copy(&step.name)) && is_known(&step.name))
     }
 
     /// Whether everything since `mark` was only a calculation.

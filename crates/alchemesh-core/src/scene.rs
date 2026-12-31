@@ -2887,15 +2887,16 @@ impl Scene {
         if self
             .instances
             .get(name)
-            .is_some_and(|members| members.len() == 1)
+            .is_some_and(|members| members[0].name == name)
         {
             return Some(name);
         }
         let (set, index) = name.rsplit_once('_')?;
         let index: usize = index.parse().ok()?;
         let (set, members) = self.instances.get_key_value(set)?;
-        // Parsing the suffix narrows the search, but peg_00 is distinct from peg_0.
-        (members.get(index)?.name == name).then_some(set.as_str())
+        // Parsing the suffix narrows the search, but peg_00 is distinct from peg_0. A copy that was taken out
+        // leaves the ones after it a place further to the front.
+        members.iter().take(index.saturating_add(1)).rev().any(|member| member.name == name).then_some(set.as_str())
     }
 
     pub fn set_part(
@@ -3620,6 +3621,17 @@ impl Scene {
         copies.iter_mut().zip(places).for_each(|(copy, place)| copy.trs = place);
         self.revision += 1;
         Ok(())
+    }
+
+    /// Gives one copy of a set another place, or takes it out. The others keep their places and their names.
+    pub fn change_copy(&mut self, set: &str, index: usize, place: Option<Trs>) {
+        if let Some(copies) = self.instances.get_mut(set).map(Arc::make_mut) {
+            match place {
+                Some(place) => copies[index].trs = place,
+                None => drop(copies.remove(index)),
+            }
+        }
+        self.revision += 1;
     }
 
     /// Whether there is a set of instances called `name`.

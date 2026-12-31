@@ -21,9 +21,13 @@ use crate::syntax::tree::{
 use crate::syntax::{nesting_error, MAX_PARSE_DEPTH};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
+use alchemesh_core::instancing::Trs;
 use alchemesh_core::{Pivot, PolyMesh, Scene};
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// The place in a set of a copy that is not there.
+const GONE: usize = usize::MAX;
 
 /// Calculates one script in one scene.
 pub(crate) struct Evaluator<'a> {
@@ -449,6 +453,7 @@ impl<'a> Evaluator<'a> {
             match self.copies.take().filter(|_| matches!(current.0, Val::Num(_))) {
                 Some(set) if !self.macros.contains_key(&step.name) => {
                     self.place_copies(&set, step)?;
+                    current.0 = Val::Num(self.scene.copies(&set).len() as f64);
                     self.copies = Some(set);
                 }
                 _ => current = self.step(current, step, head, index == 0, operations.get(index + 1))?,
@@ -509,7 +514,8 @@ impl<'a> Evaluator<'a> {
         let CallValues { positional, named, .. } = self.call_values(step)?;
         let (line, name) = (step.line, step.name.as_str());
         let ctx = format!("line {line}: | {name}()");
-        if !Placement::is_one(name) {
+        let is_of_one = Placement::is_of_one_copy(name);
+        if !is_of_one && !Placement::is_one(name) {
             let step = operations::find(name).filter(|known| known.step.is_some()).ok_or_else(|| unknown_step(name, &ctx))?;
             let advice = match step.names[0] {
                 "group" => {
@@ -519,19 +525,92 @@ impl<'a> Evaluator<'a> {
                 }
                 _ => format!("Change the part that it copies: inst(part | {name}(...), at=..., name=\"{set}\")"),
             };
-            return Err(format!("{ctx}: a set of copies takes only `move`, `rot` and `scale`. {advice}"));
+            return Err(format!("{ctx}: a set of copies takes only `move`, `rot`, `scale`, `change` and `without`. {advice}"));
         }
         check_step(name, &positional, &named, &ctx)?;
-        let placement = Placement::read(name, &positional, &ctx)?;
         self.budget.spend(self.scene.copies(set).len().saturating_mul(COPY), line)?;
+        self.placings += 1;
+        if is_of_one {
+            return self.change_copy(set, step, positional.first().or_else(|| named.get("copy")), &named);
+        }
+        let placement = Placement::read(name, &positional, &ctx)?;
         let instead = match name {
             "scale" => format!(", or change the part that it copies: inst(part | scale(...), at=..., name=\"{set}\")"),
             _ => String::new(),
         };
-        self.placings += 1;
         self.scene.place_copies(set, |copy| {
             placement.of_copy(&copy.trs).map_err(|why| format!("{ctx}: '{}' {why}{instead}", copy.name))
         })
+    }
+
+    /// `inst(...) | change(17, move=(1, 0, 0), was=(3, 2, 0))` changes one copy, and `| without(18)` takes one out.
+    ///
+    /// The number is the one in its name. `was` is where it stood when somebody took it, and says which one it is
+    /// after the script changed: the copy on that spot of the ground, at the nearest height. When nobody is there,
+    /// every copy stays as it is, because the change was for another one.
+    fn change_copy(&mut self, set: &str, step: &Call, number: Option<&Val>, named: &HashMap<String, Val>) -> Result<(), String> {
+        let number = number.map_or(Ok(-1.0), |number| number.as_num(&step.name))?;
+        let ctx = format!("line {}: | {}({number})", step.line, step.name);
+        if number < 0.0 || number.fract() != 0.0 {
+            return Err(refused(&ctx, "give the number of one copy, from 0"));
+        }
+        let copies = self.scene.copies(set);
+        let own = format!("{set}_{number}");
+        let own = copies.iter().position(|copy| copy.name == own || (number == 0.0 && copy.name == set)).unwrap_or(GONE);
+        let key = format!("{} {set}", step.span.start);
+        let known = self.moments.as_deref().and_then(|moments| moments.taken.iter().find(|(step, _)| *step == key));
+        let is_new = known.is_none();
+        let mut told = None;
+        let index = if let Some((_, index)) = known {
+            *index
+        } else {
+            let mut index = own;
+            if let Some(was) = named.get("was") {
+                let was = was.as_vec3(&ctx)?.to_array();
+                // As fine as the page writes a place.
+                let fine = was.iter().fold(1.0, |most: f64, side| most.max(side.abs())) * 1e-5;
+                let mut least = (f64::INFINITY, 0);
+                index = GONE;
+                for (at, copy) in copies.iter().enumerate() {
+                    let [x, y, z] = [0, 1, 2].map(|side| ((copy.trs.translation[side] - was[side]) / fine).abs().floor());
+                    let away = (z, own.abs_diff(at));
+                    if x + y == 0.0 && away < least {
+                        (least, index) = (away, at);
+                    }
+                }
+            }
+            if index == GONE {
+                let now = copies.get(own).map_or(String::new(), |copy| format!(". That number is at {:?} now", copy.trs.translation));
+                told = Some(format!("{ctx} changed nothing, because its copy is not there any more{now}"));
+            } else if index != own {
+                told = Some(format!("{ctx}: that copy is '{}' now, and still has the change. Write its new number", copies[index].name));
+            }
+            index
+        };
+        if let Some(copy) = copies.get(index) {
+            let mut place = None;
+            if step.name == "change" {
+                let mut now = Trs { translation: [0.0; 3], ..copy.trs };
+                for name in ["scale", "rot", "move"] {
+                    if let Some(value) = named.get(name) {
+                        let values = if let Val::List(values) = value { values } else { std::slice::from_ref(value) };
+                        now = Placement::read(name, values, &ctx)?.of_copy(&now).map_err(|why| format!("{ctx}: it {why}"))?;
+                    }
+                }
+                now.translation = [0, 1, 2].map(|side| now.translation[side] + copy.trs.translation[side]);
+                place = Some(now);
+            } else if copies.len() == 1 {
+                return Err(format!("{ctx}: no copy of '{set}' would be left. Take its inst() out"));
+            }
+            self.scene.change_copy(set, index, place);
+        }
+        if let Some(moments) = self.moments.as_deref_mut().filter(|_| is_new) {
+            moments.taken.push((key, index));
+        }
+        if let Some(told) = told {
+            self.scene.push_warning(told);
+        }
+        Ok(())
     }
 
     /// One `| op(...)`. `head` is the name before the first `|`, when there is only a name there.

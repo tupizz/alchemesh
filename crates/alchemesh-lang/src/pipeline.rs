@@ -4745,6 +4745,7 @@ impl Evaluator<'_> {
                 self.pending_group = Some((path.to_string(), pivot));
                 Ok(mesh)
             }
+            "change" | "without" => Err(format!("{ctx}: changes one copy of a set, on the line of its inst(): inst(part, at=[...]) | {op_name}(17)")),
             _ => Err(unknown_step(op_name, &ctx)),
         }
     }

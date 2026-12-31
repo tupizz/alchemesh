@@ -6,7 +6,7 @@ This page is written from the table in `crates/alchemesh-lang/src/operations.rs`
 A **function** starts a value: `p = box(1, 1, 1)`.
 A **step** changes the value on its left: `p | move(0, 0, 1)`. Every step also works as a function that takes the value first: `move(p, 0, 0, 1)`.
 The first name of a row is the one we teach. The others do the same.
-None of these names can be used for a `def`, except the ones that are younger than the scripts that have it: `aim`, `animate`, `height_at`, `joint`, `pull`, `reach`.
+None of these names can be used for a `def`, except the ones that are younger than the scripts that have it: `aim`, `animate`, `change`, `height_at`, `joint`, `pull`, `reach`, `without`.
 
 In the last column, a slash joins the names that set one value, such as `r`/`radius`, so a call takes only one of them.
 A value also goes in only once, by position or by name.
@@ -152,6 +152,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `aim` | function | `aim("joint", (x,y,z), along=(0,0,-1), lock=false)` | `joint`, `target`, `along`, `lock` |
 | `animate` | function | `animate(from, to, seconds=2, ease="linear"\|"in"\|"out"\|"in_out"\|"hold") or animate(keys=[(0, value), (2, value, ease)])` | `from`, `to`, `seconds`, `ease`, `keys` |
 | `camera` | function | `camera(eye=(x,y,z), target=(0,0,0), up=(0,0,1), fov=35, name=)` | `eye`/`at`/`pos`, `target`/`look_at`, `up`, `fov`/`fov_deg`, `znear`, `zfar`, `name` |
+| `change` | step | `change(17, move=(1,0,0), rot=(0,0,30), scale=1.2, was=(x,y,z)) after inst(...)` | `copy`, `move`, `rot`, `scale`, `was` |
 | `checkpoint` | function | `checkpoint("name")` | `name`/`tag` |
 | `connected` | function | `connected([part], tol=1e-4)` | `part`/`p`, `tol` |
 | `decal_anchor`, `anchor` | function or step | `decal_anchor(name, size=(w,h[,d]), at=(x,y,z), normal=(0,0,1), up=(0,1,0), mode=)` | function: `part`, `name`, `size`, `at`/`origin`, `normal`, `up`, `mode`<br>step: `name`, `size`, `at`/`origin`, `normal`, `up`, `mode` |
@@ -173,6 +174,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `swing_clear` | function | `swing_clear(moving, obstacle, origin=(0,0,0), axis=z, deg=90, steps=24, tol=0)` | `moving`/`part`/`a`, `obstacle`/`other`/`b`, `origin`/`pivot`/`at`, `axis`, `deg`/`angle`/`max_deg`, `steps`, `tol` |
 | `undo` | function | `undo()` |  |
 | `volume` | function |  | `part`/`p` |
+| `without` | step | `without(18, was=(x,y,z)) after inst(...)` | `copy`, `was` |
 
 ## `alchemesh spec --topic stdlib`
 

@@ -456,6 +456,10 @@ const IN_PIPELINE: &[Operation] = &[
         .usage(r#"group("parent/child") or group("parent/child", ["a", "b"])"#),
     call(&["inst", "instance"], args(4, &["part mesh proto", "at pos", "rot rotate", "scale", "group parent", "name"])).alone()
         .usage("inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=, group=, name=)"),
+    step(&["change"], args(1, &["copy", "move", "rot", "scale", "was"])).yields()
+        .topic("scene").usage("change(17, move=(1,0,0), rot=(0,0,30), scale=1.2, was=(x,y,z)) after inst(...)"),
+    step(&["without"], args(1, &["copy", "was"])).yields()
+        .topic("scene").usage("without(18, was=(x,y,z)) after inst(...)"),
     step(&["intent"], args(4, &["kind tag intent"]).moving())
         .topic("scene").usage(r#"intent("seated"|"reveal"|"display"|"sheet")"#),
     call(&["camera"], args(4, &["eye at pos", "target look_at", "up", "fov fov_deg", "znear", "zfar", "name"])).alone()
