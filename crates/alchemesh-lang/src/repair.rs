@@ -97,6 +97,16 @@ fn one_letter_off(written: &str, meant: &str) -> bool {
     digits(written) == digits(meant) && edit_distance(written, meant) == 1
 }
 
+/// The material that a name which nobody knows seems to mean: a typo of one, or a longer name such as "dark oak".
+pub(crate) fn misspelled_material(written: &str) -> Option<&'static str> {
+    use alchemesh_core::look::{material_names, plain_name};
+    let written = plain_name(written);
+    if material_names().any(|name| name == written) {
+        return None;
+    }
+    material_names().find(|name| is_typo(&written, name) || written.split(' ').any(|word| word == *name))
+}
+
 /// Whether `written` can only be a typo of `meant`. One letter makes another word of a short name
 /// (`wall` and `ball`, `spin` and `sin`), so the kinds that do this most need a longer name.
 fn is_typo(written: &str, meant: &str) -> bool {
