@@ -16,6 +16,24 @@ npm run dev -w apps/playground      # http://localhost:3000
 The editor is at `/` and the presentation at `/about`.
 Only alchemesh.dev shows the presentation at `/`, and its editor is at editor.alchemesh.dev.
 
+## Let an agent into the open scene
+
+Choose **Connect**, then **Claude Code, Codex or another agent**, and paste the line to an agent that has the npm server of this checkout.
+No restart and no flag are needed: `inspect` takes the code as `editor`, and from then on its tools work in the open scene.
+What they do there is in the next section.
+The name beside the message box is the agent, and one click on it ends the pairing.
+
+- `src/pairing/page.ts` is the end of the page, `bin/editor-pairing.mjs` the end of the agent, and `src/pairing/server.ts` passes sealed messages between them at `/api/agent`.
+  It keeps none and cannot read them.
+- The code proves once that the two belong together.
+  The keys come from two fresh key pairs (`lib/pairing.mjs`), so the code opens nothing afterwards.
+- A code lasts 10 minutes, and a pairing ends after 30 minutes without a message, after 8 hours, or when the page is closed, reloaded or goes to another project.
+- `src/pairing/budget.ts` adds up what all pairings ask of Redis in a day.
+  At the first line no new pairing starts, and at the second one all of them end until the next day, so that shared scenes and free messages always have theirs.
+- `IS_PUBLIC` in `src/pairing/limits.ts` is the switch.
+  While it is off, only a page on this computer offers the pairing, and the route of a public site answers 404.
+- Shared scenes, the native MCP server and the MCP server at mcp.alchemesh.dev do not have it.
+
 ## Edit one local project from MCP
 
 Use Node 22 or later and a local checkout.
@@ -40,6 +58,9 @@ The server removes it on pairing and accepts it only once.
 
 - Call `inspect` for the script, its revision, the parts with their sizes, and the selection.
   `inspect` with `part` gives the statements of one part, or of one number such as `slope`.
+- Call `inspect` with `view` for a picture.
+  `screen` is what the person sees, from their camera and without the handles, and `front`, `iso` or `quad` are views of the whole scene.
+  With `part` too, a named view shows that part from near.
 - Call `eval` with statements in `code` and the revision that you read.
   `slope = 0.05` takes the place of the statement with that name, a new name is a new part, and `del("stone")` takes one away.
   For a line without a name, such as a `light(...)`, put its exact text in `replace`.
@@ -52,7 +73,7 @@ The server removes it on pairing and accepts it only once.
 
 The paired mode uses the running editor's engine, and each change is also one step in the undo of the person.
 Only the local launcher with `--mcp` accepts the connection, on its existing loopback port.
-The hosted playground and native MCP do not support pairing.
+The hosted playground and native MCP do not support this way of pairing.
 Shared rooms are out of scope.
 Reloading the same tab can restore the connection and selection for 15 seconds, with the saved script and a fresh undo history, so the agent has to call `inspect` again.
 Click **MCP ×** or change projects to disconnect.

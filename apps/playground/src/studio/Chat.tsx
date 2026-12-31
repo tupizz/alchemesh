@@ -153,7 +153,11 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
               Connect Claude or GPT
             </button>
           )}
-          {state.linked && <button type="button" className="quiet" aria-label="Disconnect MCP" onClick={() => studio?.disconnectMcp()}>MCP ×</button>}
+          {state.linked && (
+            <button type="button" className="quiet agent" aria-label={`Disconnect ${state.linked}`} onClick={() => studio?.disconnectMcp()}>
+              <span>{state.linked}</span> ×
+            </button>
+          )}
           {(state.project || state.log.length > 0) && (
             <button type="button" className="icon" aria-label="Conversation" data-tip aria-haspopup="dialog" data-on={state.project?.remembers || undefined} onClick={() => setIsAboutConversation(true)}>
               <Talk />

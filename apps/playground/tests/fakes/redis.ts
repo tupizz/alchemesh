@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AddressInfo, createConnection, createServer, type Server, type Socket } from "node:net";
+import { Redis } from "ioredis";
 
 export interface LocalRedis {
   url: string;
@@ -24,6 +25,26 @@ export async function startRedis(): Promise<LocalRedis | null> {
   if (await Promise.race([failed, answers(port)])) return { url: `redis://127.0.0.1:${port}`, stop };
   await stop();
   return null;
+}
+
+/** What Upstash does not bill: https://upstash.com/docs/redis/overall/billing */
+const FREE = ["auth", "hello", "reset", "ping", "select", "quit", "info", "config", "command"];
+
+/**
+ * Every command that a Redis gets from now on, by the rule of the bill of Upstash: a script is one and each call
+ * inside it another, and a transaction is its commands and two more. MONITOR shows all of these as lines.
+ */
+export async function startBill(url: string) {
+  const ears = new Redis(url);
+  const monitor = await ears.monitor();
+  const bill = { commands: 0, by: {} as Record<string, number>, stop: () => (monitor.disconnect(), ears.disconnect()) };
+  monitor.on("monitor", (_time: string, [word]: string[]) => {
+    const name = word.toLowerCase();
+    if (FREE.includes(name)) return;
+    bill.commands++;
+    bill.by[name] = (bill.by[name] ?? 0) + 1;
+  });
+  return bill;
 }
 
 /** The way between one server and its Redis, and what can go wrong on it. */

@@ -28,7 +28,7 @@ export type Entry =
   | { id: string; kind: "answer"; text: string }
   /** `started` is when the wait for it began, which can be long before its first word. `seconds` is `null` until the thinking ends. */
   | { id: string; kind: "thinking"; text: string; started: number; seconds: number | null }
-  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null; /** Which request of the model it came with. */ request: number; /** It was about the scene of before, because the script did not run. */ isEarlier: boolean }
+  | { id: string; kind: "step"; tool: ToolName; input: unknown; state: "running" | "done" | "failed"; image: string | null; before: Scene; after: Scene | null; /** Which request of the model it came with. */ request: number; /** It was about the scene of before, because the script did not run. */ isEarlier: boolean; /** The agent beside the page that did it. Nobody has it for a step of the chat. */ by?: string; /** It took back a change of its own. */ isUndo?: boolean }
   /** The scene after an answer that changed it. */
   | { id: string; kind: "result"; image: string; /** The picture that it was made after. */ beside?: string }
   /** What the person should know, when nothing went wrong. */
@@ -200,9 +200,12 @@ export interface State {
   model: ModelId;
   /** Who answers with the person's own account. `null` leaves the free trial. */
   connection: ProviderId | null;
-  /** The step of the dialog that connects an account. */
-  linked: boolean;
-  connecting: "ways" | "key" | null;
+  /** The agent that works in this scene, as it calls itself. */
+  linked: string | null;
+  /** The step of the dialog that connects an account or an agent. */
+  connecting: "ways" | "key" | "agent" | null;
+  /** What the person gives to their agent, once the code in it works. */
+  agentLine: string | null;
   connectProblem: string | null;
   /** Where the person signs in to OpenRouter, when it is ready. */
   openRouter: string | null;
@@ -312,8 +315,9 @@ export const INITIAL: State = {
   dollars: 0,
   model: "claude-opus-5-6",
   connection: null,
-  linked: false,
+  linked: null,
   connecting: null,
+  agentLine: null,
   connectProblem: null,
   openRouter: null,
   canInvite: false,

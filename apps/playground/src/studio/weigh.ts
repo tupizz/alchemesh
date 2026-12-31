@@ -16,7 +16,8 @@ export function weigh(log: readonly Entry[]): { outcomes: ReadonlyMap<string, Ou
   let lastEdit: StepEntry | null = null;
   for (const step of log) {
     if (step.kind === "person") [open, lastEdit] = [[], null];
-    if (step.kind !== "step") continue;
+    // What an agent beside the page did says nothing about the answer of the chat.
+    if (step.kind !== "step" || step.by) continue;
     if (step.isEarlier && lastEdit?.state === "failed") {
       joined.add(step.id);
       if (!outcomes.has(lastEdit.id)) outcomes.set(lastEdit.id, "blind");
@@ -47,7 +48,7 @@ export function fold(log: readonly Entry[], { outcomes, joined }: ReturnType<typ
   return log.flatMap((work, at) => {
     if (work.kind !== "work" || work.seconds === null) return [];
     const end = log.findIndex(({ kind }, i) => i > at && kind === "person");
-    const all = log.slice(at, end < 0 ? undefined : end).filter(({ id }) => !joined.has(id));
+    const all = log.slice(at, end < 0 ? undefined : end).filter((entry) => !joined.has(entry.id) && !(entry.kind === "step" && entry.by));
     const steps = all.filter((entry) => entry.kind === "step");
     const hidden = all.filter((entry) => entry.kind === "thinking" || (entry.kind === "step" && (entry.state === "done" || outcomes.get(entry.id) === "fixed")));
     return steps.length && hidden.length >= FEWEST ? [{ id: work.id, steps: steps.length, hides: new Set(hidden.map(({ id }) => id)) }] : [];

@@ -2,10 +2,10 @@
 import { wornBy } from "../language/person.ts";
 import { toLinear, toWritten } from "./color.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
-import { describeProject, linkProject, keepLast, LONGEST, type Made, type Request as EditorRequest, returning, stepsOf, type Told } from "./local-mcp.ts";
+import { describeProject, linkProject, keepLast, LONGEST, type Made, callerOf, type Request as EditorRequest, returning, SEEN, stepsOf, type Told } from "./local-mcp.ts";
 import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { base64 } from "../agent/base64.ts";
-import { isEdit } from "../agent/tools.ts";
+import { isEdit, VIEWS } from "../agent/tools.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type Asked, Recorder, toFile } from "../agent/record.ts";
 import { type ModelId, modelOf } from "../agent/models.ts";
@@ -28,9 +28,11 @@ import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import { hasSides } from "../engine/sides.ts";
-import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
+import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sight, Sized, Spot, Vec3, View } from "../engine/types.ts";
 import { another, type Change, clipIn, type Field, fields, find, isYUp, patternOf, readsOf, splice, steps, write } from "../language/change.ts";
 import { merge, place } from "../language/merge.ts";
+import { type Ended, isOffered, LIMITS as PAIRING } from "../pairing/limits.ts";
+import { askFor, whyEnded } from "../pairing/words.ts";
 import { findNumber, numbersOf, type SceneNumber } from "../language/numbers.ts";
 import { coatOf, materialOf, nameOfColor } from "../language/coat.ts";
 import { differences } from "../language/diff.ts";
@@ -754,11 +756,20 @@ export class Studio {
   disconnectMcp(): void {
     this.#unlink?.();
     this.#unlink = null;
-    if (this.#state.linked) this.#set({ linked: false });
+    if (this.#state.linked || this.#state.agentLine) this.#set({ linked: null, agentLine: null });
   }
 
   get canConnectMcp(): boolean {
-    return !!this.#project?.isKept && !!this.shelf?.projects.isHere && !this.#project.room && !this.#pendingMessage && !this.#state.notKept && !this.#invited && !this.#together;
+    return !!this.#project?.isKept && this.#isMine;
+  }
+
+  /** Whether the person can let an agent of theirs into this scene. */
+  get canPair(): boolean {
+    return isOffered(location.host) && this.#isMine;
+  }
+
+  get #isMine(): boolean {
+    return !!this.#project && !!this.shelf?.projects.isHere && !this.#project.room && !this.#pendingMessage && !this.#state.notKept && !this.#invited && !this.#together;
   }
 
   async connectMcp(file: File): Promise<void> {
@@ -777,15 +788,12 @@ export class Studio {
   }
 
   #link(ticket: string, project: OpenProject): void {
-    this.disconnectMcp();
-    this.#told.clear();
-    this.#agentMade.clear();
+    this.#forgetAgent();
     const id = project.state.id;
-    const live = () => this.#unlink === unlink && this.#project === project && project.state.id === id &&
-      !this.#disposed && !project.room && !this.#together && !this.#isInviting && !project.isDropped;
+    const live = () => this.#unlink === unlink && this.#isStill(project, id);
     const unlink: () => void = linkProject(ticket, id, () => this.#state.selected,
       request => this.#fromMcp(request, project, live), connected => {
-        if (connected && live()) return this.#set({ linked: true, connecting: null, connectProblem: null });
+        if (connected && live()) return this.#set({ linked: "MCP", connecting: null, connectProblem: null });
         this.disconnectMcp();
         const message = "MCP disconnected. Restart the local MCP session and choose its new link.";
         if (this.#state.connecting) this.#set({ connectProblem: message });
@@ -794,11 +802,67 @@ export class Studio {
     this.#unlink = unlink;
   }
 
+  #forgetAgent(): void {
+    this.disconnectMcp();
+    this.#told.clear();
+    this.#agentMade.clear();
+  }
+
+  #isStill(project: OpenProject, id: string): boolean {
+    return this.#project === project && project.state.id === id && !this.#disposed && !project.room && !this.#together && !this.#isInviting && !project.isDropped;
+  }
+
+  /** Makes a code that lets one agent into this scene, and waits for that agent. */
+  async offerAgent(): Promise<void> {
+    const project = this.#project;
+    if (!project || !this.canPair) return;
+    this.#forgetAgent();
+    const { id } = project.state;
+    let stop = () => {};
+    const unlink = () => {
+      removeEventListener("pagehide", leave);
+      stop();
+    };
+    const leave = () => this.disconnectMcp();
+    const live = () => this.#unlink === unlink && this.#isStill(project, id);
+    this.#unlink = unlink;
+    this.#set({ connecting: "agent", connectProblem: null });
+    const ended = (why: Ended) => {
+      if (this.#unlink !== unlink) return;
+      const agent = this.#state.linked;
+      this.disconnectMcp();
+      if (agent) this.#log({ kind: "notice", text: `${agent} is disconnected: ${whyEnded[why]}` });
+      else this.#set({ connectProblem: whyEnded[why] });
+    };
+    // Most visits never need it.
+    const parts = await Promise.all([import("../pairing/page.ts"), import("../../../../lib/pairing.mjs")]).catch(() => null);
+    if (!live()) return;
+    if (!parts) return ended("lost");
+    const [{ openDoor }, { newCode }] = parts;
+    const code = newCode();
+    addEventListener("pagehide", leave);
+    ({ stop } = openDoor({
+      address: `${location.origin.replace(/^http/, "ws")}/api/agent`,
+      code,
+      limits: PAIRING,
+      ready: () => live() && this.#set({ agentLine: askFor(location.origin, code) }),
+      respond: (request) => {
+        if (live() && !this.#state.linked) {
+          // The agent goes on from what is kept. Whoever only looked at the code left nothing.
+          project.keepFiles(true);
+          this.#set({ linked: callerOf(request.by), agentLine: null, connecting: null, connectProblem: null });
+        }
+        return this.#fromMcp(request, project, live);
+      },
+      ended,
+    }));
+  }
+
   /** What the agent of this connection read and changed. */
   #told: Told = new Map();
   #agentMade: Made = new Map();
 
-  async #fromMcp({ name, args }: EditorRequest, project: OpenProject, live: () => boolean): Promise<object> {
+  async #fromMcp({ name, args, by }: EditorRequest, project: OpenProject, live: () => boolean): Promise<object> {
     if (Object.values(args).some((value) => typeof value !== "string" || value.length > LONGEST)) throw Error(`Each argument is a text of at most ${LONGEST} characters.`);
     const until = performance.now() + MCP_READY_MS;
     /** Waits while a hand or the engine has the scene. Nothing that a person holds is taken from them. */
@@ -818,6 +882,10 @@ export class Studio {
       }
     };
     const { scene, text } = await read();
+    if (name === "inspect" && args.view) {
+      const { picture, words } = await this.#seenFrom(args.view, args.part ?? "");
+      return { picture: base64(picture.bytes), words };
+    }
     // A revision counts from the answer that has it. One that the agent only guessed could write over what it never read.
     if (name === "inspect") keepLast(this.#told, scene.revision, text);
     if (name === "inspect") return args.part ? { ...scene, parts: scene.parts.filter(({ name }) => name === args.part || name === args.part + COPIES), script: stepsOf(text, args.part) } : scene;
@@ -856,11 +924,13 @@ export class Studio {
       }
     } finally { trial.dispose(); }
     this.#viewer?.follow("nothing");
+    const was = { script: now, parts: this.#state.parts.map(({ name }) => name) };
     const sizes = new Map(this.#state.parts.map(({ name, measures }) => [name, `${measures?.size}`]));
     await this.#write(script, this.#state.selection.filter((name) => names.includes(name)), false);
+    this.#log({ kind: "step", tool: "edit_script", input: {}, state: "done", image: null, before: was, after: { script, parts: names }, request: 0, isEarlier: false, by: callerOf(by), isUndo: undone !== null });
     if (undone !== null) this.#agentMade.delete(undone);
     const done = await read().catch(() => {
-      if (undone === null) keepLast(this.#agentMade, "", { before: now, after: script });
+      if (undone === null) keepLast(this.#agentMade, crypto.randomUUID(), { before: now, after: script });
       throw Error("The change is in the scene, and the person goes on with it. Inspect the project again.");
     });
     keepLast(this.#told, done.scene.revision, done.text);
@@ -869,6 +939,17 @@ export class Studio {
     // An agent that knows the script by now does not get it again.
     if (undone === null && done.text === after && "script" in saved) delete (saved as { script?: string }).script;
     return saved;
+  }
+
+  /** `screen` is what the person has in the view now, without the handles. */
+  async #seenFrom(view: string, part: string): Promise<Sight> {
+    const named = VIEWS.find((one) => one === view);
+    if (named) return this.#look(named, part);
+    if (view !== "screen") throw Error(`The views are screen, ${VIEWS.join(", ")}.`);
+    const canvas = this.#viewer?.picture(true, SEEN);
+    const picture = canvas && (await develop(this.#viewer!, canvas));
+    if (!picture) throw Error("The page cannot draw now. Ask for another view.");
+    return { picture, words: this.#isCurrent ? "" : EARLIER };
   }
 
   /** What the agent wants, from the script that it read. */
@@ -2889,7 +2970,7 @@ export class Studio {
   async #showResult(): Promise<void> {
     if (this.#disposed || !this.#isCurrent || !this.#state.parts.length) return;
     const { log } = this.#state;
-    const looked = log.findLast((entry) => entry.kind === "step" && (entry.tool !== "look" || entry.state === "done"));
+    const looked = log.findLast((entry) => entry.kind === "step" && !entry.by && (entry.tool !== "look" || entry.state === "done"));
     const { view, part } = (looked?.kind === "step" && looked.tool === "look" ? looked.input : {}) as { view?: string; part?: string };
     const beside = log.flatMap((entry) => (entry.kind === "person" ? (entry.pictures ?? []) : [])).at(-1)?.url;
     const same = looked?.kind === "step" && view === (beside ? "front" : "iso") && !part ? looked : null;
@@ -2981,6 +3062,12 @@ export class Studio {
     return { script: this.document.settled, parts: this.#state.parts.map(({ name }) => name) };
   }
 
+  async #look(view: View, part: string): Promise<Sight> {
+    // A change by hand may still be on its way.
+    await this.#engine.turn();
+    return look({ viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent, moves: this.#state.time !== null }, view, part);
+  }
+
   #workspace(): Workspace {
     const document = () => this.document;
     const write = (script: string) => {
@@ -3046,12 +3133,7 @@ export class Studio {
           if (!this.#disposed) this.#keep(played);
         });
       },
-      look: async (view, part) => {
-        // A change by hand may still be on its way.
-        await this.#engine.turn();
-        const stage = { viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent, moves: this.#state.time !== null };
-        return look(stage, view, part);
-      },
+      look: (view, part) => this.#look(view, part),
       check: async (part, expected) => {
         const findings = await this.#engine.check(part, expected, this.#asked);
         return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;

@@ -5,50 +5,11 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, test } from "@playwright/test";
 import { MUG as mug } from "./mug.ts";
+import { client } from "./mcp-client.ts";
 import { Playground } from "./playground.ts";
 
 /** The line of the handle with another radius. Its outside diameter is twice the radius and 10 mm of tube. */
 const ring = (radius: number) => mug.split("\n")[2].replace("torus(24,", "torus(" + radius + ",");
-
-function client(root: string, port?: string, log?: string) {
-  mkdirSync(root, { recursive: true });
-  const child = spawn(process.execPath, [resolve("../../bin/alchemesh-mcp.mjs"), "--root", root, ...(log ? ["--log", log] : []), ...(port ? ["--editor=" + port] : [])], {
-    cwd: root, env: { PATH: process.env.PATH, NODE_ENV: "test" }, stdio: ["pipe", "pipe", "inherit"],
-  });
-  const ended = once(child, "close");
-  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
-  let seq = 0;
-  async function rpc(method: string, params: object, notify = false) {
-    const request = { jsonrpc: "2.0", method, params, ...(!notify && { id: ++seq }) };
-    const start = performance.now();
-    child.stdin.write(JSON.stringify(request) + "\n");
-    if (notify) return;
-    const reply = JSON.parse((await lines.next()).value!);
-    expect(reply.id).toBe(seq);
-    expect(reply.error).toBeUndefined();
-    if (process.env.MCP_PROOF) console.log(JSON.stringify({ request, reply, ms: performance.now() - start }));
-    return reply.result;
-  }
-  return {
-    async start() {
-      await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "editor-test", version: "1" } });
-      await rpc("notifications/initialized", {}, true);
-      const { tools } = await rpc("tools/list", {});
-      expect(tools.map((tool: { name: string }) => tool.name).sort()).toEqual(["eval", "export", "inspect", "tx"]);
-      expect(Buffer.byteLength(JSON.stringify(tools))).toBeLessThanOrEqual(4200);
-    },
-    async call(name: string, args = {}, refused = false): Promise<string> {
-      const result = await rpc("tools/call", { name, arguments: args });
-      const text = result.content[0].text;
-      expect(result.isError, text).toBe(refused);
-      return text;
-    },
-    async close() {
-      child.stdin.end();
-      await ended;
-    },
-  };
-}
 
 test("the paired journal records observed editor versions without guessing sync state", async ({ page, baseURL }, info) => {
   const root = info.outputPath("journal");
@@ -293,6 +254,48 @@ stump = cyl(0.3, 0.5, z0=1) | color(0.5, 0.3, 0.2)
 light("point", at=(0, 0, 6), intensity=200)
 `;
 
+test("an agent sees the scene as the person has it on the screen, and from a side that it names", async ({ page, baseURL }, info) => {
+  const root = info.outputPath("views");
+  const mcp = client(root, new URL(baseURL!).port);
+  const playground = new Playground(page);
+  page.setDefaultTimeout(8000);
+  /** What is in the middle of a picture: the strongest of its three colours. */
+  const middle = (address: string) =>
+    page.evaluate(async (address) => {
+      const image = new Image();
+      image.src = address;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      canvas.drawImage(image, 0, 0);
+      const [red, green, blue] = canvas.getImageData(image.width / 2, image.height / 2, 1, 1).data;
+      return { color: red > 1.5 * Math.max(green, blue) ? "red" : blue > 1.5 * Math.max(red, green) ? "blue" : "none", width: image.width };
+    }, address);
+  try {
+    await mcp.start();
+    await playground.open();
+    // The red wall stands in front of the blue one, so each side of the scene has one colour.
+    await playground.work('red = box(4, 0.2, 4, at=(0, -1, 0)) | color(0.8, 0.05, 0.05)\nblue = box(4, 0.2, 4, at=(0, 1, 0)) | color(0.05, 0.05, 0.8)\n', "red");
+    await page.getByRole("button", { name: "Connect Claude or GPT" }).click();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Connect project to MCP" }).click()]);
+    await chooser.setFiles(join(root, readdirSync(root).find((name) => name.endsWith(".alchemesh-link"))!));
+    await page.getByRole("button", { name: "Disconnect MCP" }).waitFor();
+    expect((await middle(await mcp.see({ view: "front" }))).color).toBe("red");
+    expect((await middle(await mcp.see({ view: "back" }))).color).toBe("blue");
+    const { x, y } = await playground.middle();
+    await page.mouse.move(x, y);
+    await playground.fit("1");
+    const seen = await middle(await mcp.see({ view: "screen" }));
+    expect(seen.color).toBe("red");
+    expect(seen.width).toBeLessThanOrEqual(1280);
+    // The person hides the red wall, and the agent sees what they see.
+    await playground.parts.filter({ hasText: "red" }).getByRole("button", { name: /hide/i }).click();
+    expect((await middle(await mcp.see({ view: "screen" }))).color).toBe("blue");
+    expect(await mcp.call("inspect", { view: "front", part: "nothing" }, true)).toContain("blue, red");
+  } finally {
+    await mcp.close();
+  }
+});
+
 test("an agent works in the open scene: what the person did stays, and undo takes back one change of the agent", async ({ page, baseURL }, info) => {
   const root = info.outputPath("forest");
   const mcp = client(root, new URL(baseURL!).port);
@@ -356,6 +359,11 @@ test("an agent works in the open scene: what the person did stays, and undo take
     await call("tx", { action: "undo" });
     await expect.poll(script).toBe(FOREST.replace("color(0.5, 0.3, 0.2)", "color(0.2, 0.4, 0.6)").trim());
     expect(await mcp.call("tx", { action: "undo" }, true)).toContain("no change of yours");
+    // The page says who did each of the six, and what. The name is only text, and what was refused is not there.
+    await expect(playground.conversation.locator("summary span")).toHaveText([...Array(3).fill("editor-btestb edited the script"), ...Array(3).fill("editor-btestb took back a change")]);
+    await playground.conversation.locator("summary").first().click();
+    await expect(playground.conversation.locator("ins").first()).toHaveText("slope = 0.05 # how steep the ground is");
+    await expect(playground.conversation.locator("del").first()).toHaveText("slope = 0.15 # how steep the ground is");
     expect(loads).toBe(1);
   } finally {
     await mcp.close();
