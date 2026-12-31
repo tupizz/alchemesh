@@ -113,3 +113,42 @@ fn an_imprint_that_would_wrap_suggests_a_flat_face_and_changes_nothing() {
     assert!(after.parts["p"].watertight && after.parts["p"].tags.contains_key("imprint"));
     assert!((after.parts["p"].volume - before.parts["p"].volume).abs() < 1e-8);
 }
+
+#[test]
+fn a_point_within_snapping_distance_of_a_flat_seam_is_not_a_fold() {
+    // The first point projects to y=1.5. The segment crosses x=-1 at y=1.50000015.
+    // The two sides of the seam can therefore report different cuts.
+    let script = r#"p = box(4,4,1) | cut(box(2,2,2))
+        | imprint([(-1.0000005,1.5),(0,1.8)],closed=false,faces=top,tag="mark") | repair()"#;
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    let seen = eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    assert!(seen.parts["p"].watertight);
+    assert!((seen.parts["p"].volume - 12.0).abs() < 1e-9);
+    assert!(marked_area(&scene) > 0.0);
+}
+
+#[test]
+fn repair_can_join_a_circle_or_text_around_a_bore() {
+    for (length, height, r, x, y, drawing) in [
+        (6, 3, 0.2, 2.2, -0.5, "circle2d(0.5,segs=24)"),
+        (20, 5, 0.3, -9.0, 0.0, r#"text3d("AB",2,1) | move(-5.6,0,0)"#),
+    ] {
+        let mut scene = Scene::new();
+        scene.strict_manifold = true;
+        let script = format!(r#"
+plate = box({length},{height},1)
+control = plate | imprint({drawing},faces=top,tag="mark")
+p = plate | cut(cyl({r},3,16,at=({x},{y},0)))
+    | imprint({drawing},faces=top,tag="mark") | repair()
+"#);
+        let seen = eval_script(&mut scene, Dialect::Pipe, &script).expect(&script);
+        let hole = 8.0 * r * r * (std::f64::consts::TAU / 16.0).sin();
+        assert!(seen.parts["p"].watertight);
+        assert!((seen.parts["p"].volume - ((length * height) as f64 - hole)).abs() < 1e-9);
+        let control = scene.get_part("control").expect("reference drawing");
+        let ink: f64 = control.faces.iter().enumerate()
+            .filter(|(_, f)| f.has_tag("mark")).map(|(i, _)| control.face_area(i)).sum();
+        assert!(ink > 0.0 && (marked_area(&scene) - ink).abs() < 1e-5, "{drawing}: {ink} vs {}", marked_area(&scene));
+    }
+}

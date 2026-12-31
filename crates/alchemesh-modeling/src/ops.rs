@@ -4520,19 +4520,15 @@ pub fn imprint_curves_on_faces(
 
     // Splice any boundary split vertices into adjacent faces sharing the reversed edge `(v, u)`.
     if !edge_splits.is_empty() {
-        // Adjacent triangles of a flat cap share one projection. If both
-        // were drawn on, the cut must use the same vertices on both sides.
+        // A segment near a flat seam can snap to it on one side and be
+        // clipped on the other. Keep distinct cuts for repair() to join.
+        // Only a fold puts the two drawings in different planes.
         for &fi in &target_set {
             let ring = &mesh.faces[fi].verts;
             for i in 0..ring.len() {
                 let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
                 let Some(other) = edge_splits.get(&(b, a)) else { continue };
-                let matches = edge_splits.get(&(a, b)).is_some_and(|ours| {
-                    ours.points.len() == other.points.len()
-                        && mesh.face_normal(fi).dot(mesh.face_normal(other.face)) > FLAT
-                        && ours.points.iter().all(|&(_, v)| other.points.iter().any(|&(_, w)| v == w))
-                });
-                if !matches {
+                if mesh.face_normal(fi).dot(mesh.face_normal(other.face)) <= FLAT {
                     return Err("imprint: the drawing crosses onto another selected face. Choose one flat face, such as faces=top on a cylinder".into());
                 }
             }
