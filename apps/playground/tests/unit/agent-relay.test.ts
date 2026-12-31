@@ -8,8 +8,9 @@ import { Redis } from "ioredis";
 import { after, before, describe, test, type TestContext } from "node:test";
 import { pairEditor } from "../../../../bin/editor-pairing.mjs";
 import { newCode, nameOf } from "../../../../lib/pairing.mjs";
-import { Closed, COMMANDS_PER_DAY, type Ended, LIMITS, type Limits } from "../../src/pairing/limits.ts";
+import { Closed, type Ended, LARGEST_QUESTION, LIMITS, type Limits, PER_DAY, PLACES, SHARE, type Use } from "../../src/pairing/limits.ts";
 import { openDoor } from "../../src/pairing/page.ts";
+import { budgetOf } from "../../src/pairing/budget.ts";
 import { pass } from "../../src/pairing/server.ts";
 import { newKey } from "../../src/room/key.ts";
 import { Hub } from "../../src/room/server/hub.ts";
@@ -31,14 +32,9 @@ const enter = (address: string) =>
     pages.push({ stop });
   });
 
-/** What Redis has under these names. */
-async function keysOf(url: string, pattern: string) {
-  const look = new Redis(url);
-  const keys = await look.keys(pattern);
-  const found = await Promise.all(keys.map(async (key) => ({ key, value: Number(await look.get(key)) })));
-  look.disconnect();
-  return found;
-}
+/** Adds to what the servers wrote for everybody on this day, or for one address. */
+const use = (store: RoomStore, { commands = 0, bytes = 0 }: Partial<Use>, who = "all") =>
+  store.add(`${new Date().toISOString().slice(0, 10)}:pairings`, 100, { [`${who} commands`]: commands, [`${who} bytes`]: bytes });
 
 const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -244,16 +240,16 @@ describe("the route", () => {
     const body = `d${await nameOf(code)}{}`;
     assert.equal(await post(relay.home, body, { origin: relay.home }), 403);
     assert.equal(await post(relay.home, body, { "sec-fetch-site": "cross-site" }), 403);
-    assert.equal(await post(relay.home, "s" + "a".repeat(5_000_000)), 413);
+    assert.equal(await post(relay.home, `s${"a".repeat(22)}` + "x".repeat(LARGEST_QUESTION)), 413);
     for (const wrong of ["", "x", `x${"a".repeat(22)}1`, `d${"/".repeat(22)}1`, `d${"a".repeat(22)}`]) assert.equal(await post(relay.home, wrong), 400, wrong);
   });
 
   test("one address that asks without end is refused, and others are not", async () => {
     const store = new MemoryStore();
-    const from = (address: string) => pass(new Request("http://x/", { method: "POST", body: "x", headers: { "x-real-ip": address } }), store).then(({ status }) => status);
+    const from = (address: string) => pass(new Request("http://x/", { method: "POST", body: `s${newCode()}x` }), store, address).then(({ status }) => status);
     const all = await Promise.all(Array.from({ length: 400 }, () => from("192.0.2.1")));
     assert.ok(all.filter((status) => status === 429).length >= 100);
-    assert.equal(await from("192.0.2.2"), 400);
+    assert.equal(await from("192.0.2.2"), 404);
   });
 
   test("words that are no proof do not get in, and the page goes on", async (t) => {
@@ -290,7 +286,7 @@ describe("a stranger who wants to use up the store", () => {
     test(`asks for places that do not exist, ${how}, and soon nothing reaches the store`, async (t) => {
       const { relay, ready } = await scene(t);
       await ready();
-      relay.address = `192.0.2.${how.length}`;
+      relay.agent = () => how;
       relay.asked.length = 0;
       const ask = (i: number) => post(relay.home, nowhere("ds"[i % 2]));
       const answers: number[] = [];
@@ -300,24 +296,25 @@ describe("a stranger who wants to use up the store", () => {
       assert.equal(answers.filter((status) => status === 404).length, 10);
       assert.equal(answers.filter((status) => status === 429).length, 40);
       assert.ok(relay.asked.length <= 40, `${relay.asked.length} calls`);
-      relay.address = "192.0.2.200";
+      relay.agent = () => "others";
       assert.equal(await ask(1), 404, "others go on");
     });
   }
 
   test("does not stop somebody at the same address whose pairing works", async (t) => {
     const { relay, ready, pair } = await scene(t);
-    relay.address = "192.0.2.30";
+    relay.agent = () => "an office";
     await ready();
     const send = await pair();
     await send(ask("before"));
-    for (let i = 0; i < 20; i++) await post(relay.home, nowhere("s"));
+    // More than one address may ask in an hour.
+    for (let i = 0; i < 700; i++) await post(relay.home, i % 2 ? nowhere("s") : "x");
     assert.deepEqual(await send(ask("after")), { said: "after" });
   });
 
   test("a page that is away for some seconds does not cost its agent the pairing", async (t) => {
     const { relay, ready, pair, requests } = await scene(t);
-    relay.address = "192.0.2.50";
+    relay.agent = () => "a train";
     await ready();
     const send = await pair();
     await send(ask("before"));
@@ -334,14 +331,14 @@ describe("a stranger who wants to use up the store", () => {
 
   test("an agent that goes on asking after a stop does not lock out its next code", async (t) => {
     const first = await scene(t);
-    first.relay.address = "192.0.2.40";
+    first.relay.agent = () => "a home";
     await first.ready();
     const send = await first.pair();
     await send(ask("x"));
     first.door.stop();
     for (let i = 0; i < 12; i++) await assert.rejects(send(ask("late")), /No open page/);
     const next = await scene(t);
-    next.relay.address = "192.0.2.40";
+    next.relay.agent = () => "a home";
     await next.ready();
     assert.deepEqual(await (await next.pair())(ask("new")), { said: "new" });
   });
@@ -386,6 +383,68 @@ describe("a stranger who wants to use up the store", () => {
   });
 });
 
+describe("a connection that asks for nothing", () => {
+  const closing = (socket: WebSocket) => new Promise<number>((done) => (socket.onclose = ({ code }) => done(code)));
+
+  test("ends after ten seconds, also when it says that it is there", async (t) => {
+    const relay = await startRelay(new MemoryStore());
+    t.after(relay.stop);
+    const socket = new WebSocket(relay.live);
+    const closed = closing(socket);
+    await new Promise((done) => (socket.onopen = done));
+    const begin = performance.now();
+    const timer = setInterval(() => socket.send(""), 1000);
+    t.after(() => clearInterval(timer));
+    assert.equal(await closed, Closed.Lost);
+    const seconds = (performance.now() - begin) / 1000;
+    assert.ok(seconds > 8 && seconds < 14, `${seconds} seconds`);
+    assert.deepEqual(relay.asked, []);
+  });
+
+  test("ends at once when it sends an answer", async (t) => {
+    const relay = await startRelay(new MemoryStore());
+    t.after(relay.stop);
+    const socket = new WebSocket(relay.live);
+    const closed = closing(socket);
+    await new Promise((done) => (socket.onopen = done));
+    socket.send(new TextEncoder().encode(`${newCode()}x`));
+    assert.equal(await Promise.race([closed, settle(3000)]), Closed.Lost);
+    assert.deepEqual(relay.asked, []);
+  });
+
+  test("counts for its address when it opens", async (t) => {
+    const relay = await startRelay(new MemoryStore());
+    t.after(relay.stop);
+    const codes: number[] = [];
+    const sockets = Array.from({ length: 90 }, () => new WebSocket(relay.live));
+    for (const socket of sockets) socket.onclose = ({ code }) => codes.push(code);
+    await until(() => codes.length >= 30);
+    await settle(100);
+    assert.deepEqual(codes, Array(30).fill(Closed.Full));
+    assert.equal(relay.open(), 60);
+    relay.person = () => "somebody else";
+    const other = await enter(relay.live);
+    assert.equal(other.why, "");
+    other.stop();
+  });
+
+  test("does not keep a page that works from coming back, when a stranger at its address opens too many", async (t) => {
+    const { relay, ready, pair, ended } = await scene(t);
+    relay.person = relay.agent = () => "a school";
+    await ready();
+    const send = await pair();
+    await send(ask("before"));
+    const sockets = Array.from({ length: 100 }, () => new WebSocket(relay.live));
+    await until(() => relay.connections() > 100);
+    relay.cut();
+    await settle(100);
+    assert.deepEqual(await send(ask("after")), { said: "after" });
+    assert.deepEqual(ended, []);
+    assert.equal((await enter(relay.live)).why, "full");
+    for (const socket of sockets) socket.close();
+  });
+});
+
 let redis: LocalRedis | null = null;
 before(async () => void (redis = await startRedis()));
 after(() => redis?.stop());
@@ -395,7 +454,7 @@ for (const kind of ["memory", "Redis"]) {
     const open = (t: TestContext): RoomStore | null => {
       if (kind === "memory") return new MemoryStore();
       if (!redis) return t.skip("There is no Redis here."), null;
-      const store = new RedisStore(redis.url, crypto.randomUUID());
+      const store = new RedisStore(redis.url, crypto.randomUUID(), { ledger: crypto.randomUUID() });
       t.after(() => store.close());
       return store;
     };
@@ -407,7 +466,7 @@ for (const kind of ["memory", "Redis"]) {
       const asked = await Promise.all(Array.from({ length: 50 }, (_, i) => lease(i)));
       assert.equal(asked.filter((one) => one === "kept").length, 20);
       const [mine, other] = [asked.indexOf("kept"), asked.indexOf("full")];
-      assert.equal(await lease(mine), "kept", "who has a place keeps it");
+      assert.equal(await lease(mine), "again", "who has a place keeps it");
       assert.equal(await lease(other), "full");
       assert.equal(await lease(other, mine), "kept", "a place moves to another name");
       assert.equal(await lease(mine), "full");
@@ -422,7 +481,7 @@ for (const kind of ["memory", "Redis"]) {
       const asked = await Promise.all(Array.from({ length: 30 }, (_, i) => lease(`${i}`, "one")));
       assert.deepEqual([asked.filter((one) => one === "kept").length, asked.filter((one) => one === "enough").length], [3, 27]);
       const mine = `${asked.indexOf("kept")}`;
-      assert.equal(await lease(mine, "one"), "kept");
+      assert.equal(await lease(mine, "one"), "again");
       assert.equal(await lease("next", "one", mine), "kept");
       assert.equal(await lease("x", "one"), "enough");
       assert.equal(await lease("x", "two"), "kept");
@@ -489,11 +548,11 @@ for (const kind of ["memory", "Redis"]) {
       const relay = await startRelay(store);
       t.after(relay.stop);
       relay.person = () => crypto.randomUUID();
-      for (let i = 0; i < 20; i++) doors.push(await enter(relay.live));
+      for (let i = 0; i < PLACES; i++) doors.push(await enter(relay.live));
       assert.deepEqual(doors.map(({ why }) => why).filter(Boolean), []);
       assert.equal((await enter(relay.live)).why, "full");
       doors[7].stop();
-      await until(() => relay.open() === 19);
+      await until(() => relay.open() === PLACES - 1);
       await settle(100);
       const next = await enter(relay.live);
       assert.equal(next.why, "");
@@ -520,16 +579,13 @@ for (const kind of ["memory", "Redis"]) {
       for (const { stop } of [...mine, other, next]) stop();
     });
 
-    /** Where every server writes what the pairings used today. */
-    const used = () => `${new Date().toISOString().slice(0, 10)}:pairing-commands`;
-
     test("when the pairings used their part of the day only new ones stop, and the next day they start again", async (t) => {
       const store = open(t);
       if (!store) return;
       const { ready, pair, relay, ended } = await scene(t, { store, limits: { renew: 150 } });
       await ready();
       const send = await pair();
-      await store.count(used(), 100, COMMANDS_PER_DAY.new);
+      await use(store, PER_DAY.new);
       relay.person = () => crypto.randomUUID();
       assert.equal((await enter(relay.live)).why, "spent");
       // Whoever has both ends does not need a door.
@@ -558,12 +614,13 @@ for (const kind of ["memory", "Redis"]) {
       const { ready, pair, relay, ended } = await scene(t, { store });
       await ready();
       const send = await pair();
-      await store.count(used(), 100, COMMANDS_PER_DAY.all - 300);
+      await use(store, { commands: PER_DAY.all.commands - 150 });
       let why = "";
       let calls = 0;
       while (!why && calls < 200) await send(ask(`${calls++}`)).catch((error: Error) => (why = error.message));
       assert.match(why, /limit of this site for today/);
-      await until(() => ended.length > 0);
+      // The page is on another server, which hears it when it writes what it used.
+      for (let i = 0; i < 100 && !ended.length; i++) await (relay.cut(), settle(30));
       assert.deepEqual(ended, ["spent"]);
       await settle(100);
       relay.asked.length = 0;
@@ -579,9 +636,9 @@ for (const kind of ["memory", "Redis"]) {
       const { ready, pair, relay, ended } = await scene(t, { store });
       await ready();
       const send = await pair();
-      const count = store.count.bind(store);
+      const add = store.add.bind(store);
       let isBroken = true;
-      store.count = (name, ...rest) => (isBroken && name.endsWith("pairing-commands") ? Promise.reject(Error("out of memory")) : count(name, ...rest));
+      store.add = (...args) => (isBroken ? Promise.reject(Error("out of memory")) : add(...args));
       relay.person = () => crypto.randomUUID();
       assert.equal((await enter(relay.live)).why, "lost");
       for (let i = 0; i < 40; i++) assert.deepEqual(await send(ask(`${i}`)), { said: `${i}` });
@@ -598,11 +655,102 @@ for (const kind of ["memory", "Redis"]) {
       const relay = await startRelay(store);
       t.after(relay.stop);
       relay.person = () => crypto.randomUUID();
-      await store.count(used(), 100, COMMANDS_PER_DAY.new);
+      await use(store, PER_DAY.new);
       assert.equal((await enter(relay.live)).why, "spent");
       relay.asked.length = 0;
       for (let i = 0; i < 5; i++) assert.equal((await enter(relay.live)).why, "spent");
       assert.deepEqual(relay.asked, []);
+    });
+
+    test("an address that used its share stops, and the pairings of others go on", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const other = await scene(t, { store });
+      const mine = await scene(t, { store });
+      mine.relay.person = mine.relay.agent = () => "greedy";
+      await Promise.all([other.ready(), mine.ready()]);
+      const [send, sendMine] = await Promise.all([other.pair(), mine.pair()]);
+      await use(store, { commands: SHARE.commands - 150 }, "greedy");
+      let why = "";
+      for (let i = 0; !why && i < 200; i++) await sendMine(ask("x")).catch((error: Error) => (why = error.message));
+      assert.match(why, /Agents from this network have reached their limit for today/);
+      for (let i = 0; i < 100 && !mine.ended.length; i++) await (mine.relay.cut(), settle(30));
+      assert.deepEqual(mine.ended, ["share"]);
+      assert.equal((await enter(mine.relay.live)).why, "share");
+      mine.relay.asked.length = 0;
+      assert.equal((await enter(mine.relay.live)).why, "share");
+      assert.deepEqual(mine.relay.asked, []);
+
+      assert.deepEqual(await send(ask("still here")), { said: "still here" });
+      assert.deepEqual(other.ended, []);
+      mine.relay.person = () => crypto.randomUUID();
+      const next = await enter(mine.relay.live);
+      assert.equal(next.why, "");
+      next.stop();
+    });
+
+    test("large answers use up the share of an address, and little of what the site has", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, pair, relay } = await scene(t, { store, respond: async () => ({ picture: "x".repeat(900_000) }) });
+      relay.person = relay.agent = () => "pictures";
+      await ready();
+      const send = await pair();
+      let why = "";
+      let calls = 0;
+      while (!why && calls < 100) await send(ask("x")).then(() => calls++, (error: Error) => (why = error.message));
+      assert.match(why, /limit for today|No open page/);
+      // Each goes into the store and out of it.
+      assert.ok(calls >= 15 && calls <= 26, `${calls} calls`);
+      const { "pictures bytes": bytes } = await use(store, {}, "pictures");
+      assert.ok(bytes <= SHARE.bytes + 8_000_000, `${bytes} bytes`);
+    });
+
+    test("when the pairings used the bytes of the day nobody new gets in", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const relay = await startRelay(store);
+      t.after(relay.stop);
+      await use(store, { bytes: PER_DAY.new.bytes });
+      assert.equal((await enter(relay.live)).why, "spent");
+    });
+
+    test("a page and an agent on one server need nothing of the store for a call", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, pair, relay, requests } = await scene(t, { store });
+      relay.isNear = true;
+      await ready();
+      const send = await pair();
+      await send(ask("first"));
+      relay.asked.length = 0;
+      for (let i = 0; i < 20; i++) assert.deepEqual(await send(ask(`${i}`)), { said: `${i}` });
+      assert.deepEqual(relay.asked, []);
+      assert.equal(requests.length, 21);
+      for (let i = 20; i < 25; i++) {
+        relay.cut();
+        assert.deepEqual(await send(ask(`${i}`)), { said: `${i}` });
+      }
+      assert.equal(requests.length, 26);
+    });
+
+    test("an answer finds its agent when the page changes its server in the middle of a call", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const work = Promise.withResolvers<void>();
+      const { ready, pair, relay, requests } = await scene(t, { store, limits: { renew: 300 }, respond: async () => (await work.promise, { said: "late" }) });
+      relay.isNear = true;
+      await ready();
+      const send = await pair();
+      const said = send(ask("x"));
+      await until(() => requests.length === 1);
+      relay.isMoving = true;
+      const connections = relay.connections();
+      await until(() => relay.connections() > connections);
+      await settle(100);
+      work.resolve();
+      assert.deepEqual(await said, { said: "late" });
+      assert.deepEqual(requests, ["x"]);
     });
 
     test("one address cannot connect without end", async (t) => {
@@ -628,35 +776,42 @@ for (const kind of ["memory", "Redis"]) {
 
 test("what the pairings used is what Upstash bills, and to count it takes few commands", async (t) => {
   if (!redis) return t.skip("There is no Redis here.");
-  const prefix = crypto.randomUUID();
   const bill = await startBill(redis.url);
   t.after(bill.stop);
-  const store = new RedisStore(bill.url, prefix);
+  const store = new RedisStore(bill.url, crypto.randomUUID());
   t.after(() => store.close());
   const { ready, pair, relay, door } = await scene(t, { store, limits: { renew: 50 } });
   relay.person = () => crypto.randomUUID();
   await ready();
   const send = await pair();
-  for (let i = 0; i < 120; i++) await send(ask(`${i}`));
+  for (let i = 0; i < 55; i++) await send(ask(`${i}`));
   // Each connection takes the place again, and that is a script.
   await until(() => relay.connections() > 40);
   door.stop();
   await until(() => relay.open() === 0);
   await settle(100);
-  // A new page reads the sum of all servers, and writes what this one has.
-  const other = await enter(relay.live);
-  await settle(100);
+  // Both servers write the rest, as they do before they let in somebody new.
+  for (const server of relay.servers) await budgetOf(server).ask("somebody new");
   const { commands } = bill;
   t.diagnostic(`${commands} commands: ${JSON.stringify(bill.by)}`);
-  assert.ok(bill.by.incrby <= commands / 100 + relay.connections() + 8, `${bill.by.incrby} counters`);
-  const [key] = await keysOf(bill.url, `${prefix}*pairing-commands`);
-  // The new page took its place after that.
-  assert.ok(key.value >= commands - 15 && key.value <= commands * 1.05, `${key.value} written of ${commands}`);
-  other.stop();
+  assert.ok(bill.by.hincrby <= commands / 5, `${bill.by.hincrby} counters`);
+  const { "all commands": written } = await use(store, {});
+  assert.ok(Math.abs(written - commands) <= commands / 50, `${written} written of ${commands}`);
+});
+
+test("a preview and the site share one budget, as they share one Redis", async (t) => {
+  if (!redis) return t.skip("There is no Redis here.");
+  const bill = await startBill(redis.url);
+  t.after(bill.stop);
+  const [site, preview] = ["production", "preview"].map((name) => new RedisStore(bill.url, name));
+  t.after(() => Promise.all([site.close(), preview.close()]));
+  const name = crypto.randomUUID();
+  assert.deepEqual(await site.add(name, 60, { a: 5, b: 1 }), { a: 5, b: 1 });
+  assert.deepEqual(await preview.add(name, 60, { a: 2 }), { a: 7 });
 });
 
 /** One Redis for the pairings, a shared scene and the free messages, as on the site. */
-test("a stranger who never stops gets the part of the day, and the rest of the site goes on", async (t) => {
+test("strangers with many addresses who never stop get the part of the day, and the rest of the site goes on", async (t) => {
   if (!redis) return t.skip("There is no Redis here.");
   const bill = await startBill(redis.url);
   t.after(bill.stop);
@@ -668,14 +823,13 @@ test("a stranger who never stops gets the part of the day, and the rest of the s
   t.mock.timers.enable({ apis: ["Date"], now: midnight });
   const relay = await startRelay(store);
   t.after(relay.stop);
-  relay.address = "192.0.2.77";
-  // The page of the stranger has no end of its own.
+  // Their pages have no end of their own.
   const forever = { door: 1e12, idle: 1e12, longest: 1e12, renew: 1e9, ping: 1e9 };
   const sends: Awaited<ReturnType<typeof pairEditor>>[] = [];
   const ended: string[] = [];
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 10; i++) {
     const code = newCode();
-    await new Promise<void>((ready) => t.after(openDoor({ address: relay.live, code, limits: forever, respond: async () => ({}), ready, ended: (why) => ended.push(why) }).stop));
+    await new Promise<void>((ready) => t.after(openDoor({ address: `${relay.live}?stranger-${i >> 1}`, code, limits: forever, respond: async () => ({}), ready, ended: (why) => ended.push(why) }).stop));
     sends.push(await pairEditor(`${relay.home}/#${code}`));
   }
   /** What the day had after so many minutes. */
@@ -689,20 +843,21 @@ test("a stranger who never stops gets the part of the day, and the rest of the s
       const seats = () => relay.asked.filter((name) => name === "lease").length;
       const before = seats();
       relay.cut();
-      await until(() => seats() === before + 3 || ended.length === 3);
+      await until(() => seats() + ended.length >= before + 10 || ended.length === 10);
       await settle(30);
     }
     for (let i = 0; i < 15 && !isOut; i++)
       await Promise.all(sends.map((send) => send(ask("x")).then(() => calls++, (error: Error) => (isOut ||= /limit of this site/.test(error.message)))));
-    // In the rest of the day it tries a new page every time.
+    // In the rest of the day they try a new page every time.
+    relay.person = () => `another-${minute}`;
     if (isOut) assert.equal((await enter(relay.live)).why, minute > 0 ? "spent" : "");
     day.push([minute, bill.commands]);
   }
   await settle(100);
   const { commands } = bill;
   t.diagnostic(`${calls} calls, ${commands} commands in the day, ${ended.length} pages ended, the last command after ${day.find(([, sum]) => sum === day.at(-1)![1])![0]} minutes`);
-  assert.deepEqual(ended, ["spent", "spent", "spent"]);
-  assert.ok(commands >= COMMANDS_PER_DAY.all - 100 && commands <= COMMANDS_PER_DAY.all + 200, `${commands} commands`);
+  assert.deepEqual(ended, Array(10).fill("spent"));
+  assert.ok(commands >= PER_DAY.all.commands - 100 && commands <= PER_DAY.all.commands + 300, `${commands} commands`);
 
   // Two people in a shared scene, on two servers.
   const key = newKey();

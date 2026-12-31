@@ -97,6 +97,7 @@ export function openDoor({ address, code, limits, respond, ready, ended }: Door)
       // Without a pairing there is nothing to wait for.
       if (code === Closed.Full && !session) return end("full");
       if (code === Closed.Spent) return end("spent");
+      if (code === Closed.Share) return end("share");
       if (code === Closed.Enough && !session) return end("enough");
       if (!current && !sockets.size) again();
     };

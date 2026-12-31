@@ -12,6 +12,12 @@ export const maxDuration = 300;
 
 const storeOf = (request: Request) => (isOffered(request.headers.get("host") ?? "") ? hub()?.store : null);
 
+/** A code for the address on this day. The store has it for two days at most. */
+function whoOf(request: Request): string | null {
+  const address = request.headers.get("x-real-ip");
+  return address && visitor(address, new Date().toISOString().slice(0, 10), process.env.REDIS_URL ?? process.env.KV_URL ?? "");
+}
+
 export function GET(request: Request): Response | Promise<Response> {
   const store = storeOf(request);
   if (!store) return new Response(null, { status: 404 });
@@ -19,12 +25,10 @@ export function GET(request: Request): Response | Promise<Response> {
   // Any site can open a socket to any other one, so the server has to look.
   const origin = request.headers.get("origin");
   if (!origin || !URL.canParse(origin) || new URL(origin).host !== request.headers.get("host")) return new Response(null, { status: 403 });
-  const code = (period: string) => visitor(request.headers.get("x-real-ip"), period, process.env.REDIS_URL ?? process.env.KV_URL ?? "");
-  const who = { person: code(new Date().toISOString().slice(0, 13)), owner: code("places") };
-  return upgradeWebSocket((socket) => after(hold(socket as unknown as Socket, store, who)), { maxPayload: LARGEST + 100 });
+  return upgradeWebSocket((socket) => after(hold(socket as unknown as Socket, store, whoOf(request))), { maxPayload: LARGEST + 100 });
 }
 
 export function POST(request: Request): Response | Promise<Response> {
   const store = storeOf(request);
-  return store ? pass(request, store) : new Response(null, { status: 404 });
+  return store ? pass(request, store, whoOf(request)) : new Response(null, { status: 404 });
 }

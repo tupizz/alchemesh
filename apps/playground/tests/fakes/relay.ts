@@ -1,4 +1,7 @@
-/** The server between a page and an agent, as the route runs it, with what a bad one could do. */
+/**
+ * The servers between a page and an agent, as the route runs them, with what a bad one could do. The page and
+ * the agent are on two servers with one store, unless `isNear`: then what they say does not go through the store.
+ */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { WebSocketServer } from "ws";
@@ -36,14 +39,15 @@ export async function startRelay(inner: RoomStore) {
     if (what < 0.7 && old) return tricks.old++, await inner.tell(room, old), inner.tell(room, message);
     return inner.tell(room, message);
   };
-  const store: RoomStore = new Proxy(inner, {
+  const server = (): RoomStore => new Proxy(inner, {
     get: (_, name) => {
       const value = name === "tell" ? tell : (inner[name as keyof RoomStore] as (...args: never[]) => unknown).bind(inner);
       return (...args: never[]) => (relay.asked.push(String(name)), value(...(args as [never, never])));
     },
   });
+  const [ofPages, ofAgents, another] = [server(), server(), server()];
 
-  const server = createServer(async (request, response) => {
+  const http = createServer(async (request, response) => {
     const body = new ReadableStream({
       async start(to) {
         try {
@@ -52,10 +56,10 @@ export async function startRelay(inner: RoomStore) {
         } catch { /* The server had enough. */ }
       },
     });
-    const answer = await pass(new Request(`http://x${request.url}`, { method: "POST", body, headers: { ...(request.headers as Record<string, string>), ...(relay.address && { "x-real-ip": relay.address }) }, duplex: "half" } as RequestInit), store);
+    const answer = await pass(new Request(`http://x${request.url}`, { method: "POST", body, headers: request.headers as Record<string, string>, duplex: "half" } as RequestInit), relay.isNear ? ofPages : ofAgents, relay.agent());
     response.writeHead(answer.status).end(Buffer.from(await answer.arrayBuffer()));
   });
-  const sockets = new WebSocketServer({ server });
+  const sockets = new WebSocketServer({ server: http });
   // The server counts people for an hour, and the next test is somebody else.
   const somebody = crypto.randomUUID();
   const relay = {
@@ -63,12 +67,19 @@ export async function startRelay(inner: RoomStore) {
     live: "",
     seen,
     tricks,
-    person: () => somebody,
-    /** Where every request comes from. Without one nobody counts them. */
-    address: "",
+    /** Who opens a page, unless its address says it after a "?". */
+    person: (): string | null => somebody,
+    /** Who asks as an agent. Nobody counts `null`. */
+    agent: (): string | null => null,
+    /** Page and agent are on one server. */
+    isNear: false,
+    /** The next connections of a page come to a third server. */
+    isMoving: false,
     /** No page can connect. */
     isShut: false,
-    /** What this server asked of the store. */
+    /** Of the pages, and of the agents. */
+    servers: [ofPages, ofAgents],
+    /** What they asked of the store. */
     asked: [] as string[],
     behave: (how: "hostile" | "honest") => void (isHostile = how === "hostile"),
     silence: () => void (voice = Promise.withResolvers()),
@@ -80,17 +91,16 @@ export async function startRelay(inner: RoomStore) {
     stop: async () => {
       voice.resolve();
       sockets.clients.forEach((socket) => socket.terminate());
-      server.closeAllConnections();
-      await new Promise((resolve) => server.close(resolve));
+      http.closeAllConnections();
+      await new Promise((resolve) => http.close(resolve));
     },
   };
-  sockets.on("connection", (socket) => {
+  sockets.on("connection", (socket, { url }) => {
     if (relay.isShut) return socket.terminate();
     connections++;
-    const person = relay.person();
-    void hold(socket as never, store, { person, owner: person });
+    void hold(socket as never, relay.isMoving ? another : ofPages, url?.split("?")[1] ?? relay.person());
   });
-  const port = await new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
+  const port = await new Promise<number>((resolve) => http.listen(0, "127.0.0.1", () => resolve((http.address() as AddressInfo).port)));
   relay.home = `http://127.0.0.1:${port}`;
   relay.live = `ws://127.0.0.1:${port}/`;
   return relay;

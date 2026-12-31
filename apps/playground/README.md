@@ -28,10 +28,14 @@ The name beside the message box is the agent, and one click on it ends the pairi
 - The code proves once that the two belong together.
   The keys come from two fresh key pairs (`lib/pairing.mjs`), so the code opens nothing afterwards.
 - A code lasts 10 minutes, and a pairing ends after 30 minutes without a message, after 8 hours, or when the page is closed, reloaded or goes to another project.
-- `src/pairing/budget.ts` adds up what all pairings ask of Redis in a day.
-  At the first line no new pairing starts, and at the second one all of them end until the next day, so that shared scenes and free messages always have theirs.
+- When the page and its agent are on the same server, their messages do not go through Redis.
+- `src/pairing/budget.ts` adds up the commands and bytes that pairings ask of Redis in a day, for all of them and for each address.
+  An address that used its share stops until the next day, and the others go on.
+  At the first line for all, no new pairing starts, and at the second one all of them end, so that shared scenes and free messages always have theirs.
+  Previews count in the same budget as the site.
 - `IS_PUBLIC` in `src/pairing/limits.ts` is the switch.
   While it is off, only a page on this computer offers the pairing, and the route of a public site answers 404.
+  Even when it is on, only the address of the editor offers it, and a preview does not.
 - Shared scenes, the native MCP server and the MCP server at mcp.alchemesh.dev do not have it.
 
 ## Edit one local project from MCP

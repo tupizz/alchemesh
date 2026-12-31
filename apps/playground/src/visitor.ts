@@ -11,7 +11,10 @@ export const visitor = (address: string | null, period: string, secret: string):
     .digest("hex")
     .slice(0, 32);
 
-/** A home has one IPv4 address, or a whole /64 of IPv6 ones. */
+/**
+ * A home has one IPv4 address, or a whole /64 of IPv6 ones. Some have a /56, which would be 256 homes here. The
+ * site has no IPv6 address (no AAAA record), so nobody comes that way. Look at this again when it gets one.
+ */
 function home(address: string): string {
   if (!address.includes(":")) return address;
   const [head, tail] = address.split("::");

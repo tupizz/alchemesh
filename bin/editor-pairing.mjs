@@ -12,6 +12,7 @@ const WHY = {
   410: "This code works once, and it was used. Ask the person for a new one.",
   413: "This is too large to send.",
   423: "Agents have reached the limit of this site for today. Try again tomorrow.",
+  424: "Agents from this network have reached their limit for today. Try again tomorrow.",
   429: "Too many requests from here. Wait five minutes.",
   0: "The page did not answer. Inspect the project before you try again.",
 };
@@ -69,7 +70,7 @@ export async function pairEditor(given) {
         status = 0;
       }
       // Nothing of this is different in a moment.
-      if (Date.now() >= until || [413, 423, 429].includes(status)) {
+      if (Date.now() >= until || [413, 423, 424, 429].includes(status)) {
         if (status === 404) lost++;
         throw failed(status);
       }
