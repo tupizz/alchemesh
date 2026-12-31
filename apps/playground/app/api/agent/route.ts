@@ -19,8 +19,9 @@ export function GET(request: Request): Response | Promise<Response> {
   // Any site can open a socket to any other one, so the server has to look.
   const origin = request.headers.get("origin");
   if (!origin || !URL.canParse(origin) || new URL(origin).host !== request.headers.get("host")) return new Response(null, { status: 403 });
-  const person = visitor(request.headers.get("x-real-ip"), new Date().toISOString().slice(0, 13), process.env.REDIS_URL ?? process.env.KV_URL ?? "");
-  return upgradeWebSocket((socket) => after(hold(socket as unknown as Socket, store, person)), { maxPayload: LARGEST + 100 });
+  const code = (period: string) => visitor(request.headers.get("x-real-ip"), period, process.env.REDIS_URL ?? process.env.KV_URL ?? "");
+  const who = { person: code(new Date().toISOString().slice(0, 13)), owner: code("places") };
+  return upgradeWebSocket((socket) => after(hold(socket as unknown as Socket, store, who)), { maxPayload: LARGEST + 100 });
 }
 
 export function POST(request: Request): Response | Promise<Response> {

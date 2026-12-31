@@ -38,9 +38,8 @@ export async function startRelay(inner: RoomStore) {
   };
   const store: RoomStore = new Proxy(inner, {
     get: (_, name) => {
-      if (name === "tell") return tell;
-      const value = inner[name as keyof RoomStore];
-      return typeof value === "function" ? (value as (...args: never[]) => unknown).bind(inner) : value;
+      const value = name === "tell" ? tell : (inner[name as keyof RoomStore] as (...args: never[]) => unknown).bind(inner);
+      return (...args: never[]) => (relay.asked.push(String(name)), value(...(args as [never, never])));
     },
   });
 
@@ -53,16 +52,22 @@ export async function startRelay(inner: RoomStore) {
         } catch { /* The server had enough. */ }
       },
     });
-    const answer = await pass(new Request(`http://x${request.url}`, { method: "POST", body, headers: request.headers as Record<string, string>, duplex: "half" } as RequestInit), store);
+    const answer = await pass(new Request(`http://x${request.url}`, { method: "POST", body, headers: { ...(request.headers as Record<string, string>), ...(relay.address && { "x-real-ip": relay.address }) }, duplex: "half" } as RequestInit), store);
     response.writeHead(answer.status).end(Buffer.from(await answer.arrayBuffer()));
   });
   const sockets = new WebSocketServer({ server });
+  // The server counts people for an hour, and the next test is somebody else.
+  const somebody = crypto.randomUUID();
   const relay = {
     home: "",
     live: "",
     seen,
     tricks,
-    person: () => "one person",
+    person: () => somebody,
+    /** Where every request comes from. Without one nobody counts them. */
+    address: "",
+    /** What this server asked of the store. */
+    asked: [] as string[],
     behave: (how: "hostile" | "honest") => void (isHostile = how === "hostile"),
     silence: () => void (voice = Promise.withResolvers()),
     speak: () => voice.resolve(),
@@ -79,7 +84,8 @@ export async function startRelay(inner: RoomStore) {
   };
   sockets.on("connection", (socket) => {
     connections++;
-    void hold(socket as never, store, relay.person());
+    const person = relay.person();
+    void hold(socket as never, store, { person, owner: person });
   });
   const port = await new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)));
   relay.home = `http://127.0.0.1:${port}`;

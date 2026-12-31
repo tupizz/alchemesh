@@ -71,13 +71,21 @@ export function openDoor({ address, code, limits, respond, ready, ended }: Door)
 
   const door = offer(code);
 
+  /** Where each connection asked to be. */
+  const places = new WeakMap<WebSocket, string>();
+  const askFor = async (socket: WebSocket) => {
+    const place = session ? `s${session.name}` : `d${(await door).name}`;
+    places.set(socket, place);
+    socket.send(place);
+  };
+
   const connect = async () => {
-    const { name } = await door;
+    await door;
     if (isOver) return;
     const socket = new WebSocket(address);
     socket.binaryType = "arraybuffer";
     sockets.add(socket);
-    socket.onopen = () => socket.send(session ? `s${session.name}` : `d${name}`);
+    socket.onopen = () => void askFor(socket);
     socket.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
       isAlive = true;
       if (data.byteLength) work = work.then(() => hear(socket, new Uint8Array(data))).catch(() => {});
@@ -88,6 +96,7 @@ export function openDoor({ address, code, limits, respond, ready, ended }: Door)
       if (socket === current) empty();
       // Without a pairing there is nothing to wait for.
       if (code === Closed.Full && !session) return end("full");
+      if (code === Closed.Enough && !session) return end("enough");
       if (!current && !sockets.size) again();
     };
   };
@@ -102,7 +111,11 @@ export function openDoor({ address, code, limits, respond, ready, ended }: Door)
     seat = Promise.withResolvers();
   };
   const sits = (socket: WebSocket) => {
+    // The agent came while this connection was on its way to the door.
+    if (session && places.get(socket) !== `s${session.name}`) return void askFor(socket);
     if (current !== socket) {
+      // Whoever has an answer to send must not find the connection before.
+      if (current) empty();
       current = socket;
       tries = 0;
       // The server ends the one before. A server that forgets it does not matter for long.
@@ -118,8 +131,13 @@ export function openDoor({ address, code, limits, respond, ready, ended }: Door)
     const all = new Uint8Array(NAME + bytes.length);
     all.set(id);
     all.set(bytes, NAME);
-    const socket = from?.readyState === WebSocket.OPEN ? from : await seat.promise;
-    if (!isOver) socket.send(all);
+    let socket = from;
+    while (!isOver && socket?.readyState !== WebSocket.OPEN) {
+      socket = await seat.promise;
+      // It can be closing already, and its last event says so a moment later.
+      if (socket.readyState !== WebSocket.OPEN) await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    if (!isOver) socket!.send(all);
   };
 
   const hear = async (from: WebSocket, message: Uint8Array) => {
@@ -156,7 +174,7 @@ export function openDoor({ address, code, limits, respond, ready, ended }: Door)
     if (current) {
       const socket = current;
       empty();
-      socket.send(`s${session.name}`);
+      void askFor(socket);
     }
     await say(null, id, encoder.encode(JSON.stringify(accepted.answer)));
   };

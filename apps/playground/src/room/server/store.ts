@@ -43,10 +43,25 @@ export interface RoomStore {
   tell(room: string, message: Uint8Array): Promise<number>;
   /** Adds one to a counter that starts again after some seconds. */
   count(name: string, seconds: number): Promise<number>;
-  /** Takes one of `most` places for some seconds, or keeps the one that `name` has. `before` gives its place to `name`. False when all are taken. */
-  lease(name: string, seconds: number, most: number, before?: string): Promise<boolean>;
-  release(name: string): Promise<void>;
+  /** Takes a place for some seconds, or keeps the one that `name` has. When it gets none, nothing changes. */
+  lease(wanted: Lease): Promise<Leased>;
+  release(name: string, owner: string): Promise<void>;
 }
+
+export interface Lease {
+  name: string;
+  /** Who has it. No spaces. */
+  owner: string;
+  seconds: number;
+  /** Places for all together, and for each owner. */
+  most: number;
+  each: number;
+  /** The name that gives its place to this one. */
+  before?: string;
+}
+
+/** `full` means that all places are taken, and `enough` that this owner has as many as one can. */
+export type Leased = "kept" | "full" | "enough";
 
 const DAY_MS = 86_400_000;
 
@@ -61,7 +76,7 @@ export class MemoryStore implements RoomStore {
   #rooms = new Map<string, Room>();
   #listeners = new Map<string, Set<Listener>>();
   #counters = new Map<string, { value: number; until: number }>();
-  #places = new Map<string, number>();
+  #places = new Map<string, { owner: string; until: number }>();
   #now: () => number;
   #space: Space;
 
@@ -121,16 +136,18 @@ export class MemoryStore implements RoomStore {
     return ++counter.value;
   }
 
-  async lease(name: string, seconds: number, most: number, before = name): Promise<boolean> {
-    for (const [other, until] of this.#places) if (until <= this.#now()) this.#places.delete(other);
-    this.#places.delete(before);
-    if (!this.#places.has(name) && this.#places.size >= most) return false;
-    this.#places.set(name, this.#now() + seconds * 1000);
-    return true;
+  async lease({ name, owner, seconds, most, each, before }: Lease): Promise<Leased> {
+    for (const [other, { until }] of this.#places) if (until <= this.#now()) this.#places.delete(other);
+    const others = [...this.#places].filter(([other]) => other !== name && other !== before);
+    if (others.length >= most) return "full";
+    if (others.filter(([, place]) => place.owner === owner).length >= each) return "enough";
+    if (before) this.#places.delete(before);
+    this.#places.set(name, { owner, until: this.#now() + seconds * 1000 });
+    return "kept";
   }
 
-  async release(name: string): Promise<void> {
-    this.#places.delete(name);
+  async release(name: string, owner: string): Promise<void> {
+    if (this.#places.get(name)?.owner === owner) this.#places.delete(name);
   }
 
   #kept(room: string): Room | null {

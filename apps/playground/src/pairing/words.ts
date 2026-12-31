@@ -11,5 +11,6 @@ export const whyEnded: Record<Ended, string> = {
   idle: "there was no message for 30 minutes.",
   longest: "a connection lasts 8 hours at most.",
   full: "Too many agents are connected to Alchemesh right now. Try again in a few minutes.",
+  enough: "Three agents are connected from your network already. Disconnect one of them first.",
   lost: "The server does not answer. Try again.",
 };

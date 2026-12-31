@@ -9,7 +9,7 @@ import { report } from "../room/server/report.ts";
 import { MemoryStore, type RoomStore } from "../room/server/store.ts";
 import type { Socket } from "../room/server/connection.ts";
 import { visitor } from "../visitor.ts";
-import { Closed, LARGEST, NAME, PLACES } from "./limits.ts";
+import { Closed, LARGEST, NAME, PLACES, PLACES_EACH } from "./limits.ts";
 
 const PLACE = /^[ds][\w-]{22}$/;
 /** A place lasts a little longer than a connection can. */
@@ -17,10 +17,17 @@ const LEASE_SECONDS = 330;
 const CODE_SECONDS = 1200;
 const SILENCE_MS = 150_000;
 const ANSWER_MS = 55_000;
+const OVERLAP_MS = 2_000;
 const HOUR = 3600;
 /** A page connects about 13 times in an hour. */
 const CONNECTIONS_PER_HOUR = 60;
-const ASKS_PER_MINUTE = 240;
+const ASKS = { minute: 60, hour: 600 };
+/** Questions for places that do not exist, or codes that were used. Then an address has to wait. */
+const MISSES = 10;
+const WAIT_MS = 5 * 60_000;
+/** The door and the name after it. */
+const NAMES_PER_CONNECTION = 2;
+const STRAYS = 4;
 const MESSAGES_PER_SECOND = 30;
 
 const READY = new Uint8Array();
@@ -39,13 +46,26 @@ const newId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toSt
 const answerTo = (id: string) => `answer:${id}`;
 const pageAt = (place: string) => `page:${place}`;
 
+/** What only this server counts, so that somebody who asks without end does not reach the store. */
+const here = new MemoryStore();
+
+export interface Who {
+  /** A code for the address, for one hour. */
+  person: string;
+  /** A code for the address that stays the same. It is stored while a page of this address has a place. */
+  owner: string;
+}
+
 /** One connection of a page. Resolves when it is over and its place is free. */
-export function hold(socket: Socket, store: RoomStore, person: string): Promise<void> {
+export function hold(socket: Socket, store: RoomStore, { person, owner }: Who): Promise<void> {
   const done = Promise.withResolvers<void>();
   const me = newId();
   let place: string | null = null;
   let stop: (() => Promise<void>) | null = null;
   let isOver = false;
+  let isMoved = false;
+  let names = 0;
+  let strays = 0;
   /** The agents that wait for this page. */
   const waiting = new Set<string>();
   let work = Promise.resolve();
@@ -53,32 +73,39 @@ export function hold(socket: Socket, store: RoomStore, person: string): Promise<
   let refilled = performance.now();
   let silence = setTimeout(() => end(Closed.Lost), SILENCE_MS);
 
-  const leave = (keepsPlace: boolean) => {
+  const leave = () => {
     if (isOver) return;
     isOver = true;
     clearTimeout(silence);
     const tidy = async () => {
       await stop?.();
+      // The next connection of the page mostly has the same questions.
+      if (isMoved && waiting.size) await new Promise((resolve) => setTimeout(resolve, OVERLAP_MS));
       // Nobody waits for an answer that this connection may have lost. An empty one makes the agent ask again.
       await Promise.all([...waiting].map((id) => store.tell(answerTo(id), READY)));
-      if (place && !keepsPlace) await store.release(place);
+      if (place && !isMoved) await store.release(place, owner);
     };
     done.resolve(work.then(tidy).catch(report));
   };
   const end = (why: number) => {
+    if (isOver) return;
+    isMoved = why === Closed.Moved;
     socket.close(why);
-    leave(why === Closed.Moved);
+    leave();
   };
 
   const sit = async (wanted: string) => {
+    if (!place && (await here.count(person, HOUR)) > CONNECTIONS_PER_HOUR) return end(Closed.Full);
     if (!place && (await store.count(`${new Date().toISOString().slice(0, 13)}:pairing:${person}`, HOUR)) > CONNECTIONS_PER_HOUR) return end(Closed.Full);
-    if (!(await store.lease(wanted, LEASE_SECONDS, PLACES, place ?? undefined))) return end(Closed.Full);
+    const leased = await store.lease({ name: wanted, owner, seconds: LEASE_SECONDS, most: PLACES, each: PLACES_EACH, before: place ?? undefined });
+    if (leased !== "kept") return end(leased === "full" ? Closed.Full : Closed.Enough);
     const before = stop;
     place = wanted;
     stop = await store.listen(pageAt(wanted), {
       heard: (message) => {
         const id = text(message.subarray(0, NAME));
-        if (isOver) return void (id !== MOVED && store.tell(answerTo(id), READY).catch(report));
+        // After a move the next connection has heard it too.
+        if (isOver) return void (id !== MOVED && !isMoved && store.tell(answerTo(id), READY).catch(report));
         if (id !== MOVED) {
           waiting.add(id);
           socket.send(message);
@@ -92,8 +119,15 @@ export function hold(socket: Socket, store: RoomStore, person: string): Promise<
     if (!isOver) socket.send(READY);
   };
 
+  const answer = (data: Uint8Array): Promise<unknown> | undefined => {
+    const id = text(data.subarray(0, NAME));
+    // Only to a question that came this way, or in a moment of change to a few from the connection before.
+    if (waiting.delete(id) || (/^[\w-]{22}$/.test(id) && ++strays <= STRAYS)) return store.tell(answerTo(id), data.subarray(NAME));
+  };
+
   socket.on("message", (data, isBinary) => {
-    if (isOver) return;
+    // What the page said before it heard that this connection is over.
+    if (isOver) return void (isBinary && answer(data)?.catch(report));
     clearTimeout(silence);
     silence = setTimeout(() => end(Closed.Lost), SILENCE_MS);
     const now = performance.now();
@@ -106,22 +140,45 @@ export function hold(socket: Socket, store: RoomStore, person: string): Promise<
       end(Closed.Lost);
     };
     if (isBinary) {
-      const id = text(data.subarray(0, NAME));
-      waiting.delete(id);
-      if (/^[\w-]{22}$/.test(id)) void store.tell(answerTo(id), data.subarray(NAME)).catch(failed);
+      void answer(data)?.catch(failed);
       return;
     }
     const wanted = data.length === NAME + 1 ? text(data) : "";
-    if (!PLACE.test(wanted)) return end(Closed.Lost);
+    if (!PLACE.test(wanted) || ++names > NAMES_PER_CONNECTION) return end(Closed.Lost);
     work = work.then(() => (isOver ? undefined : sit(wanted))).catch(failed);
   });
-  socket.on("close", () => leave(false));
+  socket.on("close", () => leave());
   socket.on("error", () => {});
   return done.promise;
 }
 
-/** This server alone counts here: it only has to hold back somebody who asks without end. */
-const asked = new MemoryStore();
+/** Counts the misses of an address. A question counts as one until its answer is there, so many at once are no way around it. */
+const misses = {
+  by: new Map<string, { count: number; until: number }>(),
+  /** False when this address has to wait. */
+  begin(who: string): boolean {
+    const now = Date.now();
+    for (const [other, { until }] of this.by) if (until <= now) this.by.delete(other);
+    const mine = this.by.get(who) ?? { count: 0, until: now + WAIT_MS };
+    if (mine.count >= MISSES) return false;
+    this.by.set(who, mine);
+    if (++mine.count === MISSES) mine.until = now + WAIT_MS;
+    return true;
+  },
+  wasNone(who: string): void {
+    const mine = this.by.get(who);
+    if (mine) mine.count--;
+  },
+};
+/** Places that answered lately. A stranger at the same address does not make their agents wait. */
+const working = new Map<string, number>();
+const WORKING_MS = 30 * 60_000;
+
+const isWorking = (place: string): boolean => {
+  const now = Date.now();
+  for (const [other, until] of working) if (until <= now) working.delete(other);
+  return working.has(place);
+};
 
 const refuse = (status: number) => new Response(null, { status, headers: { "cache-control": "no-store" } });
 
@@ -130,11 +187,20 @@ export async function pass(request: Request, store: RoomStore): Promise<Response
   // A browser always says one of these, and an agent is no web page.
   if (request.headers.has("origin") || request.headers.has("sec-fetch-site")) return refuse(403);
   const address = request.headers.get("x-real-ip");
-  if (address && (await asked.count(visitor(address, "", ""), 60)) > ASKS_PER_MINUTE) return refuse(429);
+  const who = address && visitor(address, "", "");
+  if (who && ((await here.count(`${who} minute`, 60)) > ASKS.minute || (await here.count(`${who} hour`, HOUR)) > ASKS.hour)) return refuse(429);
   const body = await read(request);
   if (!body) return refuse(413);
   const place = text(body.subarray(0, NAME + 1));
   if (!PLACE.test(place) || body.length === NAME + 1) return refuse(400);
+  if (!who || isWorking(place)) return ask(store, place, body);
+  if (!misses.begin(who)) return refuse(429);
+  const answer = await ask(store, place, body);
+  if (answer.status !== 404 && answer.status !== 410) misses.wasNone(who);
+  return answer;
+}
+
+async function ask(store: RoomStore, place: string, body: Uint8Array): Promise<Response> {
   const id = newId();
   const answer = Promise.withResolvers<Uint8Array | null>();
   const timer = setTimeout(() => answer.resolve(null), ANSWER_MS).unref();
@@ -143,8 +209,12 @@ export async function pass(request: Request, store: RoomStore): Promise<Response
     // One step in the store decides who was first.
     if (place[0] === "d" && (await store.count(`door:${place}`, CODE_SECONDS)) > 1) return refuse(410);
     stop = await store.listen(answerTo(id), { heard: answer.resolve, missed: () => answer.resolve(null) });
-    if (!(await store.tell(pageAt(place), join(id, body.subarray(NAME + 1))))) return refuse(404);
+    if (!(await store.tell(pageAt(place), join(id, body.subarray(NAME + 1))))) {
+      working.delete(place);
+      return refuse(404);
+    }
     const said = await answer.promise;
+    if (said?.length && place[0] === "s") working.set(place, Date.now() + WORKING_MS);
     return said ? new Response(said as Uint8Array<ArrayBuffer>, { headers: { "cache-control": "no-store", "content-type": "application/octet-stream" } }) : refuse(504);
   } catch (error) {
     report(error);

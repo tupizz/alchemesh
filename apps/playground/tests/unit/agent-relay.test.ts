@@ -17,6 +17,11 @@ import { startRelay } from "../fakes/relay.ts";
 import { until as wait } from "../fakes/people.ts";
 
 const until = (condition: () => boolean) => wait(condition, `${condition}`);
+/** Opens a page and tells why it could not, or "". */
+const enter = (address: string) =>
+  new Promise<{ why: string; stop: () => void }>((resolve) => {
+    const { stop } = openDoor({ address, code: newCode(), limits: LIMITS, respond: async () => ({}), ready: () => resolve({ why: "", stop }), ended: (why) => resolve({ why, stop: () => {} }) });
+  });
 const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface Scene {
@@ -195,6 +200,17 @@ describe("a server that cannot be trusted", () => {
   });
 });
 
+test("an agent that comes while the page changes its connection gets in", async (t) => {
+  const came = await Promise.allSettled(Array.from({ length: 24 }, async (_, i) => {
+    const { ready, pair } = await scene(t, { limits: { renew: 50 } });
+    await ready();
+    await settle(30 + i * 2);
+    const send = await pair();
+    assert.deepEqual(await send(ask("hello"), { patience: 3000, answer: 4000 }), { said: "hello" });
+  }));
+  assert.deepEqual(came.flatMap((one) => (one.status === "rejected" ? [String(one.reason)] : [])), []);
+});
+
 describe("the route", () => {
   const post = (home: string, body: BodyInit, headers: Record<string, string> = {}) => fetch(`${home}/api/agent`, { method: "POST", body, headers }).then(({ status }) => status);
 
@@ -242,6 +258,93 @@ describe("the route", () => {
   });
 });
 
+describe("a stranger who wants to use up the store", () => {
+  const post = (home: string, body: string) => fetch(`${home}/api/agent`, { method: "POST", body }).then(({ status }) => status);
+  const nowhere = (kind: string) => `${kind}${newCode()}12345678x`;
+
+  for (const how of ["one after the other", "all at once"]) {
+    test(`asks for places that do not exist, ${how}, and soon nothing reaches the store`, async (t) => {
+      const { relay, ready } = await scene(t);
+      await ready();
+      relay.address = `192.0.2.${how.length}`;
+      relay.asked.length = 0;
+      const ask = (i: number) => post(relay.home, nowhere("ds"[i % 2]));
+      const answers: number[] = [];
+      if (how === "all at once") answers.push(...(await Promise.all(Array.from({ length: 50 }, (_, i) => ask(i)))));
+      else for (let i = 0; i < 50; i++) answers.push(await ask(i));
+      await settle();
+      assert.equal(answers.filter((status) => status === 404).length, 10);
+      assert.equal(answers.filter((status) => status === 429).length, 40);
+      assert.ok(relay.asked.length <= 40, `${relay.asked.length} calls`);
+      relay.address = "192.0.2.200";
+      assert.equal(await ask(1), 404, "others go on");
+    });
+  }
+
+  test("does not stop somebody at the same address whose pairing works", async (t) => {
+    const { relay, ready, pair } = await scene(t);
+    relay.address = "192.0.2.30";
+    await ready();
+    const send = await pair();
+    await send(ask("before"));
+    for (let i = 0; i < 20; i++) await post(relay.home, nowhere("s"));
+    assert.deepEqual(await send(ask("after")), { said: "after" });
+  });
+
+  test("an agent that goes on asking after a stop does not lock out its next code", async (t) => {
+    const first = await scene(t);
+    first.relay.address = "192.0.2.40";
+    await first.ready();
+    const send = await first.pair();
+    await send(ask("x"));
+    first.door.stop();
+    for (let i = 0; i < 12; i++) await assert.rejects(send(ask("late")), /No open page/);
+    const next = await scene(t);
+    next.relay.address = "192.0.2.40";
+    await next.ready();
+    assert.deepEqual(await (await next.pair())(ask("new")), { said: "new" });
+  });
+
+  test("gets little out of one connection, and nothing out of the ones that are refused", async (t) => {
+    const relay = await startRelay(new MemoryStore());
+    t.after(relay.stop);
+    relay.person = () => "stranger";
+    const open = async () => {
+      const socket = new WebSocket(relay.live);
+      await new Promise((done) => (socket.onopen = done));
+      return socket;
+    };
+    const names = await open();
+    for (let i = 0; i < 25; i++) names.send(`s${newCode()}`);
+    await settle(100);
+    assert.ok(relay.asked.length <= 12, `${relay.asked.length} calls for the names`);
+    names.close();
+    await settle();
+    const answers = await open();
+    answers.send(`s${newCode()}`);
+    await settle();
+    relay.asked.length = 0;
+    for (let i = 0; i < 25; i++) answers.send(new TextEncoder().encode(`${newCode()}x`));
+    await settle(100);
+    assert.ok(relay.asked.length <= 4, `${relay.asked.length} calls for the answers`);
+    answers.close();
+    for (let i = 0; i < 70; i++) {
+      const socket = await open();
+      const closed = new Promise((done) => (socket.onclose = done));
+      socket.send(`s${newCode()}`);
+      socket.onmessage = () => socket.close();
+      await closed;
+    }
+    await settle();
+    relay.asked.length = 0;
+    const late = await open();
+    const closed = new Promise<CloseEvent>((done) => (late.onclose = done as never));
+    late.send(`s${newCode()}`);
+    assert.equal((await closed).code, 4429);
+    assert.deepEqual(relay.asked, []);
+  });
+});
+
 let redis: LocalRedis | null = null;
 before(async () => void (redis = await startRedis()));
 after(() => redis?.stop());
@@ -259,24 +362,42 @@ for (const kind of ["memory", "Redis"]) {
     test("there are so many and no more, also when all ask at once, and one that is given back is free", async (t) => {
       const store = open(t);
       if (!store) return;
-      const asked = await Promise.all(Array.from({ length: 50 }, (_, i) => store.lease(`${i}`, 60, 20)));
-      assert.equal(asked.filter(Boolean).length, 20);
-      const [mine, other] = [asked.indexOf(true), asked.indexOf(false)];
-      assert.equal(await store.lease(`${mine}`, 60, 20), true, "who has a place keeps it");
-      assert.equal(await store.lease(`${other}`, 60, 20), false);
-      assert.equal(await store.lease(`${other}`, 60, 20, `${mine}`), true, "a place moves to another name");
-      assert.equal(await store.lease(`${mine}`, 60, 20), false);
-      await store.release(`${other}`);
-      assert.equal(await store.lease(`${mine}`, 60, 20), true);
+      const lease = (name: number, before?: number) => store.lease({ name: `${name}`, owner: `person-${name}`, seconds: 60, most: 20, each: 3, before: before === undefined ? undefined : `${before}` });
+      const asked = await Promise.all(Array.from({ length: 50 }, (_, i) => lease(i)));
+      assert.equal(asked.filter((one) => one === "kept").length, 20);
+      const [mine, other] = [asked.indexOf("kept"), asked.indexOf("full")];
+      assert.equal(await lease(mine), "kept", "who has a place keeps it");
+      assert.equal(await lease(other), "full");
+      assert.equal(await lease(other, mine), "kept", "a place moves to another name");
+      assert.equal(await lease(mine), "full");
+      await store.release(`${other}`, `person-${other}`);
+      assert.equal(await lease(mine), "kept");
+    });
+
+    test("one owner has so many and no more, also when all ask at once, and a place can change its owner", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const lease = (name: string, owner: string, before?: string) => store.lease({ name, owner, before, seconds: 60, most: 20, each: 3 });
+      const asked = await Promise.all(Array.from({ length: 30 }, (_, i) => lease(`${i}`, "one")));
+      assert.deepEqual([asked.filter((one) => one === "kept").length, asked.filter((one) => one === "enough").length], [3, 27]);
+      const mine = `${asked.indexOf("kept")}`;
+      assert.equal(await lease(mine, "one"), "kept");
+      assert.equal(await lease("next", "one", mine), "kept");
+      assert.equal(await lease("x", "one"), "enough");
+      assert.equal(await lease("x", "two"), "kept");
+      // Somebody took the computer to another network.
+      assert.equal(await lease("next", "two"), "kept");
+      assert.equal(await lease("y", "one"), "kept");
     });
 
     test("a place that nobody renews is free again", async (t) => {
       const store = open(t);
       if (!store) return;
-      assert.equal(await store.lease("a", 0.1, 1), true);
-      assert.equal(await store.lease("b", 1, 1), false);
+      const lease = (name: string, seconds: number) => store.lease({ name, owner: name, seconds, most: 1, each: 1 });
+      assert.equal(await lease("a", 0.1), "kept");
+      assert.equal(await lease("b", 1), "full");
       await settle(150);
-      assert.equal(await store.lease("b", 1, 1), true);
+      assert.equal(await lease("b", 1), "kept");
     });
 
     test("somebody who listens again is not silenced by who listened before", async (t) => {
@@ -286,10 +407,25 @@ for (const kind of ["memory", "Redis"]) {
       const listen = (who: string) => store.listen("x", { heard: () => heard.push(who), missed: () => {} });
       const stop = await listen("old");
       await listen("new");
+      await store.tell("x", new Uint8Array([1]));
+      await settle();
+      assert.deepEqual(heard.splice(0), ["old", "new"]);
       await stop();
       await store.tell("x", new Uint8Array([1]));
       await settle();
-      assert.ok(heard.includes("new"));
+      assert.deepEqual(heard, ["new"]);
+    });
+
+    test("a page that changes its connection has one, and keeps its place", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, relay, door } = await scene(t, { store, limits: { renew: 60 } });
+      await ready();
+      await until(() => relay.connections() >= 5);
+      await until(() => relay.open() === 1);
+      assert.ok(!relay.asked.includes("release"), "the place was given away");
+      door.stop();
+      await until(() => relay.asked.includes("release"));
     });
 
     test("a pairing works", async (t) => {
@@ -311,22 +447,39 @@ for (const kind of ["memory", "Redis"]) {
       const doors = [];
       const relay = await startRelay(store);
       t.after(relay.stop);
-      const enter = () => new Promise<{ why: string; stop: () => void }>((resolve) => {
-        const { stop } = openDoor({ address: relay.live, code: newCode(), limits: LIMITS, respond: async () => ({}), ready: () => resolve({ why: "", stop }), ended: (why) => resolve({ why, stop: () => {} }) });
-      });
       relay.person = () => crypto.randomUUID();
-      for (let i = 0; i < 20; i++) doors.push(await enter());
+      for (let i = 0; i < 20; i++) doors.push(await enter(relay.live));
       assert.deepEqual(doors.map(({ why }) => why).filter(Boolean), []);
-      assert.equal((await enter()).why, "full");
+      assert.equal((await enter(relay.live)).why, "full");
       doors[7].stop();
       await until(() => relay.open() === 19);
       await settle(100);
-      const next = await enter();
+      const next = await enter(relay.live);
       assert.equal(next.why, "");
       for (const { stop } of [...doors, next]) stop();
     });
 
-    test("one address cannot take the places of all", async (t) => {
+    test("one address has three pages, and the others still get in", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const relay = await startRelay(store);
+      t.after(relay.stop);
+      const mine = await Promise.all(Array.from({ length: 6 }, () => enter(relay.live)));
+      assert.deepEqual(mine.map(({ why }) => why).sort(), ["", "", "", "enough", "enough", "enough"]);
+      const me = relay.person;
+      relay.person = () => "somebody-else";
+      const other = await enter(relay.live);
+      assert.equal(other.why, "");
+      relay.person = me;
+      mine.find(({ why }) => !why)!.stop();
+      await until(() => relay.open() === 3);
+      await settle();
+      const next = await enter(relay.live);
+      assert.equal(next.why, "");
+      for (const { stop } of [...mine, other, next]) stop();
+    });
+
+    test("one address cannot connect without end", async (t) => {
       const store = open(t);
       if (!store) return;
       const relay = await startRelay(store);
