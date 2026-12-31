@@ -1135,14 +1135,16 @@ fn bevel_edges_unchecked(
             // Intersect with the original as the left operand to retain its faces
             // and material boundaries, including boundaries inside a planar cap.
             let base_material = mesh.faces[0].mat_id;
-            if mesh.faces.iter().any(|f| f.has_tag("imprint")) {
-                beveled = keep_imprint(mesh, beveled, false, op_id, &mut warnings);
-            } else if mesh.faces.iter().any(|face| face.mat_id != base_material) {
-                beveled = boolean_op(mesh, &beveled, BoolOp::Intersect, None, op_id)?;
-            } else if base_material != 0 {
+            let one_material = mesh.faces.iter().all(|face| face.mat_id == base_material);
+            if one_material && base_material != 0 {
                 for face in &mut beveled.faces {
                     face.mat_id = base_material;
                 }
+            }
+            if mesh.faces.iter().any(|f| f.has_tag("imprint")) {
+                beveled = keep_imprint(mesh, beveled, false, op_id, &mut warnings);
+            } else if !one_material {
+                beveled = boolean_op(mesh, &beveled, BoolOp::Intersect, None, op_id)?;
             }
             return Ok((beveled, join_warnings(warnings)));
         }
@@ -1192,7 +1194,7 @@ fn bevel_edges_unchecked(
 // can split faces but must never add or remove material from the bevel.
 fn keep_imprint(
     mesh: &PolyMesh,
-    rounded: PolyMesh,
+    mut rounded: PolyMesh,
     vertical: bool,
     op_id: u32,
     warnings: &mut Vec<String>,
@@ -1218,6 +1220,10 @@ fn keep_imprint(
         }
     }
     warnings.push("bevel: left out the imprint to preserve the rounded part. Apply the imprint after the bevel".into());
+    // A painted drawing must not supply the color of the whole cap.
+    if mesh.materials.len() > 1 {
+        transfer_face_materials(mesh, &mut rounded, true);
+    }
     rounded
 }
 
@@ -1869,7 +1875,7 @@ fn try_bevel_vertical_prism(
     if mesh.materials.len() == 1 {
         res.assign_material(mesh.materials[0].clone(), None);
     } else if mesh.materials.len() > 1 {
-        transfer_face_materials(mesh, &mut res);
+        transfer_face_materials(mesh, &mut res, false);
     }
     res.smooth_angle_deg = mesh.smooth_angle_deg;
     res.weighted_normals = mesh.weighted_normals;
@@ -1901,7 +1907,7 @@ fn tag_new_walls<'a>(src: &PolyMesh, dst: &mut PolyMesh, outline: impl Iterator<
 
 /// Give every face of `dst` (rebuilt from `src`, e.g. a re-extruded prism) the material of the
 /// closest `src` face facing the same way (#173: vertical bevel dropped per-face materials).
-fn transfer_face_materials(src: &PolyMesh, dst: &mut PolyMesh) {
+fn transfer_face_materials(src: &PolyMesh, dst: &mut PolyMesh, omit_imprint: bool) {
     dst.materials = src.materials.clone();
     let info = |m: &PolyMesh, fi: usize| -> (Vec3, Vec3) {
         let f = &m.faces[fi];
@@ -1912,6 +1918,7 @@ fn transfer_face_materials(src: &PolyMesh, dst: &mut PolyMesh) {
         (c / f.verts.len().max(1) as f64, m.face_normal(fi))
     };
     let src_info: Vec<(Vec3, Vec3, u16)> = (0..src.faces.len())
+        .filter(|&fi| !omit_imprint || !src.faces[fi].has_tag("imprint"))
         .map(|fi| {
             let (c, n) = info(src, fi);
             (c, n, src.faces[fi].mat_id)
@@ -3255,7 +3262,7 @@ fn bevel_general_polyhedron(
                 face_corner_map.insert((fan[(s + 1 + i) % d].0, vi), smallvec![vr]);
             }
             let cap_normal = face_normals[cap_face(0)];
-            if (1..caps).all(|i| face_normals[cap_face(i)].dot(cap_normal) > FLAT) {
+            let patch_face = if (1..caps).all(|i| face_normals[cap_face(i)].dot(cap_normal) > FLAT) {
                 // A plane cuts a cylinder as it projects it, so the arc leaves both sides towards
                 // their corner with the weight of the fillet itself.
                 let c = face_normals[rec_left.0].dot(face_normals[rec_right.0]).clamp(-1.0, 1.0);
@@ -3271,14 +3278,17 @@ fn bevel_general_polyhedron(
                     }
                     continue;
                 }
-            }
+                cap_face(0)
+            } else {
+                rec_left.0
+            };
             let vm = add_out_vert(p, Vec3::ZERO, Vec3::ZERO);
             face_corner_map.insert((cap_face(0), vi), smallvec![vr, vm]);
             face_corner_map.insert((cap_face(caps - 1), vi), smallvec![vm, vl]);
             for i in 1..caps - 1 {
                 face_corner_map.insert((cap_face(i), vi), smallvec![vm]);
             }
-            corner_polys.push((smallvec![vl, vm, vr], mesh.faces[rec_left.0].mat_id));
+            corner_polys.push((smallvec![vl, vm, vr], mesh.faces[patch_face].mat_id));
             continue;
         }
 

@@ -220,3 +220,50 @@ fn default_repair_does_not_weld_away_a_fine_bevel_on_an_imprinted_plate() {
         assert!(marked_area(&scene) > 0.7);
     }
 }
+
+fn check_material_areas(scene: &Scene, sky: f64, ink: f64) {
+    let mesh = scene.get_part("p").expect("beveled part");
+    for (name, expected) in [("sky", sky), ("ink", ink)] {
+        let area: f64 = mesh.faces.iter().enumerate()
+            .filter(|(_, f)| mesh.materials[f.mat_id as usize].name == name)
+            .map(|(i, _)| mesh.face_area(i))
+            .sum();
+        assert!((area - expected).abs() < 1e-7, "{name}: {area} instead of {expected}");
+    }
+}
+
+#[test]
+fn a_rim_keeps_the_materials_with_and_without_the_drawing() {
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    let kept = r#"p = box(6,4,1)
+        | mat("ink",color=(1,0,0),roughness=0.2) | mat("sky",color=(0,0,1))
+        | imprint(rect2d(1,0.8,at=(-1,-0.6)),faces=top,tag="mark")
+        | bevel(top_rim,0.2,1)"#;
+    let seen = eval_script(&mut scene, Dialect::Pipe, kept).expect(kept);
+    assert!((marked_area(&scene) - 0.8).abs() < 1e-9);
+    check_material_areas(&scene, seen.parts["p"].surface_area, 0.0);
+
+    let omitted = r#"p = cyl(3,1,6)
+        | mat("ink",color=(1,0,0),roughness=0.2) | mat("sky",color=(0,0,1),faces=top)
+        | imprint(rect2d(1,0.8,at=(-1,-0.6)),faces=top,tag="mark")
+        | bevel(bottom_rim,0.00005,3)"#;
+    let seen = eval_script(&mut scene, Dialect::Pipe, omitted).expect(omitted);
+    assert!(seen.warnings.iter().any(|w| w.contains("left out the imprint")));
+    let hexagon = 6.0 * 3.0 * 3.0 * 3.0_f64.sqrt() / 4.0;
+    check_material_areas(&scene, hexagon, seen.parts["p"].surface_area - hexagon);
+}
+
+#[test]
+fn the_flat_patch_at_a_pocket_corner_belongs_to_the_end() {
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    let script = r#"p = box(6,4,1) | cut(box(1,1,1,at=(1.5,0.7,0.5)))
+        | mat("ink",color=(1,0,0)) | mat("sky",color=(0,0,1),faces=top)
+        | imprint(rect2d(1,0.8,at=(-1,-0.6)),faces=top,tag="mark")
+        | bevel(vertical,0.2,1)"#;
+    let seen = eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    // The top and the floor of the pocket together cover the footprint.
+    let top = 24.0 - 4.0 * 0.2 * 0.2 / 2.0;
+    check_material_areas(&scene, top, seen.parts["p"].surface_area - top);
+}
