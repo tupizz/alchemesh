@@ -131,7 +131,16 @@ pub fn repair_mesh(mesh: &PolyMesh, opts: &RepairOptions) -> (PolyMesh, RepairRe
         ..Default::default()
     };
 
-    if mesh.verts.is_empty() || mesh.faces.is_empty() {
+    // A default weld can fold a fine bevel without changing its volume.
+    // Separate closed shells can still need repair, for example two copies
+    // of the same marked plate occupying the same space.
+    let keep_drawing = opts.weld_tol == 0.0
+        && before.watertight
+        && before.components == 1
+        && before.signed_volume > 0.0
+        && before.degenerate_faces == 0
+        && before.tags.contains_key("imprint");
+    if keep_drawing || mesh.verts.is_empty() || mesh.faces.is_empty() {
         rep.watertight_after = before.watertight;
         rep.non_manifold_after = before.non_manifold_edges;
         rep.boundary_after = before.boundary_edges;

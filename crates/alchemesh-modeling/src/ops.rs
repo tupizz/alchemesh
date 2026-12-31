@@ -1128,13 +1128,16 @@ fn bevel_edges_unchecked(
 
     // Specialized exact path 1: Vertical edges of a Z-prism/box (with or without holes)
     if matches!(sel, EdgeSelector::Vertical) {
-        if let Some((filleted, clamped_w)) =
+        if let Some((mut filleted, clamped_w)) =
             try_bevel_vertical_prism(mesh, width, segments, shape, op_id)
         {
             if let Some(w_used) = clamped_w {
                 warnings.push(format!(
                     "bevel: width={width} clamped to {w_used:.4} to fit edge geometry"
                 ));
+            }
+            if mesh.faces.iter().any(|f| f.has_tag("imprint")) {
+                filleted = keep_imprint(mesh, filleted, true, op_id, &mut warnings);
             }
             return Ok((filleted, join_warnings(warnings)));
         }
@@ -1169,12 +1172,16 @@ fn bevel_edges_unchecked(
             // Intersect with the original as the left operand to retain its faces
             // and material boundaries, including boundaries inside a planar cap.
             let base_material = mesh.faces[0].mat_id;
-            if mesh.faces.iter().any(|face| face.mat_id != base_material) {
-                beveled = boolean_op(mesh, &beveled, BoolOp::Intersect, None, op_id)?;
-            } else if base_material != 0 {
+            let one_material = mesh.faces.iter().all(|face| face.mat_id == base_material);
+            if one_material && base_material != 0 {
                 for face in &mut beveled.faces {
                     face.mat_id = base_material;
                 }
+            }
+            if mesh.faces.iter().any(|f| f.has_tag("imprint")) {
+                beveled = keep_imprint(mesh, beveled, false, op_id, &mut warnings);
+            } else if !one_material {
+                beveled = boolean_op(mesh, &beveled, BoolOp::Intersect, None, op_id)?;
             }
             return Ok((beveled, join_warnings(warnings)));
         }
@@ -1218,6 +1225,43 @@ fn bevel_edges_unchecked(
         ));
     }
     Ok((out, join_warnings(warnings)))
+}
+
+// Rebuilding a prism from its outline can erase a drawing. The drawing
+// can split faces but must never add or remove material from the bevel.
+fn keep_imprint(
+    mesh: &PolyMesh,
+    mut rounded: PolyMesh,
+    vertical: bool,
+    op_id: u32,
+    warnings: &mut Vec<String>,
+) -> PolyMesh {
+    use alchemesh_geometry::boolean::with_tool_nudge_report;
+
+    let volume = rounded.signed_volume();
+    let tolerance = volume.abs() * 1e-13;
+    let attempt = with_tool_nudge_report(|| {
+        let kept = boolean_op(mesh, &rounded, BoolOp::Intersect, None, op_id)?;
+        // Rounding an inside corner adds material outside the old outline.
+        if vertical && kept.signed_volume() < volume - tolerance {
+            boolean_op(&kept, &rounded, BoolOp::Union, None, op_id)
+        } else {
+            Ok(kept)
+        }
+    });
+    if let Ok((kept, nudges)) = attempt {
+        if nudges.is_empty() && (kept.signed_volume() - volume).abs() <= tolerance
+            && kept.faces.iter().any(|f| f.has_tag("imprint"))
+        {
+            return kept;
+        }
+    }
+    warnings.push("bevel: left out the imprint to preserve the rounded part. Apply the imprint after the bevel".into());
+    // A painted drawing must not supply the color of the whole cap.
+    if mesh.materials.len() > 1 {
+        transfer_face_materials(mesh, &mut rounded, true);
+    }
+    rounded
 }
 
 fn simplify_collinear_2d(pts: &[(f64, f64)], rel_eps: f64) -> Vec<(f64, f64)> {
@@ -1868,7 +1912,7 @@ fn try_bevel_vertical_prism(
     if mesh.materials.len() == 1 {
         res.assign_material(mesh.materials[0].clone(), None);
     } else if mesh.materials.len() > 1 {
-        transfer_face_materials(mesh, &mut res);
+        transfer_face_materials(mesh, &mut res, false);
     }
     res.smooth_angle_deg = mesh.smooth_angle_deg;
     res.weighted_normals = mesh.weighted_normals;
@@ -1900,7 +1944,7 @@ fn tag_new_walls<'a>(src: &PolyMesh, dst: &mut PolyMesh, outline: impl Iterator<
 
 /// Give every face of `dst` (rebuilt from `src`, e.g. a re-extruded prism) the material of the
 /// closest `src` face facing the same way (#173: vertical bevel dropped per-face materials).
-fn transfer_face_materials(src: &PolyMesh, dst: &mut PolyMesh) {
+fn transfer_face_materials(src: &PolyMesh, dst: &mut PolyMesh, omit_imprint: bool) {
     dst.materials = src.materials.clone();
     let info = |m: &PolyMesh, fi: usize| -> (Vec3, Vec3) {
         let f = &m.faces[fi];
@@ -1911,6 +1955,7 @@ fn transfer_face_materials(src: &PolyMesh, dst: &mut PolyMesh) {
         (c / f.verts.len().max(1) as f64, m.face_normal(fi))
     };
     let src_info: Vec<(Vec3, Vec3, u16)> = (0..src.faces.len())
+        .filter(|&fi| !omit_imprint || !src.faces[fi].has_tag("imprint"))
         .map(|fi| {
             let (c, n) = info(src, fi);
             (c, n, src.faces[fi].mat_id)
@@ -2771,14 +2816,30 @@ impl FlatRegion {
         Some((Self { first_face: start, loops }, seen))
     }
 
-    fn emit(&self, mesh: &PolyMesh, corners: &CornerMap, rails: &mut FilletRails, out: &mut PolyMesh, sec_nrms: &mut Vec<Vec3>) {
+    fn emit(
+        self,
+        mesh: &PolyMesh,
+        corners: &CornerMap,
+        rails: &mut FilletRails,
+        out: &mut PolyMesh,
+        sec_nrms: &mut Vec<Vec3>,
+        imprinted: bool,
+    ) {
         let face = &mesh.faces[self.first_face];
         let (bu, bv) = plane_axes(mesh.face_normal(self.first_face));
         let mut outer = None;
         let mut holes = Vec::new();
-        for line in &self.loops {
+        for mut line in self.loops {
+            // Two consecutive edges of the same face share a corner.
+            // Expanding that corner twice would trace the fillet twice.
+            if imprinted {
+                line.dedup();
+                if line.first() == line.last() {
+                    line.pop();
+                }
+            }
             let mut verts: SmallVec<[usize; 4]> = SmallVec::new();
-            for &at in line {
+            for at in line {
                 rails.push_corner(corners, at, &mut verts, &mut out.verts, sec_nrms);
             }
             if verts.len() > 1 && verts.first() == verts.last() {
@@ -2788,9 +2849,25 @@ impl FlatRegion {
             let line = (points, verts.to_vec());
             if poly_area_2d(&line.0) > 0.0 { outer = Some(line) } else { holes.push(line) }
         }
-        let Some((points, verts)) = outer else {
+        let Some((mut points, mut verts)) = outer else {
             return;
         };
+        if imprinted {
+            // A drawing can leave a hole touching the outline at one vertex.
+            // That vertex already connects the loops. Adding a second bridge
+            // would triangulate the same corner twice.
+            holes.retain_mut(|(ring, ids)| {
+                let shared = ids.iter().enumerate().find_map(|(j, v)| {
+                    verts.iter().position(|w| w == v).map(|i| (i, j))
+                });
+                let Some((i, j)) = shared else { return true };
+                ids.rotate_left(j + 1);
+                ring.rotate_left(j + 1);
+                verts.splice(i + 1..i + 1, ids.drain(..));
+                points.splice(i + 1..i + 1, ring.drain(..));
+                false
+            });
+        }
         for tri in triangulate_polygon_with_holes_2d(&points, &verts, &holes) {
             let fi = out.add_face_with_tags(SmallVec::from_slice(&tri), face.op_id, Some(face.lineage), &face.tags);
             out.faces[fi].mat_id = face.mat_id;
@@ -3053,6 +3130,7 @@ fn bevel_general_polyhedron(
     let mut out_sec_nrm: Vec<Vec3> = Vec::new();
     let mut rail_arcs: FastMap<(usize, usize), (Vec<usize>, Vec3, f64)> = FastMap::default();
     let mut corner_polys: Vec<(SmallVec<[usize; 4]>, u16)> = Vec::new();
+    let imprinted = mesh.faces.iter().any(|f| f.has_tag("imprint"));
     let mut min_clamped_w: Option<f64> = None;
 
     let mut add_out_vert = |orig: Vec3, disp: Vec3, sec_nrm: Vec3| -> usize {
@@ -3221,26 +3299,33 @@ fn bevel_general_polyhedron(
                 face_corner_map.insert((fan[(s + 1 + i) % d].0, vi), smallvec![vr]);
             }
             let cap_normal = face_normals[cap_face(0)];
-            if (1..caps).all(|i| face_normals[cap_face(i)].dot(cap_normal) > FLAT) {
-                // One flat end: its first face takes the whole arc, and the others meet it at `vl`.
+            let patch_face = if (1..caps).all(|i| face_normals[cap_face(i)].dot(cap_normal) > FLAT) {
                 // A plane cuts a cylinder as it projects it, so the arc leaves both sides towards
                 // their corner with the weight of the fillet itself.
                 let c = face_normals[rec_left.0].dot(face_normals[rec_right.0]).clamp(-1.0, 1.0);
                 let weight = (0.5 * (1.0 + c)).clamp(0.04, 1.0).sqrt();
                 rail_arcs.insert(edge_key(vr, vl), (Vec::new(), p, weight));
-                face_corner_map.insert((cap_face(0), vi), smallvec![vr, vl]);
-                for i in 1..caps {
-                    face_corner_map.insert((cap_face(i), vi), smallvec![vl]);
+                // At a split inside corner the arc adds material. Keep the
+                // original vertex and fill the gap to the arc below. Moving
+                // all the diagonals to one end can cut across the fillet.
+                if !imprinted || caps == 1 || u_left.cross(u_right).dot(cap_normal) >= 0.0 {
+                    face_corner_map.insert((cap_face(0), vi), smallvec![vr, vl]);
+                    for i in 1..caps {
+                        face_corner_map.insert((cap_face(i), vi), smallvec![vl]);
+                    }
+                    continue;
                 }
+                cap_face(0)
             } else {
-                let vm = add_out_vert(p, Vec3::ZERO, Vec3::ZERO);
-                face_corner_map.insert((cap_face(0), vi), smallvec![vr, vm]);
-                face_corner_map.insert((cap_face(caps - 1), vi), smallvec![vm, vl]);
-                for i in 1..caps - 1 {
-                    face_corner_map.insert((cap_face(i), vi), smallvec![vm]);
-                }
-                corner_polys.push((smallvec![vl, vm, vr], mesh.faces[rec_left.0].mat_id));
+                rec_left.0
+            };
+            let vm = add_out_vert(p, Vec3::ZERO, Vec3::ZERO);
+            face_corner_map.insert((cap_face(0), vi), smallvec![vr, vm]);
+            face_corner_map.insert((cap_face(caps - 1), vi), smallvec![vm, vl]);
+            for i in 1..caps - 1 {
+                face_corner_map.insert((cap_face(i), vi), smallvec![vm]);
             }
+            corner_polys.push((smallvec![vl, vm, vr], mesh.faces[patch_face].mat_id));
             continue;
         }
 
@@ -3475,8 +3560,8 @@ fn bevel_general_polyhedron(
 
     // 1. Emit original faces with their sector-mapped vertices (expanding 2-vert isolated cap pairs
     // along `rails.rail` when `segments > 1` so flat caps stay T-junction-free).
-    for region in &regions {
-        region.emit(mesh, &face_corner_map, &mut rails, &mut out, &mut out_sec_nrm);
+    for region in regions {
+        region.emit(mesh, &face_corner_map, &mut rails, &mut out, &mut out_sec_nrm, imprinted);
     }
     for (fi, f) in mesh.faces.iter().enumerate() {
         if rebuilt.contains(&fi) {
@@ -4413,6 +4498,11 @@ pub fn extract_mesh_imprint_segments(mesh: &PolyMesh) -> Result<Vec<Seg2D>, Stri
     Ok(segs)
 }
 
+struct BoundaryCuts {
+    face: usize,
+    points: Vec<(f64, usize)>,
+}
+
 /// Zero-depth planar-face imprint: projects 2D/3D polylines or mesh/text outlines onto selected
 /// planar faces, subdividing each target face with constrained Delaunay triangulation so the
 /// exact curve edges become coplanar mesh edges and STEP split-face boundaries while preserving
@@ -4483,7 +4573,7 @@ pub fn imprint_curves_on_faces(
         return Err("imprint: face selector matched 0 faces".into());
     }
 
-    let target_set: FastSet<usize> = target_faces.iter().copied().collect();
+    let mut target_set: FastSet<usize> = target_faces.into_iter().collect();
     let mut out = PolyMesh::new();
     out.verts = mesh.verts.clone();
     out.materials = mesh.materials.clone();
@@ -4496,8 +4586,7 @@ pub fn imprint_curves_on_faces(
 
     // Track boundary edges `(u, v)` split on any target face so adjacent untouched faces receive
     // the exact same intermediate collinear vertices (preserving 0 boundary / 0 T-junctions).
-    let mut edge_splits: FastMap<(usize, usize), Vec<(f64, usize)>> = FastMap::default();
-    let mut any_imprinted = false;
+    let mut edge_splits: FastMap<(usize, usize), BoundaryCuts> = FastMap::default();
 
     for (fi, f) in mesh.faces.iter().enumerate() {
         if !target_set.contains(&fi) {
@@ -4515,19 +4604,32 @@ pub fn imprint_curves_on_faces(
             &mut edge_splits,
         )?
         else {
+            target_set.remove(&fi);
             out.faces.push(f.clone());
             continue;
         };
-        any_imprinted = true;
         out.faces.extend(split_faces);
     }
 
-    if !any_imprinted {
+    if target_set.is_empty() {
         return Err("imprint: curves did not intersect any selected planar face".into());
     }
 
     // Splice any boundary split vertices into adjacent faces sharing the reversed edge `(v, u)`.
     if !edge_splits.is_empty() {
+        // A segment near a flat seam can snap to it on one side and be
+        // clipped on the other. Keep distinct cuts for repair() to join.
+        // Only a fold puts the two drawings in different planes.
+        for &fi in &target_set {
+            let ring = &mesh.faces[fi].verts;
+            for i in 0..ring.len() {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                let Some(other) = edge_splits.get(&(b, a)) else { continue };
+                if mesh.face_normal(fi).dot(mesh.face_normal(other.face)) <= FLAT {
+                    return Err("imprint: the drawing crosses onto another selected face. Choose one flat face, such as faces=top on a cylinder".into());
+                }
+            }
+        }
         for f in &mut out.faces {
             if f.op_id == op_id {
                 continue;
@@ -4552,7 +4654,7 @@ pub fn imprint_curves_on_faces(
                 // Our edge is `(u, v)`; the split target face owned `(v, u)`, so `t` runs from `v` to `u`.
                 if let Some(splits) = edge_splits.get(&(v, u)) {
                     changed = true;
-                    let mut ordered = splits.clone();
+                    let mut ordered = splits.points.clone();
                     ordered.sort_shared_by(|a, b| b.0.total_cmp(&a.0));
                     for (t_rev, w) in ordered {
                         new_verts.push(w);
@@ -4604,7 +4706,7 @@ fn imprint_single_planar_face(
     op_id: u32,
     out_verts: &mut Vec<Vec3>,
     out_surfaces: &mut Vec<AnalyticSurface>,
-    edge_splits: &mut FastMap<(usize, usize), Vec<(f64, usize)>>,
+    edge_splits: &mut FastMap<(usize, usize), BoundaryCuts>,
 ) -> Result<Option<Vec<Face>>, String> {
     let f = &mesh.faces[fi];
     let k = f.verts.len();
@@ -4870,44 +4972,31 @@ fn imprint_single_planar_face(
             (best_proj, best_split)
         };
 
-        let (pa_s, split_a) = snap_bnd(pa);
-        let (pb_s, split_b) = snap_bnd(pb);
-        let va = insert_cdt_pt(
-            pa_s,
-            None,
-            merge_sq,
-            &to_3d,
-            &mut scratch,
-            &mut cdt_to_mesh,
-            &mut inserted_pts,
-            out_verts,
-        )?;
-        let vb = insert_cdt_pt(
-            pb_s,
-            None,
-            merge_sq,
-            &to_3d,
-            &mut scratch,
-            &mut cdt_to_mesh,
-            &mut inserted_pts,
-            out_verts,
-        )?;
-        if let (Some(EdgeSplit { u, v, t }), Some(mvi)) = (split_a, cdt_to_mesh[va as usize]) {
-            if mvi != u && mvi != v {
-                let entry = edge_splits.entry((u, v)).or_default();
-                if !entry.iter().any(|&(_, w)| w == mvi) {
-                    entry.push((t, mvi));
+        let mut insert = |p| -> Result<u32, String> {
+            let (point, split) = snap_bnd(p);
+            // The opposite face walks this edge backwards. Reuse its vertex
+            // during insertion so we never leave a second, unused copy.
+            let existing = split.as_ref().and_then(|s| {
+                edge_splits.get(&(s.v, s.u))?.points.iter()
+                    .find(|&&(t, _)| (1.0 - t - s.t).abs() < 1e-7)
+                    .map(|&(_, v)| v)
+            });
+            let id = insert_cdt_pt(
+                point, existing, merge_sq, &to_3d, &mut scratch, &mut cdt_to_mesh,
+                &mut inserted_pts, out_verts,
+            )?;
+            if let (Some(EdgeSplit { u, v, t }), Some(mvi)) = (split, cdt_to_mesh[id as usize]) {
+                if mvi != u && mvi != v {
+                    let cuts = edge_splits.entry((u, v)).or_insert_with(|| BoundaryCuts { face: fi, points: Vec::new() });
+                    if !cuts.points.iter().any(|&(_, w)| w == mvi) {
+                        cuts.points.push((t, mvi));
+                    }
                 }
             }
-        }
-        if let (Some(EdgeSplit { u, v, t }), Some(mvi)) = (split_b, cdt_to_mesh[vb as usize]) {
-            if mvi != u && mvi != v {
-                let entry = edge_splits.entry((u, v)).or_default();
-                if !entry.iter().any(|&(_, w)| w == mvi) {
-                    entry.push((t, mvi));
-                }
-            }
-        }
+            Ok(id)
+        };
+        let va = insert(pa)?;
+        let vb = insert(pb)?;
         if va != vb {
             scratch
                 .constrain(va, vb)
