@@ -25,6 +25,8 @@ const STORE = [
   { seconds: HOUR, commands: 15_000, bytes: 150_000_000 },
   { seconds: DAY, commands: 30_000, bytes: 400_000_000 },
 ];
+/** Visits in a day, and as many of each thing that happens in them. 30 people can come five times. */
+const VISITS = 150;
 
 /** Counters for about 16,000 addresses, which take some 16 MB. */
 const MOST = 100_000;
@@ -75,6 +77,11 @@ export class Allowance {
   /** Counts a connection. False when there were too many. */
   connects(): boolean {
     return CONNECTIONS.map(({ seconds, most }) => this.#here.add(`${this.#who} connections ${seconds}`, seconds) <= most).every(Boolean);
+  }
+
+  /** Counts something that happened in a visit. False when there was too much of it today. */
+  visits(name: string): boolean {
+    return this.#here.add(`${this.#who} visits ${name}`, DAY) <= VISITS;
   }
 
   /** Counts what the store did for this address. False when nothing is left. */

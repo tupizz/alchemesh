@@ -285,6 +285,7 @@ Without either, the page has no "Invite".
 - **Limits**, in `src/room/protocol.ts`: 12 people in a room, where whoever only looks never takes the place of somebody who can edit, 100 KB of script, 30 messages a second from one person.
   A room goes away 30 days after its last use, and at once when someone who can edit deletes it.
 - **One internet address**, in `src/allowance.ts`: 120 connections in a minute and 1,500 in an hour, and in the store 15,000 commands and 150 MB in an hour, 30,000 commands and 400 MB in a day.
+  Of the count of visits it gets 150 in a day.
   A school or an office can be one address, and does not reach that in a day of work.
   Each server counts in its own memory, together for the shared scenes and the free trial, so a refusal costs the store nothing.
   A page that is turned away says so, keeps what is written and tries again every minute.
