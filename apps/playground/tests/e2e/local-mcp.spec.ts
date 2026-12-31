@@ -7,6 +7,9 @@ import { expect, test } from "@playwright/test";
 import { MUG as mug } from "./mug.ts";
 import { Playground } from "./playground.ts";
 
+/** The line of the handle with another radius. Its outside diameter is twice the radius and 10 mm of tube. */
+const ring = (radius: number) => mug.split("\n")[2].replace("torus(24,", "torus(" + radius + ",");
+
 function client(root: string, port?: string, log?: string) {
   mkdirSync(root, { recursive: true });
   const child = spawn(process.execPath, [resolve("../../bin/alchemesh-mcp.mjs"), "--root", root, ...(log ? ["--log", log] : []), ...(port ? ["--editor=" + port] : [])], {
@@ -72,10 +75,10 @@ test("the paired journal records observed editor versions without guessing sync 
     await radius.press("Enter");
     await expect(playground.properties).toContainText("68 × 10 × 68 mm");
     const first = JSON.parse(await mcp.call("inspect"));
-    const edit = { field: "torus major", value: 31.5, revision: first.revision };
+    const edit = { code: ring(31.5), revision: first.revision };
     const second = JSON.parse(await mcp.call("eval", edit));
     await expect(playground.properties).toContainText("73 × 10 × 73 mm");
-    await mcp.call("eval", edit, true);
+    await mcp.call("eval", { ...edit, code: ring(40), revision: "none" }, true);
     await mcp.call("export", { paths: ["mug.glb"] });
     const last = JSON.parse(await mcp.call("tx", { action: "undo", revision: second.revision }));
     await expect(playground.properties).toContainText("68 × 10 × 68 mm");
@@ -92,7 +95,7 @@ test("the paired journal records observed editor versions without guessing sync 
 });
 
 for (const first of ["editor", "MCP"]) {
-  test(first + " starts a change, the other finishes it and the first undoes only the last step", async ({ page, baseURL }, info) => {
+  test(first + " starts a change, the other finishes it and undo takes back a step of its own side", async ({ page, baseURL }, info) => {
     const playground = new Playground(page);
     await playground.open();
     const root = info.outputPath("local");
@@ -154,7 +157,7 @@ for (const first of ["editor", "MCP"]) {
         expect(scene).toMatchObject({ project, version, selected: "handle", unit: "mm" });
         expect(scene.parts.map((p: { name: string }) => p.name)).toEqual(["body", "handle", "spoon"]);
         expect(scene.parts[1].size).toEqual([expect.closeTo(diameter, 5), expect.closeTo(10, 5), expect.closeTo(diameter, 5)]);
-        expect(scene.fields["torus major"]).toBe(major);
+        expect(scene.script).toBe(expected);
         expect(await other.call("inspect")).toContain("parts=0");
         if (process.env.MCP_PROOF) {
           await page.screenshot({ path: join(root, tag + ".png") });
@@ -168,21 +171,23 @@ for (const first of ["editor", "MCP"]) {
         expect(readFileSync(join(root, path)).toString("ascii", 0, 4)).toBe("glTF");
         return scene.revision;
       };
-      const change = (revision: string, value: number, refused = false) => mcp.call("eval", { field: "torus major", value, revision }, refused);
+      const change = (revision: string, value: number, refused = false) => mcp.call("eval", { code: ring(value), revision }, refused);
       const start = await check(58, 1, "start");
-      expect(await change(start, -2, true)).toContain("rejected");
+      expect(await change(start, -2, true)).toContain("torus");
       expect(JSON.parse(await mcp.call("inspect")).revision).toBe(start);
       if (first === "editor") await edit(29);
       else await change(start, 29);
       const next = await check(68, 2, "ten");
-      expect(await change(start, 36, true)).toContain("stale");
-      expect(await mcp.call("tx", { action: "undo", revision: start }, true)).toContain("stale");
+      // The agent reads the line that the person wrote, and learns that its own is not the newest.
+      if (first === "editor") expect(await change(start, 36, true)).toContain(ring(29));
+      expect(await mcp.call("tx", { action: "undo", revision: start }, true)).toContain("change of yours");
       expect(JSON.parse(await mcp.call("inspect")).revision).toBe(next);
       if (first === "editor") await change(next, 31.5);
       else await edit(31.5);
-      const last = await check(73, 3, "both");
-      if (first === "editor") await page.getByRole("button", { name: /^Undo/ }).click();
-      else await mcp.call("tx", { action: "undo", revision: last });
+      await check(73, 3, "both");
+      // The person wrote over the line of the agent, so the agent has nothing there to take back.
+      if (first === "MCP") expect(await mcp.call("tx", { action: "undo" }, true)).toContain(ring(31.5));
+      await page.getByRole("button", { name: /^Undo/ }).click();
       await check(68, 4, "undo");
       // The first drawing can block the main thread past the five-second socket handshake, before the page
       // opens the channel or right after. Keep the real page and server clocks running.
@@ -279,3 +284,80 @@ for (const first of ["editor", "MCP"]) {
     }
   });
 }
+
+const FOREST = `units("m")
+slope = 0.15 # how steep the ground is
+def h(x, y) = slope*(x + 6)
+land = heightfield([[h(i - 6, j - 4) for i in range(13)] for j in range(9)], cell=1, base=-0.6) | color(0.36, 0.42, 0.2)
+stump = cyl(0.3, 0.5, z0=1) | color(0.5, 0.3, 0.2)
+light("point", at=(0, 0, 6), intensity=200)
+`;
+
+test("an agent works in the open scene: what the person did stays, and undo takes back one change of the agent", async ({ page, baseURL }, info) => {
+  const root = info.outputPath("forest");
+  const mcp = client(root, new URL(baseURL!).port);
+  const playground = new Playground(page);
+  const call = async (name: string, args = {}) => JSON.parse(await mcp.call(name, args));
+  page.setDefaultTimeout(8000);
+  const script = async () => (await playground.script.innerText()).trim();
+  const heightOf = (scene: { parts: { name: string; size: number[] }[] }) => scene.parts.find(({ name }) => name === "land")!.size[2];
+  let loads = 0;
+  page.on("load", () => loads++);
+  try {
+    await mcp.start();
+    await playground.open();
+    await playground.work(FOREST, "stump");
+    await page.getByRole("button", { name: "Connect Claude or GPT" }).click();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Connect project to MCP" }).click()]);
+    await chooser.setFiles(join(root, readdirSync(root).find((name) => name.endsWith(".alchemesh-link"))!));
+    await page.getByRole("button", { name: "Disconnect MCP" }).waitFor();
+
+    const first = await call("inspect");
+    expect(first.script).toBe(FOREST);
+    expect((await call("inspect", { part: "stump" })).script).toBe(FOREST.split("\n")[4]);
+    // The ground rises 12 m times the slope, and its base is 0.6 m under zero.
+    expect(heightOf(first)).toBeCloseTo(0.15 * 12 + 0.6, 4);
+
+    // The person paints the stump after the agent read the scene.
+    await playground.properties.locator('[aria-label="Color"]').first().evaluate((field: HTMLInputElement) => {
+      field.value = "#336699";
+      for (const type of ["input", "change"]) field.dispatchEvent(new Event(type, { bubbles: true }));
+    });
+    await expect.poll(script).toContain("color(0.2, 0.4, 0.6)");
+
+    if (process.env.MCP_PROOF) await page.screenshot({ path: join(root, "person.png") });
+    const flatter = await call("eval", { code: "slope = 0.05", revision: first.revision });
+    expect(heightOf(flatter)).toBeCloseTo(0.05 * 12 + 0.6, 4);
+    // The answer has the script again, because the person changed it too.
+    expect(flatter.script).toContain("color(0.2, 0.4, 0.6)");
+    const stone = await call("eval", { code: "stone = sphere(0.3, at=(2, 0, 2))", revision: flatter.revision });
+    expect(stone.parts.map(({ name }: { name: string }) => name)).toEqual(["stone"]);
+    expect(stone.script).toBeUndefined();
+    await expect(playground.partNames.filter({ hasText: "stone" })).toBeVisible();
+    await call("eval", { code: 'light("point", at=(0, 0, 6), intensity=90)', replace: 'light("point", at=(0, 0, 6), intensity=200)', revision: stone.revision });
+
+    if (process.env.MCP_PROOF) await page.screenshot({ path: join(root, "agent.png") });
+
+    // Both changed the same line: the agent reads the line of now, and the paint stays.
+    const same = await mcp.call("eval", { code: "stump = cyl(0.4, 0.5, z0=1) | color(0.5, 0.3, 0.2)", revision: first.revision }, true);
+    expect(same).toContain("stump = cyl(0.3, 0.5, z0=1) | color(0.2, 0.4, 0.6)");
+    // An error stays with the agent.
+    const before = await script();
+    const { revision } = await call("inspect");
+    expect(await mcp.call("eval", { code: "stone = sphere(oops)", revision }, true)).toContain("oops");
+    expect(await script()).toBe(before);
+    await expect(playground.scriptError).toHaveCount(0);
+
+    // The first of three changes goes. The paint, the stone and the lamp stay.
+    await call("tx", { action: "undo", revision: flatter.revision });
+    await expect.poll(script).toBe(before.replace("slope = 0.05", "slope = 0.15"));
+    // Without a name it is the newest one, and what the person did is never one of them.
+    await call("tx", { action: "undo" });
+    await call("tx", { action: "undo" });
+    await expect.poll(script).toBe(FOREST.replace("color(0.5, 0.3, 0.2)", "color(0.2, 0.4, 0.6)").trim());
+    expect(await mcp.call("tx", { action: "undo" }, true)).toContain("no change of yours");
+    expect(loads).toBe(1);
+  } finally {
+    await mcp.close();
+  }
+});
