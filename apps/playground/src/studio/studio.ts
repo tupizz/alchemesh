@@ -725,8 +725,13 @@ export class Studio {
     if (script === this.document.settled) return;
     // Nothing waits between the two, so what a friend writes is in the version or comes on top of the new scene.
     void this.#keepVersion();
-    this.#viewer?.follow((this.#together?.following ?? null) === null ? "most" : "nothing");
+    this.#keepInView();
     await this.#write(script, this.#state.selection, false);
+  }
+
+  /** The next scene may be much larger or smaller. Whoever looks through the eyes of a friend stays with them. */
+  #keepInView(): void {
+    this.#viewer?.follow((this.#together?.following ?? null) === null ? "most" : "nothing");
   }
 
   /** Brings the files of the project that its script does not name now. */
@@ -2995,7 +3000,11 @@ export class Studio {
     if (isAll && isNew && this.#project) void this.#keepVersion(this.#project.script);
     this.#keep();
     this.#isAnother ||= isAll;
-    if (isAll || !this.#isWaiting) this.#viewer?.follow(this.#isAnother ? "scene" : "nothing");
+    if (isAll || !this.#isWaiting) {
+      if (this.#isAnother) this.#viewer?.follow("scene");
+      else if (isNew) this.#viewer?.follow("nothing");
+      else this.#keepInView();
+    }
     this.#noteHistory();
     clearTimeout(this.#typing);
     this.#typing = window.setTimeout(() => void this.#run(this.document.text, isNew), TYPING_MS);

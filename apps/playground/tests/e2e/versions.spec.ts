@@ -232,32 +232,74 @@ test("the camera stays where the person had it", async ({ playground, page }) =>
 /** A post that is in the same place in every scene, before the body, so it says whether the camera moved. */
 const post = (size: number) => `units("mm")\npost = box(10, 10, 60, z0=0) | color(0.9, 0, 0)\nbody = box(${size}, ${size}, ${size}, at=(${-size / 2 - 20}, ${size / 2 + 20}, 0), z0=0)\n`;
 
-for (const [what, size, moves] of [["much larger", 600, true], ["a little larger", 75, false]] as const)
-  test(`going back to a scene that is ${what} ${moves ? "shows all of it" : "keeps the camera"}`, async ({ playground, page }) => {
-    const seen = async () => {
-      await page.mouse.move(5, 5);
-      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-      await playground.cameraStops();
-      return Picture.take(page);
-    };
-    const redAt = async () => {
-      const at = (await seen()).find((r, g, b) => r > 110 && g < r / 2.5 && b < r / 2.5);
-      const [columns, rows] = [at.map(([x]) => x), at.map(([, y]) => y)];
-      return [Math.min(...columns), Math.max(...columns), Math.min(...rows), Math.max(...rows)];
-    };
-    await make(playground, post(size), "body", "post");
-    await make(playground, post(60), "body", "post");
+/** What the camera shows once it stands still, without the pointer on anything. */
+const still = async (playground: Playground, page: Page) => {
+  await page.mouse.move(5, 5);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await playground.cameraStops();
+  return Picture.take(page);
+};
+
+/** The edges of what is red in the view. */
+const redAt = async (playground: Playground, page: Page) => {
+  const at = (await still(playground, page)).find((r, g, b) => r > 110 && g < r / 2.5 && b < r / 2.5);
+  // A list of so many points is too long for the arguments of Math.min.
+  return at.reduce(([left, right, top, bottom], [x, y]) => [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)], [Infinity, -Infinity, Infinity, -Infinity]);
+};
+
+const showsAll = async (playground: Playground, page: Page) => {
+  const seen = await still(playground, page);
+  await page.getByRole("button", { name: "Frame all" }).click();
+  expect((await still(playground, page)).apart(seen, 8)).toBeLessThan(3);
+};
+
+for (const [what, earlier, now, moves] of [["much larger", 600, 60, true], ["much smaller", 60, 600, true], ["a little larger", 75, 60, false], ["a little smaller", 60, 75, false]] as const)
+  test(`going back to a scene that is ${what} ${moves ? "shows all of it" : "keeps the camera"}, and so do Undo and Redo`, async ({ playground, page }) => {
+    await make(playground, post(earlier), "body", "post");
+    await make(playground, post(now), "body", "post");
     await playground.fit();
-    const before = await redAt();
+    const before = await redAt(playground, page);
+    const shows = async (size: number) => {
+      await expect(playground.script).toContainText(`box(${size},`);
+      if (moves) await showsAll(playground, page);
+      else expect(await redAt(playground, page)).toEqual(before);
+    };
     const versions = new Versions(page);
     await versions.open();
     await versions.goBackTo(1);
-    await expect(playground.script).toContainText(`box(${size}`);
-    if (!moves) return expect(await redAt()).toEqual(before);
-    const after = await seen();
-    await page.getByRole("button", { name: "Frame all" }).click();
-    expect((await seen()).apart(after, 8)).toBeLessThan(3);
+    await shows(earlier);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await shows(now);
+    await page.getByRole("button", { name: "Redo" }).click();
+    await shows(earlier);
   });
+
+test("undo and redo leave the camera on a detail that is still there", async ({ playground, page }) => {
+  await make(playground, post(600), "body", "post");
+  await make(playground, post(60), "body", "post");
+  await playground.fit();
+  const versions = new Versions(page);
+  await versions.open();
+  await versions.goBackTo(1);
+  await expect(playground.script).toContainText("box(600,");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(playground.script).toContainText("box(60,");
+  // Only the middle of the post is in the view.
+  await playground.parts.getByRole("button", { name: "post", exact: true }).click();
+  await page.keyboard.press(".");
+  await page.keyboard.press("Escape");
+  await playground.cameraStops();
+  const { x, y } = await playground.middle();
+  await page.mouse.move(x, y);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -200);
+  const before = await redAt(playground, page);
+  expect(before[3] - before[2]).toBeGreaterThan(500);
+  for (const [name, size] of [["Redo", 600], ["Undo", 60]] as const) {
+    await page.getByRole("button", { name }).click();
+    await expect(playground.script).toContainText(`box(${size},`);
+    expect(await redAt(playground, page)).toEqual(before);
+  }
+});
 
 test("only the pictures that somebody sees are read from the disk", async ({ playground, page }) => {
   await make(playground, STOOL, "stool");
