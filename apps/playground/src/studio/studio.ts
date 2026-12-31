@@ -2235,6 +2235,7 @@ export class Studio {
   }
 
   async #enter(rooms: typeof Together, key: Key, isMaker: boolean): Promise<void> {
+    const rest = this.#project?.rest && this.#project.room?.code === key.code ? fromBase64(this.#project.rest) : null;
     const host: RoomHost = {
       document: this.document,
       viewer: () => this.#viewer,
@@ -2255,11 +2256,12 @@ export class Studio {
       busy: (isDay) => {
         if (!isDay && this.#busy === BUSY) return;
         this.#hush();
-        this.#busy = !isDay ? BUSY : `Shared scenes have reached their limit for today. ${this.#state.opening ? "This page opens the scene" : "This page has your changes, and it connects again"} ${nextDay()}.`;
+        const opens = rest && key.access === "edit" ? "Your changes are kept, and this page opens the scene" : "This page opens the scene";
+        this.#busy = !isDay ? BUSY : `Shared scenes have reached their limit for today. ${this.#state.opening ? opens : "This page has your changes, and it connects again"} ${nextDay()}.`;
         this.#say(this.#busy, true);
         if (isDay && this.#state.opening) this.#set({ opening: "tomorrow" });
       },
-      rest: this.#project?.rest && this.#project.room?.code === key.code ? fromBase64(this.#project.rest) : null,
+      rest,
       keeps: (rest, isMine) => this.#keepsRest(rest, isMine),
       saved: (isSaved) => this.#saved(isSaved),
     };

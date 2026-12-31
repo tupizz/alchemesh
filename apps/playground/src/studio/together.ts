@@ -19,6 +19,8 @@ export interface RoomState {
   canEdit: boolean;
   /** False while the connection comes back. */
   isLive: boolean;
+  /** The connection does not come back before the next day. */
+  isOffline: boolean;
   /** False while the server cannot save what people write. */
   isSaved: boolean;
   me: Omit<Somebody, "id">;
@@ -89,7 +91,7 @@ export class Together {
     this.#host = host;
     this.#isShown = !isMaker;
     const me = anyone([]);
-    this.#room = { canEdit: key.access === "edit", isLive: false, isSaved: true, me: toSomebody(me), people: [], following: null, links };
+    this.#room = { canEdit: key.access === "edit", isLive: false, isOffline: false, isSaved: true, me: toSomebody(me), people: [], following: null, links };
     this.#connection = new RoomConnection(
       key,
       { ...me, selected: null, cursor: null, pointer: null, pose: null, builds: false, holds: null },
@@ -106,8 +108,11 @@ export class Together {
           this.#binding = new Binding(this.#connection.doc, host.document, host.received, true);
         },
         people: () => this.#meet(),
-        live: (isLive) => this.#set({ isLive }),
-        busy: (isDay) => host.busy(isDay),
+        live: (isLive) => this.#set({ isLive, isOffline: false }),
+        busy: (isDay) => {
+          this.#set({ isOffline: isDay });
+          host.busy(isDay);
+        },
         rest: (rest, isMine) => host.keeps(rest, isMine),
         kept: (isSaved) => {
           if (isSaved !== this.#room.isSaved) this.#set({ isSaved });
