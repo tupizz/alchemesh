@@ -14,6 +14,9 @@ export interface Version {
   bytes: number;
 }
 
+/** One that is not on the disk yet. Its project can still become another one. */
+export type NewVersion = Omit<Version, "id" | "bytes" | "project">;
+
 /** A project has no more than this. */
 export const MOST_VERSIONS = 100;
 /** The scripts and pictures of a project, and the files that are only there for its versions. */
