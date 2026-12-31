@@ -4,7 +4,8 @@
 
 use crate::analytic::ortho_ref_dir;
 use crate::math::Vec3;
-use crate::mesh::{Face, PolyMesh, TangentMode};
+use crate::mesh::{Face, PolyMesh, TangentMode, Texture};
+use std::borrow::Cow;
 use std::f64::consts::PI;
 
 /// How much larger or smaller the image may be on a new face than on another one before a person sees it. A face that
@@ -157,25 +158,50 @@ impl ImagePlaces {
     }
 }
 
+fn images(mesh: &PolyMesh, which: usize) -> impl Iterator<Item = &Texture> {
+    [&mesh.materials[which].base_color_tex, &mesh.materials[which].emissive_tex].into_iter().flatten()
+}
+
+/// For each material, whether it has an image and a face without a place in it. `None` when there is no such one.
+fn bare(mesh: &PolyMesh) -> Option<Vec<bool>> {
+    let has_image: Vec<bool> = (0..mesh.materials.len()).map(|which| images(mesh, which).next().is_some()).collect();
+    if !has_image.contains(&true) {
+        return None;
+    }
+    let mut is_bare = vec![false; has_image.len()];
+    for face in mesh.faces.iter().filter(|face| !has_place(face)) {
+        let which = usize::from(face.mat_id);
+        if has_image.get(which) == Some(&true) {
+            is_bare[which] = true;
+        }
+    }
+    is_bare.contains(&true).then_some(is_bare)
+}
+
 /// Whether a person misses the image on some faces of a part: `Some(true)` when it is on others, and `Some(false)` when it
 /// shows nowhere.
 #[must_use]
 pub fn lost_image(mesh: &PolyMesh) -> Option<bool> {
-    let images = |which: usize| [&mesh.materials[which].base_color_tex, &mesh.materials[which].emissive_tex].into_iter().flatten();
-    let mut is_bare: Vec<bool> = vec![false; mesh.materials.len()];
-    let has_image: Vec<bool> = (0..is_bare.len()).map(|which| images(which).next().is_some()).collect();
-    if !has_image.contains(&true) {
-        return None;
-    }
-    let with_image = |face: &&Face| has_image.get(usize::from(face.mat_id)) == Some(&true);
-    for face in mesh.faces.iter().filter(with_image).filter(|face| !has_place(face)) {
-        is_bare[usize::from(face.mat_id)] = true;
-    }
-    if !is_bare.contains(&true) {
-        return None;
-    }
+    let is_bare = bare(mesh)?;
     let places = ImagePlaces::new(mesh, 1.0);
-    let is_once = |which: usize| images(which).any(|image| image.sampler[2..].contains(&ONLY_ONCE));
+    let is_once = |which: usize| images(mesh, which).any(|image| image.sampler[2..].contains(&ONLY_ONCE));
     let is_lost = |which: usize| is_bare[which] && (is_once(which) || !places.is_alike(mesh, which));
-    (0..is_bare.len()).any(is_lost).then(|| mesh.faces.iter().filter(with_image).any(has_place))
+    let is_seen = |face: &Face| has_place(face) && mesh.materials.get(usize::from(face.mat_id)).is_some_and(|m| m.base_color_tex.is_some() || m.emissive_tex.is_some());
+    (0..is_bare.len()).any(is_lost).then(|| mesh.faces.iter().any(is_seen))
+}
+
+/// The part with a place in the image for each face that shows one. What joins parts asks for this first: together, two
+/// parts of one material would have one size for the new faces of both.
+pub(crate) fn with_places(mesh: &PolyMesh) -> Cow<'_, PolyMesh> {
+    let Some(is_bare) = bare(mesh) else { return Cow::Borrowed(mesh) };
+    let places = ImagePlaces::new(mesh, 1.0);
+    let mut out = mesh.clone();
+    for (at, face) in mesh.faces.iter().enumerate() {
+        let which = usize::from(face.mat_id);
+        if !has_place(face) && is_bare.get(which) == Some(&true) && places.shows(which) {
+            let normal = mesh.face_normal(at);
+            out.faces[at].uvs = (0..face.verts.len()).map(|corner| places.at(mesh, face, corner, normal)).collect();
+        }
+    }
+    Cow::Owned(out)
 }
