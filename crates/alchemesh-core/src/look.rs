@@ -36,7 +36,7 @@ impl Look {
 /// To add one, add a line.
 const KNOWN: &[Known] = &[
     Known(&["steel", "stainless steel"], 0xc0c3c7, [1.0, 0.35, 0.0], Look::Plain),
-    Known(&["brushed steel"], 0xb4b7bb, [1.0, 0.45, 0.0], Look::Drawn(Drawing::Brushed, [0.2, 0.2], 0.2)),
+    Known(&["brushed steel"], 0xb4b7bb, [1.0, 0.45, 0.0], Look::Drawn(Drawing::Brushed, [0.12, 0.12], 0.12)),
     Known(&["iron", "cast iron", "wrought iron"], 0x5b5c5f, [1.0, 0.6, 0.0], Look::Plain),
     Known(&["aluminium", "aluminum"], 0xd6d8da, [1.0, 0.4, 0.0], Look::Plain),
     Known(&["chrome"], 0xdfe1e3, [1.0, 0.06, 0.0], Look::Plain),
@@ -50,7 +50,7 @@ const KNOWN: &[Known] = &[
     Known(&["walnut"], 0x764d35, [0.0, 0.55, 0.0], Look::Wood),
     Known(&["pine"], 0xf2c688, [0.0, 0.65, 0.0], Look::Wood),
     Known(&["brick", "bricks"], 0x9e4b35, [0.0, 0.9, 0.0], Look::Drawn(Drawing::Brick, [0.88, 0.6], 0.22)),
-    Known(&["concrete", "cement"], 0xa3a19c, [0.0, 0.9, 0.0], Look::Drawn(Drawing::Concrete, [0.8, 0.8], 0.8)),
+    Known(&["concrete", "cement"], 0xa3a19c, [0.0, 0.9, 0.0], Look::Drawn(Drawing::Concrete, [1.6, 1.6], 1.6)),
     Known(&["stone"], 0x8f8b84, [0.0, 0.85, 0.0], Look::Drawn(Drawing::Stone, [0.6, 0.6], 0.6)),
     Known(&["marble"], 0xeae8e4, [0.0, 0.2, 0.0], Look::Drawn(Drawing::Marble, [3.2, 3.2], 3.2)),
     Known(&["granite"], 0x7f7b79, [0.0, 0.35, 0.0], Look::Drawn(Drawing::Granite, [0.25, 0.25], 0.25)),

@@ -191,7 +191,7 @@ The pattern moves and turns with the part, and faces that a later cut makes get 
 Give the material after `scale(...)`, because a scale after it makes the bricks larger as well.
 `texture="oak"` gives the pattern to a material that you describe yourself: `mat("table", color="#5a3a1e", roughness=0.4, texture="oak")`.
 In a file, all the woods share two images of 26 KB together, and each color of brick or tile has one of its own.
-Each image has 8 or 17 KB.
+Each image has 8 or 17 KB, and the one of marble 33 KB.
 
 A color is `(r, g, b)` from 0 to 1, a code such as `"#8a5a2b"`, or a [name of CSS](https://www.w3.org/TR/css-color-4/#named-colors) such as `"teal"`.
 This works in `mat`, `color`, `vcolor`, `light` and `sun`.
