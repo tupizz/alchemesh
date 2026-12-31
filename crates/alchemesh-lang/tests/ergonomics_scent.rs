@@ -84,13 +84,12 @@ fn unknown_checkpoint_lists_available_tags_when_non_empty() {
     assert_eq!(empty_err, "unknown checkpoint 'missing'");
 
     s.add_box("a", 1.0, 1.0, 1.0, Vec3::ZERO).unwrap();
-    s.checkpoint("alpha");
     s.checkpoint("beta");
+    s.checkpoint("alpha");
     let err = s.rollback("gamma").unwrap_err().to_string();
     assert!(
         err.contains("unknown checkpoint 'gamma'")
-            && err.contains("alpha")
-            && err.contains("beta"),
+            && err.contains("alpha, beta"),
         "expected available checkpoint names in error, got: {err}"
     );
 

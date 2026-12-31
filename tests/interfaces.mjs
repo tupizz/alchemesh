@@ -19,6 +19,9 @@ const REPO = fileURLToPath(new URL("..", import.meta.url));
 const NODE = process.execPath;
 const NATIVE = process.argv[2] && resolve(process.argv[2]);
 
+const ROUND_BODY = 'units("mm")\nbody = box(20, 20, 20) | bevel(all, 2, segs=8)\npin = cyl(5, 20, at=(40, 0, 0))\n';
+const FACETED = "The STEP file has flat facets in place of round faces of body";
+
 const COMMAND_LINES = {
   "npm alchemesh": [NODE, join(REPO, "bin/alchemesh.mjs")],
   ...(NATIVE && { alchemesh: [join(NATIVE, "alchemesh")] }),
@@ -308,6 +311,22 @@ const COMMANDS = {
     args: ["eval", "part.alchemesh", "--size", "9999", "--out", "a.png"],
     err: /WARN: --size 9999 clamped to 2048 \(supported range 128\.\.=2048\)/,
   },
+  "a round part that is flat facets in a STEP file has its name told": {
+    args: ["eval", "round.alchemesh", "--scene", "--out", "a.step"],
+    err: new RegExp(`^NOTE: ${FACETED}$`, "m"),
+  },
+  "the JSON answer has that sentence too": {
+    args: ["eval", "round.alchemesh", "--scene", "--json", "--out", "a.stp"],
+    out: new RegExp(`"warnings":\\[[^\\]]*${FACETED}"`),
+  },
+  "a STEP file of a cylinder has no such sentence, although another part would": {
+    args: ["eval", "round.alchemesh", "--json", "--out", "a.step"],
+    out: /^(?!.*flat facets)/,
+  },
+  "another format has no such sentence": {
+    args: ["eval", "round.alchemesh", "--scene", "--json", "--out", "a.stl"],
+    out: /^(?!.*flat facets)/,
+  },
   "one word lays every part flat, and the answer names the one that a common bed is too small for": {
     args: ["eval", "sign.alchemesh", "--laid-flat", "--out", "a.3mf", "--render", "a.png"],
     err: /^NOTE: beam is larger than a common bed \(220 x 220 mm\)$/m,
@@ -346,6 +365,14 @@ table = box(400, 400, 500, z0=0)
 mug = cyl(40, 95, z0=500, at=(660, 0, 0))
 mug_handle = torus(22, 5, at=(702, 0, 547), rot=(90, 0, 0))`;
 const CALLS = {
+  "a round part that is flat facets in a STEP file has its name told, by eval and by export": {
+    input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"], scene: true })}\n${toolCall("export", { path: "b.stp", part: "body" })}`,
+    out: new RegExp(`NOTE: ${FACETED}[^]*NOTE: ${FACETED}`),
+  },
+  "a STEP file of a cylinder, and another format, have no such sentence": {
+    input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"] })}\n${toolCall("export", { paths: ["b.stl"], scene: true })}`,
+    out: /^(?![^]*flat facets)[^]*b\.stl/,
+  },
   "every file can have the other name of its format": {
     input: `${toolCall("eval", { code: "p = box(1, 1, 1)" })}\n${toolCall("export", { paths: ["a.stl", "b.vrml"] })}`,
     out: "exported 'b.vrml'",
@@ -641,6 +668,7 @@ const FOLDER = {
   "cube.obj": CUBE,
   "part.alchemesh": "p = box(1, 2, 3)\n",
   "sign.alchemesh": SIGN,
+  "round.alchemesh": ROUND_BODY,
   "cube.alchemesh": 'm = load("cube.obj")\n',
   "shifted.alchemesh": "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))\n",
   "missing.alchemesh": 'm = load("nothing.obj")\n',
@@ -684,8 +712,46 @@ await check("a session gives the scene laid flat, without the parts that it is t
   assert.deepEqual(session.exportSceneBytes("3mf"), before, "the scene stays as it is");
   session.free();
 });
+await check("a session says which parts are flat facets in a STEP file", "npm package", async () => {
+  const session = (await loadAlchemesh()).createSession();
+  session.eval(ROUND_BODY);
+  assert.equal(session.facetedInStep({ scene: true }), FACETED);
+  assert.equal(session.facetedInStep({ part: "body" }), FACETED);
+  assert.equal(session.facetedInStep(), null, "the last part is a cylinder");
+  assert.equal(session.facetedInStep({ scene: true, without: ["body"] }), null);
+  session.free();
+});
 await runEach(STARTS, MCP_SERVERS);
 await runEach(CALLS, MCP_SERVERS);
+
+for (const [who, [command, ...args]] of Object.entries(MCP_SERVERS)) {
+  for (const action of ["undo", "reset"]) {
+    await check(`${action} with a tag preserves the scene, undo history and checkpoints`, who, async (cwd) => {
+      const input = [
+        toolCall("eval", { code: "block = box(1,1,1)" }),
+        toolCall("tx", { action, tag: "missing" }),
+        toolCall("tx", { action: "checkpoint", tag: "base" }),
+        toolCall("eval", { code: "block = box(2,2,2)" }),
+        toolCall("tx", { action: "checkpoint", tag: "wide" }),
+        toolCall("eval", { code: "block = box(2,2,3)" }),
+        toolCall("tx", { action, tag: "typo" }),
+        toolCall("tx", { action, tag: "base" }),
+        toolCall("inspect", {}),
+        toolCall("tx", { action: "undo" }),
+        toolCall("tx", { action: "rollback", tag: "base" }),
+      ].join("\n");
+      const { stdout } = await run(command, args, { cwd, input: input + "\n" });
+      const [, empty, , , , , unknown, known, now, previous, saved] = stdout.trim().split("\n").map(line => JSON.parse(line).result);
+      for (const reply of [empty, unknown, known]) {
+        assert.equal(reply.isError, true, reply.content[0].text);
+        assert.match(reply.content[0].text, new RegExp(`${action} takes no tag.*rollback`));
+      }
+      assert.match(empty.content[0].text, /no checkpoints/);
+      assert.match(unknown.content[0].text, /typo.*base.*wide/);
+      assert.deepEqual([now, previous, saved].map(reply => summary(reply.content[0], []).volumes.block), [12, 8, 1]);
+    });
+  }
+}
 
 /** The folders of `LIMITS`. The home folder is given through a link, as macOS does with /var. */
 function limitFolders(dir) {

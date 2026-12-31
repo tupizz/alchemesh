@@ -198,7 +198,8 @@ export class RoomConnection {
       if (why === Closed.Busy) {
         this.#retry = BUSY_MS;
         const isDay = reason === DAY;
-        if (isDay && untilNextDay() < 86_400_000 - AHEAD_MS) this.#wait(untilNextDay() + Math.random() * SPREAD_MS);
+        const left = untilNextDay();
+        if (isDay && left < 86_400_000 - AHEAD_MS) this.#wait(left + Math.random() * SPREAD_MS);
         else this.#drop();
         this.#events.busy(isDay);
       } else if (why === Closed.Garbled && this.#hasJoined && !this.#isLive && !this.#isTaken) {

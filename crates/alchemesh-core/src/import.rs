@@ -1247,7 +1247,7 @@ fn read_texture(
     })
 }
 
-pub(crate) type GroupFrames = std::collections::BTreeMap<String, crate::instancing::Trs>;
+pub(crate) type GroupFrames = HashMap<String, crate::instancing::Trs>;
 
 fn rigid_frame(m: [[f64; 4]; 4], yup: bool) -> Option<crate::instancing::Trs> {
     if m[3] != [0., 0., 0., 1.] {

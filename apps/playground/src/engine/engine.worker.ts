@@ -87,6 +87,8 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return on.export(request.format, request.hidden);
     case "print":
       return on.print(request.hidden, request.isFlat);
+    case "step":
+      return on.step(request.hidden);
   }
 }
 

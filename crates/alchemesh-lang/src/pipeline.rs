@@ -2648,6 +2648,9 @@ impl Evaluator<'_> {
             }
             "text3d" | "text" => {
                 let txt = args.needed(&["text"], 0, "text string")?.as_str(&ctx)?;
+                // Interpret line breaks only in the label, never in paths or other strings.
+                let lines = txt.contains(r"\n").then(|| txt.replace(r"\n", "\n"));
+                let txt = lines.as_deref().unwrap_or(txt);
                 let h = get_num_any(1, &["size", "h", "height"], Some(0.5))?;
                 let d = get_num_any(2, &["depth", "d", "t"], Some(0.1))?;
                 let font_path = kw

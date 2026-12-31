@@ -388,7 +388,8 @@ test("an invitation is offered again when that can help in a moment, and not at 
   const ana = await alone(browser);
   const tryAgain = ana.invitation.getByRole("button", { name: "Try again" });
   let answer = { status: 503, json: { message: "Shared scenes are out of reach right now. Try again." } };
-  await ana.page.route("**/api/rooms", (route) => route.fulfill(answer));
+  // Only the invitation. A slow page asks after this whether there are shared scenes at all.
+  await ana.page.route("**/api/rooms", (route) => (route.request().method() === "POST" ? route.fulfill(answer) : route.continue()));
   await ana.inviteButton.click();
   await expect(ana.invitation.getByRole("alert")).toHaveText("Shared scenes are out of reach right now. Try again.");
   answer = { status: 429, json: { message: "Too many new scenes today. Try again tomorrow." } };
