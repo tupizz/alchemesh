@@ -817,6 +817,25 @@ for (const [what, change, made] of [
   });
 }
 
+test("a material that one person chooses is in the list of the other, who takes it away again", async ({ browser, claude }) => {
+  const ana = await Guest.outside(browser);
+  await ana.page.goto("/");
+  await ana.work(TABLE, "top");
+  const bea = await Guest.arrive(browser, await ana.invite());
+  await bea.parts.getByRole("button", { name: "top", exact: true }).click();
+  const [mine, hers] = [ana, bea].map(({ properties }) => properties.getByRole("combobox", { name: "Material" }));
+  await mine.selectOption("Marble");
+  await expect(hers).toHaveValue("Marble");
+  await hers.selectOption("Oak");
+  await expect(mine).toHaveValue("Oak");
+  await mine.selectOption("None");
+  await expect(hers).toHaveValue("");
+  for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(TABLE.replace("60))", "60)) | color(0.796, 0.592, 0.373)"));
+  // Each takes back only what is theirs.
+  await ana.undo.click();
+  for (const person of [ana, bea]) await expect.poll(() => person.text).toBe(TABLE.replace("60))", '60)) | mat("oak")'));
+});
+
 /** From `holdScenes` on the scenes of the engine wait, as from a slow computer, until `letScenesCome`. */
 async function withSlowEngine(guest: Guest): Promise<void> {
   await guest.page.addInitScript(() => {

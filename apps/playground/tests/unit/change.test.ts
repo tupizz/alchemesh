@@ -144,7 +144,7 @@ test("a choice between two shapes moves as a whole", () => {
 test("a colour replaces the one that is there, and keeps the rest of the material", () => {
   const paint: Change = { kind: "color", color: [0.1, 0.2, 0.3] };
   assert.equal(change('a = box(1, 1, 1) | mat("oak", color=(1, 0, 0), roughness=0.5)', "a", paint), 'a = box(1, 1, 1) | mat("oak", color=(0.1, 0.2, 0.3), roughness=0.5)');
-  assert.equal(change('a = box(1, 1, 1) | mat("oak", roughness=0.5)', "a", paint), 'a = box(1, 1, 1) | mat("oak", roughness=0.5, color=(0.1, 0.2, 0.3))');
+  assert.equal(change('a = box(1, 1, 1) | mat("oak", roughness=0.5)', "a", paint), 'a = box(1, 1, 1) | mat("oak", roughness=0.5, color=(0.1, 0.2, 0.3), texture="oak")');
   assert.equal(change("a = box(1, 1, 1) | color(1, 0, 0)", "a", paint), "a = box(1, 1, 1) | color(0.1, 0.2, 0.3)");
   assert.equal(change("a = box(1, 1, 1)", "a", paint), "a = box(1, 1, 1) | color(0.1, 0.2, 0.3)");
 });

@@ -86,6 +86,8 @@ test("after a reload, and after the browser was closed, one click goes back to t
   await make(playground, STOOL, "stool");
   // The mistake: everything is selected, and something else comes in its place.
   await make(playground, TABLE, "table");
+  // Its picture takes a while on a slow computer.
+  await expect.poll(() => versionsOnDisk(page)).toBe(1);
   await page.reload();
   await expect(playground.partNames).toHaveText(["table"]);
   const versions = new Versions(page);
@@ -104,6 +106,28 @@ test("after a reload, and after the browser was closed, one click goes back to t
   await expect(next.playground.partNames).toHaveText(["stool"]);
   await next.page.reload();
   await expect(next.playground.partNames).toHaveText(["stool"]);
+});
+
+test("a reload before the picture of a version is ready loses no version", async ({ playground, page }) => {
+  // As on a computer that is too slow for it.
+  await page.evaluate(() => {
+    OffscreenCanvas.prototype.convertToBlob = () => new Promise(() => {});
+  });
+  await make(playground, STOOL, "stool");
+  await make(playground, TABLE, "table");
+  await make(playground, CUP, "cup");
+  expect(await versionsOnDisk(page)).toBe(0);
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["cup"]);
+  const versions = new Versions(page);
+  await versions.open();
+  await expect(versions.all).toHaveCount(3);
+  await versions.goBackTo(2);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await versions.open();
+  // The page that wrote them let go of them, so the next ones do not get them again.
+  await expect(versions.all).toHaveCount(3);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("alchemesh.left.")))).toEqual([]);
 });
 
 test("an answer makes a version, going back loses none, and going back can be taken back", async ({ playground, page, claude }) => {

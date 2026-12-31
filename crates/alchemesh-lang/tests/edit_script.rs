@@ -459,7 +459,7 @@ fn a_colour_replaces_the_one_that_is_there_and_keeps_the_material() {
         ("mat(\"oak\", color=(1, 0, 0), roughness=0.5)", "mat(\"oak\", color=(0.1, 0.2, 0.3), roughness=0.5)"),
         ("mat(\"oak\", (1, 0, 0), 0.5)", "mat(\"oak\", (0.1, 0.2, 0.3), 0.5)"),
         ("mat(\"oak\", color=(1, 0, 0, 0.5))", "mat(\"oak\", color=(0.1, 0.2, 0.3, 0.5))"),
-        ("mat(\"oak\", roughness=0.5)", "mat(\"oak\", roughness=0.5, color=(0.1, 0.2, 0.3))"),
+        ("mat(\"oak\", roughness=0.5)", "mat(\"oak\", roughness=0.5, color=(0.1, 0.2, 0.3), texture=\"oak\")"),
         ("mat(\"oak\")", "mat(\"oak\", color=(0.1, 0.2, 0.3))"),
         ("color(1, 0, 0)", "color(0.1, 0.2, 0.3)"),
         ("color(1, 0, 0, 0.5)", "color(0.1, 0.2, 0.3, 0.5)"),
@@ -492,6 +492,22 @@ fn a_colour_replaces_the_one_that_is_there_and_keeps_the_material() {
         let again = changed(&script, "a", &[Change::Color([0.4, 0.5, 0.6])]);
         assert_eq!(again.len(), script.len(), "{again}");
         assert_has_color(&again, [0.4, 0.5, 0.6]);
+    }
+}
+
+#[test]
+fn another_colour_changes_nothing_else_of_a_known_material() {
+    let look = |script: &str| {
+        let mut scene = Scene::new();
+        eval_script(&mut scene, Dialect::Pipe, script).unwrap_or_else(|error| panic!("{script}: {error}"));
+        let material = scene.get_part("a").expect("the part is there").materials[0].clone();
+        (material.metallic, material.roughness, material.transmission, material.pattern.is_some())
+    };
+    for step in ["steel\", roughness=0.2", "Brushed_Steel\", alpha=0.5", "glass\", roughness=0.2", "oak\", metallic=0.1", "brick\", alpha=0.5", "oak", "seat\", roughness=0.2"] {
+        let script = format!("a = box(1, 1, 1) | mat(\"{step}{})", if step.contains('"') { "" } else { "\"" });
+        let painted = changed(&script, "a", &[Change::Color([0.1, 0.2, 0.3])]);
+        assert_eq!(look(&painted), look(&script), "{painted}");
+        assert_has_color(&painted, [0.1, 0.2, 0.3]);
     }
 }
 

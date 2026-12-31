@@ -7,4 +7,7 @@ export function toSrgb(value: number): number {
   return Math.round(255 * Math.min(1, Math.max(0, encoded)));
 }
 
+/** As a script writes it. Three decimals are enough to come back to the same colour. */
+export const toWritten = (color: Vec3): Vec3 => color.map((value) => Number((toSrgb(value) / 255).toFixed(3))) as Vec3;
+
 export const toLinear = (color: Vec3): Vec3 => color.map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)) as Vec3;

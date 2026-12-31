@@ -1,6 +1,7 @@
 import type { Key } from "../room/key.ts";
 import { hold } from "./locks.ts";
 import { copyOf, type NotKept, type Project, type Remembered, type Removed, type Shelf, whyNotKept } from "./shelf.ts";
+import type { NewVersion } from "./versions.ts";
 
 /** Keeping a file of 30 MB takes a tenth of a second. A browser that needs longer than this may never answer. */
 const SETTLE_MS = 3000;
@@ -56,6 +57,8 @@ export class OpenProject {
   #versioned = 0;
   /** Resolves when the versions so far are on the disk, or not. */
   #versioning = Promise.resolve();
+  /** Those that wait for a picture or for the disk. */
+  readonly #coming = new Set<NewVersion>();
   /** What its script can load. Whoever has it open puts more in it. */
   files: ReadonlyMap<string, Uint8Array>;
   /** The files that the disk has, or has no space for. */
@@ -255,16 +258,17 @@ export class OpenProject {
   keepVersion(script: string, isBroken: boolean, painted: Promise<void>): Promise<void> {
     // There is nothing in it to go back to.
     if (!this.#isKept || !script.trim()) return Promise.resolve();
-    const made = (this.#versioned = Date.now());
+    const version = { made: (this.#versioned = Date.now()), script, isBroken };
+    this.#coming.add(version);
     // At once: when the disk is slow, the next scene has its picture before this one is written.
     const seen = painted.catch(() => {}).then(() => this.#picture ?? this.#shelf.picture(this.#project.id).catch(() => undefined));
     const keep = async () => {
       const picture = await seen;
       // The project comes first: a version without one is thrown away.
       await this.#saving;
-      if (this.#isKept) await this.#shelf.keepVersion({ project: this.#project.id, made, script, isBroken }, picture);
+      if (this.#isKept) await this.#shelf.keepVersion({ ...version, project: this.#project.id }, picture);
     };
-    return (this.#versioning = this.#versioning.then(keep).catch(() => {}));
+    return (this.#versioning = this.#versioning.then(keep).catch(() => {}).finally(() => this.#coming.delete(version)));
   }
 
   /** Lets this one go, and starts another one that nobody shares. */
@@ -300,7 +304,7 @@ export class OpenProject {
 
   /** What the disk does not have when this page goes away waits beside it. */
   #leaveRest = (): void => {
-    if (this.#isKept && Object.keys(this.#unsaved).length) this.#shelf.leave({ project: this.#project, change: this.#unsaved });
+    if (this.#isKept && (Object.keys(this.#unsaved).length || this.#coming.size)) this.#shelf.leave({ project: this.#project, change: this.#unsaved, versions: [...this.#coming] });
   };
 
   #set(change: Partial<Project>): boolean {

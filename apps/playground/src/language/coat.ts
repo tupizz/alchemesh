@@ -1,6 +1,6 @@
 /** The colour of some sides of a part: `color(1, 1, 1, faces=top)`, after what gives the part its shape. */
 import type { Coated, Vec3 } from "../engine/types.ts";
-import { facesOf, insert, makerOf, PAINT, paintsAll, recolor, remove, splice, stepsOf, write } from "./change.ts";
+import { facesOf, insert, makerOf, PAINT, painting, paintsAll, remove, repaint, splice, stepsOf } from "./change.ts";
 import { NUMBER, type Step, tuple } from "./reading.ts";
 
 const TEXTURES = new Set(["texture", "map", "base_color_texture"]);
@@ -61,13 +61,13 @@ export function coatOf(script: string, part: string, faces: string): number | nu
 }
 
 /** `null` takes the colour away, and the sides have that of the part again. */
-export function coat(script: string, steps: Step[], { faces, step, at = steps.length }: Coated, color: Vec3 | null): string {
-  if (step !== undefined) return color ? recolor(script, steps[step], color) : remove(script, steps, step);
+export function coat(script: string, steps: Step[], { faces, step, at = steps.length }: Coated, color: Vec3 | null, name?: string | null): string {
+  if (step !== undefined) return color ? repaint(script, steps[step], color, name) : remove(script, steps, step);
   const own = ownOf(steps, faces, at);
   if (!color) return own < 0 ? script : remove(script, steps, own);
-  if (own >= 0 && own === at - 1) return recolor(script, steps[own], color);
+  if (own >= 0 && own === at - 1) return repaint(script, steps[own], color, name);
   // Later paint is on top. What it covers goes away, and is before it in the text.
-  const text = insert(script, steps, at, `color(${color.map(write).join(", ")}, faces=${faces})`);
+  const text = insert(script, steps, at, painting(color, name, `faces=${faces}`));
   return own < 0 ? text : splice(text, { from: steps[own - 1].to, to: steps[own].to }, "");
 }
 
