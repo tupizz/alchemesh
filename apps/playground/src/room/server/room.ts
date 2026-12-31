@@ -3,7 +3,7 @@ import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeSnapshot, encodeStateAsUpdate, encodeStateVector, mergeUpdates, snapshot } from "yjs";
-import { Closed, Kind, LIMITS, pack, packKept, unpackKept } from "../protocol.ts";
+import { Closed, Kind, LIMITS, pack, packKept } from "../protocol.ts";
 import { scriptOf } from "../script.ts";
 import { report } from "./report.ts";
 import type { RoomStore } from "./store.ts";
@@ -88,8 +88,13 @@ export class Room {
   #answered: (() => void) | null = null;
   /** The store does not keep this room any more. Nothing that happens here may bring it back. */
   #isOver = false;
-  /** What the store has for sure, and whether it took the last change. */
-  #safe: ReturnType<typeof unpackKept> = { takesMore: true, state: new Uint8Array() };
+  /**
+   * What the store has for sure: what this server loaded, and what the store took from it. The other servers
+   * may not have saved yet what they told, so that is not in here.
+   */
+  #stored = new Doc();
+  /** Whether the store took the last change. */
+  #takesMore = true;
 
   private constructor(name: string, store: RoomStore, server: string, payer: Payer) {
     this.name = name;
@@ -207,13 +212,13 @@ export class Room {
       const changes = this.#unsaved;
       if (!changes.length) return;
       this.#unsaved = [];
-      const state = encodeSnapshot(snapshot(this.doc));
       try {
         const change = mergeUpdates(changes);
         const kept = await this.#store.append(this.name, change);
         this.#paySaved(change.length);
         if (kept === "kept") {
-          this.#safe = { takesMore: true, state };
+          applyUpdate(this.#stored, change);
+          this.#takesMore = true;
           return this.#sayKept(this.#members);
         }
         // Whoever is here is told, and keeps a copy.
@@ -221,8 +226,8 @@ export class Room {
         this.#end(kept === "full" ? Closed.NoSpace : Closed.Missing);
       } catch (error) {
         this.#unsaved = [...changes, ...this.#unsaved];
-        if (this.#safe.takesMore) {
-          this.#safe.takesMore = false;
+        if (this.#takesMore) {
+          this.#takesMore = false;
           this.#sayKept(this.#members);
         }
         this.#saveTimer ??= setTimeout(() => void this.save(), SAVE_AGAIN_MS);
@@ -233,7 +238,7 @@ export class Room {
 
   /** Each page keeps the rest, so that it is not lost when everybody goes before the store takes it. */
   #sayKept(members: Iterable<Member>): void {
-    const message = packKept(this.#safe.takesMore, this.#safe.state);
+    const message = packKept(this.#takesMore, encodeSnapshot(snapshot(this.#stored)));
     for (const member of members) if (member.keeps) member.hear(message);
   }
 
@@ -316,6 +321,7 @@ export class Room {
     this.#others.clear();
     await this.#stopListening?.();
     this.doc.destroy();
+    this.#stored.destroy();
     this.#draft.destroy();
   }
 
@@ -339,11 +345,7 @@ export class Room {
     this.#pay(changes ? OPEN : LOOK, this.#kept);
     if (!changes) return false;
     const stored = mergeUpdates(changes);
-    // Not from the document of the room, which can have more by now.
-    const own = new Doc();
-    applyUpdate(own, stored);
-    this.#safe.state = encodeSnapshot(snapshot(own));
-    own.destroy();
+    applyUpdate(this.#stored, stored);
     this.#far(stored);
     this.#others.clear();
     const answered = new Promise<void>((resolve) => (this.#answered = resolve));

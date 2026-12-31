@@ -11,17 +11,21 @@ import { closeAll, makeRoom, Visitor } from "../fakes/people.ts";
 
 after(closeAll);
 
-/** A store that can refuse everything, and keeps what it had. */
+/** A store that can refuse, and keeps what it had. `inner` is a second way in, for another server. */
 function refusing() {
   const inner = new MemoryStore();
-  const state = { refuses: false };
-  const store = new Proxy(inner, {
-    get: (_, name) => async (...args: never[]) => {
-      if (state.refuses && name !== "close") throw new Error("ERR max requests limit exceeded");
-      return (inner[name as keyof RoomStore] as (...args: never[]) => unknown).apply(inner, args);
-    },
-  });
-  return { store, state };
+  // `tells` still passes on what servers say to each other.
+  const state = { refuses: false, refusesAll: false, tells: false };
+  const way = (isRefused: (name: string) => boolean) =>
+    new Proxy(inner, {
+      get: (_, name) => async (...args: never[]) => {
+        if (isRefused(String(name))) throw new Error("ERR max requests limit exceeded");
+        return (inner[name as keyof RoomStore] as (...args: never[]) => unknown).apply(inner, args);
+      },
+    }) as RoomStore;
+  const second = way(() => state.refusesAll);
+  const first = way((name) => state.refusesAll || (state.refuses && !(state.tells && name === "tell")));
+  return { store: Object.assign(Object.create(first) as RoomStore, { inner: second }), state };
 }
 
 async function scene(t: TestContext) {
@@ -106,6 +110,36 @@ test("a page that leaves before the first try of the store knows what is not saf
   await pass(3500);
   assert.equal(back.text, "leg = 2\n");
   assert.equal((await Visitor.enter(new Hub(store), key)).text, "leg = 2\n");
+});
+
+test("a server says only of what it saved itself that it is safe, and not of what another server could not save", async (t) => {
+  const { hub: far, state, key, pass, ana, store } = await scene(t);
+  // The same store by another way, which nobody refuses.
+  const near = new Hub(store.inner);
+  const bo = await Visitor.enter(near, key);
+  state.refuses = true;
+  state.tells = true;
+  ana.write(0, "leg = 2\n");
+  await pass(3500);
+  assert.equal(ana.kept?.takesMore, false);
+  assert.equal(bo.text, "leg = 2\nseat = 1\n", "the other server heard of it");
+  bo.write(bo.text.length, "arm = 3\n");
+  await pass(3500);
+  // The connection of Ana ends, and the next one is on the server that can save.
+  const again = await Visitor.enter(near, key, ana);
+  const rest = left(again);
+  assert.ok(rest, "her page still has something to keep");
+  // Everybody leaves, and this server cannot save what it only heard.
+  state.refusesAll = true;
+  const gone = Promise.all([again, bo, ana].map((one) => one.drop(LEFT)));
+  await pass(12_000);
+  await gone;
+  Object.assign(state, { refuses: false, refusesAll: false });
+  void far;
+  const back = await comeBack(new Hub(store.inner), key, rest!);
+  await pass(3500);
+  assert.deepEqual(back.text.trim().split("\n").sort(), ["arm = 3", "leg = 2", "seat = 1"]);
+  assert.equal((await Visitor.enter(new Hub(store.inner), key)).text, back.text);
 });
 
 test("a page from before this hears nothing that it does not know", async (t) => {
