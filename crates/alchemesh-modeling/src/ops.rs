@@ -1123,15 +1123,22 @@ fn bevel_edges_unchecked(
         }
     }
 
+    // Rebuilding a prism from its outline loses the interior of an imprinted
+    // face. Intersect with the original on the left to keep its boundaries.
+    let has_imprint = || mesh.faces.iter().any(|face| face.has_tag("imprint"));
+
     // Specialized exact path 1: Vertical edges of a Z-prism/box (with or without holes)
     if matches!(sel, EdgeSelector::Vertical) {
-        if let Some((filleted, clamped_w)) =
+        if let Some((mut filleted, clamped_w)) =
             try_bevel_vertical_prism(mesh, width, segments, shape, op_id)
         {
             if let Some(w_used) = clamped_w {
                 warnings.push(format!(
                     "bevel: width={width} clamped to {w_used:.4} to fit edge geometry"
                 ));
+            }
+            if has_imprint() {
+                filleted = boolean_op(mesh, &filleted, BoolOp::Intersect, None, op_id)?;
             }
             return Ok((filleted, join_warnings(warnings)));
         }
@@ -1166,7 +1173,7 @@ fn bevel_edges_unchecked(
             // Intersect with the original as the left operand to retain its faces
             // and material boundaries, including boundaries inside a planar cap.
             let base_material = mesh.faces[0].mat_id;
-            if mesh.faces.iter().any(|face| face.mat_id != base_material) {
+            if mesh.faces.iter().any(|face| face.mat_id != base_material) || has_imprint() {
                 beveled = boolean_op(mesh, &beveled, BoolOp::Intersect, None, op_id)?;
             } else if base_material != 0 {
                 for face in &mut beveled.faces {
