@@ -1,5 +1,6 @@
 /** Counts what the free trial gives away. Whoever cannot be counted is not answered. */
 import { MAX_REQUESTS } from "../agent/request.ts";
+import type { Allowance } from "../allowance.ts";
 import { visitor } from "../visitor.ts";
 import { Refused, report } from "./report.ts";
 
@@ -10,8 +11,8 @@ export interface Limits {
   dollarsPerMonth: number;
 }
 
-/** `person` has used their own messages of the day, and `day` means that everyone together did. */
-export type Refusal = "busy" | "person" | "day" | "month";
+/** `network` asked for too much of everything, `person` has used their own messages of the day, and `day` means that everyone together did. */
+export type Refusal = "busy" | "network" | "person" | "day" | "month";
 
 export interface Admission {
   /**
@@ -28,6 +29,7 @@ const BUSY_SECONDS = 320;
 const ANSWER_MS = 5_000;
 /** A lock can end while its request still runs. The one that is there then belongs to someone else. */
 const UNLOCK = 'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) end return 0';
+const DAY = 86_400;
 const TWO_DAYS = 172_800;
 const FORTY_DAYS = 3_456_000;
 const micro = (dollars: number) => Math.ceil(dollars * 1e6);
@@ -49,6 +51,7 @@ export class Meter {
   #limits: Limits;
   #fetch: typeof globalThis.fetch;
   #after: (work: Promise<unknown>) => void;
+  #allowance: Allowance | null = null;
 
   /** `after` keeps the server awake for work that nobody has to wait for. */
   constructor(store: { url: string; token: string; environment: string }, limits: Limits, fetch: typeof globalThis.fetch, after: (work: Promise<unknown>) => void) {
@@ -64,9 +67,13 @@ export class Meter {
    * Counts a message of a person, unless the request goes on with one that was counted. Reserves the
    * most that a request can cost, so that many at once cannot pass the ceiling together.
    */
-  async admit(address: string | null, reserve: number, goesOn: boolean): Promise<Admission | Refusal> {
+  async admit(address: string | null, allowance: Allowance | null, reserve: number, goesOn: boolean): Promise<Admission | Refusal> {
     const today = new Date().toISOString().slice(0, 10);
     const person = visitor(address, today, this.#token);
+    this.#allowance = allowance;
+    if (this.#allowance?.isUsedUp) return "network";
+    // The last message can still go on.
+    if (!goesOn && this.#allowance?.isRefused(`messages ${today}`)) return "person";
     const lock = `${this.#prefix}:busy:${person}`;
     const unlock: Command = ["EVAL", UNLOCK, 1, lock, crypto.randomUUID()];
     /** Takes back the message that this request counts. */
@@ -91,7 +98,10 @@ export class Meter {
         ]) {
           const count = await this.#count(key, 1, TWO_DAYS);
           uncount.push(["INCRBY", key, -1]);
-          if (count > most) return await refuse(refusal);
+          if (count > most) {
+            if (refusal === "person") this.#allowance?.refuse(`messages ${today}`, DAY);
+            return await refuse(refusal);
+          }
         }
         await this.#run([["SET", left, MAX_REQUESTS - 1, "EX", TWO_DAYS]]);
         uncount.push(["DEL", left]);
@@ -138,6 +148,8 @@ export class Meter {
   }
 
   async #run(commands: Command[]): Promise<unknown[]> {
+    // The one script that is here makes two calls, and each is billed.
+    this.#allowance?.pay(commands.length + 2 * commands.filter(([name]) => name === "EVAL").length);
     const response = await this.#fetch(`${this.#url}/pipeline`, {
       method: "POST",
       headers: { authorization: `Bearer ${this.#token}` },

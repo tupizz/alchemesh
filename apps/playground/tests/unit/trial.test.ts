@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { Counters } from "../../src/allowance.ts";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { type Pace, toEvents, toServerSentEvent } from "../../src/agent/replay.ts";
 import { keepUnlessFailed } from "../../src/trial/reference.ts";
@@ -68,7 +69,7 @@ function world({ storeWorks = true, gateway = 200 as number | typeof LOST, usage
       }),
     );
   };
-  const services = { fetch, token: "site-token", reference: async () => "THE REFERENCE", after: (work: Promise<unknown>) => void late.push(work) };
+  const services = { fetch, counters: new Counters(), token: "site-token", reference: async () => "THE REFERENCE", after: (work: Promise<unknown>) => void late.push(work) };
   const spent = () => Number([...store.values].find(([key]) => key.includes(":dollars:"))?.[1] ?? 0) / 1e6;
   const locks = () => [...store.values.keys()].filter((key) => key.includes(":busy:"));
   /** The messages that are counted: of the one person who asked, and of everyone. */

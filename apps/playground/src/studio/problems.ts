@@ -48,6 +48,7 @@ const TRIAL_FIXES: Record<TrialError, Problem["fix"]> = {
   // The same conversation would be refused again, and an account starts a new one.
   trial_refused: "connect",
   trial_unavailable: "retry",
+  trial_too_many: "connect",
   trial_busy: "retry",
 };
 /** By the type of its error. */

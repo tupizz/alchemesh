@@ -1,4 +1,4 @@
-import { Room } from "./room.ts";
+import { type Payer, Room } from "./room.ts";
 import type { RoomStore } from "./store.ts";
 
 /** The rooms that are open on this server. */
@@ -12,8 +12,8 @@ export class Hub {
   }
 
   /** `null` when there is no such room. Whoever gets one calls `release` once, when they are done with it. */
-  async open(name: string): Promise<Room | null> {
-    const open = this.#open.get(name) ?? { room: Room.open(name, this.store, this.#server), holders: 0, visits: 0 };
+  async open(name: string, payer: Payer): Promise<Room | null> {
+    const open = this.#open.get(name) ?? { room: Room.open(name, this.store, this.#server, payer), holders: 0, visits: 0 };
     this.#open.set(name, open);
     open.holders++;
     open.visits++;

@@ -8,15 +8,27 @@ import { scriptOf } from "../script.ts";
 import { report } from "./report.ts";
 import type { RoomStore } from "./store.ts";
 
+/** Whose address pays for what the store does. */
+export interface Payer {
+  /** False when nothing is left. */
+  pay(commands: number, bytes: number): boolean;
+  end(why: Closed): void;
+}
+
 /** Someone in the room who is connected to this server. */
-export interface Member {
+export interface Member extends Payer {
   person: number;
   secret: string;
   canEdit: boolean;
   hear(message: Uint8Array): void;
-  /** The room does not want them any more. */
-  end(why: Closed): void;
 }
+
+/** Redis commands, by the bill of Upstash: a look for a room that is not there, and to open one that is. */
+const LOOK = 7;
+const OPEN = 13;
+/** To make the room small before it grows, which happens with the first change and then about every `GROWTH` bytes. */
+const MEASURE = 19;
+const GROWTH = 16_000;
 
 /** What it takes to keep a deleted text, so that people who were away can still catch up. */
 const MOST_STATE = 1_000_000;
@@ -57,6 +69,11 @@ export class Room {
   #others = new Map<string, number>();
   #store: RoomStore;
   #server: string;
+  /** Who did something last, and at first who opened it. */
+  #payer: Payer;
+  /** About what the store has of this room, and what came since it was measured. */
+  #kept = 0;
+  #grown = GROWTH;
   #stopListening: (() => Promise<void>) | null = null;
   #unsaved: Uint8Array[] = [];
   #untold: { changes: Uint8Array[]; moved: Set<number> } = { changes: [], moved: new Set() };
@@ -70,10 +87,11 @@ export class Room {
   /** The store does not keep this room any more. Nothing that happens here may bring it back. */
   #isOver = false;
 
-  private constructor(name: string, store: RoomStore, server: string) {
+  private constructor(name: string, store: RoomStore, server: string, payer: Payer) {
     this.name = name;
     this.#store = store;
     this.#server = server;
+    this.#payer = payer;
     this.presence.setLocalState(null);
     this.doc.on("update", (change: Uint8Array, from: unknown) => {
       this.#spread(pack(Kind.Change, change), from);
@@ -93,8 +111,8 @@ export class Room {
   }
 
   /** `null` when there is no such room. */
-  static async open(name: string, store: RoomStore, server: string): Promise<Room | null> {
-    const room = new Room(name, store, server);
+  static async open(name: string, store: RoomStore, server: string, payer: Payer): Promise<Room | null> {
+    const room = new Room(name, store, server, payer);
     const missed = async () => {
       // Someone deleted it while nobody could tell this server.
       if (!(await room.#catchUp())) room.#end(Closed.Missing);
@@ -159,11 +177,13 @@ export class Room {
       this.#unmeasured = 0;
       if (encodeStateAsUpdate(this.#draft).length > MOST_STATE) return this.#discard(Closed.TooLong);
     }
+    this.#payer = member;
     applyUpdate(this.doc, change, member);
     return null;
   }
 
   move(member: Member, update: Uint8Array): void {
+    this.#payer = member;
     applyAwarenessUpdate(this.presence, update, member);
   }
 
@@ -183,7 +203,9 @@ export class Room {
       if (!changes.length) return;
       this.#unsaved = [];
       try {
-        const kept = await this.#store.append(this.name, mergeUpdates(changes));
+        const change = mergeUpdates(changes);
+        const kept = await this.#store.append(this.name, change);
+        this.#paySaved(change.length);
         if (kept === "kept") return;
         // Whoever is here is told, and keeps a copy.
         if (kept === "full" && !this.#members.size) throw new Error("There is no space for the last changes.");
@@ -194,6 +216,19 @@ export class Room {
         report(error);
       }
     }));
+  }
+
+  /** The payer goes when nothing is left, and the others in the room go on. */
+  #pay(commands: number, bytes: number): void {
+    if (!this.#payer.pay(commands, bytes)) this.#payer.end(Closed.Busy);
+  }
+
+  #paySaved(bytes: number): void {
+    this.#kept += bytes;
+    this.#grown += bytes;
+    if (this.#grown < GROWTH) return this.#pay(1, bytes);
+    this.#grown = 0;
+    this.#pay(1 + MEASURE, bytes + 2 * this.#kept);
   }
 
   /** Deletes it for everyone, however long that takes. When it fails the room goes on. */
@@ -281,6 +316,8 @@ export class Room {
 
   async #catchUp(): Promise<boolean> {
     const changes = await this.#store.load(this.name);
+    this.#kept = changes?.reduce((sum, { length }) => sum + length, 0) ?? 0;
+    this.#pay(changes ? OPEN : LOOK, this.#kept);
     if (!changes) return false;
     this.#far(mergeUpdates(changes));
     this.#others.clear();
@@ -339,13 +376,13 @@ export class Room {
   }
 
   #send(write: (encoder: encoding.Encoder) => void): Promise<number> {
-    return this.#store.tell(
-      this.name,
-      encoding.encode((encoder) => {
-        encoding.writeVarString(encoder, this.#server);
-        write(encoder);
-      }),
-    );
+    const message = encoding.encode((encoder) => {
+      encoding.writeVarString(encoder, this.#server);
+      write(encoder);
+    });
+    // In once, and out to each server.
+    this.#pay(1, message.length * (2 + this.#others.size));
+    return this.#store.tell(this.name, message);
   }
 
   #heard(message: Uint8Array): void {

@@ -2,6 +2,7 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
+import { Closed } from "../../src/room/protocol.ts";
 import { fromHash, toLink } from "../../src/studio/share.ts";
 import { arm, armWithCrate, FORE_AFTER, FORE_BEFORE, Front, isCrate, isFore, WITH_CRATE } from "./arm.ts";
 import { drop, filesOnDisk, LOGO } from "./dropping.ts";
@@ -24,6 +25,7 @@ class Guest extends Playground {
   readonly #context: BrowserContext;
   #wire: { page: WebSocketRoute; server: WebSocketRoute } | null = null;
   #isCut = false;
+  #isRefused = false;
   #silentMs = 0;
   connections = 0;
   roomsMade = 0;
@@ -58,6 +60,7 @@ class Guest extends Playground {
       this.connections++;
       const ms = this.#silentMs;
       this.#silentMs = 0;
+      if (this.#isRefused) return void page.close({ code: Closed.Busy });
       if (this.#isCut || ms) return void setTimeout(() => page.close({ code: 1001 }), ms);
       const server = page.connectToServer();
       this.#wire = { page, server };
@@ -74,6 +77,19 @@ class Guest extends Playground {
   /** The next connection says nothing for this long, and then gets lost. */
   loseNext(ms: number): void {
     this.#silentMs = ms;
+  }
+
+  /** The server wants no more connections from this address for now. */
+  async turnAway(): Promise<void> {
+    this.#isRefused = true;
+    await this.#wire!.server.close({ code: Closed.Busy });
+    await this.#wire!.page.close({ code: Closed.Busy });
+  }
+
+  /** The browser says that the network is back, so the page does not wait for its next try. */
+  async letIn(): Promise<void> {
+    this.#isRefused = false;
+    await this.page.evaluate(() => void dispatchEvent(new Event("online")));
   }
 
   mend(): void {
@@ -1198,6 +1214,32 @@ for (const how of ["drops", "goes silent"] as const) {
     await bo.leave();
   });
 }
+
+test("a page that is turned away because of its network says so once, keeps what is written and comes back", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await bo.turnAway();
+  const sentence = bo.page.getByText("Too much came from your network. This page keeps your changes and tries again every minute.");
+  await expect(sentence).toBeVisible();
+  await expect(bo.page.getByText("Reconnecting")).toBeVisible();
+  const { connections } = bo;
+  await bo.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
+  await ana.writeAtEndOf("top = box", " | move(0, 0, 5)");
+  // A page that lost its connection for another reason would have tried again by now.
+  await bo.page.waitForTimeout(3000);
+  expect(bo.connections).toBe(connections);
+
+  // Its next try is too early.
+  await bo.page.evaluate(() => void dispatchEvent(new Event("online")));
+  await expect.poll(() => bo.connections).toBe(connections + 1);
+  await expect(sentence).toHaveCount(1);
+
+  await bo.letIn();
+  await expect(bo.page.getByText("Reconnecting")).toHaveCount(0);
+  for (const one of [ana, bo]) await expect(one.script).toContainText("top = box(120, 80, 6, at=(0, 0, 60)) | move(0, 0, 5)");
+  await expect(ana.script).toContainText("leg = cyl(5, 57) | move(40, 20, 0)");
+  await same(ana, bo);
+});
 
 test("whoever can edit deletes the scene for everyone, after a second click, and each one keeps a copy", async ({ browser, claude }) => {
   claude.willAnswer();
