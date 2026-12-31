@@ -118,6 +118,9 @@ fn what_nobody_can_walk_on_says_what_to_do() {
     let ramp = ramp(0.2);
     for (script, words) in [
         (format!("{ramp}ana = person(at=(20, 0, 0), ground=land)"), vec!["ground has nothing at (20, 0)", "x from -6 to 6"]),
+        // A computer has 22.700000000000003 for the first and 3.3000000000000003 for the second.
+        (format!("{ramp}ana = person(at=(1.1*7 - 5 + 20, 0, 0), ground=land)"), vec!["nothing at (22.7, 0)"]),
+        ("ana = person(moves=[(\"walk\", (2, 0, 1.1*3))])".to_string(), vec!["z = 3.3 and not 0."]),
         (format!("{ramp}ana = person(ground=land, moves=[(\"walk\", (9, 0))])"), vec!["m along a \"walk\"", "nothing more", "End it before"]),
         ("land = box(8, 8, 0.1, z0=-0.1) | add(box(0.2, 8, 2, at=(2, 0, 0), z0=0))\nana = person(ground=land, moves=[(\"walk\", (4, 0))])".to_string(), vec!["goes up 2 m", "too steep for a step", "walk around it"]),
         ("land = box(8, 8, 0.1, z0=-0.1) | cut(cyl(1, 1, at=(2, 0, 0)))\nana = person(ground=land, moves=[(\"walk\", (4, 0))])".to_string(), vec!["nothing more"]),

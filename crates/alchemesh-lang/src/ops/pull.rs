@@ -1,6 +1,7 @@
 //! `| pull(right, 10, from=0)`: the side goes out by 10, or in when it is negative, with all that is
 //! beyond the cut at x=0. What crosses the cut has to be straight along the way, and gets longer.
 
+use crate::arguments::short;
 use crate::operations::{args, step, Operation};
 use alchemesh_core::math::Vec3;
 use alchemesh_core::{AnalyticSurface, PolyMesh, SurfaceRef, TangentMode};
@@ -48,8 +49,9 @@ fn pull(mut part: PolyMesh, way: Vec3, by: f64, from: f64) -> Result<PolyMesh, S
             before = before.max(at);
         }
     }
+    let from = short(from);
     if !before.is_finite() || !after.is_finite() {
-        let (low, high) = (bounds.min.dot(way * sign), bounds.max.dot(way * sign));
+        let [low, high] = [bounds.min, bounds.max].map(|corner| short(corner.dot(way * sign)));
         return Err(format!("from={from} is not inside of the part, which goes from {axis}={low} to {high}"));
     }
 
@@ -70,7 +72,7 @@ fn pull(mut part: PolyMesh, way: Vec3, by: f64, from: f64) -> Result<PolyMesh, S
     }
     let room = after - before;
     if by <= -room + near {
-        return Err(format!("from={from} lets this side go in by less than {}", (room * 1e6).round() / 1e6));
+        return Err(format!("from={from} lets this side go in by less than {}", short(room)));
     }
 
     let delta = way * by;

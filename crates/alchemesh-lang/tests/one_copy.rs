@@ -80,13 +80,23 @@ fn a_copy_that_is_not_there_any_more_changes_nothing_and_the_script_is_told() {
     assert_eq!(copies, [(0, [0.0, 1.0, 0.0]), (1, [4.0, 1.0, 0.0]), (2, [8.0, 1.0, 0.0]), (3, [12.0, 1.0, 0.0])]);
     assert_eq!(told.len(), 2, "{told:?}");
     // It says where that number is now, so that whoever reads it can write the line again.
-    assert!(told[0].contains("change(1)") && told[0].contains("[4.0, 1.0, 0.0]"), "{told:?}");
+    assert!(told[0].contains("change(1)") && told[0].contains("(4, 1, 0)"), "{told:?}");
     // Without a place, only the number can be gone.
     let (copies, told) = row(&format!("{ROW} | without(9)"));
     assert_eq!((copies, told.len()), (at(&[(0, 0.0), (1, 3.0), (2, 6.0), (3, 9.0)]), 1));
     // One that is out already is not there for the next step.
     let (_, told) = row(&format!("{ROW} | without(1) | change(1, move=(1, 0, 0))"));
     assert_eq!(told.len(), 1, "{told:?}");
+}
+
+/// 1.1 * 7 - 5 is 2.700000000000001 for a computer.
+#[test]
+fn the_place_in_the_warning_is_short_and_works_in_the_script() {
+    let row_with = |was: &str| row(&format!("_leg = box(1, 1, 1)\ninst(_leg, at=[(1.1*i - 5, -1.8, 0) for i in range(9)], name=\"legs\") | change(7, move=(0, 0, 2), was={was})"));
+    let (_, told) = row_with("(2.7, -1.5, 0)");
+    assert!(told.len() == 1 && told[0].contains("(2.7, -1.8, 0)"), "{told:?}");
+    let (copies, told) = row_with("(2.7, -1.8, 0)");
+    assert_eq!((copies[7], told.len()), ((7, [2.7, -1.8, 2.0]), 0));
 }
 
 /// On a shelf the copies are above each other, and only the height tells one from the next.

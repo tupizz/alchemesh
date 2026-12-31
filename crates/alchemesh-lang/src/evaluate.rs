@@ -3,7 +3,7 @@
 //! What a call or a step does with its values is in `pipeline.rs`. One function per level of the
 //! grammar, as in `syntax/reader.rs`, and each counts the same levels of nesting as the reader.
 
-use crate::arguments::{check_allowed_kwargs, check_step, refused};
+use crate::arguments::{check_allowed_kwargs, check_step, refused, short};
 use crate::budget::{mesh_units, WorkBudget, COPY, TEXT};
 use crate::live::{Kind, Memory, Outcome, Target};
 use crate::moments::{takes_a_place, Moments};
@@ -593,7 +593,10 @@ impl<'a> Evaluator<'a> {
         if found != own || own.is_none() {
             let told = match (found, own) {
                 (Some(found), _) => format!("{ctx}: that copy is '{}' now, and still has the change. Write its new number", copies[found].name),
-                (_, Some(own)) => format!("{ctx} changed nothing: its copy is gone. That number is at {:?} now", copies[own].trs.translation),
+                (_, Some(own)) => {
+                    let [x, y, z] = copies[own].trs.translation.map(short);
+                    format!("{ctx} changed nothing: its copy is gone. That number is at ({x}, {y}, {z}) now")
+                }
                 _ => format!("{ctx} changed nothing: its copy is gone"),
             };
             self.scene.push_warning(told);
