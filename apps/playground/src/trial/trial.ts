@@ -139,13 +139,13 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
 const OF_THE_OWNER = [401, 402, 403];
 
 /** A limit that is not a number closes the trial instead of opening it. */
-const limit = (value: string | undefined, otherwise: number) => (value === undefined ? otherwise : Number(value) || 0);
+const limit = <T>(value: string | undefined, otherwise: T) => (value === undefined ? otherwise : Number(value) || 0);
 /**
  * 80 messages a day last for a month of 18 dollars when one costs up to 0.7 cents. In the last week of December
  * 2026 the gateway charged 0.11 cents for a request, as the mean of 648, and a message takes a few of them.
  */
 const limits = (env: TrialEnv): Limits => ({
-  perPerson: limit(env.FREE_TRIAL_PER_PERSON, 10),
+  perPerson: limit(env.FREE_TRIAL_PER_PERSON, null),
   perDay: limit(env.FREE_TRIAL_PER_DAY, 80),
   dollarsPerMonth: limit(env.FREE_TRIAL_DOLLARS_PER_MONTH, 18),
 });
