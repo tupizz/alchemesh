@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { FULL_DAY } from "../room/protocol.ts";
 import { copy } from "./clipboard.ts";
 import { Check, Invite, Link } from "./icons.tsx";
 import { PrivacyLink } from "./PrivacyLink.tsx";
@@ -106,7 +107,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
           </>
         )}
         {problem && <p role="alert">{problem}</p>}
-        {problem && !room && (
+        {problem && problem !== FULL_DAY && !room && (
           <button type="button" className="way" onClick={() => void invite()}>
             Try again
           </button>
