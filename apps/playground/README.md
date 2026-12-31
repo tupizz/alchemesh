@@ -206,11 +206,11 @@ A model, a drawing or a font that somebody drops on the page becomes a line of t
 A drawing that says how large it is on paper has that size in an empty project.
 One that does not say it gets a size that a person can see, about half a metre, and so does a font.
 The engine reads the file in the page, and no server gets it.
-The page has it until it is closed or loaded again, and each project has its own.
-It stays on the disk while the script or an earlier version names it.
+Each project has its own, and the disk keeps it while the script or an earlier version names it.
 A copy of a project gets the files too.
-The projects that are not open keep up to 256 MB of files together.
-Over that, the ones that were open longest ago ask for their files again.
+The page also holds up to 256 MB of the files of projects that are not open in its memory.
+Over that, it lets go of the ones that were open longest ago, and reads them from the disk when somebody opens them again.
+In a browser that keeps no files, the page asks for them again.
 A link and a shared scene have only the script, so who opens them is asked for the file, by its name.
 Whoever gives a link its file has the scene in their projects from then on, so the page asks once.
 A shared scene still waits for the first change.
@@ -258,7 +258,7 @@ That keeps the most expensive request at 2 cents.
 The messages of a person in a day may cost as much as that for each one.
 The day of everyone may take one and a half times its even share of what the month has left, which is 0.87 dollars on the first of 31 days.
 So a few expensive days do not take the free messages from the rest of the month.
-A new scene costs about 0.6 cents, so 31 full days of 80 messages take about 15 of the 18 dollars.
+31 full days of 80 messages stay below what a month may cost.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 An answer whose price is not known keeps them, and so does one that the person stops.
 A request that got lost, or that the gateway did not wait for (504), keeps them too, because it may have been charged.
