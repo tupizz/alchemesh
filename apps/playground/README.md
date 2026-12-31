@@ -271,6 +271,10 @@ Without either, the page has no "Invite".
   The history of the editor stays in charge of undo, so each person takes back only what they did.
 - **Limits**, in `src/room/protocol.ts`: 12 people in a room, 100 KB of script, 30 messages a second from one person.
   A room goes away 30 days after its last use, and at once when someone who can edit deletes it.
+- **One internet address**, in `src/allowance.ts`: 120 connections in a minute and 1,500 in an hour, and in the store 15,000 commands and 150 MB in an hour, 30,000 commands and 400 MB in a day.
+  A school or an office can be one address, and does not reach that in a day of work.
+  Each server counts in its own memory, together for the shared scenes and the free trial, so a refusal costs the store nothing.
+  A page that is turned away says so, keeps what is written and tries again every minute.
 - **Space**, in `src/room/server/store.ts`: all rooms together take at most 200 MB of the store, which also counts the free trial.
   From 100 MB on, using a room that nobody changed only keeps it for a day from then, and never takes away days that it already has.
   From 160 MB on nobody makes another room, and the ones that are there go on.

@@ -143,6 +143,30 @@ test("a stranger who writes a lot in many scenes is stopped, and the others in a
   assert.equal((await createRoom(newScene(friend), hub.store, {})).status, 200);
 });
 
+test("a large scene that one address opens and leaves again and again is not read without end", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const inner = new MemoryStore();
+  let read = 0;
+  const store = new Proxy(inner, {
+    get: (_, name) => async (...args: never[]) => {
+      const answer = await (inner[name as keyof RoomStore] as (...args: never[]) => unknown).apply(inner, args);
+      if (name === "load") for (const { length } of (answer as Uint8Array[] | null) ?? []) read += length;
+      return answer;
+    },
+  });
+  const key = newKey();
+  await makeRoom(new Hub(inner), key, "x".repeat(LIMITS.script));
+  const hub = new Hub(store);
+  const me = nobody();
+  // Slow enough for the number of connections, for a day.
+  for (let i = 0; i < 24 * 60 * 20; i++) {
+    t.mock.timers.tick(3000);
+    await (await Visitor.enter(hub, key, undefined, me)).drop(LEFT);
+  }
+  t.diagnostic(`${Math.round(read / 1e6)} MB in a day`);
+  assert.ok(read > 100e6 && read < 410e6);
+});
+
 test("one address cannot open connections without end", async () => {
   const hub = new Hub(new MemoryStore());
   const key = newKey();
