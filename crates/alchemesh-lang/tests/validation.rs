@@ -1099,7 +1099,7 @@ fn pipe_warns_when_mat_with_only_a_name_does_not_reuse_the_material() {
         &mut s,
         &format!("{wood}\nb = box(1,1,1, at=(2,0,0)) | mat(\"wood\")"),
     );
-    assert!(w.contains("line 2: mat(\"wood\") with only a name creates a default material. To reuse the material on a"), "{w}");
+    assert!(w.contains("line 2: mat(\"wood\") with only a name is not the material on a"), "{w}");
     assert_eq!(
         s.part_names(),
         vec!["a".to_string(), "b".to_string()],

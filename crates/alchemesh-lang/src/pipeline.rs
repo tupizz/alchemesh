@@ -21,6 +21,7 @@ use crate::syntax::tree::{Call, Comparison, Script, Span};
 use crate::syntax::{read_in, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::change::ShapePrint;
+use alchemesh_core::look;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::mesh::Face;
 use alchemesh_core::op_cache::{OpKey, OpKeyBuilder};
@@ -177,6 +178,8 @@ impl Val {
                 v[2].as_num(ctx)? as f32,
                 v[3].as_num(ctx)? as f32,
             ]),
+            Val::Str(text) => alchemesh_core::look::written_color(text)
+                .ok_or_else(|| refused(ctx, format!("no color is called '{text}'. Write one such as \"#8a5a2b\", \"teal\" or (0.5, 0.35, 0.2)"))),
             _ => Err(refused(ctx, "expected RGB (r, g, b) or RGBA (r, g, b, a) tuple")),
         }
     }
@@ -1099,7 +1102,7 @@ impl Evaluator<'_> {
         conflicts.sort_shared();
         for (line, name, owner) in conflicts {
             self.scene.push_warning(format!(
-                "line {line}: mat(\"{name}\") with only a name creates a default material. To reuse the material on {owner}, repeat its arguments."
+                "line {line}: mat(\"{name}\") with only a name is not the material on {owner}. To reuse that one, repeat its arguments."
             ));
         }
     }
@@ -1746,7 +1749,13 @@ impl Evaluator<'_> {
                 let lpos = args.point(&["at", "pos", "dir"], pos_shift, Vec3::new(4.0, -4.0, 6.0))?;
                 let target = args.point(&["target", "look_at"], pos_shift + 1, Vec3::ZERO)?;
                 let color = if let Some(cv) = kw.get("color").or(pos.get(pos_shift + 2)) {
-                    let v = cv.as_vec3(&ctx)?;
+                    let v = match cv {
+                        Val::Str(_) => {
+                            let [r, g, b, _] = cv.as_rgba(&ctx)?.map(f64::from);
+                            Vec3::new(r, g, b)
+                        }
+                        _ => cv.as_vec3(&ctx)?,
+                    };
                     warn_if_outside_unit(self.scene, &ctx, "color", &[v.x as f32, v.y as f32, v.z as f32]);
                     [v.x.clamp(0.0, 1.0), v.y.clamp(0.0, 1.0), v.z.clamp(0.0, 1.0)]
                 } else {
@@ -4060,14 +4069,20 @@ impl Evaluator<'_> {
             "mat" | "material" => {
                 let mname = args.text(&["name"], 0, "mat")?.to_string();
                 let texture = kw.get_any(&["texture", "map", "base_color_texture"]);
-                let mut rgba = match kw.get("color").or(pos.get(1)) {
+                let color = kw.get("color").or(pos.get(1));
+                // A script that gives a colour and more describes all of its material, and the name is a label.
+                let is_described = color.is_some()
+                    && (pos.len() > 2 || kw.keys().any(|word| !matches!(word.as_str(), "name" | "color" | "double_sided" | "faces" | "tag")));
+                let known = if is_described || texture.is_some() { None } else { look::known_material(&mname) };
+                let base = known.unwrap_or(alchemesh_core::Material { roughness: 0.5, ..Default::default() });
+                let mut rgba = match color {
                     Some(cv) => cv.as_rgba(&ctx)?,
                     // The color multiplies the texture, and white leaves it as it is.
                     None if texture.is_some() => [1.0; 4],
-                    None => [0.78, 0.80, 0.84, 1.0],
+                    None => base.color,
                 };
-                let metallic = args.number(&["metallic", "m"], 2, 0.0)? as f32;
-                let roughness = args.number(&["roughness", "r"], 3, 0.5)? as f32;
+                let metallic = args.number(&["metallic", "m"], 2, base.metallic.into())? as f32;
+                let roughness = args.number(&["roughness", "r"], 3, base.roughness.into())? as f32;
                 if let Some(av) = kw.get_any(&["alpha", "opacity", "a"]).or(pos.get(4))
                 {
                     rgba[3] = av.as_num(&ctx)? as f32;
@@ -4083,8 +4098,8 @@ impl Evaluator<'_> {
                     rgba[3].clamp(0.0, 1.0),
                 ];
                 let emissive = if let Some(ev) = kw.get("emissive") {
-                    let v = ev.as_vec3(&ctx)?;
-                    let e = [v.x as f32, v.y as f32, v.z as f32];
+                    let [r, g, b, _] = ev.as_rgba(&ctx)?;
+                    let e = [r, g, b];
                     warn_if_outside_unit(self.scene, &ctx, "emissive", &e);
                     e.map(|c| c.clamp(0.0, 1.0))
                 } else {
@@ -4100,7 +4115,7 @@ impl Evaluator<'_> {
                     f32::INFINITY,
                     "",
                 );
-                let transmission = args.number(&["transmission"], BY_NAME, 0.0)? as f32;
+                let transmission = args.number(&["transmission"], BY_NAME, base.transmission.into())? as f32;
                 warn_if_outside_unit(self.scene, &ctx, "transmission", &[transmission]);
                 let ior = args.number(&["ior"], BY_NAME, 1.5)? as f32;
                 warn_if_outside_range(self.scene, &ctx, "ior", &[ior], 1.0, 3.0, "");
@@ -4142,6 +4157,10 @@ impl Evaluator<'_> {
                         .keys()
                         .all(|k| matches!(k.as_str(), "name" | "faces" | "tag"))
                 {
+                    let is_new = !self.name_only_mats.contains_key(&mat.name);
+                    if let Some(meant) = crate::repair::misspelled_material(&mat.name).filter(|_| is_new) {
+                        self.scene.push_warning(format!("{ctx}: \"{}\" is only a label, so it is grey. Did you mean \"{meant}\"?", mat.name));
+                    }
                     self.name_only_mats
                         .entry(mat.name.clone())
                         .or_insert_with(|| NameOnlyMaterial {

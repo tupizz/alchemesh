@@ -49,13 +49,13 @@ test("the holes of the example are 60 degrees apart", () => {
 });
 
 test("the material and the heights of the examples run as they are written", () => {
-  run(`a = box(1, 1, 1) | ${example(/mat\("oak".*?roughness=[\d.]+\)/)}`);
+  run(`a = box(1, 1, 1) | ${example(/mat\("oak"\)/)}\nb = box(1, 1, 1) | ${example(/mat\("glaze".*?roughness=[\d.]+\)/)}`);
   run(`leg_h = 400\nframe_h = 40\n${example(/seat_z = leg_h \+ frame_h/)}\nseat = box(300, 300, 20, z0=seat_z)`);
 });
 
 test("a material for many parts works as the text writes it, and the engine refuses one in a variable", () => {
-  const oak = example(/mat\("oak", color.*?roughness=[\d.]+\)/);
-  const shared = example(/def oak\(m\) = .*?mat\("oak", \.\.\.\)/).replace('mat("oak", ...)', oak);
+  const oak = example(/mat\("oak"\)/);
+  const shared = example(/def oak\(m\) = .*?mat\("oak"\)/);
   const use = example(/\| oak\(\)/);
   const { geometries } = run(`${shared}\nchair = box(3, 3, 1) | add(box(3, 1, 4)) ${use}\nstool = box(3, 3, 2) ${use}`);
   assert.deepEqual(geometries.map(({ materials }) => materials.map(({ name }) => name)), [["oak"], ["oak"]]);

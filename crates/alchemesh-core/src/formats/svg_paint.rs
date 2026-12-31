@@ -119,7 +119,7 @@ impl Defs {
                 "stop" if is_open && !tag.is_end => {
                     let style = self.style(tag);
                     let says = |name: &str| declared(&style, name).or_else(|| tag.attr(name).map(str::trim));
-                    let mut color = says("stop-color").and_then(|v| color(v, BLACK)).unwrap_or(BLACK);
+                    let mut color = says("stop-color").and_then(|v| color_or(v, BLACK)).unwrap_or(BLACK);
                     color[3] *= says("stop-opacity").and_then(amount).unwrap_or(1.0);
                     let offset = tag.attr("offset").and_then(amount).unwrap_or(0.0);
                     if let Some((_, stops, _)) = found.last_mut() {
@@ -152,12 +152,12 @@ impl Defs {
 
     /// The color of `fill` or `stroke`, when it is one. The second is whether it is a gradient.
     pub fn paint(&self, value: &str, current: Rgba) -> Option<(Rgba, bool)> {
-        let Some(link) = value.strip_prefix("url(") else { return Some((color(value, current)?, false)) };
+        let Some(link) = value.strip_prefix("url(") else { return Some((color_or(value, current)?, false)) };
         let (id, other) = link.split_once(')')?;
         let id = id.trim().trim_matches(['"', '\'']).trim_start_matches('#');
         match self.gradients.iter().find(|(name, _)| name == id) {
             Some((_, mean)) => Some((*mean, true)),
-            None => Some((color(other.trim(), current)?, false)),
+            None => Some((color_or(other.trim(), current)?, false)),
         }
     }
 }
@@ -225,8 +225,13 @@ fn mean(stops: &[(f32, Rgba)]) -> Option<Rgba> {
     Some(mean)
 }
 
+/// A color as CSS writes it, where `currentcolor` is `current`.
+fn color_or(value: &str, current: Rgba) -> Option<Rgba> {
+    if value.trim().eq_ignore_ascii_case("currentcolor") { Some(current) } else { color(value) }
+}
+
 /// A color as CSS writes it.
-fn color(value: &str, current: Rgba) -> Option<Rgba> {
+pub(crate) fn color(value: &str) -> Option<Rgba> {
     let value = value.trim().to_ascii_lowercase();
     if let Some(hex) = value.strip_prefix('#') {
         let digits: Vec<u8> = hex.chars().map(|c| c.to_digit(16).map(|d| d as u8)).collect::<Option<_>>()?;
@@ -257,10 +262,8 @@ fn color(value: &str, current: Rgba) -> Option<Rgba> {
         };
         return Some([r, g, b, alpha]);
     }
-    match value.as_str() {
-        "currentcolor" => return Some(current),
-        "transparent" => return Some([0.0; 4]),
-        _ => {}
+    if value == "transparent" {
+        return Some([0.0; 4]);
     }
     let at = NAMES.binary_search_by_key(&value.as_str(), |(name, _)| name).ok()?;
     let [_, r, g, b] = NAMES[at].1.to_be_bytes().map(|part| f32::from(part) / 255.0);

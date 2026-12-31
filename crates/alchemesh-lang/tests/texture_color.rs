@@ -30,6 +30,6 @@ fn a_color_still_tints_the_texture() {
 
 #[test]
 fn a_material_without_that_texture_keeps_the_grey() {
-    let grey = color(r#"mat("steel", metallic=1)"#);
+    let grey = color(r#"mat("seat", metallic=1)"#);
     assert!(grey[0] < 0.9 && grey == color(r#"mat("lamp", emissive=(1,1,1), emissive_texture="wood.png")"#), "{grey:?}");
 }
