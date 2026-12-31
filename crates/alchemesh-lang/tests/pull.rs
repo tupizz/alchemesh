@@ -186,3 +186,10 @@ fn a_script_with_a_pull_of_its_own_still_works() {
         assert_same(&format!("{own}p = {call}"), "p = box(2, 2, 2, at=(5, 0, 0))");
     }
 }
+
+/// 1.1 * 7 - 5 is 2.700000000000001 for a computer, and so are the ends of a box there.
+#[test]
+fn a_cut_outside_of_the_part_reads_short_numbers() {
+    let error = refused("p = box(1, 1, 1, at=(1.1*7 - 5, 0, 0)) | pull(right, 1, from=1.1*3 + 2)");
+    assert!(error.contains("from=5.3 ") && error.contains("x=2.2 to 3.2"), "{error}");
+}

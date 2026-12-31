@@ -1,7 +1,7 @@
 //! `person(pose="sit", smile=0.6)`: an adult, with a pose and an expression. The engine only has the words.
 //! It asks its host for the body, and `alchemesh-person` says how the answer is written.
 
-use crate::arguments::Given;
+use crate::arguments::{short, Given};
 use crate::operations::{args, call, no_effect, Operation, When};
 use crate::ops::Work;
 use crate::pipeline::{nothing_at, Val};
@@ -237,7 +237,7 @@ fn moves(given: &Given, work: &Work, ground: Option<&Ground>) -> Result<String, 
                 };
                 // The ground says how high its points are.
                 if ground.is_none() && (point.z - start.z).abs() > 1e-6 * metre {
-                    return Err(format!("a person walks on the floor where they stand, and this point is at z = {} and not {}. On a hill or stairs, name the part that they walk on, as in ground=land", point.z, start.z));
+                    return Err(format!("a person walks on the floor where they stand, and this point is at z = {} and not {}. On a hill or stairs, name the part that they walk on, as in ground=land", short(point.z), short(start.z)));
                 }
                 let [x, y, _] = near(point);
                 let far = (x - last[0]).hypot(y - last[1]);

@@ -3,7 +3,7 @@
 //! What each call and each step does with its values. `syntax` reads a script into a tree, and
 //! `evaluate.rs` walks the tree and calls this file.
 
-use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, refused, Given, Written, BY_NAME};
+use crate::arguments::{check_args, check_effects, check_places, check_scene_default, check_step, refused, short, Given, Written, BY_NAME};
 use crate::budget::{mesh_units, WorkBudget, SAME_MESH, TEXT};
 use crate::csv;
 use crate::evaluate::{CallValues, Evaluator, LambdaDef};
@@ -1018,6 +1018,7 @@ pub(crate) fn eval_comparison(op: Comparison, lhs: &Val, rhs: &Val, ctx: &str) -
 pub(crate) fn nothing_at(what: &str, bounds: Aabb, x: f64, y: f64) -> String {
     let [left, right, front, back] = [bounds.min.x, bounds.max.x, bounds.min.y, bounds.max.y].map(|side| (side * 1000.0).round() / 1000.0);
     let hole = if (left..=right).contains(&x) && (front..=back).contains(&y) { ", which is in a hole or a gap" } else { "" };
+    let [x, y] = [x, y].map(short);
     format!("the {what} has nothing at ({x}, {y}){hole}. It has x from {left} to {right} and y from {front} to {back}")
 }
 
