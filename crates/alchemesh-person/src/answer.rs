@@ -9,6 +9,8 @@
 //! `f32`, the faces as four `u32` and the region of each face in one byte. Of someone who moves the parts are
 //! the hands of the moves that need one, in that order. A question that has no answer gets the reason as text.
 //!
+//! `ground=` has the heights of the ground around each walk, as [`Ground::read`] takes them.
+//!
 //! With `moves=walk 2 -1,sit 0.5,turn 90,wave 2` the mesh is the first moment, and the bones come after it:
 //! how many there are and how many moments, both `u32`. For each bone its name as above, the bone that carries
 //! it in one byte (255 for none) and its place before any pose as three `f32`. For each vertex the four bones
@@ -19,6 +21,7 @@
 use alchemesh_geometry::math::Vec3;
 
 use crate::bend::Bone;
+use crate::ground::Ground;
 use crate::shape::known;
 use crate::{number, Act, Body, Haircut, Move, Part, Pose, Shape, Shaped};
 
@@ -51,12 +54,14 @@ impl Body {
         let mut shape = Shape::default();
         let mut pose = "stand";
         let mut moves = Vec::new();
+        let mut ground = None;
         let (mut points, mut dragged) = (Vec::new(), None);
         for (name, value) in asked.split(';').filter_map(|pair| pair.split_once('=')) {
             match name {
                 "pose" => pose = value,
                 "haircut" => shape.haircut = Some(value.to_string()),
                 "moves" => moves = value.split(',').map(read_move).collect::<Result<_, _>>()?,
+                "ground" => ground = Some(Ground::read(value).ok_or("the ground is not in strips of heights")?),
                 _ if value.contains(' ') => {
                     let point = value.strip_suffix(FREE);
                     if point.is_some() {
@@ -75,6 +80,7 @@ impl Body {
                 }
             }
         }
+        let asked_pose = pose;
         let mut pose = Pose::named(self, pose)?;
         self.check(&shape)?;
         let calm = 1.0 - shape.expression.iter().map(|(_, share)| *share).fold(0.0, f64::max);
@@ -97,7 +103,7 @@ impl Body {
                     (to - std::mem::replace(&mut at, to)).len() / FASTEST
                 }
             };
-            let act = if moves.iter().map(least).sum::<f64>() > MOST_SECONDS { None } else { Some(self.act(&shaped, &moves)?) };
+            let act = if moves.iter().map(least).sum::<f64>() > MOST_SECONDS { None } else { Some(self.act_on(&shaped, &moves, ground.as_ref())?) };
             let Some(Act { play, hands, grips }) = act.filter(|act| act.play.len() as f64 <= MOST_SECONDS * Self::MOMENTS) else {
                 return Err(["the moves of a person take at most ", &number::write(MOST_SECONDS), " seconds together"].concat());
             };
@@ -110,8 +116,13 @@ impl Body {
             }
             return Ok(out);
         }
-        self.make_room(&shaped, &mut pose);
-        self.put_down(&shaped, &mut pose);
+        if let Some(ground) = &ground {
+            let stays = Pose::names().find(|name| *name == asked_pose).map(|name| Move::Pose(name, 0.0));
+            pose = self.act_on(&shaped, stays.as_slice(), Some(ground))?.play.pop().unwrap_or(pose);
+        } else {
+            self.make_room(&shaped, &mut pose);
+            self.put_down(&shaped, &mut pose);
+        }
         let missed = self.bring_free(&shaped, &mut pose, points, dragged);
         let parts = Part::ALL.map(|part| {
             let far = missed.iter().find(|(there, _)| *there == part).map_or(0.0, |(_, far)| *far);
