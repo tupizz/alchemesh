@@ -31,7 +31,7 @@ function client(root: string, port?: string, log?: string) {
   }
   return {
     async start() {
-      await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "editor-test", version: "1" } });
+      await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "editor-<b>test</b>", version: "1" } });
       await rpc("notifications/initialized", {}, true);
       const { tools } = await rpc("tools/list", {});
       expect(tools.map((tool: { name: string }) => tool.name).sort()).toEqual(["eval", "export", "inspect", "tx"]);
@@ -405,6 +405,11 @@ test("an agent works in the open scene: what the person did stays, and undo take
     await call("tx", { action: "undo" });
     await expect.poll(script).toBe(FOREST.replace("color(0.5, 0.3, 0.2)", "color(0.2, 0.4, 0.6)").trim());
     expect(await mcp.call("tx", { action: "undo" }, true)).toContain("no change of yours");
+    // The page says who did each of the six, and what. The name is only text, and what was refused is not there.
+    await expect(playground.conversation.locator("summary span")).toHaveText([...Array(3).fill("editor-btestb edited the script"), ...Array(3).fill("editor-btestb took back a change")]);
+    await playground.conversation.locator("summary").first().click();
+    await expect(playground.conversation.locator("ins").first()).toHaveText("slope = 0.05 # how steep the ground is");
+    await expect(playground.conversation.locator("del").first()).toHaveText("slope = 0.15 # how steep the ground is");
     expect(loads).toBe(1);
   } finally {
     await mcp.close();

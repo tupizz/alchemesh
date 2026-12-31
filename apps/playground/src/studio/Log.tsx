@@ -164,7 +164,7 @@ function Item({ entry, studio, state, outcome, isHidden }: { entry: Exclude<Entr
 }
 
 /** `since` is for the step that goes on now. */
-function Step({ entry: { tool, input, state, image, before, after }, outcome, isHidden, since }: { entry: StepEntry; outcome: Outcome | undefined; isHidden: boolean; since: number | null }) {
+function Step({ entry: { tool, input, state, image, before, after, by, isUndo }, outcome, isHidden, since }: { entry: StepEntry; outcome: Outcome | undefined; isHidden: boolean; since: number | null }) {
   const { part = "" } = input as { part?: string };
   const about = part || (tool === "look" ? "the scene" : "");
   // One without a result was cut or stopped.
@@ -175,7 +175,7 @@ function Step({ entry: { tool, input, state, image, before, after }, outcome, is
       <Fold open={change && <Lines before={before.script} after={after!.script} />}>
         {state === "running" ? <i /> : state === "done" || outcome === "fixed" ? <Check /> : <Cross />}
         <span>
-          {STEPS[tool][ending]}
+          {by ? `${by} ${isUndo ? "took back a change" : "edited the script"}` : STEPS[tool][ending]}
           {about && ` ${about}`}
           {outcome && OUTCOMES[outcome]}
         </span>

@@ -66,7 +66,7 @@ export async function connectEditor(port, root) {
   }
   return {
     close() { forget(); socket.close(); },
-    async call(name, args, allow) {
+    async call(name, args, allow, by) {
       const tool = editorTools.find(t => t.name === name);
       if (!tool || tool.inputSchema.required.some(k => !Object.hasOwn(args, k))) throw Error("Check the editor tool arguments.");
       let path;
@@ -75,7 +75,7 @@ export async function connectEditor(port, root) {
         path = args.paths[0];
         allow(path);
       }
-      const reply = await send(JSON.stringify({ name, args: path ? {} : args }));
+      const reply = await send(JSON.stringify({ name, args: path ? {} : args, by }));
       if (path) {
         const bytes = Buffer.from(reply.glb, "base64");
         if (bytes.toString("ascii", 0, 4) !== "glTF") throw Error("Invalid GLB");
