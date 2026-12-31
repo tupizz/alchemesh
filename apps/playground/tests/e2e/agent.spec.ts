@@ -1,5 +1,6 @@
 /** The agent of a person in the scene that they have open, with a code instead of a file. */
 import { readFileSync } from "node:fs";
+import { request } from "node:http";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { WebSocket } from "ws";
@@ -161,4 +162,13 @@ test("another site gets no connection to the pairings", async ({ baseURL }) => {
   expect(await post({ origin: "https://example.com" })).toBe(403);
   expect(await post({})).toBe(400);
   expect(await post({}, "s".repeat(5_000_000))).toBe(413);
+});
+
+test("the public editor lets an agent in, and no other public address does", async ({ baseURL }) => {
+  const { hostname, port } = new URL(baseURL!);
+  const post = (host: string) => new Promise<number>((resolve, reject) =>
+    request({ hostname, port, path: "/api/agent", method: "POST", headers: { host } }, (answer) => (answer.resume(), resolve(answer.statusCode!))).on("error", reject).end("x"));
+  // It reads the request and finds no name in it.
+  expect(await post("editor.alchemesh.dev")).toBe(400);
+  for (const host of ["alchemesh.dev", "alchemesh-git-a-branch.vercel.app", "editor.alchemesh.dev.example.com"]) expect(await post(host), host).toBe(404);
 });

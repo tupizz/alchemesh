@@ -18,7 +18,7 @@ Only alchemesh.dev shows the presentation at `/`, and its editor is at editor.al
 
 ## Let an agent into the open scene
 
-Choose **Connect**, then **Claude Code, Codex or another agent**, and paste the line to an agent that has the npm server of this checkout.
+Choose **Connect**, then **Claude Code, Codex or another agent**, and paste the line to an agent that has the npm server of this checkout, or of the package from 0.4.10 on.
 No restart and no flag are needed: `inspect` takes the code as `editor`, and from then on its tools work in the open scene.
 What they do there is in the next section.
 The name beside the message box is the agent, and one click on it ends the pairing.
@@ -40,9 +40,8 @@ On a phone the name stands beside the tabs, and the cross ends it.
   Somebody there who asks for things that do not exist does not stop an agent that works.
   Somebody there who has the three pages, or opened all the connections, keeps the next page of the network out, but not one that works.
   Somebody there who works with an agent of their own all the time can use up the calls of the hour or the share of the day, and then the others wait too.
-- `IS_PUBLIC` in `src/pairing/limits.ts` is the switch.
-  While it is off, only a page on this computer offers the pairing, and the route of a public site answers 404.
-  Even when it is on, only the address of the editor offers it, and a preview does not.
+- The public editor offers it, and a page on this computer does. Another address, such as a preview, does not, and its route answers 404.
+- `IS_PUBLIC` in `src/pairing/limits.ts` is the switch. Off, only a page on this computer offers it.
 - Shared scenes, the native MCP server and the MCP server at mcp.alchemesh.dev do not have it.
 
 ## Edit one local project from MCP
