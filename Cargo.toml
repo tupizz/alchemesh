@@ -85,8 +85,9 @@ lto = "fat"
 codegen-units = 1
 strip = "symbols"
 
+# Level 3 took 37 KB more on Linux and was no faster.
 [profile.release.package.alchemesh-geometry]
-opt-level = 3
+opt-level = 2
 
 [profile.release.package.alchemesh-raster]
 opt-level = 3
