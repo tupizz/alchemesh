@@ -90,7 +90,7 @@ The rules behind these boundaries are in [Engineering principles](engineering-pr
 ### Speed where it is spent
 
 `[profile.release]` compiles for size (`opt-level = "z"`), and three crates override it in `Cargo.toml`.
-A boolean or a preview spends its time in loops over triangles and pixels, so `alchemesh-geometry` and `alchemesh-raster` are compiled for speed (`opt-level = 3`).
+A boolean or a preview spends its time in loops over triangles and pixels, so `alchemesh-geometry` (`opt-level = 2`) and `alchemesh-raster` (`opt-level = 3`) are compiled for speed.
 `alchemesh-surface` stops halfway (`"s"`), which keeps most of the speed.
 Code that runs once per statement or per file, like the parser and the file formats, stays small.
 A loop that shows up in a profile belongs in one of the three.
