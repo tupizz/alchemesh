@@ -1,6 +1,7 @@
 //! `src/tools.json` and `src/prompts.json` are written by hand, and the MCP servers read them when they run.
 //! A mistake in one of them has to stop here and not in a server.
 
+use alchemesh_core::Format;
 use serde_json::Value;
 
 fn read(text: &str) -> Vec<Value> {
@@ -33,7 +34,13 @@ fn the_program_puts_the_language_and_the_formats_in_the_list() {
     let tools = alchemesh_app::tools::schema();
     let text = |tool: usize| tools[tool]["description"].as_str().expect("a description").to_string();
     assert!(text(0).starts_with("Run Alchemesh-Pipe (") && text(0).contains(").\n") && text(0).contains("cyl("), "{}", text(0));
-    assert!(text(3).starts_with("Export .glb/.") && text(3).ends_with("PNG embed)."), "{}", text(3));
+    let export = text(3);
+    let listed: Vec<_> = export.split(|c: char| !c.is_ascii_alphanumeric() && c != '.').flat_map(|word| word.strip_prefix('.')).map(|word| word.trim_end_matches('.')).collect();
+    let written: Vec<_> = Format::ALL.iter().filter(|format| format.can_export()).flat_map(|format| format.extensions()).copied().collect();
+    assert!(!written.is_empty());
+    for extension in written {
+        assert!(listed.contains(&extension), "export does not say .{extension}: {export}");
+    }
     for tool in 0..4 {
         assert!(!text(tool).contains("{language}") && !text(tool).contains("{formats}"), "{}", text(tool));
     }

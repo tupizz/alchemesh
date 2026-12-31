@@ -344,7 +344,7 @@ test("on a phone the colour and every measure are large enough for a finger, and
   await playground.work(SLAB, "table");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByText("Parts", { exact: true }).click();
-  for (const target of [playground.properties.getByLabel("Color"), ...["Width", "Depth", "Height"].map((name) => field(playground, name))]) {
+  for (const target of [playground.properties.getByLabel("Material"), playground.properties.getByLabel("Color"), ...["Width", "Depth", "Height"].map((name) => field(playground, name))]) {
     await expect(target).toBeInViewport({ ratio: 1 });
     expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
