@@ -221,6 +221,10 @@ jobs:
       - name: Check tracked files for hardcoded local paths
         if: always()
         run: python3 scripts/check_local_paths.py
+      # The list of the native program with one field more. "Size budgets" has to build that one first.
+      - name: Check the size of the tool list of the JavaScript MCP program
+        if: always()
+        run: python3 scripts/check_budgets.py --mcp bin/alchemesh-mcp.mjs
       - name: Check that no file has the marks of a merge conflict
         if: always()
         run: |
