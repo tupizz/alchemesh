@@ -130,6 +130,34 @@ test("a reload before the picture of a version is ready loses no version", async
   expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("alchemesh.left.")))).toEqual([]);
 });
 
+test("a version without a picture gets its own when somebody goes back to it", async ({ playground, page }) => {
+  await page.evaluate(() => {
+    OffscreenCanvas.prototype.convertToBlob = () => new Promise(() => {});
+  });
+  await make(playground, STOOL, "stool");
+  await make(playground, TABLE, "table");
+  await make(playground, CUP, "cup");
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["cup"]);
+  const versions = new Versions(page);
+  const pictures = versions.window.locator("li img");
+  await versions.open();
+  await expect(versions.all).toHaveCount(3);
+  await expect(pictures).toHaveCount(1);
+  await versions.goBackTo(2);
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await versions.open();
+  await expect(versions.all.nth(2).locator("img")).toBeVisible();
+  // Nobody went back to the table, and it does not get the picture of another scene.
+  await expect(versions.all.nth(1).locator("img")).toHaveCount(0);
+  await versions.close();
+  await page.reload();
+  await expect(playground.partNames).toHaveText(["stool"]);
+  await versions.open();
+  await expect(versions.all.nth(2).locator("img")).toBeVisible();
+  await expect(pictures).toHaveCount(2);
+});
+
 test("an answer makes a version, going back loses none, and going back can be taken back", async ({ playground, page, claude }) => {
   await make(playground, STOOL, "stool");
   claude.willAnswer(writes(TABLE), says("A table."), writes(`${TABLE}${CUP}`), says("With a cup."));

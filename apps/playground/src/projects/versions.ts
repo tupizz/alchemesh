@@ -78,13 +78,14 @@ export class VersionShelf {
     return this.#do("readonly", (_, pictures) => pictures.get(id));
   }
 
-  /** The same scene is there only once. */
-  async add(version: Omit<Version, "id" | "bytes">, picture: Blob | undefined): Promise<void> {
+  /** The same scene is there only once. One that has no picture yet takes this one, if it `showsIt` and not a scene before it. */
+  async add(version: Omit<Version, "id" | "bytes">, picture: Blob | undefined, showsIt = false): Promise<void> {
     const same = (await this.of(version.project)).find(({ script }) => script === version.script);
-    this.#last = same?.id ?? (await this.#put({ ...version, bytes: version.script.length + (picture?.size ?? 0) }, picture));
+    const isBetter = same && picture && showsIt && !(await this.picture(same.id));
+    this.#last = same && !isBetter ? same.id : await this.#put({ ...(same ?? version), bytes: version.script.length + (picture?.size ?? 0) }, picture);
   }
 
-  async #put(version: Omit<Version, "id">, picture: Blob | undefined): Promise<number> {
+  async #put(version: Omit<Version, "id"> & Partial<Pick<Version, "id">>, picture: Blob | undefined): Promise<number> {
     const id = await this.#do<number>("readwrite", (versions) => versions.put(version));
     // A version without its picture is worth more than none.
     if (picture) await this.#do("readwrite", (_, pictures) => pictures.put(picture, id)).catch(() => {});
