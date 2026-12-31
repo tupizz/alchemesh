@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "node:test";
+import { beforeEach, mock, test } from "node:test";
 import { Counters } from "../../src/allowance.ts";
 import { loadAlchemesh } from "../../../../lib/edge.mjs";
 import { type Pace, toEvents, toServerSentEvent } from "../../src/agent/replay.ts";
@@ -10,6 +10,11 @@ import { INSTRUCTIONS, instructions, mostExpensive, trial, type TrialEnv } from 
 import { TOOL_DEFINITIONS } from "../../src/agent/tools.ts";
 import { Session } from "../../src/engine/session.ts";
 import { FakeStore } from "../fakes/store.ts";
+
+const at = (time: string) => mock.timers.setTime(Date.parse(time));
+mock.timers.enable({ apis: ["Date"] });
+// The last day of a month may spend all that is left of it, so here only the limit that a test is about can stop a message.
+beforeEach(() => at("2027-03-31T10:00:00Z"));
 
 const ON: TrialEnv = { NEXT_PUBLIC_FREE_TRIAL: "on", KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "store-token" };
 const PACE: Pace = { characters: 5, every: 0, pause: 0 };
@@ -274,12 +279,12 @@ async function spendDay(services: ReturnType<typeof world>["services"]): Promise
 }
 
 test("a day of the most expensive answers leaves the rest of the month to the others", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-03-01T10:00:00Z") });
+  at("2027-03-01T10:00:00Z");
   // Nobody says what these cost, so each counts as the most expensive one.
   const { services, spent } = world({ usage: null });
   const days: number[] = [];
   for (let day = 1; day <= 10; day++) {
-    t.mock.timers.setTime(Date.parse(`2027-03-${String(day).padStart(2, "0")}T10:00:00Z`));
+    at(`2027-03-${String(day).padStart(2, "0")}T10:00:00Z`);
     const { dollars, refusal } = await spendDay(services);
     assert.equal(refusal, "trial_day_used_up");
     days.push(dollars);
@@ -289,13 +294,13 @@ test("a day of the most expensive answers leaves the rest of the month to the ot
   assert.ok(days[0] >= 0.85 && days[0] <= 0.9, String(days[0]));
   assert.ok(spent() < 9, String(spent()));
   // On the day after those, everybody has a day as people have them.
-  t.mock.timers.setTime(Date.parse("2027-03-11T10:00:00Z"));
+  at("2027-03-11T10:00:00Z");
   const { dollars } = await spendDay(services);
   assert.ok(dollars >= 80 * SCENE, String(dollars));
 });
 
-test("the last day of a month may take all that is left, and not more", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-02-28T10:00:00Z") });
+test("the last day of a month may take all that is left, and not more", async () => {
+  at("2027-02-28T10:00:00Z");
   const { services, store } = world({ usage: null });
   spend(store, "2027-02-28", 17.5);
   const { dollars, refusal } = await spendDay(services);
@@ -303,20 +308,20 @@ test("the last day of a month may take all that is left, and not more", async (t
   assert.ok(dollars > 0.47 && dollars <= 0.5, String(dollars));
 });
 
-test("a month with nothing left says so, and not that tomorrow is another day", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-03-20T10:00:00Z") });
+test("a month with nothing left says so, and not that tomorrow is another day", async () => {
+  at("2027-03-20T10:00:00Z");
   const { services, store, asked } = world();
   spend(store, "2027-03-20", 17.99);
   assert.deepEqual(await spendDay(services), { dollars: 0, refusal: "trial_month_used_up" });
   assert.equal(asked.length, 0);
 });
 
-test("a full day of people fits on any day of a month of full days", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-03-01T10:00:00Z") });
+test("a full day of people fits on any day of a month of full days", async () => {
+  at("2027-03-01T10:00:00Z");
   for (const day of [1, 15, 31]) {
     const { services, store } = world();
     const today = `2027-03-${String(day).padStart(2, "0")}`;
-    t.mock.timers.setTime(Date.parse(`${today}T10:00:00Z`));
+    at(`${today}T10:00:00Z`);
     spend(store, today, (day - 1) * 80 * SCENE);
     for (let i = 0; i < 80; i++) assert.equal((await talk(services, ON, `198.51.100.${i}`)).status, 200, `${today}, message ${i}`);
   }
@@ -590,8 +595,8 @@ test("the log names the service that failed, and never what a person wrote", asy
   }
 });
 
-test("at the end of the year the day, the month and the person start again, and an answer from before stays there", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-31T23:59:50Z") });
+test("at the end of the year the day, the month and the person start again, and an answer from before stays there", async () => {
+  at("2026-12-31T23:59:50Z");
   const { services, store, locks } = world();
   const env = { ...ON, FREE_TRIAL_PER_PERSON: "1", FREE_TRIAL_PER_DAY: "3" };
   const late = await trial(ask("203.0.113.9"), env, services);
@@ -604,7 +609,7 @@ test("at the end of the year the day, the month and the person start again, and 
   const month = { ...env, FREE_TRIAL_DOLLARS_PER_MONTH: String(mostExpensive.dollars + DOLLARS + 0.00001) };
   assert.equal(await typeOf(await talk(services, { ...month, FREE_TRIAL_PER_DAY: "80" }, "203.0.113.3")), "trial_month_used_up");
 
-  t.mock.timers.setTime(Date.parse("2027-01-01T00:00:00Z"));
+  at("2027-01-01T00:00:00Z");
   // This month is so small that its first day has room for one message.
   for (const [limits, person] of [[month, "203.0.113.1"], [env, "203.0.113.2"]] as const) assert.equal((await talk(services, limits, person)).status, 200, person);
   await late.text();

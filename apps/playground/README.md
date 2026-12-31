@@ -28,15 +28,18 @@ On a phone the name stands beside the tabs, and the cross ends it.
   It keeps none and cannot read them.
 - The code proves once that the two belong together.
   The keys come from two fresh key pairs (`lib/pairing.mjs`), so the code opens nothing afterwards.
+- The page makes the code by itself, and connects when the person takes it: with the button, with a copy by hand, or when they leave the window to type it.
+  Whoever only looks asks nothing of the server. An agent that is faster than its page waits for it for five seconds.
 - Each request has the time of the last answer of the page, and the page does nothing for one that comes more than a minute late.
 - A code lasts 10 minutes, and a pairing ends after 30 minutes without a message, after 8 hours, or when the page is closed, reloaded or goes to another project.
 - When the page and its agent are on the same server, their messages do not go through Redis.
-- `src/pairing/budget.ts` adds up the commands and bytes that pairings ask of Redis in a day, for all of them and for each address.
+- `src/pairing/budget.ts` adds up the commands and bytes that pairings ask of Redis in a day and the hours that they are connected, for all of them and for each address.
   An address that used its share stops until the next day, and the others go on.
   The share is a little more than a day of one person takes, and it takes four addresses to stop new pairings for everybody.
   At the first line for all, no new pairing starts, and at the second one all of them end, so that shared scenes and free messages always have theirs.
   A page or an agent that is away at that moment hears the reason when it is back: Redis keeps it for 30 minutes.
   Previews count in the same budget as the site.
+- A server is paid for as long as one connection is open on it, so `src/held.ts` writes in the log how many shared it. The line names nobody.
 - People behind one address, such as an office, share its limits: three pages, 60 connections, 1,800 calls and 200 MB in an hour, and the share of the day.
   Somebody there who asks for things that do not exist does not stop an agent that works.
   Somebody there who has the three pages, or opened all the connections, keeps the next page of the network out, but not one that works.
@@ -291,6 +294,8 @@ Without either, the page has no "Invite".
   A school or an office can be one address, and does not reach that in a day of work.
   Each server counts in its own memory, together for the shared scenes and the free trial, so a refusal costs the store nothing.
   A page that is turned away says so, keeps what is written and tries again every minute.
+- **Time**, in `src/room/server/hours.ts`: a server is paid for as long as one connection is open on it, so a day has so many hours for all shared scenes, and fewer for one address.
+  Near the end nobody new gets in. At the end every connection still lasts until it ends by itself, and then the page keeps what is written and comes back after midnight in UTC.
 - **Space**, in `src/room/server/store.ts`: all rooms together take at most 200 MB of the store, which also counts the free trial.
   From 100 MB on, using a room that nobody changed only keeps it for a day from then, and never takes away days that it already has.
   From 160 MB on nobody makes another room, and the ones that are there go on.

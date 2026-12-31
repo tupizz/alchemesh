@@ -16,6 +16,7 @@ import { replay } from "../agent/replay.ts";
 import type { Demo } from "../demo/demo.ts";
 import type { Listed } from "../demo/demos.ts";
 import { persist, unlessStopped } from "../arrival.ts";
+import { nextDay } from "../next-day.ts";
 import { apart, copyAt, gather, instantApart, placesApart, wholeOf } from "../engine/chosen.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
@@ -763,7 +764,7 @@ export class Studio {
   disconnectMcp(): void {
     this.#unlink?.();
     this.#unlink = null;
-    if (this.#state.linked || this.#state.agentLine) this.#set({ linked: null, agentLine: null });
+    if (this.#state.linked || this.#state.agentLine) this.#set({ linked: null, agentLine: null, isAgentDue: false });
   }
 
   get canConnectMcp(): boolean {
@@ -819,7 +820,7 @@ export class Studio {
     return this.#project === project && project.state.id === id && !this.#disposed && !project.room && !this.#together && !this.#isInviting && !project.isDropped;
   }
 
-  /** Makes a code that lets one agent into this scene, and waits for that agent. */
+  /** Makes a code that lets one agent into this scene. The page waits for that agent when the person takes the code, and asks nothing of the server before. */
   async offerAgent(): Promise<void> {
     const project = this.#project;
     if (!project || !this.canPair) return;
@@ -839,8 +840,8 @@ export class Studio {
       if (this.#unlink !== unlink) return;
       const agent = this.#state.linked;
       this.disconnectMcp();
-      if (agent) this.#log({ kind: "notice", text: `${agent} is disconnected: ${whyEnded[why]}` });
-      else this.#set({ connectProblem: whyEnded[why] });
+      if (agent) this.#log({ kind: "notice", text: `${agent} is disconnected: ${whyEnded(why)}` });
+      else this.#set({ connectProblem: whyEnded(why) });
     };
     // Most visits never need it.
     const parts = await Promise.all([import("../pairing/page.ts"), import("../../../../lib/pairing.mjs")]).catch(() => null);
@@ -849,16 +850,16 @@ export class Studio {
     const [{ openDoor }, { newCode }] = parts;
     const code = newCode();
     addEventListener("pagehide", leave);
-    ({ stop } = openDoor({
+    this.#awaitAgent = () => ({ stop } = openDoor({
       address: `${location.origin.replace(/^http/, "ws")}/api/agent`,
       code,
       limits: PAIRING,
-      ready: () => live() && this.#set({ agentLine: askFor(location.origin, code) }),
+      ready: () => live() && this.#set({ isAgentDue: true }),
       met: () => {
         if (!live()) return;
         // The agent goes on from what is kept. Whoever only looked at the code left nothing.
         project.keepFiles(true);
-        this.#set({ linked: callerOf(null), agentLine: null, connecting: null, connectProblem: null });
+        this.#set({ linked: callerOf(null), agentLine: null, isAgentDue: false, connecting: null, connectProblem: null });
       },
       respond: (request) => {
         // It says its name with the first request.
@@ -868,6 +869,16 @@ export class Studio {
       },
       ended,
     }));
+    this.#set({ agentLine: askFor(location.origin, code) });
+  }
+
+  #awaitAgent: (() => void) | null = null;
+
+  /** The person has the code, or is about to. */
+  takeAgentLine(): void {
+    const start = this.#awaitAgent;
+    this.#awaitAgent = null;
+    if (this.#state.agentLine) start?.();
   }
 
   /** What the agent of this connection read and changed. */
@@ -2213,7 +2224,7 @@ export class Studio {
   /** Goes into the room of a link. Until its script is here, there is nothing to write in. */
   async #open(key: Key): Promise<void> {
     this.document.lock(true);
-    setTimeout(() => this.#state.opening && this.#set({ opening: "late" }), JOIN_MS);
+    setTimeout(() => this.#state.opening === "soon" && this.#set({ opening: "late" }), JOIN_MS);
     try {
       const { Together } = await loadRooms();
       // The person may have left in the meantime.
@@ -2238,10 +2249,16 @@ export class Studio {
       received: (at) => this.#received(at),
       changed: (room) => {
         this.#set({ room });
-        if (room.isLive) this.#say(BUSY, false);
+        if (room.isLive) this.#hush();
       },
       ended: (why) => this.#ended(why),
-      busy: () => this.#say(BUSY, true),
+      busy: (isDay) => {
+        if (!isDay && this.#busy === BUSY) return;
+        this.#hush();
+        this.#busy = !isDay ? BUSY : `Shared scenes have reached their limit for today. ${this.#state.opening ? "This page opens the scene" : "This page has your changes, and it connects again"} ${nextDay()}.`;
+        this.#say(this.#busy, true);
+        if (isDay && this.#state.opening) this.#set({ opening: "tomorrow" });
+      },
       rest: this.#project?.rest && this.#project.room?.code === key.code ? fromBase64(this.#project.rest) : null,
       keeps: (rest, isMine) => this.#keepsRest(rest, isMine),
       saved: (isSaved) => this.#saved(isSaved),
@@ -2286,6 +2303,14 @@ export class Studio {
   #saved(isSaved: boolean): void {
     if (!isSaved) this.#project?.secure();
     this.#say(this.#canEdit ? NOT_SAVED.edit : NOT_SAVED.view, !isSaved);
+  }
+
+  /** Why the server does not let this page in. */
+  #busy: string | null = null;
+
+  #hush(): void {
+    if (this.#busy) this.#say(this.#busy, false);
+    this.#busy = null;
   }
 
   /** Stands in the conversation once, for as long as it is so. */
@@ -2334,7 +2359,8 @@ export class Studio {
 
   #alone(address = location.pathname): void {
     // Why it ended is said by itself.
-    for (const text of [BUSY, ...Object.values(NOT_SAVED)]) this.#say(text, false);
+    this.#hush();
+    for (const text of Object.values(NOT_SAVED)) this.#say(text, false);
     this.#together = null;
     this.#invited = null;
     this.#set({ room: null });
