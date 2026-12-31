@@ -16,10 +16,11 @@ export const PLACES = 20;
 export const PLACES_EACH = 3;
 /**
  * Redis commands that all pairings together use in a day before no `new` one starts, and before `all` of them
- * stop. The free plan has 500,000 in a month for everything, and the shared scenes and the free messages need
- * theirs. The first is 40% of it in 31 days.
+ * stop. The free plan has 500,000 in a month for everything. The count of visits can take 190,000 of them
+ * (`src/visits/visits.ts`) and the second line, reached every day, 198,400. The rest is for the shared scenes
+ * and the free messages.
  */
-export const COMMANDS_PER_DAY = { new: 6_400, all: 12_800 };
+export const COMMANDS_PER_DAY = { new: 3_200, all: 6_400 };
 /** Bytes of one message. */
 export const LARGEST = 1_000_000;
 /** Letters of a name, and of the number of an answer. */
