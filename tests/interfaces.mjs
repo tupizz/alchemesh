@@ -365,6 +365,21 @@ table = box(400, 400, 500, z0=0)
 mug = cyl(40, 95, z0=500, at=(660, 0, 0))
 mug_handle = torus(22, 5, at=(702, 0, 547), rot=(90, 0, 0))`;
 const CALLS = {
+  "a person keeps their separate shells, and a stray piece still gets a warning": {
+    input: [
+      toolCall("eval", { code: 'units("m")\nwalker = person(moves=[("run", 2)])' }),
+      toolCall("inspect", { lint: true }),
+      toolCall("eval", { code: "loose = person() | add(box(0.1,0.1,0.1,at=(5,0,0))) | move(10,0,0)" }),
+    ].join("\n"),
+    out: /^(?![^]*FLOATING_SHELL[^\n]*walker:)[^]*OK lint: 0 findings[^]*FLOATING_SHELL[^\n]*loose:/,
+  },
+  "five overlapping copies give ten clashes with each other and five with the wall": {
+    input: [
+      toolCall("eval", { code: '_pin = cyl(0.5,1)\nrow = inst(_pin, at=[(0.22*i,0,0) for i in range(5)], name="row")\nwall = box(5,0.4,0.5)' }),
+      toolCall("inspect", { lint: true }),
+    ].join("\n"),
+    out: /^(?![^]*row_4<->)(?![^]*row_4=INTERSECTING)[^]*row<->row \(10 pairs\)[^]*row<->wall \(5 pairs\)[^]*LINT: 2 finding[^]*row<->row \(10 pairs\)[^]*row<->wall \(5 pairs\)/,
+  },
   "a round part that is flat facets in a STEP file has its name told, by eval and by export": {
     input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"], scene: true })}\n${toolCall("export", { path: "b.stp", part: "body" })}`,
     out: new RegExp(`NOTE: ${FACETED}[^]*NOTE: ${FACETED}`),

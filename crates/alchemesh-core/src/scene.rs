@@ -4473,6 +4473,54 @@ impl Scene {
         entries
     }
 
+    /// Keep every pair in JSON. In the text, say once how many pairs of the same
+    /// copies have the same problem. A single clash still names the exact copy.
+    pub fn summarize_lint(&self, report: &mut crate::invariants::LintReport) {
+        use crate::spatial::ContactKind;
+        if self.instances.is_empty() || report.findings.len() < 2 {
+            return;
+        }
+        let before = report.findings.len();
+        let mut groups = HashMap::new();
+        let mut counts = Vec::new();
+        let mut kept = 0;
+        report.findings.retain(|finding| {
+            let index = kept;
+            kept += 1;
+            if !matches!(finding.code.as_str(), "PART_INTERSECTION" | "GRAZING_GAP") {
+                return true;
+            }
+            let Some((a, b)) = finding.part.split_once("<->") else { return true };
+            let (left, right) = (self.instance_set_with_node(a), self.instance_set_with_node(b));
+            if left.is_none() && right.is_none() {
+                return true;
+            }
+            let (a, b) = (left.unwrap_or(a), right.unwrap_or(b));
+            let pair = if a <= b { format!("{a}<->{b}") } else { format!("{b}<->{a}") };
+            // The message includes the distance of a gap and whether the contact is intended.
+            let key = format!("{pair} {}", finding.message);
+            let slot = *groups.entry(key).or_insert(counts.len());
+            if slot == counts.len() {
+                counts.push((index, pair, 1usize));
+                true
+            } else {
+                counts[slot].2 += 1;
+                kept -= 1;
+                false
+            }
+        });
+        if kept == before {
+            return;
+        }
+        for (index, pair, count) in counts {
+            if count > 1 {
+                report.findings[index].part = format!("{pair} ({count} pairs)");
+            }
+        }
+        // These pairs already have a finding. Keep flush and requested disjoint contacts.
+        report.contacts.retain(|c| !matches!(c.kind, ContactKind::Intersecting | ContactKind::NearGap));
+    }
+
     /// Run deterministic Layer A geometric craftsmanship lint & pairwise assembly contact graph.
     pub fn lint(&self, opts: crate::invariants::LintOptions) -> crate::invariants::LintReport {
         use crate::invariants::{lint_part, LintFinding, LintReport, LintSeverity};
