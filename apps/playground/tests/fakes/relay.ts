@@ -9,7 +9,8 @@ import { hold, pass } from "../../src/pairing/server.ts";
 import type { RoomStore } from "../../src/room/server/store.ts";
 import { until } from "./people.ts";
 
-export async function startRelay(inner: RoomStore) {
+/** `apart` is the store as the third server has it: with a connection of its own, Redis counts it as another listener. */
+export async function startRelay(inner: RoomStore, apart = inner) {
   /** Every byte that this server passed on. */
   const seen: Uint8Array[] = [];
   const tricks = { dropped: 0, repeated: 0, changed: 0, old: 0 };
@@ -51,9 +52,9 @@ export async function startRelay(inner: RoomStore) {
     Promise.resolve(work).then(done, done);
     return work;
   };
-  const server = (): RoomStore => new Proxy(inner, {
+  const server = (own = inner): RoomStore => new Proxy(own, {
     get: (_, name) => {
-      const value = name === "tell" ? tell : (inner[name as keyof RoomStore] as (...args: never[]) => unknown).bind(inner);
+      const value = name === "tell" ? tell : (own[name as keyof RoomStore] as (...args: never[]) => unknown).bind(own);
       return (...args: never[]) => {
         relay.asked.push(String(name));
         const said = track(value(...(args as [never, never])));
@@ -61,7 +62,7 @@ export async function startRelay(inner: RoomStore) {
       };
     },
   });
-  const [ofPages, ofAgents, another] = [server(), server(), server()];
+  const [ofPages, ofAgents, another] = [server(), server(), server(apart)];
 
   const http = createServer(async (request, response) => {
     const body = new ReadableStream({

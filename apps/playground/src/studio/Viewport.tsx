@@ -151,7 +151,7 @@ const WORK = { loading: "Loading the engine", calculating: "Calculating" };
 function Waiting({ studio, state }: { studio: Studio | null; state: State }) {
   const { work, busy } = state;
   const trouble = work || busy || !state.trouble ? null : TROUBLES[state.trouble];
-  const opens = state.opening && !trouble;
+  const opens = state.opening && state.opening !== "tomorrow" && !trouble;
   const isDivided = trouble === TROUBLES.slow && DIVIDES.test(studio?.document.text ?? "");
   if (!work && !trouble && !opens) return null;
   return (

@@ -48,6 +48,10 @@ export interface RoomStore {
   /** Takes a place for some seconds, or keeps the one that `name` has. When it gets none, nothing changes. */
   lease(wanted: Lease): Promise<Leased>;
   release(name: string, owner: string): Promise<void>;
+  /** Leaves a word for some seconds, for whoever does not listen now. */
+  note(name: string, word: string, seconds: number): Promise<void>;
+  /** The word, or `null` when nobody left one. */
+  noted(name: string): Promise<string | null>;
 }
 
 export interface Lease {
@@ -81,6 +85,7 @@ export class MemoryStore implements RoomStore {
   #listeners = new Map<string, Set<Listener>>();
   #counters = new Map<string, { value: number; until: number }>();
   #places = new Map<string, { owner: string; until: number }>();
+  #notes = new Map<string, { word: string; until: number }>();
   #now: () => number;
   #space: Space;
 
@@ -161,6 +166,15 @@ export class MemoryStore implements RoomStore {
 
   async release(name: string, owner: string): Promise<void> {
     if (this.#places.get(name)?.owner === owner) this.#places.delete(name);
+  }
+
+  async note(name: string, word: string, seconds: number): Promise<void> {
+    this.#notes.set(name, { word, until: this.#now() + seconds * 1000 });
+  }
+
+  async noted(name: string): Promise<string | null> {
+    for (const [other, { until }] of this.#notes) if (until <= this.#now()) this.#notes.delete(other);
+    return this.#notes.get(name)?.word ?? null;
   }
 
   #kept(room: string): Room | null {
