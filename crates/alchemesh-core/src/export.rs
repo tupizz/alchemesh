@@ -92,7 +92,7 @@ pub(crate) fn build_gltf_material(
     mat: &Material,
     used_extensions: &mut BTreeSet<&'static str>,
 ) -> Value {
-    let [r, g, b, a] = mat.color;
+    let [r, g, b, a] = mat.tint();
     let base_color = [written_linear(r), written_linear(g), written_linear(b), written(a.clamp(0.0, 1.0))];
     let surface = object(&mut [
         ("baseColorFactor", base_color.into()),

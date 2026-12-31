@@ -4,6 +4,7 @@
 
 use crate::analytic::ortho_ref_dir;
 use crate::math::Vec3;
+use crate::pattern_places::lay_new_faces;
 use crate::mesh::{Face, PolyMesh, TangentMode, Texture};
 use std::borrow::Cow;
 use std::f64::consts::PI;
@@ -26,7 +27,7 @@ struct Shown {
     share: f64,
 }
 
-fn has_place(face: &Face) -> bool {
+pub(crate) fn has_place(face: &Face) -> bool {
     !face.uvs.is_empty() && face.uvs.len() == face.verts.len()
 }
 
@@ -104,6 +105,12 @@ fn steps(faces: &[(usize, Shown)]) -> Option<[f64; 2]> {
 ///
 /// What joins parts asks for this first: together, two parts of one material would have one size for the new faces of both.
 pub(crate) fn with_places(mesh: &PolyMesh, scale: f64, only_images: bool) -> Cow<'_, PolyMesh> {
+    if mesh.faces.iter().any(|face| !has_place(face) && mesh.materials.get(usize::from(face.mat_id)).is_some_and(|its| its.pattern.is_some())) {
+        let mut laid = mesh.clone();
+        if lay_new_faces(&mut laid) {
+            return Cow::Owned(with_places(&laid, scale, only_images).into_owned());
+        }
+    }
     let mode = mesh.tangent_mode();
     let mut new_steps = Vec::new();
     let mut is_any = false;
@@ -181,7 +188,8 @@ fn is_alike(mesh: &PolyMesh, which: usize) -> bool {
 pub fn lost_image(mesh: &PolyMesh) -> Option<bool> {
     let (mut is_lost, mut is_seen) = (false, false);
     for (which, [is_bare, is_placed]) in kinds(mesh).into_iter().enumerate() {
-        if has_image(mesh, which, |_| true) {
+        // The engine lays its own patterns on new faces.
+        if mesh.materials.get(which).is_some_and(|its| its.pattern.is_none()) && has_image(mesh, which, |_| true) {
             let is_once = has_image(mesh, which, |image| image.sampler[2..].contains(&ONLY_ONCE));
             is_seen |= is_placed;
             is_lost |= is_bare && (is_once || !is_alike(mesh, which));

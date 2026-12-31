@@ -29,5 +29,5 @@ pub use image::{to_linear, Image, Wrap};
 pub use inflate::{inflate_raw, inflate_zlib};
 pub use look::{Eye, Studio, Surface};
 pub use patch::Patch;
-pub use png::crc32;
+pub use png::{crc32, indexed_png};
 pub use triangle::EyeDepth;

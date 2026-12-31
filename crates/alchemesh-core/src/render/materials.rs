@@ -73,7 +73,7 @@ impl Images {
     pub fn surface(&self, material: &Material) -> Surface<'_> {
         let clear = material.transmission.clamp(0.0, 1.0);
         let opacity = material.color[3].clamp(0.0, 1.0);
-        let [r, g, b, _] = material.color;
+        let [r, g, b, _] = material.tint();
         let straight = (material.ior - 1.0) / (material.ior + 1.0);
         Surface {
             base: [r, g, b].map(|c| to_linear(c.clamp(0.0, 1.0))),

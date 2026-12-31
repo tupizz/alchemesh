@@ -310,7 +310,7 @@ pub fn inflate_raw(data: &[u8], max_output: usize) -> Result<Vec<u8>, &'static s
     Ok(out)
 }
 
-fn adler32(data: &[u8]) -> u32 {
+pub(crate) fn adler32(data: &[u8]) -> u32 {
     const MOD_ADLER: u32 = 65_521;
     let mut a: u32 = 1;
     let mut b: u32 = 0;
