@@ -43,6 +43,9 @@ export interface RoomStore {
   tell(room: string, message: Uint8Array): Promise<number>;
   /** Adds one to a counter that starts again after some seconds. */
   count(name: string, seconds: number): Promise<number>;
+  /** Takes one of `most` places for some seconds, or keeps the one that `name` has. `before` gives its place to `name`. False when all are taken. */
+  lease(name: string, seconds: number, most: number, before?: string): Promise<boolean>;
+  release(name: string): Promise<void>;
 }
 
 const DAY_MS = 86_400_000;
@@ -58,6 +61,7 @@ export class MemoryStore implements RoomStore {
   #rooms = new Map<string, Room>();
   #listeners = new Map<string, Set<Listener>>();
   #counters = new Map<string, { value: number; until: number }>();
+  #places = new Map<string, number>();
   #now: () => number;
   #space: Space;
 
@@ -115,6 +119,18 @@ export class MemoryStore implements RoomStore {
     const counter = this.#counters.get(name) ?? { value: 0, until: this.#now() + seconds * 1000 };
     this.#counters.set(name, counter);
     return ++counter.value;
+  }
+
+  async lease(name: string, seconds: number, most: number, before = name): Promise<boolean> {
+    for (const [other, until] of this.#places) if (until <= this.#now()) this.#places.delete(other);
+    this.#places.delete(before);
+    if (!this.#places.has(name) && this.#places.size >= most) return false;
+    this.#places.set(name, this.#now() + seconds * 1000);
+    return true;
+  }
+
+  async release(name: string): Promise<void> {
+    this.#places.delete(name);
   }
 
   #kept(room: string): Room | null {

@@ -64,6 +64,17 @@ redis.call("EXPIRE", KEYS[1], ARGV[4])
 redis.call("SET", KEYS[2], ARGV[1] + 1, "EX", ARGV[4])
 return 1`;
 
+/** One step, so that two who ask for the last place do not both get it. */
+const LEASE = `
+local places = KEYS[1]
+local name, before, now, life, most = unpack(ARGV)
+redis.call("ZREMRANGEBYSCORE", places, "-inf", now)
+redis.call("ZREM", places, before)
+if not redis.call("ZSCORE", places, name) and redis.call("ZCARD", places) >= tonumber(most) then return 0 end
+redis.call("ZADD", places, now + life, name)
+redis.call("PEXPIRE", places, life)
+return 1`;
+
 export interface RedisOptions {
   mostChanges?: number;
   space?: Space;
@@ -136,6 +147,8 @@ export class RedisStore implements RoomStore {
     const ears = (this.#ears ??= this.#listenAll());
     const stop = async () => {
       this.#left.delete(room);
+      // Whoever listens there by now goes on.
+      if (this.#listeners.get(channel) !== listener) return;
       this.#listeners.delete(channel);
       await soon(ears.unsubscribe(channel)).catch(report);
     };
@@ -156,6 +169,14 @@ export class RedisStore implements RoomStore {
     const key = `${this.#prefix}:count:${name}`;
     const [value] = await soon(all(this.#redis.multi().incr(key).expire(key, seconds, "NX")));
     return value as number;
+  }
+
+  async lease(name: string, seconds: number, most: number, before = name): Promise<boolean> {
+    return (await soon(this.#redis.eval(LEASE, 1, `${this.#prefix}:places`, name, before, Date.now(), seconds * 1000, most))) === 1;
+  }
+
+  async release(name: string): Promise<void> {
+    await soon(this.#redis.zrem(`${this.#prefix}:places`, name));
   }
 
   close(): void {
