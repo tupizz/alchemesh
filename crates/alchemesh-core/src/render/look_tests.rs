@@ -192,6 +192,27 @@ fn an_image_without_coordinates_stays_out_as_it_does_in_a_glb() {
 }
 
 #[test]
+fn a_new_face_shows_the_image_as_large_as_the_others_do() {
+    let mut part = box_with(four_squares(), true);
+    // Only the front and the back have a place in the image, which is as wide as the box. The top goes on with it from the
+    // middle of the scene, so each quarter is one square: the right half of the image is left of the middle.
+    for face in 0..part.faces.len() {
+        if part.face_normal(face).y.abs() < 0.5 {
+            part.faces[face].uvs.clear();
+        }
+    }
+    render_view_png_bytes(&part, SIZE, "top").expect("a preview");
+    let picture = Picture::last();
+    for (x, y, square) in [(80, 80, [1, 1, 0]), (176, 80, [0, 0, 1]), (80, 176, [0, 1, 0]), (176, 176, [1, 0, 0])] {
+        let seen = picture.at(x, y);
+        for k in 0..3 {
+            let right = if square[k] == 1 { seen[k] > 150.0 } else { seen[k] < 100.0 };
+            assert!(right, "at ({x}, {y}): {seen:?} for {square:?}");
+        }
+    }
+}
+
+#[test]
 fn an_image_that_cannot_be_read_is_magenta() {
     let broken = Texture { data: b"\x89PNG\r\n\x1a\n".to_vec().into(), ..four_squares() };
     let [r, g, b] = front(&box_with(broken, true)).at(SIZE / 2, SIZE / 2);

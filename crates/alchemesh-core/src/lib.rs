@@ -20,6 +20,8 @@ mod export_skin;
 pub mod export_opts;
 pub(crate) mod formats;
 pub mod fs_roots;
+mod image_places;
+pub use image_places::lost_image;
 pub mod import;
 mod glb;
 pub mod instancing;

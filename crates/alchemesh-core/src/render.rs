@@ -5,6 +5,7 @@
 //! pure-Rust PNG encoder (for VLM visual inspection without needing a GPU, X11/Wayland, or Blender).
 
 use crate::sorting::SharedSort as _;
+use crate::image_places::ImagePlaces;
 use crate::invariants::{length_text, precise_length_text};
 use crate::math::Vec3;
 use crate::mesh::{AlphaRule, Material, PolyMesh};
@@ -551,6 +552,9 @@ fn render_framebuffer(
         ..Material::default()
     }));
     let no_material = surfaces.len() - 1;
+    // Only a material with an image asks for places in it.
+    let places = materials.iter().any(|m| m.base_color_tex.is_some() || m.emissive_tex.is_some()).then(|| ImagePlaces::new(mesh, 1.0));
+    let shows_image = |f: &crate::mesh::Face| places.as_ref().is_some_and(|places| places.shows(f.mat_id as usize));
     // Without a material, vertex colours are the colour itself.
     surfaces.push(Surface { base: [1.0; 3], ..surfaces[no_material] });
     let only_paint = surfaces.len() - 1;
@@ -580,7 +584,7 @@ fn render_framebuffer(
         if has_paint(f) {
             alpha *= f.colors.iter().map(|c| c[3].clamp(0.0, 1.0)).sum::<f32>() / f.colors.len() as f32;
         }
-        let image = material.and_then(|_| surfaces[f.mat_id as usize].image).filter(|_| f.uvs.len() == f.verts.len());
+        let image = material.and_then(|_| surfaces[f.mat_id as usize].image).filter(|_| shows_image(f));
         let least_of_image = image.map_or(1.0, |image| image.least_alpha);
         let (mut is_trans, mut is_cut_out) = (alpha < 0.995, false);
         match material.and_then(|m| m.alpha_rule) {
@@ -727,10 +731,10 @@ fn render_framebuffer(
             places: vertices.map(|v| materials::array(mesh.verts[v] - center)),
             normals: normals.map(|n| materials::array(n * flip)),
             paint,
-            // As in a GLB, an image needs the coordinates of the face. They start at its lowest row, and the image at its top.
-            uvs: (texture.is_some() && f.uvs.len() == f.verts.len()).then(|| {
+            // As in a GLB. The places start at the lowest row of the image, and the image at its top.
+            uvs: places.as_ref().filter(|_| texture.is_some() && shows_image(f)).map(|places| {
                 t.corners.map(|c| {
-                    let [u, v] = f.uvs[c as usize];
+                    let [u, v] = places.at(mesh, f, c as usize, face_normals[fi]);
                     [u, 1.0 - v]
                 })
             }),

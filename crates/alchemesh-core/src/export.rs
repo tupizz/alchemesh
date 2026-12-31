@@ -1,16 +1,15 @@
 //! Pure-Rust exporters, and the optional Blender CLI bridge. `formats/table.rs` lists the formats.
 
 use crate::sorting::SharedSort as _;
-use crate::analytic::ortho_ref_dir;
 use crate::fasthash::FastMap;
 use crate::glb::{object, Numbers};
 use crate::formats::table::{write_glb_part, Format, List, PartInput};
+use crate::image_places::ImagePlaces;
 use crate::math::Vec3;
 use crate::mesh::{AlphaRule, Material, PolyMesh, TangentMode, Texture};
 use crate::units::Unit;
 use serde_json::Value;
 use std::collections::BTreeSet;
-use std::f64::consts::PI;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -241,41 +240,6 @@ fn gltf_material_dedup_key(mat: &Material) -> String {
         mat.ior,
         mat.double_sided,
     )
-}
-
-/// Compute deterministic triplanar box UV coordinates for vertex `p` on a face with normal `n`,
-/// with this many images per unit to the right and up.
-#[inline]
-fn triplanar_uv(p: Vec3, n: Vec3, [right, up]: [f64; 2]) -> [f32; 2] {
-    let ax = n.x.abs();
-    let ay = n.y.abs();
-    let az = n.z.abs();
-    let (x, y) = if az >= ax && az >= ay {
-        (p.x, p.y)
-    } else if ax >= ay {
-        (p.y, p.z)
-    } else {
-        (p.x, p.z)
-    };
-    [(x * right) as f32, (y * up) as f32]
-}
-
-/// How many images per unit these faces show to the right and up, on average. `None` when none of them has a place in one.
-fn images_per_unit<'a>(mesh: &PolyMesh, faces: impl Iterator<Item = (usize, &'a crate::mesh::Face)>) -> Option<[f64; 2]> {
-    let (mut images, mut area) = ([0.0_f64; 2], 0.0_f64);
-    for (fi, f) in faces.filter(|(_, f)| f.uvs.len() == f.verts.len()) {
-        for [a, b, c] in mesh.triangulate_face_corners(fi) {
-            let [side, other] = [b, c].map(|corner| mesh.verts[f.verts[corner]] - mesh.verts[f.verts[a]]);
-            for (k, images) in images.iter_mut().enumerate() {
-                let [along, across] = [b, c].map(|corner| f64::from(f.uvs[corner][k] - f.uvs[a][k]));
-                // The slope of this coordinate on the triangle, times twice its area
-                *images += (other * along - side * across).len();
-            }
-            area += side.cross(other).len();
-        }
-    }
-    let steps = images.map(|images| images / area);
-    steps.iter().all(|step| step.is_finite()).then_some(steps)
 }
 
 #[inline]
@@ -726,22 +690,7 @@ fn pack_glb_primitives_with_mode(
     let has_mats = !mesh.materials.is_empty();
     let num_groups = if has_mats { mesh.materials.len() } else { 1 };
     let tm = mesh.tangent_mode();
-    let force_tangents = tm.is_some();
-    let radial_frame = match tm {
-        Some(TangentMode::Radial { origin, axis }) => {
-            let ax = if axis.len_sq() > 1e-18 {
-                axis.normalized()
-            } else {
-                Vec3::Z
-            };
-            let e1 = ortho_ref_dir(ax, None);
-            let e2 = ax.cross(e1).normalized();
-            Some((origin * scale, ax, e1, e2))
-        }
-        _ => None,
-    };
-    let mut group_has_uvs = vec![force_tangents; num_groups];
-    let mut group_has_bare = vec![false; num_groups];
+    let places = ImagePlaces::new(mesh, scale);
     let mut group_has_colors = vec![false; num_groups];
     let mut group_tri_counts = vec![0usize; num_groups];
     let mut group_quad_counts = vec![0usize; num_groups];
@@ -756,22 +705,10 @@ fn pack_glb_primitives_with_mode(
         if f.verts.len() == 4 {
             group_quad_counts[gid] += 1;
         }
-        if !f.uvs.is_empty() && f.uvs.len() == f.verts.len() {
-            group_has_uvs[gid] = true;
-        } else {
-            group_has_bare[gid] = true;
-        }
         if !f.colors.is_empty() && f.colors.len() == f.verts.len() {
             group_has_colors[gid] = true;
         }
     }
-    // A face without a place in the image, such as the new one of a cut, shows it as large as the others do.
-    let steps: Vec<[f64; 2]> = (0..num_groups)
-        .map(|gid| {
-            let faces = || mesh.faces.iter().enumerate().filter(move |(_, f)| !has_mats || (f.mat_id as usize).min(num_groups - 1) == gid);
-            (group_has_uvs[gid] && group_has_bare[gid]).then(|| images_per_unit(mesh, faces())).flatten().unwrap_or([scale; 2])
-        })
-        .collect();
     let (corner_normals_flat, corner_offsets) = mesh.compute_corner_normals_flat();
 
     type WeldKey = ([i64; 3], [i64; 3], [u32; 2], [u16; 4]);
@@ -881,7 +818,7 @@ fn pack_glb_primitives_with_mode(
                 group_tri_counts[gid],
                 group_quad_counts[gid],
                 mesh.verts.len(),
-                group_has_uvs[gid],
+                places.shows(gid),
                 group_has_colors[gid],
                 has_surfaces,
             )
@@ -895,10 +832,9 @@ fn pack_glb_primitives_with_mode(
         } else {
             0
         };
-        let emit_group_uvs = group_has_uvs[gid];
+        let emit_group_uvs = places.shows(gid);
         let emit_group_colors = group_has_colors[gid];
         let grp = &mut groups[gid];
-        let has_face_uvs = f.uvs.len() == f.verts.len();
         let has_face_colors = f.colors.len() == f.verts.len();
         let cn = &corner_normals_flat[corner_offsets[fi]..corner_offsets[fi + 1]];
         let face_surf = f.surface.filter(|sr| {
@@ -936,27 +872,7 @@ fn pack_glb_primitives_with_mode(
                 let p = conv(v);
                 let n = normalize_f32_unit(conv(cn[ci]), fallback_n, yup);
                 let uv_opt = if emit_group_uvs {
-                    let uv = if has_face_uvs {
-                        let u = f.uvs[ci];
-                        [
-                            if u[0].is_finite() { u[0] } else { 0.0 },
-                            if u[1].is_finite() { u[1] } else { 0.0 },
-                        ]
-                    } else if let Some((r_orig, r_ax, e1, e2)) = radial_frame {
-                        let rel = v - r_orig;
-                        let x_loc = rel.dot(e1);
-                        let y_loc = rel.dot(e2);
-                        let z_loc = rel.dot(r_ax);
-                        let r = x_loc.hypot(y_loc);
-                        let theta = if r > 1e-9 {
-                            (y_loc.atan2(x_loc) + PI) / (2.0 * PI)
-                        } else {
-                            0.0
-                        };
-                        [r as f32, (theta + z_loc) as f32]
-                    } else {
-                        triplanar_uv(mesh.verts[vi], proj_n, steps[gid])
-                    };
+                    let uv = places.at(mesh, f, ci, proj_n);
                     // glTF's V axis points down; Alchemesh's unwrap is V-up, so flip it here
                     // (without this every UV triangle arrives mirrored in Blender and other glTF tools).
                     Some([uv[0], 1.0 - uv[1]])
