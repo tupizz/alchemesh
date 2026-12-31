@@ -383,6 +383,21 @@ test("when the room of a failed invitation is gone, the next one makes another, 
   await ana.leave();
 });
 
+test("an invitation is offered again when that can help in a moment, and not at the limit of the day", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const ana = await alone(browser);
+  const tryAgain = ana.invitation.getByRole("button", { name: "Try again" });
+  let answer = { status: 503, json: { message: "Shared scenes are out of reach right now. Try again." } };
+  await ana.page.route("**/api/rooms", (route) => route.fulfill(answer));
+  await ana.inviteButton.click();
+  await expect(ana.invitation.getByRole("alert")).toHaveText("Shared scenes are out of reach right now. Try again.");
+  answer = { status: 429, json: { message: "Too many new scenes today. Try again tomorrow." } };
+  await tryAgain.click();
+  await expect(ana.invitation.getByRole("alert")).toHaveText("Too many new scenes today. Try again tomorrow.");
+  await expect(tryAgain).toBeHidden();
+  await ana.leave();
+});
+
 test("a script that grew too long after a failed invitation is refused, and no link leads to the old one", async ({ browser, claude }) => {
   claude.willAnswer();
   const ana = await alone(browser);

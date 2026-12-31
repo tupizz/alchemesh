@@ -16,6 +16,9 @@ export const LIMITS = {
   daysUnchanged: 1,
 };
 
+/** The one refusal of a new room that no other try changes today. */
+export const FULL_DAY = "Too many new scenes today. Try again tomorrow.";
+
 /** The page asks for a room with its first message, so that the code is never part of an address. */
 export interface Join {
   access: "edit" | "view";

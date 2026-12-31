@@ -373,13 +373,16 @@ describe("a stranger who wants to use up the day", () => {
     await ready();
     const send = await pair();
     for (let i = 0; i < 20; i++) {
-      const { socket } = await wild(relay.live, `s${newCode()}`);
+      const { socket, closed } = await wild(relay.live, `s${newCode()}`);
       relay.asked.length = 0;
       for (const size of [900_000, 900_000, 100, 100, 100]) socket.send(new TextEncoder().encode(newCode() + "x".repeat(size)));
-      await settle(20);
+      // The server answers in turn, so it has read all of them by then.
+      const read = new Promise((done) => (socket.onmessage = done));
+      socket.send("");
+      await read;
       assert.ok(relay.asked.filter((name) => name === "tell").length <= 1, `${relay.asked}`);
       socket.close();
-      await settle(5);
+      await closed;
     }
     for (const server of relay.servers) await budgetOf(server).ask(relay.person());
     assert.ok((await use(store, {}))["all bytes"] < 100_000);

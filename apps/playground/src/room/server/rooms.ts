@@ -3,7 +3,7 @@ import { z } from "zod";
 import { allowanceOf, everyone } from "../../allowance.ts";
 import { visitor } from "../../visitor.ts";
 import { newKey, roomOf } from "../key.ts";
-import { LIMITS } from "../protocol.ts";
+import { FULL_DAY, LIMITS } from "../protocol.ts";
 import { firstState } from "../script.ts";
 import { Hub } from "./hub.ts";
 import { RedisStore } from "./redis-store.ts";
@@ -52,7 +52,7 @@ export async function createRoom(request: Request, store: RoomStore | null, env 
   if (!store) return refuse(404, "This site has no shared scenes.");
   if (request.headers.get("sec-fetch-site") !== "same-origin") return refuse(403, "This only answers its own page.");
   const allowance = allowanceOf(request.headers.get("x-real-ip"));
-  if (allowance?.isFull) return refuse(429, "Too many new scenes today. Try again tomorrow.");
+  if (allowance?.isFull) return refuse(429, FULL_DAY);
   if (allowance?.isUsedUp || allowance?.isRefused("rooms") || everyone.isRefused("rooms")) return tooMany();
   const body = wanted.safeParse(await request.json().catch(() => null));
   if (!body.success) return refuse(413, `A shared scene has at most ${LIMITS.script / 1000} KB of script.`);
