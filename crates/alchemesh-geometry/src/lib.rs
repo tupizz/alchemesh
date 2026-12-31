@@ -20,6 +20,7 @@ pub mod cdt;
 pub mod cylinders;
 #[doc(hidden)]
 pub mod fasthash;
+pub mod heights;
 pub mod influence;
 pub mod invariants;
 pub mod math;
