@@ -9,8 +9,12 @@ import { COMMANDS_PER_DAY } from "./limits.ts";
 
 const WRITE_AT = 100;
 const TWO_DAYS = 2 * 86_400;
-/** A counter is a transaction of four, and a script counts as one. */
+/**
+ * What Upstash bills: a transaction is its commands and two more, a script is one and each call inside it
+ * another, and the rest is one.
+ */
 const COUNT = 4;
+const LEASE = 6;
 
 type Used = Pick<RoomStore, "count" | "lease" | "release" | "listen" | "tell">;
 
@@ -36,7 +40,7 @@ export class Budget {
   /** The store, for everything that a pairing does with it. */
   readonly store: Used = {
     count: (...args) => this.#spend(COUNT, () => this.#store.count(...args)),
-    lease: (wanted: Lease) => this.#spend(1, () => this.#store.lease(wanted)),
+    lease: (wanted: Lease) => this.#spend(LEASE, () => this.#store.lease(wanted)),
     release: (...args) => this.#spend(1, () => this.#store.release(...args)),
     tell: (...args) => this.#spend(1, () => this.#store.tell(...args)),
     listen: async (room: string, listener: Listener) => {

@@ -64,7 +64,10 @@ redis.call("EXPIRE", KEYS[1], ARGV[4])
 redis.call("SET", KEYS[2], ARGV[1] + 1, "EX", ARGV[4])
 return 1`;
 
-/** One step, so that two who ask for the last place do not both get it. A place is "owner name". */
+/**
+ * One step, so that two who ask for the last place do not both get it. A place is "owner name". Every place
+ * lasts the same time, so the newest one says when the whole list can go. At most five calls: each is billed.
+ */
 const LEASE = `
 local places = KEYS[1]
 local name, owner, before, now, life, most, each, isHeld = unpack(ARGV)
@@ -81,9 +84,9 @@ end
 if isHeld == "1" and #old == 0 then return "none" end
 if all >= tonumber(most) then return "full" end
 if mine >= tonumber(each) then return "enough" end
-for _, place in ipairs(old) do redis.call("ZREM", places, place) end
+if #old > 0 then redis.call("ZREM", places, unpack(old)) end
 redis.call("ZADD", places, now + life, owner .. " " .. name)
-if redis.call("PTTL", places) < tonumber(life) then redis.call("PEXPIRE", places, life) end
+redis.call("PEXPIRE", places, life)
 return "kept"`;
 
 export interface RedisOptions {
@@ -111,8 +114,8 @@ export class RedisStore implements RoomStore {
     this.#mostChanges = mostChanges;
     this.#space = space;
     this.#ledger = [`${ledger}:until`, `${ledger}:bytes`, `${ledger}:sum`];
-    // Without `ready` checks: they are commands too.
-    this.#redis = new Redis(url, { enableReadyCheck: false, maxRetriesPerRequest: MOST_TRIES, connectTimeout: SILENCE_MS, socketTimeout: SILENCE_MS, lazyConnect: true });
+    // Without `ready` checks and without its name: they are commands too.
+    this.#redis = new Redis(url, { enableReadyCheck: false, disableClientInfo: true, maxRetriesPerRequest: MOST_TRIES, connectTimeout: SILENCE_MS, socketTimeout: SILENCE_MS, lazyConnect: true });
     this.#redis.on("error", report);
     // The next connection sends again what has no answer yet, so a change may be there twice.
     this.#redis.on("close", () => this.#left.clear());

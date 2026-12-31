@@ -4,6 +4,7 @@
  * out of order, the connection breaks in the middle, and something still gets in after the person said stop.
  */
 import assert from "node:assert/strict";
+import { Redis } from "ioredis";
 import { after, before, describe, test, type TestContext } from "node:test";
 import { pairEditor } from "../../../../bin/editor-pairing.mjs";
 import { newCode, nameOf } from "../../../../lib/pairing.mjs";
@@ -15,7 +16,7 @@ import { Hub } from "../../src/room/server/hub.ts";
 import { RedisStore } from "../../src/room/server/redis-store.ts";
 import { MemoryStore, type RoomStore } from "../../src/room/server/store.ts";
 import { trial } from "../../src/trial/trial.ts";
-import { type LocalRedis, startRedis } from "../fakes/redis.ts";
+import { type LocalRedis, startBill, startRedis } from "../fakes/redis.ts";
 import { startRelay } from "../fakes/relay.ts";
 import { closeAll, makeRoom, until as wait, Visitor } from "../fakes/people.ts";
 
@@ -25,6 +26,16 @@ const enter = (address: string) =>
   new Promise<{ why: string; stop: () => void }>((resolve) => {
     const { stop } = openDoor({ address, code: newCode(), limits: LIMITS, respond: async () => ({}), ready: () => resolve({ why: "", stop }), ended: (why) => resolve({ why, stop: () => {} }) });
   });
+
+/** What Redis has under these names. */
+async function keysOf(url: string, pattern: string) {
+  const look = new Redis(url);
+  const keys = await look.keys(pattern);
+  const found = await Promise.all(keys.map(async (key) => ({ key, value: Number(await look.get(key)) })));
+  look.disconnect();
+  return found;
+}
+
 const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface Scene {
@@ -605,53 +616,42 @@ for (const kind of ["memory", "Redis"]) {
   });
 }
 
-test("what the pairings used is what Redis got, and to count it takes few commands", async (t) => {
+test("what the pairings used is what Upstash bills, and to count it takes few commands", async (t) => {
   if (!redis) return t.skip("There is no Redis here.");
-  const { Redis } = await import("ioredis");
-  const ears = new Redis(redis.url);
-  const monitor = await ears.monitor();
-  t.after(() => (monitor.disconnect(), ears.disconnect()));
   const prefix = crypto.randomUUID();
-  let commands = 0;
-  let writes = 0;
-  monitor.on("monitor", (_time: string, [name, ...rest]: string[], source: string) => {
-    // A script is one command, and what a new connection says first is not about a pairing.
-    if (source !== "lua" && !["hello", "client", "info"].includes(name.toLowerCase())) commands++;
-    if (name.toLowerCase() === "incrby" && rest[0].includes("pairing-commands")) writes++;
-  });
+  const bill = await startBill(redis.url);
+  t.after(bill.stop);
   const store = new RedisStore(redis.url, prefix);
   t.after(() => store.close());
-  const { ready, pair, relay } = await scene(t, { store });
+  const { ready, pair, relay, door } = await scene(t, { store, limits: { renew: 50 } });
+  relay.person = () => crypto.randomUUID();
   await ready();
   const send = await pair();
   for (let i = 0; i < 120; i++) await send(ask(`${i}`));
-  relay.person = () => "another";
+  // Each connection takes the place again, and that is a script.
+  await until(() => relay.connections() > 40);
+  door.stop();
+  await until(() => relay.open() === 0);
   await settle(100);
   // A new page reads the sum of all servers, and writes what this one has.
   const other = await enter(relay.live);
   await settle(100);
+  const { commands } = bill;
+  t.diagnostic(`${commands} commands: ${JSON.stringify(bill.by)}`);
+  assert.ok(bill.by.incrby <= commands / 100 + relay.connections() + 8, `${bill.by.incrby} counters`);
+  const [key] = await keysOf(redis.url, `${prefix}*pairing-commands`);
+  // The new page took its place after that.
+  assert.ok(key.value >= commands - 15 && key.value <= commands * 1.05, `${key.value} written of ${commands}`);
   other.stop();
-  await settle(100);
-  assert.ok(commands > 480, `${commands}`);
-  assert.ok(writes <= 8, `${writes} writes`);
-  const look = new Redis(redis.url);
-  t.after(() => look.disconnect());
-  const [key] = await look.keys(`${prefix}*pairing-commands`);
-  const written = Number(await look.get(key));
-  assert.ok(written <= commands && commands - written < 100, `${written} written of ${commands}`);
 });
 
 /** One Redis for the pairings, a shared scene and the free messages, as on the site. */
 test("a stranger who never stops gets the part of the day, and the rest of the site goes on", async (t) => {
   if (!redis) return t.skip("There is no Redis here.");
-  const { Redis } = await import("ioredis");
   const store = new RedisStore(redis.url, crypto.randomUUID());
   t.after(() => store.close());
-  const ears = new Redis(redis.url);
-  const monitor = await ears.monitor();
-  t.after(() => (monitor.disconnect(), ears.disconnect()));
-  let commands = 0;
-  monitor.on("monitor", (_time: string, [name]: string[], source: string) => void (source !== "lua" && !["hello", "client", "info"].includes(name.toLowerCase()) && commands++));
+  const bill = await startBill(redis.url);
+  t.after(bill.stop);
 
   const midnight = Date.UTC(2030, 0, 1);
   t.mock.timers.enable({ apis: ["Date"], now: midnight });
@@ -685,9 +685,10 @@ test("a stranger who never stops gets the part of the day, and the rest of the s
       await Promise.all(sends.map((send) => send(ask("x")).then(() => calls++, (error: Error) => (isOut ||= /limit of this site/.test(error.message)))));
     // In the rest of the day it tries a new page every time.
     if (isOut) assert.equal((await enter(relay.live)).why, minute > 0 ? "spent" : "");
-    day.push([minute, commands]);
+    day.push([minute, bill.commands]);
   }
   await settle(100);
+  const { commands } = bill;
   t.diagnostic(`${calls} calls, ${commands} commands in the day, ${ended.length} pages ended, the last command after ${day.find(([, sum]) => sum === day.at(-1)![1])![0]} minutes`);
   assert.deepEqual(ended, ["spent", "spent", "spent"]);
   assert.ok(commands >= COMMANDS_PER_DAY.all - 100 && commands <= COMMANDS_PER_DAY.all + 200, `${commands} commands`);
