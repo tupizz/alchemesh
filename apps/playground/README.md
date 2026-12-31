@@ -294,6 +294,8 @@ Without either, the page has no "Invite".
   A school or an office can be one address, and does not reach that in a day of work.
   Each server counts in its own memory, together for the shared scenes and the free trial, so a refusal costs the store nothing.
   A page that is turned away says so, keeps what is written and tries again every minute.
+- **Time**, in `src/room/server/hours.ts`: a server is paid for as long as one connection is open on it, so a day has so many hours for all shared scenes, and fewer for one address.
+  Near the end nobody new gets in. At the end every connection still lasts until it ends by itself, and then the page keeps what is written and comes back after midnight in UTC.
 - **Space**, in `src/room/server/store.ts`: all rooms together take at most 200 MB of the store, which also counts the free trial.
   From 100 MB on, using a room that nobody changed only keeps it for a day from then, and never takes away days that it already has.
   From 160 MB on nobody makes another room, and the ones that are there go on.

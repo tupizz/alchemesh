@@ -2,6 +2,7 @@
  * What one internet address may use of this server and of the store behind it. All of it is in the memory of
  * the server, so whoever is refused costs the store nothing. Other servers count for themselves.
  */
+import { untilNextDay } from "./next-day.ts";
 import { visitor } from "./visitor.ts";
 
 const MINUTE = 60;
@@ -101,7 +102,7 @@ export class Allowance {
 
   /** Counts what the store keeps for this address. */
   keep(bytes: number): void {
-    this.#here.add(`${this.#who} content`, DAY, bytes);
+    this.#here.add(`${this.#who} content`, untilNextDay() / 1000, bytes);
   }
 
   /** The store has as much from this address as it takes in a day. */

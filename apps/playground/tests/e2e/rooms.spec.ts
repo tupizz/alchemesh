@@ -30,7 +30,7 @@ class Guest extends Playground {
   readonly #context: BrowserContext;
   #wire: { page: WebSocketRoute; server: WebSocketRoute } | null = null;
   #isCut = false;
-  #refused: { code: number; reason: string } | null = null;
+  refused: { code: number; reason: string } | null = null;
   /** What the store has, as the server said last. */
   #kept = new Uint8Array();
   #silentMs = 0;
@@ -67,7 +67,7 @@ class Guest extends Playground {
       this.connections++;
       const ms = this.#silentMs;
       this.#silentMs = 0;
-      if (this.#refused) return void page.close(this.#refused);
+      if (this.refused) return void page.close(this.refused);
       if (this.#isCut || ms) return void setTimeout(() => page.close({ code: 1001 }), ms);
       const server = page.connectToServer();
       this.#wire = { page, server };
@@ -104,14 +104,14 @@ class Guest extends Playground {
 
   /** The server wants no more connections for now, from this address or from anybody. */
   async turnAway(reason: string): Promise<void> {
-    this.#refused = { code: Closed.Busy, reason };
-    await this.#wire!.server.close(this.#refused);
-    await this.#wire!.page.close(this.#refused);
+    this.refused = { code: Closed.Busy, reason };
+    await this.#wire!.server.close(this.refused);
+    await this.#wire!.page.close(this.refused);
   }
 
   /** The browser says that the network is back, so the page does not wait for its next try. */
   async letIn(): Promise<void> {
-    this.#refused = null;
+    this.refused = null;
     await this.page.evaluate(() => void dispatchEvent(new Event("online")));
   }
 
@@ -393,7 +393,7 @@ test("an invitation is offered again when that can help in a moment, and not at 
   await expect(ana.invitation.getByRole("alert")).toHaveText("Shared scenes are out of reach right now. Try again.");
   answer = { status: 429, json: { message: "Too many new scenes today. Try again tomorrow." } };
   await tryAgain.click();
-  await expect(ana.invitation.getByRole("alert")).toHaveText("Too many new scenes today. Try again tomorrow.");
+  await expect(ana.invitation.getByRole("alert")).toHaveText(/^Too many new scenes today\. Try again (tomorrow )?after \d+:\d\d [AP]M\.$/);
   await expect(tryAgain).toBeHidden();
   await ana.leave();
 });
@@ -1420,34 +1420,70 @@ for (const how of ["drops", "goes silent"] as const) {
   });
 }
 
-for (const [whose, reason, words] of [["its network", "", "Too much came from your network."], ["the limit of the day", DAY, "Shared scenes have reached their limit for today."]] as const) {
-  test(`a page that is turned away because of ${whose} says so once, keeps what is written and comes back`, async ({ browser, claude }) => {
+test("a page that is turned away because of its network says so once, keeps what is written and comes back", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await bo.turnAway("");
+  const sentence = bo.page.getByText("Too much came from your network. This page keeps your changes and tries again every minute.");
+  await expect(sentence).toBeVisible();
+  await expect(bo.page.getByText("Reconnecting")).toBeVisible();
+  const { connections } = bo;
+  await bo.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
+  await ana.writeAtEndOf("top = box", " | move(0, 0, 5)");
+  // A page that lost its connection for another reason would have tried again by now.
+  await bo.page.waitForTimeout(3000);
+  expect(bo.connections).toBe(connections);
+
+  // Its next try is too early.
+  await bo.page.evaluate(() => void dispatchEvent(new Event("online")));
+  await expect.poll(() => bo.connections).toBe(connections + 1);
+  await expect(sentence).toHaveCount(1);
+
+  await bo.letIn();
+  await expect(bo.page.getByText("Reconnecting")).toHaveCount(0);
+  await expect(sentence).toHaveCount(0);
+  for (const one of [ana, bo]) await expect(one.script).toContainText("top = box(120, 80, 6, at=(0, 0, 60)) | move(0, 0, 5)");
+  await expect(ana.script).toContainText("leg = cyl(5, 57) | move(40, 20, 0)");
+  await same(ana, bo);
+});
+
+for (const isReloaded of [false, true])
+  test(`after the limit of the day a page that ${isReloaded ? "was reloaded meanwhile" : "stayed open"} comes back with what was written alone`, async ({ browser, claude }) => {
     claude.willAnswer();
     const { ana, bo } = await together(browser);
-    await bo.turnAway(reason);
-    const sentence = bo.page.getByText(`${words} This page keeps your changes and tries again every minute.`);
-    await expect(sentence).toBeVisible();
-    await expect(bo.page.getByText("Reconnecting")).toBeVisible();
-    const { connections } = bo;
+    // The day of this page ends in some seconds.
+    const end = Date.now() + (isReloaded ? 20_000 : 12_000);
+    const nearTheEnd = (end: number) => {
+      const real = Date.now.bind(Date);
+      const shift = 86_400_000 - (end % 86_400_000);
+      Date.now = () => real() + shift;
+      Math.random = () => 0;
+    };
+    await bo.page.evaluate(nearTheEnd, end);
+    await bo.page.addInitScript(nearTheEnd, end);
+    await bo.turnAway(DAY);
+    const sentence = bo.page.getByText("Shared scenes have reached their limit for today.");
+    await expect(sentence).toHaveText(/ This page has your changes, and it connects again (tomorrow )?after \d+:00 [AP]M\.$/);
     await bo.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
     await ana.writeAtEndOf("top = box", " | move(0, 0, 5)");
-    // A page that lost its connection for another reason would have tried again by now.
-    await bo.page.waitForTimeout(3000);
-    expect(bo.connections).toBe(connections);
-
-    // Its next try is too early.
+    if (isReloaded) {
+      await bo.page.waitForTimeout(500);
+      await bo.page.reload();
+      await expect(sentence).toHaveText(/ This page opens the scene (tomorrow )?after \d+:00 [AP]M\.$/);
+      await bo.page.waitForTimeout(6000);
+      await expect(bo.page.getByText("Opening the shared scene")).toHaveCount(0);
+    }
+    const { connections } = bo;
     await bo.page.evaluate(() => void dispatchEvent(new Event("online")));
-    await expect.poll(() => bo.connections).toBe(connections + 1);
-    await expect(sentence).toHaveCount(1);
-
-    await bo.letIn();
-    await expect(bo.page.getByText("Reconnecting")).toHaveCount(0);
-    await expect(sentence).toHaveCount(0);
-    for (const one of [ana, bo]) await expect(one.script).toContainText("top = box(120, 80, 6, at=(0, 0, 60)) | move(0, 0, 5)");
+    await bo.page.waitForTimeout(1500);
+    expect(bo.connections).toBe(connections);
+    bo.refused = null;
+    await expect(sentence).toHaveCount(0, { timeout: 30_000 });
+    expect(Date.now()).toBeGreaterThanOrEqual(end);
     await expect(ana.script).toContainText("leg = cyl(5, 57) | move(40, 20, 0)");
+    for (const one of [ana, bo]) await expect(one.script).toContainText("top = box(120, 80, 6, at=(0, 0, 60)) | move(0, 0, 5)");
     await same(ana, bo);
   });
-}
 
 for (const when of ["after the page said that it is not saved", "at once"] as const) {
   test(`what the store never got is back in the scene when its writer, who left ${when}, opens the link again`, async ({ browser, claude }) => {

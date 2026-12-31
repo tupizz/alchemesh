@@ -16,7 +16,7 @@ export const LIMITS = {
   daysUnchanged: 1,
 };
 
-/** The one refusal of a new room that no other try changes today. */
+/** The one refusal of a new room that no other try changes today. The page says the hour instead of the last words. */
 export const FULL_DAY = "Too many new scenes today. Try again tomorrow.";
 
 /** What the server says beside `Closed.Busy` when it is not this address, and all shared scenes had their day. */

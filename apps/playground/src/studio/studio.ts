@@ -16,6 +16,7 @@ import { replay } from "../agent/replay.ts";
 import type { Demo } from "../demo/demo.ts";
 import type { Listed } from "../demo/demos.ts";
 import { persist, unlessStopped } from "../arrival.ts";
+import { nextDay } from "../next-day.ts";
 import { apart, copyAt, gather, instantApart, placesApart, wholeOf } from "../engine/chosen.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
@@ -2223,7 +2224,7 @@ export class Studio {
   /** Goes into the room of a link. Until its script is here, there is nothing to write in. */
   async #open(key: Key): Promise<void> {
     this.document.lock(true);
-    setTimeout(() => this.#state.opening && this.#set({ opening: "late" }), JOIN_MS);
+    setTimeout(() => this.#state.opening === "soon" && this.#set({ opening: "late" }), JOIN_MS);
     try {
       const { Together } = await loadRooms();
       // The person may have left in the meantime.
@@ -2248,12 +2249,15 @@ export class Studio {
       received: (at) => this.#received(at),
       changed: (room) => {
         this.#set({ room });
-        if (room.isLive) for (const text of [BUSY, DAY_OVER]) this.#say(text, false);
+        if (room.isLive) this.#hush();
       },
       ended: (why) => this.#ended(why),
       busy: (isDay) => {
-        this.#say(isDay ? BUSY : DAY_OVER, false);
-        this.#say(isDay ? DAY_OVER : BUSY, true);
+        if (!isDay && this.#busy === BUSY) return;
+        this.#hush();
+        this.#busy = !isDay ? BUSY : `Shared scenes have reached their limit for today. ${this.#state.opening ? "This page opens the scene" : "This page has your changes, and it connects again"} ${nextDay()}.`;
+        this.#say(this.#busy, true);
+        if (isDay && this.#state.opening) this.#set({ opening: "tomorrow" });
       },
       rest: this.#project?.rest && this.#project.room?.code === key.code ? fromBase64(this.#project.rest) : null,
       keeps: (rest, isMine) => this.#keepsRest(rest, isMine),
@@ -2299,6 +2303,14 @@ export class Studio {
   #saved(isSaved: boolean): void {
     if (!isSaved) this.#project?.secure();
     this.#say(this.#canEdit ? NOT_SAVED.edit : NOT_SAVED.view, !isSaved);
+  }
+
+  /** Why the server does not let this page in. */
+  #busy: string | null = null;
+
+  #hush(): void {
+    if (this.#busy) this.#say(this.#busy, false);
+    this.#busy = null;
   }
 
   /** Stands in the conversation once, for as long as it is so. */
@@ -2347,7 +2359,8 @@ export class Studio {
 
   #alone(address = location.pathname): void {
     // Why it ended is said by itself.
-    for (const text of [BUSY, DAY_OVER, ...Object.values(NOT_SAVED)]) this.#say(text, false);
+    this.#hush();
+    for (const text of Object.values(NOT_SAVED)) this.#say(text, false);
     this.#together = null;
     this.#invited = null;
     this.#set({ room: null });
@@ -3582,7 +3595,6 @@ const ENDED: Partial<Record<Closed, string>> = {
 
 /** The server wants less from this network. */
 const BUSY = "Too much came from your network. This page keeps your changes and tries again every minute.";
-const DAY_OVER = "Shared scenes have reached their limit for today. This page keeps your changes and tries again every minute.";
 const NOT_SAVED = {
   edit: "This shared scene cannot be saved right now. This browser keeps a copy, and puts it back in the scene when you open the link again.",
   view: "This shared scene cannot be saved right now. This browser keeps a copy under Projects.",

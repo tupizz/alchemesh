@@ -1,4 +1,5 @@
 import { EDITOR } from "../addresses.ts";
+import { nextDay } from "../next-day.ts";
 import { type Ended, PACKAGE } from "./limits.ts";
 
 /** What the person gives to their agent. An older package does not know the way in, and then the agent has to say so. */
@@ -17,14 +18,6 @@ const WHY: Record<Ended, string> = {
   lost: "The server does not answer. Try again.",
 };
 const isLimit = (why: Ended) => why === "spent" || why === "share";
-
-/** The limits of a day begin again at midnight in UTC. This is on the clock of whoever reads it. */
-function nextDay(locale?: string): string {
-  const now = new Date();
-  const then = new Date(now);
-  then.setUTCHours(24, 0, 0, 0);
-  return `${then.getDate() === now.getDate() ? "" : "tomorrow "}after ${then.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`;
-}
 
 export const whyEnded = (why: Ended, locale?: string): string => (isLimit(why) ? `${WHY[why]} Try again ${nextDay(locale)}.` : WHY[why]);
 
