@@ -1138,7 +1138,14 @@ fn bevel_edges_unchecked(
                 ));
             }
             if has_imprint() {
-                filleted = boolean_op(mesh, &filleted, BoolOp::Intersect, None, op_id)?;
+                let kept = boolean_op(mesh, &filleted, BoolOp::Intersect, None, op_id)?;
+                // An inside corner gains material. Restore it with the
+                // marked faces on the left, so their outlines still win.
+                filleted = if kept.signed_volume() < filleted.signed_volume() * (1.0 - 1e-9) {
+                    boolean_op(&kept, &filleted, BoolOp::Union, None, op_id)?
+                } else {
+                    kept
+                };
             }
             return Ok((filleted, join_warnings(warnings)));
         }

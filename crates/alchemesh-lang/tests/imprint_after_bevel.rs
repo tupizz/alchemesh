@@ -33,3 +33,23 @@ raised = painted | extrude("mark",0.3)
         assert!((seen.parts["raised"].volume - volume - 0.6).abs() < 1e-8, "{edge}");
     }
 }
+
+#[test]
+fn a_vertical_bevel_fills_an_inner_corner_without_losing_the_mark() {
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    let script = r#"
+p = extrude2d([(0,0),(6,0),(6,2),(2,2),(2,5),(0,5)], z0=0, z1=1)
+    | imprint(rect2d(1,1,at=(1,1)), faces=top, tag="mark")
+    | bevel(vertical,0.2)
+"#;
+    let result = eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    // Five outside corners lose a triangle each. The inside corner gains one.
+    assert!((result.parts["p"].volume - (18.0 - 4.0 * 0.2 * 0.2 / 2.0)).abs() < 1e-9);
+    assert!((marked_area(&scene) - 1.0).abs() < 1e-9);
+}
+
+fn marked_area(scene: &Scene) -> f64 {
+    let part = scene.get_part("p").expect("plate");
+    part.faces.iter().enumerate().filter(|(_, f)| f.has_tag("mark")).map(|(i, _)| part.face_area(i)).sum()
+}
