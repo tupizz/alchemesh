@@ -129,10 +129,10 @@ export const presenceOf = (person: number, clock: number, state: unknown): Uint8
     encoding.writeVarString(encoder, JSON.stringify(state));
   });
 
-export async function until(condition: () => boolean, what: string): Promise<void> {
+export async function until(condition: () => boolean, what: string, seconds = 3): Promise<void> {
   const start = performance.now();
   while (!condition()) {
-    if (performance.now() - start > 3000) throw new Error(`Waited 3 seconds for: ${what}`);
+    if (performance.now() - start > seconds * 1000) throw new Error(`Waited ${seconds} seconds for: ${what}`);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }

@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { WebSocketServer } from "ws";
 import { hold, pass } from "../../src/pairing/server.ts";
 import type { RoomStore } from "../../src/room/server/store.ts";
+import { until } from "./people.ts";
 
 export async function startRelay(inner: RoomStore) {
   /** Every byte that this server passed on. */
@@ -42,10 +43,22 @@ export async function startRelay(inner: RoomStore) {
     if (what < 0.7 && old) return tricks.old++, await inner.tell(room, old), inner.tell(room, message);
     return inner.tell(room, message);
   };
+  /** What the servers still wait for: an answer of the store, or the end of a connection that closed. */
+  const open = new Set<unknown>();
+  const track = <T>(work: T): T => {
+    open.add(work);
+    const done = () => void open.delete(work);
+    Promise.resolve(work).then(done, done);
+    return work;
+  };
   const server = (): RoomStore => new Proxy(inner, {
     get: (_, name) => {
       const value = name === "tell" ? tell : (inner[name as keyof RoomStore] as (...args: never[]) => unknown).bind(inner);
-      return (...args: never[]) => (relay.asked.push(String(name)), value(...(args as [never, never])));
+      return (...args: never[]) => {
+        relay.asked.push(String(name));
+        const said = track(value(...(args as [never, never])));
+        return name === "listen" ? (said as Promise<() => Promise<void>>).then((stop) => () => track(stop())) : said;
+      };
     },
   });
   const [ofPages, ofAgents, another] = [server(), server(), server()];
@@ -97,6 +110,11 @@ export async function startRelay(inner: RoomStore) {
     cut: () => sockets.clients.forEach((socket) => socket.terminate()),
     connections: () => connections,
     open: () => sockets.clients.size,
+    /** Until the servers did all that they had to do. What they do next needs a new message, or a timer. */
+    rest: async () => {
+      let quiet = 0;
+      await until(() => (quiet = open.size ? 0 : quiet + 1) > 2, "the servers to have nothing left to do", 30);
+    },
     stop: async () => {
       voice.resolve();
       sockets.clients.forEach((socket) => socket.terminate());
@@ -107,7 +125,8 @@ export async function startRelay(inner: RoomStore) {
   sockets.on("connection", (socket, { url }) => {
     if (relay.isShut) return socket.terminate();
     connections++;
-    void hold(socket as never, relay.isMoving ? another : ofPages, url?.split("?")[1] ?? relay.person());
+    const held = hold(socket as never, relay.isMoving ? another : ofPages, url?.split("?")[1] ?? relay.person());
+    socket.on("close", () => track(held));
   });
   const port = await new Promise<number>((resolve) => http.listen(0, "127.0.0.1", () => resolve((http.address() as AddressInfo).port)));
   relay.home = `http://127.0.0.1:${port}`;
