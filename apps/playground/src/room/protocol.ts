@@ -23,6 +23,8 @@ export interface Join {
   person: number;
   /** Only this page knows it. It proves that a new connection is the same person who was here before. */
   secret: string;
+  /** This page understands `Kept`. One that was open before the site had it does not. */
+  keeps?: boolean;
 }
 
 /** After that, every message is one of these, in bytes. */
@@ -35,6 +37,8 @@ export const Kind = {
   Presence: 2,
   /** The sender wants the room to be deleted, for everyone. */
   Delete: 4,
+  /** What the store has of the script, and whether it takes what is new. */
+  Kept: 5,
 } as const;
 export type Kind = (typeof Kind)[keyof typeof Kind];
 
@@ -49,6 +53,10 @@ export function unpack(message: Uint8Array): { kind: number; body: Uint8Array } 
   const decoder = decoding.createDecoder(message);
   return { kind: decoding.readVarUint(decoder), body: decoding.readTailAsUint8Array(decoder) };
 }
+
+/** `state` is a snapshot of Yjs: what was written, and what of that was deleted. */
+export const packKept = (takesMore: boolean, state: Uint8Array) => pack(Kind.Kept, new Uint8Array([takesMore ? 1 : 0, ...state]));
+export const unpackKept = (body: Uint8Array) => ({ takesMore: body[0] === 1, state: body.subarray(1) });
 
 /** Why the server ended a connection. Only `Lost` and `Busy` are worth another try. */
 export const Closed = {

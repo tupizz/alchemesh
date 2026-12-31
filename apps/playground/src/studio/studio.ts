@@ -4,7 +4,7 @@ import { toLinear, toWritten } from "./color.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
 import { describeProject, linkProject, keepLast, LONGEST, type Made, callerOf, type Request as EditorRequest, returning, SEEN, stepsOf, type Told } from "./local-mcp.ts";
 import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
-import { base64 } from "../agent/base64.ts";
+import { base64, fromBase64 } from "../agent/base64.ts";
 import { isEdit, VIEWS } from "../agent/tools.ts";
 import type { Before, Scene as Ran } from "../agent/conversation.ts";
 import { type Asked, Recorder, toFile } from "../agent/record.ts";
@@ -632,6 +632,7 @@ export class Studio {
       if (!isOpen()) return;
       if (!this.#state.busy && !this.#state.gesture) this.#runFirst();
     };
+    project.leaving = () => this.#project === project && this.#together?.sayRest();
     project.parted = (name) => {
       this.disconnectMcp();
       this.#bringFiles(project);
@@ -2107,7 +2108,7 @@ export class Studio {
   leaveRoom(): void {
     this.#together?.leave();
     if (this.#state.opening) return this.#startOver();
-    this.#project?.note({ room: null });
+    this.#project?.note({ room: null, rest: null });
     this.#alone();
   }
 
@@ -2158,9 +2159,15 @@ export class Studio {
         this.#choose(this.#state.selection, false);
       },
       received: (at) => this.#received(at),
-      changed: (room) => this.#set({ room }),
+      changed: (room) => {
+        this.#set({ room });
+        if (room.isLive) this.#say(BUSY, false);
+      },
       ended: (why) => this.#ended(why),
-      busy: () => this.#waits(),
+      busy: () => this.#say(BUSY, true),
+      rest: this.#project?.rest && this.#project.room?.code === key.code ? fromBase64(this.#project.rest) : null,
+      keeps: (rest, isMine) => this.#keepsRest(rest, isMine),
+      saved: (isSaved) => this.#saved(isSaved),
     };
     const together = await rooms.enter(key, host, isMaker);
     if (this.#disposed || !(isMaker || this.#invited)) {
@@ -2192,11 +2199,24 @@ export class Studio {
     this.#runLive(script, this.#engine.isOnTrial(script));
   }
 
-  /** The server wants less from this network. It says so once, however often the page tries. */
-  #waits(): void {
-    const text = "Too much came from your network. This page keeps your changes and tries again every minute.";
+  /** Goes to the project at once: the person may close the page right after a word. */
+  #keepsRest(rest: Uint8Array | null, isMine: boolean): void {
+    this.#project?.note({ script: this.document.settled, rest: rest && base64(rest) });
+    if (rest && isMine) this.#project?.secure();
+  }
+
+  /** While the server cannot save the scene, everybody has a copy, also who only looks. */
+  #saved(isSaved: boolean): void {
+    if (!isSaved) this.#project?.secure();
+    this.#say(this.#canEdit ? NOT_SAVED.edit : NOT_SAVED.view, !isSaved);
+  }
+
+  /** Stands in the conversation once, for as long as it is so. */
+  #say(text: string, isSo: boolean): void {
     const { log } = this.#state;
-    if (!log.some((entry) => entry.kind === "problem" && entry.text === text)) this.#log({ kind: "problem", text, fix: null });
+    const rest = log.filter((entry) => entry.kind !== "problem" || entry.text !== text);
+    if (isSo && rest.length === log.length) this.#log({ kind: "problem", text, fix: null });
+    if (!isSo && rest.length < log.length) this.#set({ log: rest });
   }
 
   #ended(why: Closed): void {
@@ -2208,7 +2228,7 @@ export class Studio {
     const isGone = why !== Closed.Full;
     if (this.#state.opening) return this.#cannotEnter(isGone ? "This shared scene does not exist." : "This shared scene is full.", isGone);
     this.#log({ kind: "problem", text: ENDED[why] ?? "The shared scene ended.", fix: null });
-    this.#project?.note({ room: null });
+    this.#project?.note({ room: null, rest: null });
     this.#alone();
   }
 
@@ -2226,7 +2246,7 @@ export class Studio {
     const own = this.#project?.isKept ? this.#project : null;
     const takesPlace = isGone && own !== null;
     const { script, name } = own ? { script: own.script, name: `${own.state.name} copy` } : LAMP;
-    if (takesPlace) own.note({ room: null });
+    if (takesPlace) own.note({ room: null, rest: null });
     else if (this.#project) this.#use(this.#project.apart({ name, script }));
     this.#alone(takesPlace ? undefined : location.href);
     this.#set({ opening: null });
@@ -2236,6 +2256,8 @@ export class Studio {
   }
 
   #alone(address = location.pathname): void {
+    // Why it ended is said by itself.
+    for (const text of [BUSY, ...Object.values(NOT_SAVED)]) this.#say(text, false);
     this.#together = null;
     this.#invited = null;
     this.#set({ room: null });
@@ -3455,6 +3477,13 @@ const ENDED: Partial<Record<Closed, string>> = {
   [Closed.Deleted]: "The shared scene was deleted. You now work on a copy of your own.",
   [Closed.NoSpace]: "There is no space left for changes to shared scenes. You now work on a copy of your own.",
   [Closed.Missing]: "The shared scene does not exist any more. You now work on a copy of your own.",
+};
+
+/** The server wants less from this network. */
+const BUSY = "Too much came from your network. This page keeps your changes and tries again every minute.";
+const NOT_SAVED = {
+  edit: "This shared scene cannot be saved right now. This browser keeps a copy, and puts it back in the scene when you open the link again.",
+  view: "This shared scene cannot be saved right now. This browser keeps a copy under Projects.",
 };
 
 const loadRooms = () => persist(() => import("./together.ts"));

@@ -16,13 +16,16 @@ export async function startRedis(): Promise<LocalRedis | null> {
   if (process.env.REDIS_URL) return { url: process.env.REDIS_URL, stop: async () => {} };
   const port = await freePort();
   const folder = await mkdtemp(join(tmpdir(), "alchemesh-redis-"));
-  const server = spawn("redis-server", ["--port", String(port), "--bind", "127.0.0.1", "--save", "", "--appendonly", "no", "--dir", folder], { stdio: "ignore" });
-  const failed = new Promise<false>((resolve) => server.once("error", () => resolve(false)));
+  // The shell reads until this process is gone, also when somebody kills it, and then ends the Redis.
+  const script = 'command -v redis-server >/dev/null || exit 1; redis-server "$@" >/dev/null 2>&1 & read -r _; kill $!; wait $!';
+  const server = spawn("sh", ["-c", script, "sh", "--port", String(port), "--bind", "127.0.0.1", "--save", "", "--appendonly", "no", "--dir", folder], { stdio: ["pipe", "ignore", "ignore"] });
+  const ended = new Promise<false>((resolve) => server.once("exit", () => resolve(false)));
   const stop = async () => {
-    server.kill();
+    server.stdin!.end();
+    await ended;
     await rm(folder, { recursive: true, force: true });
   };
-  if (await Promise.race([failed, answers(port)])) return { url: `redis://127.0.0.1:${port}`, stop };
+  if (await Promise.race([ended, answers(port)])) return { url: `redis://127.0.0.1:${port}`, stop };
   await stop();
   return null;
 }

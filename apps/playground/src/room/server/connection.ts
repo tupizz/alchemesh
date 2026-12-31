@@ -22,6 +22,7 @@ const join: z.ZodType<Join> = z.object({
   code: z.string().regex(/^[\w-]{22}$/),
   person: z.int().min(0).max(0xffffffff),
   secret: z.string().min(16).max(64),
+  keeps: z.boolean().optional(),
 });
 
 const JOIN_MS = 10_000;
@@ -46,11 +47,11 @@ export function connect(socket: Socket, hub: Hub, address: string | null): Promi
     socket.close(why);
     leave(false);
   };
-  const member: Member = { person: -1, secret: "", canEdit: false, hear: (message) => isOver || socket.send(message), pay: (commands, bytes) => allowance?.pay(commands, bytes) ?? true, end };
+  const member: Member = { person: -1, secret: "", canEdit: false, keeps: false, hear: (message) => isOver || socket.send(message), pay: (commands, bytes) => allowance?.pay(commands, bytes) ?? true, end };
 
   const enter = async (message: Uint8Array) => {
     const wanted = join.parse(JSON.parse(new TextDecoder().decode(message)));
-    Object.assign(member, { person: wanted.person, secret: wanted.secret, canEdit: wanted.access === "edit" });
+    Object.assign(member, { person: wanted.person, secret: wanted.secret, canEdit: wanted.access === "edit", keeps: !!wanted.keeps });
     const opened = await hub.open(await roomOf(wanted), member);
     if (!opened) return end(Closed.Missing);
     if (isOver) return hub.release(opened);

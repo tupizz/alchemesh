@@ -2,7 +2,7 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { TRIAL_PORT } from "../../playwright.config.ts";
-import { Closed } from "../../src/room/protocol.ts";
+import { Closed, Kind, packKept, unpack, unpackKept } from "../../src/room/protocol.ts";
 import { fromHash, toLink } from "../../src/studio/share.ts";
 import { arm, armWithCrate, FORE_AFTER, FORE_BEFORE, Front, isCrate, isFore, WITH_CRATE } from "./arm.ts";
 import { drop, filesOnDisk, LOGO } from "./dropping.ts";
@@ -26,6 +26,8 @@ class Guest extends Playground {
   #wire: { page: WebSocketRoute; server: WebSocketRoute } | null = null;
   #isCut = false;
   #isRefused = false;
+  /** What the store has, as the server said last. */
+  #kept = new Uint8Array();
   #silentMs = 0;
   connections = 0;
   roomsMade = 0;
@@ -64,6 +66,11 @@ class Guest extends Playground {
       if (this.#isCut || ms) return void setTimeout(() => page.close({ code: 1001 }), ms);
       const server = page.connectToServer();
       this.#wire = { page, server };
+      server.onMessage((message) => {
+        const { kind, body } = unpack(message as Buffer);
+        if (kind === Kind.Kept) this.#kept = unpackKept(body).state.slice();
+        page.send(message);
+      });
     });
   }
 
@@ -77,6 +84,17 @@ class Guest extends Playground {
   /** The next connection says nothing for this long, and then gets lost. */
   loseNext(ms: number): void {
     this.#silentMs = ms;
+  }
+
+  /** What this person writes from now on never comes to the store. */
+  loseChanges(): void {
+    const { page, server } = this.#wire!;
+    page.onMessage((message) => typeof message !== "string" && unpack(message).kind === Kind.Change || server.send(message));
+  }
+
+  /** The server says that the store refuses. */
+  sayNotSaved(): void {
+    this.#wire!.page.send(Buffer.from(packKept(false, this.#kept)));
   }
 
   /** The server wants no more connections from this address for now. */
@@ -1255,9 +1273,52 @@ test("a page that is turned away because of its network says so once, keeps what
 
   await bo.letIn();
   await expect(bo.page.getByText("Reconnecting")).toHaveCount(0);
+  await expect(sentence).toHaveCount(0);
   for (const one of [ana, bo]) await expect(one.script).toContainText("top = box(120, 80, 6, at=(0, 0, 60)) | move(0, 0, 5)");
   await expect(ana.script).toContainText("leg = cyl(5, 57) | move(40, 20, 0)");
   await same(ana, bo);
+});
+
+for (const when of ["after the page said that it is not saved", "at once"] as const) {
+  test(`what the store never got is back in the scene when its writer, who left ${when}, opens the link again`, async ({ browser, claude }) => {
+    claude.willAnswer();
+    const { ana, bo, link } = await together(browser);
+    const sentence = bo.page.getByText("This shared scene cannot be saved right now. This browser keeps a copy, and puts it back in the scene when you open the link again.");
+    bo.loseChanges();
+    await bo.writeAtEndOf("leg = cyl", " | move(7, 7, 7)");
+    if (when !== "at once") {
+      await expect(bo.page.getByText("Not saved")).toHaveCount(0);
+      bo.sayNotSaved();
+      await expect(sentence).toBeVisible();
+      await expect(bo.page.getByText("Not saved")).toBeVisible();
+    }
+    await bo.page.goto("about:blank");
+    await expect(ana.faces).toHaveCount(0);
+    await ana.writeAtEndOf("top = box", ' | mat("oak")');
+    await expect(ana.script).not.toContainText("move(7, 7, 7)");
+
+    await bo.page.goto(link);
+    for (const one of [ana, bo]) await expect(one.script).toContainText("leg = cyl(5, 57) | move(7, 7, 7)");
+    await expect(bo.script).toContainText('mat("oak")');
+    await same(ana, bo);
+    await expect(bo.page.getByText("Not saved")).toHaveCount(0);
+    await expect(sentence).toHaveCount(0);
+  });
+}
+
+test("who only looks at a scene that cannot be saved has a copy under Projects", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana } = await together(browser);
+  await ana.inviteButton.click();
+  const cleo = await Guest.arrive(browser, await ana.copy("view"));
+  await expect(cleo.partNames).toHaveText(["leg", "top"]);
+  await ana.page.keyboard.press("Escape");
+  await ana.writeAtEndOf("leg = cyl", " | move(7, 7, 7)");
+  await expect(cleo.script).toContainText("move(7, 7, 7)");
+  cleo.sayNotSaved();
+  await expect(cleo.page.getByText("This shared scene cannot be saved right now. This browser keeps a copy under Projects.")).toBeVisible();
+  await cleo.page.goto("/");
+  await expect(cleo.script).toContainText("leg = cyl(5, 57) | move(7, 7, 7)");
 });
 
 test("whoever can edit deletes the scene for everyone, after a second click, and each one keeps a copy", async ({ browser, claude }) => {

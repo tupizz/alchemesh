@@ -18,6 +18,8 @@ export interface Project {
   changed: number;
   /** The code to edit the shared scene that it is, so that the list leads back into it. */
   room: string | null;
+  /** What that scene did not have for sure when this page saw it last, as an update of Yjs in Base64. */
+  rest?: string | null;
   /** Grows with each new script. A page that knows another number does not know what the disk has. Zero is not on the disk. */
   version: number;
   /** Which page wrote its script. */
@@ -308,7 +310,7 @@ export class Shelf {
   }
 
   async #copy(project: Project, picture: Blob | undefined): Promise<string> {
-    const copy = { ...copyOf(project), room: null, changed: Date.now() };
+    const copy = { ...copyOf(project), room: null, rest: null, changed: Date.now() };
     await this.write({ project: copy, change: {} });
     try {
       const files = await this.#files;
@@ -364,7 +366,7 @@ export class Shelf {
     if (files.length && !place) throw new Error("There is no place for files.");
     const now = await this.read(project.id);
     const isOther = now && now.came !== stamp;
-    const own = { ...(isOther ? { ...copyOf(project, `${project.id}.${stamp}`), room: null, version: 1 } : project), came: stamp };
+    const own = { ...(isOther ? { ...copyOf(project, `${project.id}.${stamp}`), room: null, rest: null, version: 1 } : project), came: stamp };
     const kept = files.map(({ name, bytes }) => ({ project: own.id, name, bytes: new Blob([bytes]) }));
     // Before it, so that nobody opens it without them. Again after it, because another page deletes files without a project.
     await place?.add(own.id, kept);

@@ -6,8 +6,9 @@
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates } from "yjs";
 import type { Key } from "../key.ts";
-import { Closed, type Join, Kind, LEFT, pack, unpack } from "../protocol.ts";
+import { Closed, type Join, Kind, LEFT, pack, unpack, unpackKept } from "../protocol.ts";
 import { type Presence, toPresence } from "../person.ts";
+import { missingFrom } from "../script.ts";
 
 export interface Person extends Presence {
   id: number;
@@ -22,6 +23,10 @@ export interface RoomEvents {
   live: (isLive: boolean) => void;
   /** The server wants fewer connections from here. The page goes on and tries again later. */
   busy: () => void;
+  /** The store took the last change of the scene, or did not. */
+  kept: (takesMore: boolean) => void;
+  /** What the store does not have for sure, whoever wrote it. `isMine` says that this page wrote something in this room. */
+  rest: (rest: Uint8Array | null, isMine: boolean) => void;
   /** The server does not want this page any more. */
   ended: (why: Closed) => void;
 }
@@ -36,6 +41,7 @@ const FIRST_RETRY_MS = 250;
 const LONGEST_RETRY_MS = 10_000;
 const HIDDEN_MS = 20_000;
 const BUSY_MS = 60_000;
+const REST_MS = 300;
 
 const SERVER = Symbol("server");
 
@@ -54,14 +60,24 @@ export class RoomConnection {
   #changes: Uint8Array[] = [];
   #retry = FIRST_RETRY_MS;
   #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** What the store has for sure. */
+  #stored: Uint8Array | null = null;
+  #restTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What this browser kept of the last time, for the room to have again. */
+  #before: Uint8Array | null;
+  #hasWritten = false;
 
-  constructor(key: Key, me: Presence, events: RoomEvents, isBusy: () => boolean) {
+  constructor(key: Key, me: Presence, events: RoomEvents, isBusy: () => boolean, before: Uint8Array | null) {
     this.#canEdit = key.access === "edit";
-    this.#join = { ...key, person: this.doc.clientID, secret: crypto.randomUUID() };
+    this.#join = { ...key, person: this.doc.clientID, secret: crypto.randomUUID(), keeps: true };
+    this.#before = before;
     this.#events = events;
     this.#isBusy = isBusy;
     this.#presence.setLocalState(me);
     this.doc.on("update", (change: Uint8Array, from: unknown) => {
+      if (from !== SERVER) this.#hasWritten = true;
+      // Also without a connection.
+      if (this.#stored) this.#restTimer ??= setTimeout(() => this.sayRest(), REST_MS);
       if (from === SERVER || !this.#isLive) return;
       this.#changes.push(change);
       this.#later("change", CHANGE_MS, () => this.#sendChanges());
@@ -106,9 +122,17 @@ export class RoomConnection {
     this.#send(Kind.Delete, new Uint8Array());
   }
 
+  /** Says it now, for a page that goes away. */
+  sayRest(): void {
+    if (this.#restTimer) clearTimeout(this.#restTimer);
+    this.#restTimer = null;
+    if (this.#stored && !this.#isOver) this.#events.rest(missingFrom(this.#stored, this.doc), this.#hasWritten);
+  }
+
   leave(): void {
     if (this.#isOver) return;
     this.#sendChanges();
+    this.sayRest();
     this.#isOver = true;
     this.#disconnect(LEFT);
     document.removeEventListener("visibilitychange", this.#looked);
@@ -168,6 +192,12 @@ export class RoomConnection {
   #hear(message: Uint8Array): void {
     this.#cancel("answer");
     const { kind, body } = unpack(message);
+    if (kind === Kind.Kept) {
+      const { takesMore, state } = unpackKept(body);
+      this.#stored = state.slice();
+      this.sayRest();
+      return this.#events.kept(takesMore);
+    }
     if (kind === Kind.Change) applyUpdate(this.doc, body, SERVER);
     else if (kind === Kind.Presence) applyAwarenessUpdate(this.#presence, body, SERVER);
     else if (this.#canEdit) this.#send(Kind.Change, encodeStateAsUpdate(this.doc, body));
@@ -176,6 +206,9 @@ export class RoomConnection {
     this.#retry = FIRST_RETRY_MS;
     if (!this.#hasJoined) {
       this.#hasJoined = true;
+      // The server asks next for what it does not have, and this is a part of it.
+      if (this.#before && this.#canEdit) applyUpdate(this.doc, this.#before);
+      this.#before = null;
       this.#events.joined();
     }
     this.#events.live(true);

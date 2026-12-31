@@ -6,7 +6,7 @@ export const SENTENCES = {
   trial_closed: "The free trial is closed right now.",
   trial_unavailable: "Claude cannot answer right now.",
   trial_refused: "Claude cannot go on with this conversation.",
-  trial_too_many: "Too many requests came from this network. Try again in an hour.",
+  trial_too_many: "Too many requests came from this network. Try again later.",
   trial_busy: "Another message from this network is being answered. Try again in a moment.",
   trial_too_long: "This scene is too big for the free trial.",
 };
