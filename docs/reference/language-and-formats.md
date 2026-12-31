@@ -1,6 +1,6 @@
 # Language, units, and formats reference
 
-Authoritative specification for Alchemesh's two modeling dialects, semantic selectors, progressive topic extensions, unit system, and import/export formats (`v0.4.9`). For the exact live compiled prompt text, run `alchemesh spec`.
+Authoritative specification for Alchemesh's two modeling dialects, semantic selectors, progressive topic extensions, unit system, and import/export formats (`v0.4.10`). For the exact live compiled prompt text, run `alchemesh spec`.
 
 ## Coordinate system and evaluation rules
 
