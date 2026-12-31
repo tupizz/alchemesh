@@ -9,6 +9,7 @@ import { isPicture } from "../files/reference.ts";
 import { Attachments } from "./Attachments.tsx";
 import { Conversation, TakeAlong } from "./Conversation.tsx";
 import { Cross, Image, Key, Part, Send, Stop, Talk } from "./icons.tsx";
+import { LinkedAgent } from "./LinkedAgent.tsx";
 import { Log } from "./Log.tsx";
 import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State } from "./state.ts";
@@ -154,11 +155,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
               Connect Claude or GPT
             </button>
           )}
-          {state.linked && (
-            <button type="button" className="quiet agent" aria-label={`Disconnect ${state.linked}`} onClick={() => studio?.disconnectMcp()}>
-              <span>{state.linked}</span> ×
-            </button>
-          )}
+          <LinkedAgent studio={studio} state={state} />
           {(state.project || state.log.length > 0) && (
             <button type="button" className="icon" aria-label="Conversation" data-tip aria-haspopup="dialog" data-on={state.project?.remembers || undefined} onClick={() => setIsAboutConversation(true)}>
               <Talk />

@@ -15,6 +15,7 @@ import { Dropping } from "./Dropping.tsx";
 import { press } from "./commands.ts";
 import { useRoomAboveKeyboard } from "./keyboard.ts";
 import { Palette } from "./Palette.tsx";
+import { LinkedBeside } from "./LinkedAgent.tsx";
 import { Parts } from "./Parts.tsx";
 import { Projects } from "./Projects.tsx";
 import { INITIAL, type Panel, PANELS, type State } from "./state.ts";
@@ -128,13 +129,17 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
       <TopBar studio={studio} state={state} />
       <Viewport studio={studio} state={state} />
       {studio && showsSheet && <Sheet studio={studio} state={state} />}
-      <nav className="tabs" role="tablist" aria-label="Panels" style={{ "--at": PANELS.indexOf(tab) } as CSSProperties}>
-        {PANELS.map((name) => (
-          <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>
-            {name}
-          </button>
-        ))}
-      </nav>
+      <div className="panels">
+        <nav className="tabs" role="tablist" aria-label="Panels" style={{ "--at": PANELS.indexOf(tab) } as CSSProperties}>
+          {PANELS.map((name) => (
+            <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>
+              {name}
+            </button>
+          ))}
+        </nav>
+        {/* On a phone it stays while the panels change. */}
+        <LinkedBeside studio={studio} state={state} />
+      </div>
       <Code studio={studio} state={state} />
       {/* A message about a scene that is not here yet would be about nothing. */}
       <Chat studio={state.opening ? null : studio} state={state} />

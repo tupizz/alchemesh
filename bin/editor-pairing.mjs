@@ -1,5 +1,5 @@
 /** The agent's end of a pairing with an open page. It asks only during a call and holds no connection. */
-import { greet } from "../lib/pairing.mjs";
+import { dated, datedOf, greet } from "../lib/pairing.mjs";
 
 const HOME = "https://editor.alchemesh.dev";
 const PATIENCE_MS = 5_000;
@@ -9,7 +9,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const WHY = {
   404: "No open page has this pairing. The person ended it, or closed or reloaded the page.",
-  410: "This code works once, and it was used. Ask the person for a new one.",
+  410: "Somebody used this code. If it was not you, tell the person to disconnect the agent in the editor now.",
   413: "This is too large to send.",
   423: "Agents have reached the limit of this site for today. Try again tomorrow.",
   424: "Agents from this network have reached their limit for today. Try again tomorrow.",
@@ -25,13 +25,25 @@ function placeOf(given) {
   return [`${address}/api/agent`, code];
 }
 
+/** The bytes of an answer. Fails when there are more than a page may send. */
+async function take(response) {
+  const parts = [];
+  let length = 0;
+  for await (const part of response.body ?? []) {
+    length += part.length;
+    if (length > LARGEST) throw Error(WHY[413]);
+    parts.push(part);
+  }
+  return new Uint8Array(Buffer.concat(parts));
+}
+
 /** Resolves to the function that sends one request and gives the answer, when the page let this agent in. */
 export async function pairEditor(given) {
   const [address, code] = placeOf(given);
   const post = async (body, answer = ANSWER_MS) => {
     try {
       const response = await fetch(address, { method: "POST", body, redirect: "error", signal: AbortSignal.timeout(answer) });
-      return [response.status, new Uint8Array(await response.arrayBuffer())];
+      return [response.status, await take(response)];
     } catch {
       return [0];
     }
@@ -48,6 +60,8 @@ export async function pairEditor(given) {
   let last = Promise.resolve();
   /** Calls that found no page, one after the other. */
   let lost = 0;
+  /** What the clock of the page said, and the one here when that came. */
+  let clock = null;
 
   const send = async (message, { patience = PATIENCE_MS, answer = ANSWER_MS } = {}) => {
     // Nobody asks a pairing that is over without end: the server would make the next code wait too.
@@ -55,7 +69,7 @@ export async function pairEditor(given) {
     const mine = ++number;
     const head = Buffer.alloc(8);
     head.writeBigUInt64BE(BigInt(mine));
-    const body = Buffer.concat([Buffer.from(`s${session.name}`), head, await session.seal(mine, Buffer.from(message))]);
+    const body = Buffer.concat([Buffer.from(`s${session.name}`), head, await session.seal(mine, dated(clock ? clock.page + Date.now() - clock.here : 0, message))]);
     if (body.length > LARGEST) throw failed(413);
     const until = Date.now() + (lost ? 0 : patience);
     let rest = 200;
@@ -63,10 +77,17 @@ export async function pairEditor(given) {
     for (;;) {
       let [status, bytes] = await post(body, answer);
       if (status === 200) {
-        const reply = await session.open(mine, bytes).then((words) => JSON.parse(Buffer.from(words).toString()), () => null);
-        if (reply) lost = 0;
-        if (reply?.error) throw Error(reply.error);
-        if (reply) return reply;
+        const said = await session.open(mine, bytes).then((all) => {
+          const { time, words } = datedOf(all);
+          return { time, reply: JSON.parse(words) };
+        }).catch(() => null);
+        if (said) {
+          lost = 0;
+          clock = { page: said.time, here: Date.now() };
+          // Text of the scene can be in it.
+          if (said.reply.error) throw Object.assign(Error(said.reply.error), { isFromPage: true });
+          return said.reply;
+        }
         status = 0;
       }
       // Nothing of this is different in a moment.

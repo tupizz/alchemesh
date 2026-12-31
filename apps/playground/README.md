@@ -22,11 +22,13 @@ Choose **Connect**, then **Claude Code, Codex or another agent**, and paste the 
 No restart and no flag are needed: `inspect` takes the code as `editor`, and from then on its tools work in the open scene.
 What they do there is in the next section.
 The name beside the message box is the agent, and one click on it ends the pairing.
+On a phone the name stands beside the tabs, and the cross ends it.
 
 - `src/pairing/page.ts` is the end of the page, `bin/editor-pairing.mjs` the end of the agent, and `src/pairing/server.ts` passes sealed messages between them at `/api/agent`.
   It keeps none and cannot read them.
 - The code proves once that the two belong together.
   The keys come from two fresh key pairs (`lib/pairing.mjs`), so the code opens nothing afterwards.
+- Each request has the time of the last answer of the page, and the page does nothing for one that comes more than a minute late.
 - A code lasts 10 minutes, and a pairing ends after 30 minutes without a message, after 8 hours, or when the page is closed, reloaded or goes to another project.
 - When the page and its agent are on the same server, their messages do not go through Redis.
 - `src/pairing/budget.ts` adds up the commands and bytes that pairings ask of Redis in a day, for all of them and for each address.

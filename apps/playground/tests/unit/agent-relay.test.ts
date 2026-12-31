@@ -5,6 +5,8 @@
  */
 import assert from "node:assert/strict";
 import { Redis } from "ioredis";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { after, before, describe, test, type TestContext } from "node:test";
 import { pairEditor } from "../../../../bin/editor-pairing.mjs";
 import { newCode, nameOf } from "../../../../lib/pairing.mjs";
@@ -28,7 +30,7 @@ after(() => pages.forEach((page) => page.stop()));
 /** Opens a page and tells why it could not, or "". */
 const enter = (address: string) =>
   new Promise<{ why: string; stop: () => void }>((resolve) => {
-    const { stop } = openDoor({ address, code: newCode(), limits: LIMITS, respond: async () => ({}), ready: () => resolve({ why: "", stop }), ended: (why) => resolve({ why, stop: () => {} }) });
+    const { stop } = openDoor({ address, code: newCode(), limits: LIMITS, respond: async () => ({}), ready: () => resolve({ why: "", stop }), met: () => {}, ended: (why) => resolve({ why, stop: () => {} }) });
     pages.push({ stop });
   });
 
@@ -52,6 +54,7 @@ async function scene(t: TestContext, { store = new MemoryStore(), limits, respon
   const requests: string[] = [];
   const ended: Ended[] = [];
   let isReady = false;
+  const met: string[] = [];
   const door = openDoor({
     address: relay.live,
     code,
@@ -61,13 +64,14 @@ async function scene(t: TestContext, { store = new MemoryStore(), limits, respon
       return respond ? respond(request as never) : { said: request.args.code ?? "" };
     },
     ready: () => (isReady = true),
+    met: () => met.push("an agent"),
     ended: (why) => ended.push(why),
   });
   t.after(door.stop);
   const editor = `${relay.home}/#${code}`;
   const ready = () => until(() => isReady || ended.length > 0);
   const pair = () => pairEditor(editor);
-  return { relay, code, requests, ended, door, editor, ready, pair };
+  return { relay, code, requests, met, ended, door, editor, ready, pair };
 }
 
 const ask = (code: string) => JSON.stringify({ name: "eval", by: "Test", args: { code } });
@@ -94,7 +98,7 @@ describe("a pairing", () => {
     const came = await Promise.allSettled([pair(), pair(), pair()]);
     const inside = came.filter((one) => one.status === "fulfilled");
     assert.equal(inside.length, 1);
-    for (const one of came) if (one.status === "rejected") assert.match(String(one.reason), /works once/);
+    for (const one of came) if (one.status === "rejected") assert.match(String(one.reason), /Somebody used this code/);
     await inside[0].value(ask("mine"));
     assert.deepEqual(requests, ["mine"]);
   });
@@ -103,7 +107,7 @@ describe("a pairing", () => {
     const { ready, pair, relay } = await scene(t);
     await ready();
     await pair();
-    await assert.rejects(pair(), /works once/);
+    await assert.rejects(pair(), /Somebody used this code/);
     await assert.rejects(pairEditor(`${relay.home}/#${newCode()}`), /No open page/);
   });
 
@@ -115,6 +119,20 @@ describe("a pairing", () => {
 });
 
 describe("the person decides", () => {
+  test("the page knows of an agent before it asks for anything, and then nobody waits for one", async (t) => {
+    const { ready, pair, met, requests, ended } = await scene(t, { limits: { door: 300, idle: 700, ping: 20 } });
+    await ready();
+    assert.deepEqual(met, []);
+    await pair();
+    await settle();
+    assert.deepEqual([met, requests], [["an agent"], []]);
+    await assert.rejects(pair(), /Somebody used this code. If it was not you, tell the person to disconnect the agent in the editor now\./);
+    await settle(400);
+    assert.deepEqual(ended, []);
+    await until(() => ended.length > 0);
+    assert.deepEqual([met.length, ended], [1, ["idle"]]);
+  });
+
   test("after a stop nothing gets in, also when the page works on a change and the server is silent", async (t) => {
     const working = Promise.withResolvers<object>();
     const { ready, pair, requests, door, relay } = await scene(t, { respond: () => working.promise });
@@ -169,6 +187,41 @@ describe("the person decides", () => {
 });
 
 describe("a server that cannot be trusted", () => {
+  test("cannot keep a request and pass it on much later", async (t) => {
+    const { relay, ready, pair, requests } = await scene(t);
+    await ready();
+    const send = await pair();
+    await send(ask("one"));
+    relay.keep();
+    await assert.rejects(send(ask("delete the roof"), { patience: 100, answer: 200 }), /did not answer/);
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 90_000 });
+    await relay.passOn();
+    await settle(200);
+    assert.deepEqual(requests, ["one"]);
+    // The agent looks at the scene again and goes on, also when much time passed.
+    assert.deepEqual(await send(ask("two")), { said: "two" });
+  });
+
+  test("cannot fill the memory of the agent", async (t) => {
+    let sent = 0;
+    const http = createServer((_, response) => {
+      const more = () => {
+        while (!response.destroyed && sent < 60_000_000) {
+          sent += 65_536;
+          if (!response.write(Buffer.alloc(65_536))) return void response.once("drain", more);
+        }
+        response.end();
+      };
+      more();
+    });
+    await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
+    t.after(() => (http.closeAllConnections(), http.close()));
+    await assert.rejects(pairEditor(`http://127.0.0.1:${(http.address() as AddressInfo).port}/#${newCode()}`));
+    await settle(200);
+    // What waits in the sockets of this computer is not in the agent.
+    assert.ok(sent < 20_000_000, `${sent} bytes`);
+  });
+
   test("sees no code, no script, no name of the agent and no answer", async (t) => {
     const { ready, pair, relay, code } = await scene(t, { respond: async () => ({ script: "SECRET-ANSWER" }) });
     await ready();
@@ -538,7 +591,7 @@ for (const kind of ["memory", "Redis"]) {
         relay.cut();
         assert.deepEqual(await send(ask(`${i}`)), { said: `${i}` });
       }
-      await assert.rejects(pair(), /works once/);
+      await assert.rejects(pair(), /Somebody used this code/);
     });
 
     test("when every place is taken the page says so, and a place comes back when somebody leaves", async (t) => {
@@ -829,7 +882,7 @@ test("strangers with many addresses who never stop get the part of the day, and 
   const ended: string[] = [];
   for (let i = 0; i < 10; i++) {
     const code = newCode();
-    await new Promise<void>((ready) => t.after(openDoor({ address: `${relay.live}?stranger-${i >> 1}`, code, limits: forever, respond: async () => ({}), ready, ended: (why) => ended.push(why) }).stop));
+    await new Promise<void>((ready) => t.after(openDoor({ address: `${relay.live}?stranger-${i >> 1}`, code, limits: forever, respond: async () => ({}), ready, met: () => {}, ended: (why) => ended.push(why) }).stop));
     sends.push(await pairEditor(`${relay.home}/#${code}`));
   }
   /** What the day had after so many minutes. */
