@@ -11,6 +11,7 @@ const WHY = {
   404: "No open page has this pairing. The person ended it, or closed or reloaded the page.",
   410: "This code works once, and it was used. Ask the person for a new one.",
   413: "This is too large to send.",
+  423: "Agents have reached the limit of this site for today. Try again tomorrow.",
   429: "Too many requests from here. Wait five minutes.",
   0: "The page did not answer. Inspect the project before you try again.",
 };
@@ -49,7 +50,7 @@ export async function pairEditor(given) {
 
   const send = async (message, { patience = PATIENCE_MS, answer = ANSWER_MS } = {}) => {
     // Nobody asks a pairing that is over without end: the server would make the next code wait too.
-    if (lost > 2) throw failed(404);
+    if (lost > 5) throw failed(404);
     const mine = ++number;
     const head = Buffer.alloc(8);
     head.writeBigUInt64BE(BigInt(mine));
@@ -67,7 +68,8 @@ export async function pairEditor(given) {
         if (reply) return reply;
         status = 0;
       }
-      if (Date.now() >= until) {
+      // Nothing of this is different in a moment.
+      if (Date.now() >= until || [413, 423, 429].includes(status)) {
         if (status === 404) lost++;
         throw failed(status);
       }

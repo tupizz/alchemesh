@@ -14,13 +14,19 @@ export const isOffered = (host: string): boolean => IS_PUBLIC || /^(localhost|12
 export const PLACES = 20;
 /** And from one address. */
 export const PLACES_EACH = 3;
+/**
+ * Redis commands that all pairings together use in a day before no `new` one starts, and before `all` of them
+ * stop. The free plan has 500,000 in a month for everything, and the shared scenes and the free messages need
+ * theirs. The first is 40% of it in 31 days.
+ */
+export const COMMANDS_PER_DAY = { new: 6_400, all: 12_800 };
 /** Bytes of one message. */
 export const LARGEST = 1_000_000;
 /** Letters of a name, and of the number of an answer. */
 export const NAME = 22;
 
 /** Why the server closed a connection. */
-export const Closed = { Lost: 4408, Moved: 4409, Full: 4429, Enough: 4430 } as const;
+export const Closed = { Lost: 4408, Moved: 4409, Full: 4429, Enough: 4430, Spent: 4431 } as const;
 
 /** Milliseconds. */
 export const LIMITS = {
@@ -36,5 +42,5 @@ export const LIMITS = {
 };
 export type Limits = typeof LIMITS;
 
-/** `full`, `enough` and `lost` can come before there was a pairing. */
-export type Ended = "door" | "idle" | "longest" | "full" | "enough" | "lost";
+/** `full`, `enough`, `spent` and `lost` can come before there was a pairing. */
+export type Ended = "door" | "idle" | "longest" | "full" | "enough" | "spent" | "lost";

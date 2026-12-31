@@ -66,6 +66,8 @@ export async function startRelay(inner: RoomStore) {
     person: () => somebody,
     /** Where every request comes from. Without one nobody counts them. */
     address: "",
+    /** No page can connect. */
+    isShut: false,
     /** What this server asked of the store. */
     asked: [] as string[],
     behave: (how: "hostile" | "honest") => void (isHostile = how === "hostile"),
@@ -83,6 +85,7 @@ export async function startRelay(inner: RoomStore) {
     },
   };
   sockets.on("connection", (socket) => {
+    if (relay.isShut) return socket.terminate();
     connections++;
     const person = relay.person();
     void hold(socket as never, store, { person, owner: person });
