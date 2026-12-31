@@ -2752,12 +2752,6 @@ impl FlatRegion {
                     through.push(at);
                 }
             }
-            // Two consecutive edges of the same face share a corner.
-            // Expanding that corner twice would trace the fillet twice.
-            through.dedup();
-            if through.first() == through.last() {
-                through.pop();
-            }
             loops.push(through);
             let outline = simplify_collinear_2d(&outline, 1e-12);
             if poly_has_self_intersection_2d(&outline) {
@@ -2778,14 +2772,30 @@ impl FlatRegion {
         Some((Self { first_face: start, loops }, seen))
     }
 
-    fn emit(&self, mesh: &PolyMesh, corners: &CornerMap, rails: &mut FilletRails, out: &mut PolyMesh, sec_nrms: &mut Vec<Vec3>) {
+    fn emit(
+        self,
+        mesh: &PolyMesh,
+        corners: &CornerMap,
+        rails: &mut FilletRails,
+        out: &mut PolyMesh,
+        sec_nrms: &mut Vec<Vec3>,
+        imprinted: bool,
+    ) {
         let face = &mesh.faces[self.first_face];
         let (bu, bv) = plane_axes(mesh.face_normal(self.first_face));
         let mut outer = None;
         let mut holes = Vec::new();
-        for line in &self.loops {
+        for mut line in self.loops {
+            // Two consecutive edges of the same face share a corner.
+            // Expanding that corner twice would trace the fillet twice.
+            if imprinted {
+                line.dedup();
+                if line.first() == line.last() {
+                    line.pop();
+                }
+            }
             let mut verts: SmallVec<[usize; 4]> = SmallVec::new();
-            for &at in line {
+            for at in line {
                 rails.push_corner(corners, at, &mut verts, &mut out.verts, sec_nrms);
             }
             if verts.len() > 1 && verts.first() == verts.last() {
@@ -2795,9 +2805,25 @@ impl FlatRegion {
             let line = (points, verts.to_vec());
             if poly_area_2d(&line.0) > 0.0 { outer = Some(line) } else { holes.push(line) }
         }
-        let Some((points, verts)) = outer else {
+        let Some((mut points, mut verts)) = outer else {
             return;
         };
+        if imprinted {
+            // A drawing can leave a hole touching the outline at one vertex.
+            // That vertex already connects the loops. Adding a second bridge
+            // would triangulate the same corner twice.
+            holes.retain_mut(|(ring, ids)| {
+                let shared = ids.iter().enumerate().find_map(|(j, v)| {
+                    verts.iter().position(|w| w == v).map(|i| (i, j))
+                });
+                let Some((i, j)) = shared else { return true };
+                ids.rotate_left(j + 1);
+                ring.rotate_left(j + 1);
+                verts.splice(i + 1..i + 1, ids.drain(..));
+                points.splice(i + 1..i + 1, ring.drain(..));
+                false
+            });
+        }
         for tri in triangulate_polygon_with_holes_2d(&points, &verts, &holes) {
             let fi = out.add_face_with_tags(SmallVec::from_slice(&tri), face.op_id, Some(face.lineage), &face.tags);
             out.faces[fi].mat_id = face.mat_id;
@@ -3487,8 +3513,8 @@ fn bevel_general_polyhedron(
 
     // 1. Emit original faces with their sector-mapped vertices (expanding 2-vert isolated cap pairs
     // along `rails.rail` when `segments > 1` so flat caps stay T-junction-free).
-    for region in &regions {
-        region.emit(mesh, &face_corner_map, &mut rails, &mut out, &mut out_sec_nrm);
+    for region in regions {
+        region.emit(mesh, &face_corner_map, &mut rails, &mut out, &mut out_sec_nrm, imprinted);
     }
     for (fi, f) in mesh.faces.iter().enumerate() {
         if rebuilt.contains(&fi) {
