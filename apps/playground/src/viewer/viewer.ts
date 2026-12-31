@@ -37,7 +37,7 @@ import { spanOf } from "../engine/origin.ts";
 import { hasSides } from "../engine/sides.ts";
 import type { Bent, Box, Geometry, Image, Instant, Material, Part, Tint, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
-import { isSet, sizeFor } from "../language/copies.ts";
+import { copyIn, indexOf, isSet, sizeFor } from "../language/copies.ts";
 import { Ball } from "./ball.ts";
 import { hasShadow, put, surface } from "./bodies.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
@@ -1986,14 +1986,32 @@ export class Viewer {
   }
 
   #drawOutline(parts: readonly string[], color: string, camera: TurntableCamera["active"]): void {
+    const lent: Mesh[] = [];
     const solids = parts.flatMap((name) => {
-      const group = this.#shown.get(name)?.group;
-      return (group?.visible && solidOf(group)) || [];
+      const shown = this.#shown.get(name);
+      const solid = shown ? shown.group.visible && solidOf(shown.group) : this.#lend(name);
+      if (solid && !shown) lent.push(solid);
+      return solid || [];
     });
     if (!solids.length) return;
     for (const solid of solids) solid.layers.enable(OUTLINED);
     this.#outline.draw(this.#renderer, this.#scene, camera, color);
     for (const solid of solids) solid.layers.disable(OUTLINED);
+    for (const solid of lent) solid.removeFromParent();
+  }
+
+  /** A copy that only a friend has chosen is one of many in the mesh of its set here, so its line needs a mesh of its own. */
+  #lend(name: string): Mesh | null {
+    const copy = copyIn(name);
+    const shown = copy && this.#shown.get(copy.set);
+    const place = shown?.group.visible && shown.places[indexOf(shown.part, copy!.number)];
+    if (!place) return null;
+    const mesh = new Mesh(this.#shapes.get(shown.part.geometry)!.mesh);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(place);
+    mesh.matrixWorldNeedsUpdate = true;
+    shown.group.add(mesh);
+    return mesh;
   }
 
   /** The face is in the scene only for its line, so no picture has it. */
