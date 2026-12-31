@@ -221,7 +221,8 @@ class Stranger {
   readonly doc = new Doc();
   readonly #socket: WebSocket;
 
-  constructor(baseURL: string, key: Key) {
+  constructor(baseURL: string, key: Key, person = 0) {
+    if (person) this.doc.clientID = person;
     this.#socket = new WebSocket(`${baseURL.replace("http", "ws")}/api/rooms/live`, { origin: baseURL });
     this.#socket.on("open", () => this.#socket.send(JSON.stringify({ ...key, person: this.doc.clientID, secret: crypto.randomUUID() })));
     this.#socket.on("message", (data: Buffer) => {
@@ -2187,6 +2188,25 @@ test("somebody who comes back after a guest used their number is still in the sc
   await expect.poll(() => bo.text).toContain("# hello and work");
   await expect(ana.faces).toHaveCount(1);
   stranger.leave();
+});
+
+test("somebody who was away comes back as themselves, with what they wrote, whoever came in the meantime", async ({ browser, baseURL }) => {
+  const { ana, bo, link } = await together(browser);
+  const key = fromHash(new URL(link).hash)!;
+  const first = new Stranger(baseURL!, key);
+  await ana.writeAtEndOf("leg", " # hello");
+  const number = await first.writerOf("# hello");
+  await ana.cut();
+  await ana.writeAtEndOf("leg", " and work");
+  await expect(bo.faces).toHaveCount(0, { timeout: 10_000 });
+  const mask = new Stranger(baseURL!, key, number);
+  await expect.poll(() => mask.text).toContain("# hello");
+  ana.mend();
+  await expect.poll(() => bo.text, { timeout: 15_000 }).toContain("# hello and work");
+  await expect(bo.faces).toHaveCount(1);
+  await expect(ana.page.getByText(CANNOT_REACH)).toHaveCount(0);
+  first.leave();
+  mask.leave();
 });
 
 test("what somebody writes without a connection arrives, also when a guest used their number in the meantime", async ({ browser, baseURL }) => {
