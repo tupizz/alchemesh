@@ -1,10 +1,23 @@
 /** The sets that `inst(...)` places. A set and a part can have the same name, so the page calls a set by its name and this word. */
-import type { Vec3 } from "../engine/types.ts";
+import type { Part, Vec3 } from "../engine/types.ts";
 import type { Argument } from "./reading.ts";
 
 export const COPIES = " copies";
 export const isSet = (part: string): boolean => part.endsWith(COPIES);
 export const baseOf = (set: string): string => set.slice(0, -COPIES.length);
+
+/** The set and the number of a copy, by its name: `forest_17`. A part can have such a name too, and then it is no copy. */
+export function copyIn(name: string): { set: string; number: number } | null {
+  const [, base, number] = /^(.+)_(0|[1-9]\d*)$/.exec(name) ?? [];
+  return base === undefined ? null : { set: base + COPIES, number: Number(number) };
+}
+
+/** Also the ones that somebody has chosen, which are parts of their own for as long. */
+export const countOf = ({ matrices, apart }: Pick<Part, "matrices" | "apart">): number => matrices.length + (apart ?? 0);
+
+/** The numbers of the copies stay when one goes, so they say more than the places in the list. */
+export const numberAt = ({ numbers }: Pick<Part, "numbers">, index: number): number => numbers?.[index] ?? index;
+export const indexOf = ({ numbers, matrices }: Pick<Part, "numbers" | "matrices">, number: number): number => (numbers ? numbers.indexOf(number) : number < matrices.length ? number : -1);
 
 const CALLS = new Set(["inst", "instance"]);
 /** By which names the call gets the part that it copies. */

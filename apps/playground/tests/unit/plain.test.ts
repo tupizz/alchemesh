@@ -25,6 +25,7 @@ for (const [what, script, file, words] of [
   ["a part that a cut took away", "peg = box(1, 1, 1) | cut(box(3, 3, 3))", "", "Nothing is left of peg"],
   ["two blocks that lie in each other", "wall = merge(box(2, 2, 2), box(2, 2, 2, at=(1, 0, 0)))", "", "wall passes through itself, so it may not print in 3D"],
   ["a file from a program that writes Y up", 'crate = load("crate.obj")', `# Blender 5.2.1 LTS\n${TETRA}`, "A model may lie on its side. Turn on “Y up” for it"],
+  ["a tree changed by hand whose place is gone", "_leg = box(1, 1, 1)\nlegs = inst(_leg, at=[(0, 0, 0), (5, 0, 0)]) | change(1, move=(0, 1, 0), was=(3, 0, 0))", "", "Copy 1 is not in its old place any more, so its change by hand does nothing"],
 ] as const)
   test(`${what} is told in words that need no code`, () => {
     assert.deepEqual(warningsOf(script, file).flatMap(plain), [words]);
@@ -42,4 +43,6 @@ test("what a file has and the scene does not is told, beside what else there is 
 test("what only matters to whoever writes the script stays with the script", () => {
   assert.deepEqual(warningsOf("a = box(1, 1, 1) | bevel(all, 5)").flatMap(plain), []);
   assert.deepEqual(warningsOf('a = box(1, 1, 1) | mat("glass", alpha=4)').flatMap(plain), []);
+  // The copy has its change, and only the number in the script is an old one.
+  assert.deepEqual(warningsOf("_leg = box(1, 1, 1)\nlegs = inst(_leg, at=[(0, 0, 0), (3, 0, 0)]) | change(0, move=(0, 1, 0), was=(3, 0, 0))").flatMap(plain), []);
 });

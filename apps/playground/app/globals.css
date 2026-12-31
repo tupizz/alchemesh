@@ -2833,6 +2833,11 @@ dialog:focus-visible {
   color: var(--text-quiet);
 }
 
+/* Its mark is under the name of its set. */
+li[data-copy="true"] .part {
+  padding-left: 32px;
+}
+
 li[data-hidden="true"] .part {
   opacity: 0.45;
 }

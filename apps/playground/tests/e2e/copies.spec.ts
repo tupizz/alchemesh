@@ -1,6 +1,6 @@
-/** A forest of 60 copies in the hand, with the mouse and with the keys. */
+/** A forest of 60 copies in the hand, and one of its trees, with the mouse and with the keys. */
 import type { Page } from "@playwright/test";
-import { expect, test } from "./playground.ts";
+import { expect, type Playground, test } from "./playground.ts";
 
 const FOREST = `units("m")
 land = box(12, 8, 0.6, z0=-0.6) | color(0.36, 0.42, 0.2)
@@ -69,4 +69,118 @@ test("a forest is copied and renamed like any part", async ({ playground, page }
   await page.keyboard.press("Enter");
   await expect(playground.partNames).toHaveText(["forest copies", "land", "wood copies"]);
   await expect(playground.scriptError).toHaveCount(0);
+});
+
+const heading = (playground: Playground) => playground.properties.getByRole("heading");
+
+test("one tree of 60 moves and grows, the next one goes, and undo takes back one step at a time", async ({ playground, page }) => {
+  await playground.work(FOREST, "forest copies ×60");
+  const steps = [await textOf(page)];
+  const wait = async (words: string) => {
+    await expect(playground.script).toContainText(words);
+    await expect(playground.scriptError).toHaveCount(0);
+    steps.push(await textOf(page));
+  };
+  await press(page, ...Array(18).fill("n"));
+  await expect(heading(playground)).toHaveText("forest_17");
+  await expect(playground.partNames).toHaveText(["forest copies", "forest_17", "land"]);
+  await expect(page.locator(".stats")).toContainText("2 parts");
+  await press(page, "g", "x", "1", "Enter");
+  await wait("| change(17, move=(1, 0, 0), was=(2.7, -1.8, 0))");
+  await press(page, "s", "1", ".", "5", "Enter");
+  // It grows from where it stands, so its foot stays on the land.
+  await wait("| change(17, move=(1, 0, 0), scale=1.5, was=(2.7, -1.8, 0))");
+  await press(page, "n");
+  await expect(heading(playground)).toHaveText("forest_18");
+  await press(page, "x");
+  await wait("| without(18, was=(3.8, -1.8, 0))");
+  await expect(playground.partNames).toHaveText(["forest copies", "land"]);
+  await expect(playground.parts.first()).toHaveText(/59/);
+
+  for (const before of steps.slice(0, -1).toReversed()) {
+    await undo(page).click();
+    await expect.poll(() => textOf(page)).toBe(before);
+  }
+  await expect(playground.parts.first()).toHaveText(/60/);
+  for (const after of steps.slice(1)) {
+    await page.getByRole("button", { name: "Redo" }).click();
+    await expect.poll(() => textOf(page)).toBe(after);
+  }
+  await page.reload();
+  await expect(playground.parts.first()).toHaveText(/59/);
+  expect(await textOf(page)).toBe(steps.at(-1));
+});
+
+test("a second click takes one tree of the forest, the hand moves it, and Escape goes back to the forest", async ({ playground, page }) => {
+  await playground.work(FOREST, "forest copies ×60");
+  const { x, y } = await playground.middle();
+  await page.keyboard.press("Escape");
+  await expect(playground.properties).toHaveCount(0);
+  await page.mouse.click(x, y);
+  await expect(heading(playground)).toHaveText("forest copies");
+  await page.mouse.click(x, y);
+  await expect(heading(playground)).toHaveText(/^forest_\d+$/);
+  const number = (await heading(playground).innerText()).slice("forest_".length);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 90, y, { steps: 6 });
+  await page.mouse.up();
+  // It stays on the land, also with the slopes of the other trees under the pointer.
+  await expect(playground.script).toContainText(new RegExp(`name="forest"\\) \\| change\\(${number}, move=\\([-\\d.]+, [-\\d.]+, 0\\), was=\\([^)]+\\)\\)$`, "m"));
+  await expect(playground.scriptError).toHaveCount(0);
+  await expect(heading(playground)).toHaveText(`forest_${number}`);
+  await page.keyboard.press("Escape");
+  await expect(heading(playground)).toHaveText("forest copies");
+  await expect(playground.partNames).toHaveText(["forest copies", "land"]);
+  await page.keyboard.press("Escape");
+  await expect(playground.properties).toHaveCount(0);
+});
+
+test("the rows of two chosen trees stand under their forest and further in, also on a phone", async ({ playground, page }) => {
+  await playground.work(FOREST, "forest copies ×60");
+  await press(page, "n");
+  const { x, y } = await playground.middle();
+  await page.keyboard.down("Shift");
+  await page.mouse.click(x, y);
+  await page.keyboard.up("Shift");
+  await expect(playground.partNames).toHaveText(["forest copies", "forest_0", /^forest_\d+$/, "land"]);
+  const rows = () =>
+    page.locator(".outliner li").evaluateAll((all) => all.map((row) => [".swatch", ".name"].map((what) => Math.round(row.querySelector(what)!.getBoundingClientRect().left))));
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    if (width === 390) await page.getByRole("tab", { name: "Parts", exact: true }).click();
+    await expect(page.locator(".outliner li").first()).toBeVisible();
+    const [forest, one, other, land] = await rows();
+    expect(land).toEqual(forest);
+    expect(other).toEqual(one);
+    // The mark of a tree is where the name of its forest starts.
+    expect(one[0]).toBe(forest[1]);
+    expect(await page.locator(".outliner ul").evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0);
+  }
+});
+
+test("a chosen tree goes back to its forest when somebody hides the forest", async ({ playground, page }) => {
+  await playground.work(FOREST, "forest copies ×60");
+  await press(page, "n");
+  await expect(playground.partNames).toHaveText(["forest copies", "forest_0", "land"]);
+  await expect(page.getByRole("button", { name: "Hide forest_0" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Hide forest copies" }).click();
+  await expect(playground.partNames).toHaveText(["forest copies", "land"]);
+  await press(page, "n");
+  await expect(heading(playground)).toHaveText("forest copies");
+});
+
+test("the script gets more trees or another land, and a tree changed by hand is the same tree or the page says so", async ({ playground, page }) => {
+  await playground.work(FOREST.replace('name="forest")', 'name="forest") | without(18, was=(3.8, -1.8, 0))'), "forest copies ×59");
+  const text = await textOf(page);
+  await playground.replaceScript(text.replaceAll("range(60)", "range(70)"));
+  await expect(playground.parts.first()).toHaveText(/69/);
+  await expect(page.getByText("without(18)")).toHaveCount(0);
+  await playground.replaceScript(text.replaceAll("i % 10 * 1.1 - 5", "i % 10 * 1.1 - 6.1"));
+  await expect(page.getByText("that copy is 'forest_19' now")).toBeVisible();
+  await playground.replaceScript(text.replaceAll("- 3, 0)", "- 2.5, 0)"));
+  await expect(playground.parts.first()).toHaveText(/60/);
+  await expect(page.getByText("without(18) changed nothing: its copy is gone")).toBeVisible();
+  await page.getByRole("button", { name: "Script", exact: true }).click();
+  await expect(page.getByRole("status", { name: "About the scene" })).toHaveText(/^Copy 18 is not in its old place any more/);
 });
