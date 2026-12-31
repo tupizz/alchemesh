@@ -36,7 +36,7 @@ use crate::export_skin::Performer;
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use thiserror::Error;
@@ -343,7 +343,7 @@ struct SceneSnapshot {
     group_frames: Arc<crate::import::GroupFrames>,
     instances: BTreeMap<String, Copies>,
     scalars: BTreeMap<String, f64>,
-    consumed_operands: HashSet<String>,
+    consumed_operands: BTreeSet<String>,
     part_order: Vec<String>,
     op_counter: u32,
     unit: Unit,
@@ -483,7 +483,7 @@ struct SceneMeta {
     group_pivots: HashMap<String, Pivot>,
     group_frames: Arc<crate::import::GroupFrames>,
     scalars: BTreeMap<String, f64>,
-    consumed_operands: HashSet<String>,
+    consumed_operands: BTreeSet<String>,
     fs_import_roots: Option<Box<[std::path::PathBuf]>>,
     file_reads: Option<Arc<FileReads>>,
     script_dir: Option<std::path::PathBuf>,
