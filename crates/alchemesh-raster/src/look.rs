@@ -32,9 +32,33 @@ pub enum Eye {
     At([f32; 3]),
 }
 
+/// Light in scene coordinates, relative to the centre of the picture. A sun has
+/// no position. A spot has inner and outer cone cosines and points away from `to`.
+#[derive(Clone, Debug)]
+pub struct Lamp {
+    pub at: Option<Rgb>,
+    pub to: Rgb,
+    pub power: Rgb,
+    pub cone: Option<[f32; 2]>,
+}
+
+impl Lamp {
+    fn incident(&self, place: Rgb) -> (Rgb, Rgb) {
+        let Some(at) = self.at else { return (self.to, self.power) };
+        let ray = sub(at, place);
+        let distance2 = dot(ray, ray).max(1e-12);
+        let to = scale(ray, distance2.sqrt().recip());
+        let beam = self.cone.map_or(1.0, |[inner, outer]| {
+            smooth((dot(to, self.to) - outer) / (inner - outer))
+        });
+        (to, scale(self.power, beam / distance2))
+    }
+}
+
 /// A photo studio: a dark floor, a bright ceiling, and two lights that follow the camera.
 #[derive(Clone, Debug)]
-pub struct Studio {
+pub struct Studio<'a> {
+    pub lamps: &'a [Lamp],
     pub eye: Eye,
     pub up: [f32; 3],
     pub key: [f32; 3],
@@ -50,10 +74,10 @@ pub(crate) struct Light {
     pub shine: Rgb,
 }
 
-impl Studio {
+impl Studio<'_> {
     /// True when every point of a flat, plain face has one colour.
     pub(crate) fn is_even(&self) -> bool {
-        matches!(self.eye, Eye::Far(_))
+        matches!(self.eye, Eye::Far(_)) && self.lamps.iter().all(|light| light.at.is_none())
     }
 
     /// How bright the room and the two lights are in the direction `d`, blurred as `roughness` blurs a
@@ -82,6 +106,33 @@ impl Studio {
         };
         let facing = dot(n, view).clamp(1e-3, 1.0);
         let straight: Rgb = std::array::from_fn(|k| s.reflectance + (base[k] - s.reflectance) * s.metallic);
+        if !self.lamps.is_empty() {
+            // Direct diffuse and GGX specular light. Keep a little of the room on the dark side.
+            let mut body = std::array::from_fn(|k| glow[k] + base[k] * 0.025 * (1.0 - s.metallic));
+            let mut shine = [0.0; 3];
+            let alpha = (s.roughness * s.roughness).max(0.01);
+            let a2 = alpha * alpha;
+            let mask = |d: f32| d + (a2 + (1.0 - a2) * d * d).sqrt();
+            for lamp in self.lamps {
+                let (to, power) = lamp.incident(place);
+                let cosine = dot(n, to);
+                if cosine <= 0.0 {
+                    continue;
+                }
+                let half = unit([to[0] + view[0], to[1] + view[1], to[2] + view[2]]);
+                let nh = dot(n, half).clamp(0.0, 1.0);
+                let d = 1.0 + (a2 - 1.0) * nh * nh;
+                let specular = a2 / (d * d * mask(cosine) * mask(facing));
+                let rim = fifth(1.0 - dot(view, half).clamp(0.0, 1.0));
+                for k in 0..3 {
+                    let f = straight[k] + (1.0 - straight[k]) * rim;
+                    let light = cosine * power[k] * std::f32::consts::FRAC_1_PI;
+                    body[k] += light * base[k] * (1.0 - s.metallic) * (1.0 - f);
+                    shine[k] += light * f * specular;
+                }
+            }
+            return Light { body, shine };
+        }
         // Fresnel, as Schlick: everything reflects at a flat angle, less when it is rough.
         let rim = fifth(1.0 - facing);
         let gloss: Rgb = straight.map(|f| f + ((1.0 - s.roughness).max(f) - f) * rim);

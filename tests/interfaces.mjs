@@ -79,6 +79,16 @@ const BALL = "sphere(0.5, segs=48, rings=24";
 
 /** Scripts whose picture shows what the material says, and the colours in its front view. */
 const PICTURES = {
+  "a red sun on the front and a blue sun on the top of a block": {
+    code: 'block = box(1,1,1)\nsun(at=(0,-1,0), color=(1,0,0), intensity=2)\nsun(at=(0,0,1), color=(0,0,1), intensity=2)',
+    volumes: { block: 1 },
+    shows: [[0.25, 0.25, "red"], [0.25, 0.75, "blue"]],
+  },
+  "a point on the left and a spot aimed at the right of a wall away from the origin": {
+    code: 'wall = box(2,0.5,2,at=(5,0,0))\nlight("point", at=(4.5,-0.55,0), color=(1,0,0), intensity=0.3)\nlight("spot", at=(5.5,-1,0), target=(5.5,0,0), color=(0,0,1), intensity=2)',
+    volumes: { wall: 2 },
+    shows: [[0.15, 0.27, "red"], [0.35, 0.27, "blue"]],
+  },
   "the image of a material": {
     code: 'block_7 = box(1, 1, 1) | box_uv(rect=(0, 0, 1, 1)) | mat("photo", texture="red_blue.png")',
     files: { "red_blue.png": RED_BLUE },

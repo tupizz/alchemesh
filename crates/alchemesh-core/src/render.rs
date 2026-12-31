@@ -503,8 +503,9 @@ fn render_views_to_png(
     size: usize,
     views: &[ViewSpec<'_>],
     options: PreviewOptions,
+    scene: Option<&crate::Scene>,
 ) -> Result<Vec<u8>, String> {
-    render_framebuffer(mesh, size, size, views, options, None)
+    render_framebuffer(mesh, size, size, views, options, None, scene)
 }
 
 /// Render one explicitly framed view. The camera's vertical span or field of
@@ -514,7 +515,7 @@ pub fn render_camera_png_bytes(mesh: &PolyMesh, camera: &Camera) -> Result<Vec<u
     let clipped = frame.clip(mesh);
     let vp = (0, 0, camera.width as i32, camera.height as i32);
     render_framebuffer(clipped.as_ref().unwrap_or(mesh), camera.width, camera.height,
-        &[("", frame.axes, vp)], PreviewOptions::default(), Some(&frame))
+        &[("", frame.axes, vp)], PreviewOptions::default(), Some(&frame), None)
 }
 
 fn render_framebuffer(
@@ -524,6 +525,7 @@ fn render_framebuffer(
     views: &[ViewSpec<'_>],
     options: PreviewOptions,
     frame: Option<&Frame>,
+    scene: Option<&crate::Scene>,
 ) -> Result<Vec<u8>, String> {
     if frame.is_none() && (mesh.faces.is_empty() || mesh.verts.is_empty()) {
         return Err(crate::formats::table::NO_FACES.into());
@@ -700,6 +702,7 @@ fn render_framebuffer(
 
     let vertices = |t: &RenderTri| t.corners.map(|c| mesh.faces[t.face as usize].verts[c as usize]);
     let center = mesh.aabb().center();
+    let lamps = materials::lamps(scene, center);
     let describe = |t: &RenderTri, proj_verts: &[[f32; 3]], to_eye: Vec3| {
         let fi = t.face as usize;
         let f = &mesh.faces[fi];
@@ -848,7 +851,7 @@ fn render_framebuffer(
                 )
             };
             let eye = frame.filter(|f| f.perspective).map(|f| f.eye);
-            let studio = materials::studio(cam, eye, center);
+            let studio = materials::studio(cam, eye, center, &lamps);
             let eye_depth = frame.and_then(Frame::eye_depth);
             let to_eye = |t: &RenderTri| eye.map_or(-cam.fwd, |eye| (eye - mesh.verts[vertices(t)[0]]).normalized());
             let depths = blend::depths(mesh, &blend_faces, &proj_verts);
@@ -998,11 +1001,11 @@ pub fn render_quad_png_bytes(mesh: &PolyMesh, size: usize) -> Result<Vec<u8>, St
     render_view_png_with_options(mesh, size, "quad", PreviewOptions::default())
 }
 
-fn render_quad(mesh: &PolyMesh, size: usize, options: PreviewOptions) -> Result<Vec<u8>, String> {
+fn render_quad(mesh: &PolyMesh, size: usize, options: PreviewOptions, scene: Option<&crate::Scene>) -> Result<Vec<u8>, String> {
     let bb = mesh.aabb();
     let extents = if bb.is_valid() { bb.size() } else { Vec3::ZERO };
     let views = quad_view_specs(extents, size);
-    render_views_to_png(mesh, size, &views, options)
+    render_views_to_png(mesh, size, &views, options, scene)
 }
 
 /// The four quad panels for a part with `extents`, at total `size` pixels:
@@ -1069,6 +1072,17 @@ pub fn render_view_png_with_options(
     view: &str,
     options: PreviewOptions,
 ) -> Result<Vec<u8>, String> {
+    render_view_png_with_lights(mesh, size, view, options, None)
+}
+
+/// A preview under the lights of a scene. A scene without lights gets the studio.
+pub fn render_view_png_with_lights(
+    mesh: &PolyMesh,
+    size: usize,
+    view: &str,
+    options: PreviewOptions,
+    scene: Option<&crate::Scene>,
+) -> Result<Vec<u8>, String> {
     let size = size.clamp(128, 2048);
     let vp = (0, 0, size as i32, size as i32);
     let view_lc = view.to_ascii_lowercase();
@@ -1095,42 +1109,48 @@ pub fn render_view_png_with_options(
     };
     let target = sectioned.as_ref().unwrap_or(mesh);
     match view_lc.as_str() {
-        "quad" | "all" => render_quad(target, size, options),
+        "quad" | "all" => render_quad(target, size, options, scene),
         "front" | "f" => render_views_to_png(
             target,
             size,
             &[("FRONT", OrthoCam::from_dir(Vec3::new(0.0, 1.0, 0.0), Vec3::Z), vp)],
             options,
+            scene,
         ),
         "back" | "b" => render_views_to_png(
             target,
             size,
             &[("BACK", OrthoCam::from_dir(Vec3::new(0.0, -1.0, 0.0), Vec3::Z), vp)],
             options,
+            scene,
         ),
         "right" | "r" => render_views_to_png(
             target,
             size,
             &[("RIGHT", OrthoCam::from_dir(Vec3::new(-1.0, 0.0, 0.0), Vec3::Z), vp)],
             options,
+            scene,
         ),
         "left" | "l" => render_views_to_png(
             target,
             size,
             &[("LEFT", OrthoCam::from_dir(Vec3::new(1.0, 0.0, 0.0), Vec3::Z), vp)],
             options,
+            scene,
         ),
         "top" | "t" => render_views_to_png(
             target,
             size,
             &[("TOP", OrthoCam::from_dir(Vec3::new(0.0, 0.0, -1.0), Vec3::Y), vp)],
             options,
+            scene,
         ),
         "iso" | "hero" => render_views_to_png(
             target,
             size,
             &[("ISO", OrthoCam::from_dir(Vec3::new(-1.0, 1.0, -0.78), Vec3::Z), vp)],
             options,
+            scene,
         ),
         other => Err(format!(
             "unknown render view '{other}' (expected quad|front|back|right|left|top|iso)"

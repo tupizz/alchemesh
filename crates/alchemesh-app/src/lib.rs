@@ -3,7 +3,7 @@
 //! An interface reads its flags, JSON or pointers, calls these functions on a [`Scene`] and words
 //! the result for its protocol. Exit codes, HTTP statuses, JSON-RPC and allowed folders stay there.
 
-use alchemesh_core::render::{render_view_png_with_options, PreviewOptions};
+use alchemesh_core::render::{render_view_png_with_lights, PreviewOptions};
 use alchemesh_core::scene::COMMON_BED_MM;
 use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
 use std::borrow::Cow;
@@ -61,7 +61,7 @@ pub struct Preview<'a> {
 pub fn render(scene: &Scene, what: Selection<'_>, preview: &Preview<'_>) -> Result<Vec<u8>, SceneError> {
     let mut options = preview.options;
     options.unit_label = options.unit_label.or(Some(scene.unit.symbol()));
-    render_view_png_with_options(&what.mesh(scene)?, preview.size, preview.view, options)
+    render_view_png_with_lights(&what.mesh(scene)?, preview.size, preview.view, options, Some(scene))
         .map_err(SceneError::OpFailed)
 }
 
