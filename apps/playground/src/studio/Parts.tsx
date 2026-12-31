@@ -6,6 +6,7 @@ import type { Material, Part, Rounding, Side } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
 import type { SceneNumber } from "../language/numbers.ts";
 import { paintedSides } from "../language/coat.ts";
+import { KINDS } from "../language/material.ts";
 import { POINTS, type Worn } from "../language/person.ts";
 import { ColorField, css } from "./ColorField.tsx";
 import { Chevron, Cross, Duplicate, Eye, EyeOff, Plus, Trash, Undo } from "./icons.tsx";
@@ -191,6 +192,21 @@ function WornColors({ studio, worn, materials, busy }: { studio: Studio; worn: W
 function Coat({ studio, coat, busy }: { studio: Studio; coat: CoatState; busy: boolean }) {
   return (
     <>
+      <div>
+        <dt>Material</dt>
+        <dd>
+          <select aria-label="Material" aria-describedby={coat.can === false ? "no-side" : undefined} value={coat.material ?? ""} disabled={busy || coat.can === false} onChange={({ currentTarget }) => studio.material(currentTarget.value.toLowerCase() || null)}>
+            <option value="">None</option>
+            {Object.entries(KINDS).map(([kind, all]) => (
+              <optgroup key={kind} label={kind}>
+                {all.map(([name]) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </dd>
+      </div>
       <div>
         <dt>Color</dt>
         <dd className="coat">
@@ -452,6 +468,8 @@ function Measures({ studio, state, part, materials, isPlain }: { studio: Studio 
   const { unit } = state;
   // An edge has no colour, so this is the one of its part.
   const isEdge = !isPlain && state.fields !== null && !state.coat && materials.length > 0;
+  // The list above says a name that it has.
+  const label = state.coat?.material ? "" : nameOf(materials[0]);
   const sides = studio && materials.length > 1 ? paintedSides(studio.document.text, part.name) : null;
   return (
     <dl>
@@ -464,7 +482,7 @@ function Measures({ studio, state, part, materials, isPlain }: { studio: Studio 
           </dd>
         </div>
       )}
-      {!(isPlain && state.worn) && (materials.length > 1 || (materials.length > 0 && !isEdge && (nameOf(materials[0]) || !(isPlain || state.coat)))) && (
+      {!(isPlain && state.worn) && (materials.length > 1 || (materials.length > 0 && !isEdge && (label || !(isPlain || state.coat)))) && (
         <div className="materials">
           <dt>{materials.length > 1 ? "Materials" : "Material"}</dt>
           <dd>

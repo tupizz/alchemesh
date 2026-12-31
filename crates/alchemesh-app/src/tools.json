@@ -36,7 +36,7 @@
   },
   {
     "name": "tx",
-    "description": "CoW snapshot (eval strict=true auto-rolls back errors).",
+    "description": "CoW snapshot.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -48,7 +48,7 @@
   },
   {
     "name": "export",
-    "description": "Export .{formats} (inline=false skips PNG embed).",
+    "description": "Export .{formats}.",
     "inputSchema": {
       "type": "object",
       "properties": {

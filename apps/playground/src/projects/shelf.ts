@@ -4,7 +4,7 @@ import type { Given } from "../handover/words.ts";
 import { openDatabase, Opening, whenDone } from "./database.ts";
 import { FileShelf, type KeptFile } from "./file-shelf.ts";
 import { whenFree } from "./locks.ts";
-import { NAME as VERSIONS, type Version, VersionShelf } from "./versions.ts";
+import { NAME as VERSIONS, type NewVersion, type Version, VersionShelf } from "./versions.ts";
 
 export interface Project {
   id: string;
@@ -48,6 +48,8 @@ export interface Remembered {
 export interface Unsaved {
   project: Project;
   change: Partial<Project>;
+  /** The versions that still waited for their pictures, the oldest first. */
+  versions?: readonly NewVersion[];
 }
 
 /** What a delete took out, so that "Undo" puts back the same. */
@@ -217,10 +219,13 @@ export class Shelf {
 
   /** Keeps it at once, for a page that goes away before the disk has it. The next page writes it. */
   leave(unsaved: Unsaved): void {
-    try {
-      // More than one page can find it, and all of them have to make the same copy.
-      localStorage.setItem(LEFT + unsaved.project.writer, JSON.stringify({ ...unsaved, copy: crypto.randomUUID() }));
-    } catch {}
+    // More than one page can find it, and all of them have to make the same copy.
+    const left = { ...unsaved, copy: crypto.randomUUID() };
+    // Without space for all of it, the scene of now is worth more than the versions.
+    for (const one of [left, { ...left, versions: [] }])
+      try {
+        return localStorage.setItem(LEFT + unsaved.project.writer, JSON.stringify(one));
+      } catch {}
   }
 
   /** The disk has it now. */
@@ -236,14 +241,18 @@ export class Shelf {
 
   /** Writes what earlier pages left. What the disk refuses again waits for the next page, and holds up nothing else. */
   async takeLeft(): Promise<void> {
-    for (const [key, { copy, ...unsaved }] of leftBehind()) {
+    for (const [key, { copy, versions = [], ...unsaved }] of leftBehind()) {
       const { project } = unsaved;
       try {
-        if ((await this.write(unsaved)) === null && (await this.read(project.id))) {
+        const isIts = (await this.write(unsaved)) !== null;
+        const isThere = isIts || !!(await this.read(project.id));
+        if (isThere && !isIts) {
           const files = await this.#files;
           await this.write({ project: copyOf(project, copy), change: {} });
           await files?.copy(project.id, copy, project.script).catch(() => {});
         }
+        // One that the disk refuses must not bring the script of this moment again to a later page.
+        if (isThere) for (const version of versions) await this.keepVersion({ ...version, project: isIts ? project.id : copy }, undefined).catch(() => {});
         this.#throwAway(key);
       } catch {}
     }

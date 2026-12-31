@@ -7,6 +7,7 @@ import { sized } from "./sized.ts";
 import { coat, isAnywhere, paintsSome } from "./coat.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import { widen } from "./image.ts";
+import { givenBy } from "./material.ts";
 import type { Operations } from "./operations.ts";
 import { release, wear, type Worn } from "./person.ts";
 import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
@@ -35,8 +36,10 @@ export type Change =
   /** One edge, after the step that made it. */
   | { kind: "round"; step: number; name: string; width: number; isRound: boolean }
   /** sRGB from 0 to 1, as scripts write it. `on` is for some sides only, and there `null` gives them the colour of the part again. */
-  | { kind: "color"; color: Vec3; on?: undefined }
-  | { kind: "color"; color: Vec3 | null; on: Coated }
+  | { kind: "color"; color: Vec3; on?: undefined; name?: undefined }
+  | { kind: "color"; color: Vec3 | null; on: Coated; name?: undefined }
+  /** A material by its name takes the place of the one that is there. `null` leaves only the colour. */
+  | { kind: "color"; color: Vec3; on?: Coated; name: string | null }
   /** A colour that a person wears, sRGB too. */
   | { kind: "wear"; what: Worn; color: Vec3 }
   /** A hand, a foot, the hips or the head goes back to where the pose has it. */
@@ -84,7 +87,7 @@ export function edit(script: string, part: string, change: Change, maker = maker
   if (change.kind === "image") return widen(script, steps, change.width);
   if (change.kind === "wear") return wear(script, steps, change.what, change.color);
   if (change.kind === "release") return release(script, steps, change.point);
-  if (change.kind === "color") return change.on ? coat(script, steps, change.on, change.color) : paint(script, steps, change.color);
+  if (change.kind === "color") return change.on ? coat(script, steps, change.on, change.color, change.name) : paint(script, steps, change.color, change.name);
   if (change.kind === "up") return stand(script, steps, change.isY);
   if (change.kind === "clip") return splice(script, clipOf(steps[0])!, quote(change.clip, '"'));
   const text = transform(script, steps, change);
@@ -288,17 +291,27 @@ export const facesOf = (args: Argument[]) => args.find(({ name }) => name === "f
 /** Brings another shape into the part, which has no colour from the steps before it. */
 const JOINS = new Set(["add", "union"]);
 
-function paint(script: string, steps: Step[], color: Vec3): string {
+function paint(script: string, steps: Step[], color: Vec3, name?: string | null): string {
   const last = steps.findLast(paintsAll);
-  if (last) return recolor(script, last, color);
+  if (last) return repaint(script, last, color, name);
   // The sides with a colour of their own keep it.
   const side = steps.findIndex(paintsSome);
   const at = side < 1 || steps.slice(side).some(({ name }) => JOINS.has(name ?? "")) ? steps.length : side;
-  return insert(script, steps, at, `color(${list(color)})`);
+  return insert(script, steps, at, painting(color, name));
+}
+
+/** The step that gives a colour or a material to the whole part, or to `faces=top`. */
+export const painting = (color: Vec3, name?: string | null, faces?: string) => `${name ? `mat("${name}"` : `color(${list(color)}`}${faces ? `, ${faces}` : ""})`;
+
+/** Another colour in the material of a step, or another material in its place. */
+export function repaint(script: string, step: Step, color: Vec3, name?: string | null): string {
+  if (name === undefined) return recolor(script, step, color);
+  const faces = facesOf(step.args);
+  return splice(script, step, painting(color, name, faces && `${faces.name}=${faces.text}`));
 }
 
 /** Changes the colour that a step gives. */
-export function recolor(script: string, last: Step, color: Vec3): string {
+function recolor(script: string, last: Step, color: Vec3): string {
   if (last.name === "color") {
     const values = last.args.filter(({ name }) => name === null || name === "color");
     if (values.length === 1) return splice(script, values[0], `(${list(color)})`);
@@ -306,7 +319,8 @@ export function recolor(script: string, last: Step, color: Vec3): string {
   }
   const old = last.args.find(({ name }) => name === "color") ?? last.args.filter(({ name }) => name === null)[1];
   if (old) return splice(script, old, `(${list(color)})`);
-  return splice(script, { from: last.to - 1, to: last.to - 1 }, `${last.args.length ? ", " : ""}color=(${list(color)})`);
+  const given = [`color=(${list(color)})`, ...givenBy(last.args)].join(", ");
+  return splice(script, { from: last.to - 1, to: last.to - 1 }, `${last.args.length ? ", " : ""}${given}`);
 }
 
 function stand(script: string, [load]: Step[], isY: boolean): string {

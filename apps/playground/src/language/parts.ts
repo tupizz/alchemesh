@@ -124,14 +124,15 @@ export function remove(script: string, parts: readonly string[]): string {
  *
  * A part can be made from another one: it stands on it, or it is cut by it. When both go, the one
  * that is made from the other must not go twice, so it keeps using what the other was before.
+ * `change` is one for all of them, or gives each its own.
  */
-export function carry(script: string, parts: readonly string[], change: Change): string | null {
+export function carry(script: string, parts: readonly string[], change: Change | ((part: string) => Change)): string | null {
   const start = parts.length > 1 ? apart(script, parts) : script;
   const all = statements(start);
   const makers = parts.map((part) => ({ part, maker: makerOf(start, part, all) }));
   // From the end, so that the statements before are still where they were.
   makers.sort((a, b) => (b.maker?.from ?? 0) - (a.maker?.from ?? 0));
-  return makers.reduce((text: string | null, { part, maker }) => (text !== null && maker ? edit(text, part, change, maker) : null), start);
+  return makers.reduce((text: string | null, { part, maker }) => (text !== null && maker ? edit(text, part, typeof change === "function" ? change(part) : change, maker) : null), start);
 }
 
 /** Gives a part that others of these are made from a second name, for what it is before it goes. */

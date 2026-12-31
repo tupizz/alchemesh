@@ -1,6 +1,9 @@
 /** Any action by the words that a person has for it. */
+import type { Page } from "@playwright/test";
 import { expect, test } from "./playground.ts";
 
+/** The panel of a part has lists with options too. */
+const actions = (page: Page) => page.getByRole("listbox", { name: "Actions" });
 const say = (text: string) => ({ blocks: [{ text }] });
 
 test("words find an action, and it runs", async ({ playground, page }) => {
@@ -8,7 +11,7 @@ test("words find an action, and it runs", async ({ playground, page }) => {
   const search = page.getByRole("combobox", { name: "Search actions" });
   await expect(search).toBeFocused();
   await page.keyboard.type("print");
-  await expect(page.getByRole("option").first()).toHaveText(/Download for 3D printing, laid flat/);
+  await expect(actions(page).getByRole("option").first()).toHaveText(/Download for 3D printing, laid flat/);
   const [download] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Enter")]);
   expect(download.suggestedFilename()).toBe("alchemesh-laid-flat.3mf");
   await expect(search).toBeHidden();
@@ -16,16 +19,16 @@ test("words find an action, and it runs", async ({ playground, page }) => {
   await playground.parts.getByRole("button", { name: "shade", exact: true }).click();
   await page.getByRole("button", { name: "Search actions" }).click();
   await page.keyboard.type("make it bigger");
-  await expect(page.getByRole("option").first()).toHaveText(/Scale\s*S/);
-  await page.getByRole("option").first().click();
+  await expect(actions(page).getByRole("option").first()).toHaveText(/Scale\s*S/);
+  await actions(page).getByRole("option").first().click();
   await expect(page.getByRole("radio", { name: "Scale" })).toBeChecked();
 });
 
 test("an action that cannot be done now says why, and does nothing", async ({ playground, page }) => {
   await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByRole("option", { name: "Scale" })).toHaveCount(0);
+  await expect(actions(page).getByRole("option", { name: "Scale" })).toHaveCount(0);
   await page.keyboard.type("scale");
-  const scale = page.getByRole("option", { name: /Scale/ });
+  const scale = actions(page).getByRole("option", { name: /Scale/ });
   await expect(scale).toHaveAttribute("aria-disabled", "true");
   await expect(scale).toContainText("Select a part first");
   await page.keyboard.press("Enter");
@@ -37,7 +40,7 @@ test("words that no action has go to the model", async ({ playground, page, clau
   claude.willAnswer(say("Here is a chimney."));
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("add a chimney");
-  await expect(page.getByRole("option")).toHaveText([/Ask the model\s*add a chimney/]);
+  await expect(actions(page).getByRole("option")).toHaveText([/Ask the model\s*add a chimney/]);
   await page.keyboard.press("Enter");
   await playground.giveKey();
   await expect(playground.conversation).toContainText("Here is a chimney.");
@@ -48,7 +51,7 @@ test("it opens while the person writes, moves with the arrows, and gives the cur
   await playground.script.click();
   await page.keyboard.press("ControlOrMeta+k");
   const search = page.getByRole("combobox", { name: "Search actions" });
-  const options = page.getByRole("option");
+  const options = actions(page).getByRole("option");
   await expect(options.first()).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ArrowDown");
   await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
@@ -71,11 +74,11 @@ test("an action that becomes possible while the list is open does not take the p
   await page.reload();
   await playground.parts.first().waitFor();
   await page.keyboard.press("ControlOrMeta+k");
-  const chosen = page.getByRole("option", { selected: true });
+  const chosen = actions(page).getByRole("option", { selected: true });
   await expect(chosen).toHaveCount(1);
   await page.keyboard.press("ArrowUp");
   await expect(chosen).toHaveText("Privacy");
-  const invite = page.getByRole("option", { name: /^Invite/ });
+  const invite = actions(page).getByRole("option", { name: /^Invite/ });
   await expect(invite).toHaveCount(0);
   answer.resolve();
   await expect(invite).toHaveCount(1);
@@ -115,7 +118,7 @@ test("a phone has the search too, and its bar still fits", async ({ playground: 
   for (const button of await bar.getByRole("button").all()) await expect(button).toBeInViewport({ ratio: 1 });
   await page.getByRole("button", { name: "Search actions" }).click();
   await page.keyboard.type("top");
-  const option = page.getByRole("option").first();
+  const option = actions(page).getByRole("option").first();
   await expect(option).toHaveText(/Top view/);
   expect((await option.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await option.click();

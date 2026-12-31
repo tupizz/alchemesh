@@ -181,6 +181,8 @@ Such a wall still has the facets of its `segs`, and `.stl` and `.3mf` files show
 
 Any other name is a label.
 So is a known one in a script that writes a color and one more value of the material, such as `mat("oak", color=(0.6, 0.4, 0.2), roughness=0.7)`, or that has an image of its own.
+To give such a one another color and keep its look, write what the name gave as well: `mat("steel", roughness=0.2, color="teal", metallic=1)`, `transmission=0.9` for glass, and `texture="oak"` for a material with a pattern.
+The panel of the editor does this by itself.
 
 Woods, `brick`, `tile`, `concrete`, `stone`, `marble`, `granite`, `leather`, `fabric` and `brushed steel` have a pattern in its real size, in any unit.
 The grain of the wood goes along the longest side of each piece, and its ends and cuts show the rings.

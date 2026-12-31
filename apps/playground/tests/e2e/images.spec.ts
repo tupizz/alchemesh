@@ -143,7 +143,7 @@ test("without a pointer, a file that somebody chooses goes on the selected part"
   await playground.work(WALL, "wall");
   const asked = page.waitForEvent("filechooser");
   await page.keyboard.press("ControlOrMeta+K");
-  await page.getByRole("combobox").fill("import a file");
+  await page.getByRole("combobox", { name: "Search" }).fill("import a file");
   await page.keyboard.press("Enter");
   await (await asked).setFiles({ name: "brick.png", mimeType: "image/png", buffer: squares() });
   await expect(playground.script).toContainText('texture="brick.png"');
