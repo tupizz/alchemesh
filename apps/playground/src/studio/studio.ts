@@ -57,6 +57,7 @@ import { ScriptDocument } from "./document.ts";
 import { Calculation, forgive, hasFallen } from "./fallen.ts";
 import { type Desk, KeyHand } from "./key-hand.ts";
 import { COPIES, develop, EARLIER, look } from "./look.ts";
+import { toShow } from "./materials.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
 import { aspectOf, framesIn, sizeOf, type VideoSetup } from "../video/setup.ts";
@@ -1315,7 +1316,8 @@ export class Studio {
       this.#side = this.#waiting = null;
       this.#noteHistory();
     }
-    this.#face = { color: this.#viewer?.materialOf(piece)?.color ?? null, way: this.#viewer?.wayOf(piece) ?? null };
+    const material = this.#viewer?.materialOf(piece);
+    this.#face = { color: material?.tone ?? material?.color ?? null, way: this.#viewer?.wayOf(piece) ?? null };
     this.#noteCoat(made ? undefined : "side");
     const { part, spot, edge, rounds } = piece;
     const isEdge = edge !== null;
@@ -1598,7 +1600,7 @@ export class Studio {
     this.#viewer?.tone(tone);
     const isPainted = (material: Material) => material.color.every((value, i) => value === trial![i]);
     const named = (name: string) => (name.startsWith("rgb_") ? nameOfColor(color) : name);
-    this.#set({ dyed: new Map([...(dyed as Map<string, Material[]>)].map(([part, materials]) => [part, materials.map((one) => (isPainted(one) ? { ...one, name: named(one.name), color: tone } : one))])) });
+    this.#set({ dyed: new Map([...(dyed as Map<string, Material[]>)].map(([part, materials]) => [part, toShow(materials.map((one) => (isPainted(one) ? { ...one, name: named(one.name), color: tone } : one)))])) });
     if (this.#chosen) this.#face = { ...this.#face, color: tone };
     this.#noteCoat();
   }
@@ -3235,7 +3237,7 @@ export class Studio {
     if (script === this.document.text || script === this.document.settled) this.keys.hear(script);
     if (!this.#state.hasCamera) this.lookThroughCamera(false);
     if (this.#state.video || this.#state.isThroughCamera) void this.#findCameras();
-    const materials = new Map(scene.geometries.map((geometry) => [geometry.id, geometry.materials]));
+    const materials = new Map(scene.geometries.map((geometry) => [geometry.id, toShow(geometry.materials)]));
     for (const { geometry } of scene.parts) if (!materials.has(geometry)) materials.set(geometry, this.materials.get(geometry) ?? []);
     this.materials = materials;
     const { selection } = this.#state;
