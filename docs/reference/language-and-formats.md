@@ -326,11 +326,30 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 | Autodesk FBX | `.fbx` | Yes (pure-Rust Binary v7100–v7700+ & ASCII) | Optional (`--out`, `--scene`, `convert`, via local Blender bridge) | Reads `UnitScaleFactor` (defaults to `cm`) | Pure-Rust binary (32-bit/64-bit offsets, zlib-compressed arrays) and ASCII FBX mesh importer with `Objects`/`Connections`/Model TRS hierarchy, `RotationOrder` and `PreRotation`; `.fbx` export uses local Blender (`BLENDER_BIN` or `blender` on `PATH`). |
 | MagicaVoxel | `.vox` | Yes (`load()`, `inspect`, `convert`) | Yes (`convert` / `--voxel-res 4..=128`) | Voxel units (Z-up) | Pure-Rust RIFF `.vox` v150 importer (exposed-face watertight mesh + palette colors) and solid voxelizer exporter. |
 | AutoCAD DXF (2D ↔ 3D) | `.dxf` | Yes (2D profiles via `--extrude`) | Yes (3D `3DFACE` or 2D `--section <z>`) | Reads `$INSUNITS`; raw model units without it, and on export | Imports 2D `LINE`, `LWPOLYLINE` (with bulge arcs), `POLYLINE`, `CIRCLE`, and `ARC` entities into watertight extruded solids with automatic hole nesting; exports 3D `3DFACE` meshes or 2D `LWPOLYLINE` laser/CNC cross-sections. |
-| STEP AP214 | `.step`, `.stp` | Yes via `alchemesh-cad` (`alchemesh-cad convert` / `import`) | Yes (`--out`, `--scene`, `convert`) | Declares model unit in header | Lifts analytic B-Rep surfaces (`PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `TOROIDAL_SURFACE`) with exact analytic edges on tagged primitives/booleans, and falls back to watertight planar facets (`PLANE` faces) on untagged, imported, or deformed meshes; supports multi-solid `--scene` / `scene: true`. |
+| STEP AP214 | `.step`, `.stp` | Only with `alchemesh-cad` (`convert`, `import-step`) | Yes (`--out`, `--scene`, `convert`) | Declares model unit in header | Lifts analytic B-Rep surfaces (`PLANE`, `CYLINDRICAL_SURFACE`, `CONICAL_SURFACE`, `SPHERICAL_SURFACE`, `TOROIDAL_SURFACE`) with exact analytic edges where a part is made of them, and watertight planar facets elsewhere: see [What is exact in a STEP file](#what-is-exact-in-a-step-file); supports multi-solid `--scene` / `scene: true`. |
 | SVG blueprint & 2D profiles | `.svg` | Yes (2D profiles via `--extrude`) | Yes (`--draw`, `alchemesh draw`, `--out`, `--scene`, or 2D `--section <z>`) | Reads the size of the page (`width="210mm"` with `viewBox`); raw model units without it. Dimensioned in model units on export | Imports 2D `<path>` (M/L/H/V/C/S/Q/T/A/Z), `<rect>`, `<circle>`, `<ellipse>`, `<polygon>`, `<polyline>`, `<line>`, also inside a `<g>` with a `transform`, with automatic hole nesting, or with each color in its place (`load(..., colors=true)`); exports 3-view orthographic blueprints or 2D `--section` cut paths. |
 | PDF blueprint | `.pdf` | No | Yes (`--draw`, `--out`, `--scene`, `convert`) | Dimensioned in model units | The `.svg` blueprint on an A4 landscape page, as vectors. |
 | PNG preview | `.png` | No | Yes (`--render`, `alchemesh render`, `convert`) | Scale-invariant framed view | Pure-Rust software rasterizer (4-view `quad` default; single views `front\|back\|right\|left\|top\|iso`); supports `--scene` / `scene: true`. Shows `metallic`, `roughness`, `emissive`, glass and the images of materials; see [Materials in a preview](#materials-in-a-preview). |
 | Blender scene | `.blend` | Optional (`inspect` and `convert` via local Blender bridge; `load()` names the command to run first) | Yes (CLI & MCP via local Blender bridge) | Scaled to meters via `.glb` bridge | Invokes a local Blender executable (`BLENDER_BIN` or `blender` on `PATH`) to convert `.blend` ↔ `.glb` cleanly. |
+
+### What is exact in a STEP file
+
+A STEP file has exact surfaces where the shape is one of these: a plane, a cylinder, a cone, a sphere or a torus.
+Everything else that is round comes out in flat facets, closed and as fine as the mesh.
+
+| Exact | In facets |
+| --- | --- |
+| `box`, and `cyl`, `pipe`, `cone`, `sphere`, `torus`, `capsule` and `arc_tube` with 16 sides or more | The round ones with fewer sides, which are flat on purpose |
+| `extrude2d(circle2d(...))`, and a `revolve` whose profile has straight lines | `text3d`, `thread`, `gear`, `nurbs_surface`, and a `sweep` along a path |
+| A union, a cut and `shell` of exact shapes | `smooth_add`, `subsurf` and `hull` |
+| `bevel(..., segs=1)`, also on the rim of a cylinder | A round `bevel` on the rim of a cylinder, or on edges of a box that meet in a corner |
+| A round `bevel` on edges that do not meet, such as `vertical` | The wall of a hole whose rim has a `bevel` |
+| The same scale in all directions, or along the axis | A cylinder that is scaled more to one side, and other deformed shapes |
+| | A mesh from a file |
+
+The edge between two crossing cylinders is a curve that comes close to the exact one.
+
+Only [`alchemesh-cad`](../../crates/alchemesh-cad/README.md) reads a STEP file. The main program, its MCP server and the editor do not.
 
 ### What an import leaves out
 
