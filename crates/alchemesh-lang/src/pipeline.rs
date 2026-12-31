@@ -21,6 +21,7 @@ use crate::syntax::tree::{Call, Comparison, Script, Span};
 use crate::syntax::{read_in, MAX_PARSE_DEPTH};
 use alchemesh_core::boolean::BoolOp;
 use alchemesh_core::change::ShapePrint;
+use alchemesh_core::heights::Grid;
 use alchemesh_core::look;
 use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::mesh::Face;
@@ -1591,7 +1592,7 @@ impl Evaluator<'_> {
                 self.scene.push_note(rep.summary(a_name, b_name));
                 return Ok(Val::Num(if rep.intersecting { -1e-6 } else { rep.min_distance }));
             }
-            "swing_clear" | "slide_clear" | "grounded" | "connected" | "section_loops"
+            "height_at" | "swing_clear" | "slide_clear" | "grounded" | "connected" | "section_loops"
             | "section_area" | "volume" | "size_x" | "size_y" | "size_z" => {
                 return self.eval_spatial_query_call(name, &pos, &kw, arg_names, &ctx, line);
             }
@@ -3097,6 +3098,17 @@ impl Evaluator<'_> {
         let get_num_any = |place: usize, names: &[&str], usual: Option<f64>| args.number_or_missing(names, place, usual);
         let get_num = |place: usize, name: &str, usual: Option<f64>| get_num_any(place, &[name], usual);
         match name {
+            "height_at" => {
+                let part = args.needed(&["part", "p"], 0, "part")?.as_part(ctx)?;
+                let (x, y) = (get_num(1, "x", None)?, get_num(2, "y", None)?);
+                if let [Some(height)] = Grid::point(x, y).tops(part)[..] {
+                    return finite_result(height, ctx);
+                }
+                let bounds = part.aabb();
+                let [left, right, front, back] = [bounds.min.x, bounds.max.x, bounds.min.y, bounds.max.y].map(|side| (side * 1000.0).round() / 1000.0);
+                let hole = if (left..=right).contains(&x) && (front..=back).contains(&y) { ", which is in a hole or a gap" } else { "" };
+                Err(refused(ctx, format!("the part has nothing at ({x}, {y}){hole}. It has x from {left} to {right} and y from {front} to {back}")))
+            }
             "swing_clear" => {
                 let (moving, m_name) = if let Some(v) = pos.first() {
                     (

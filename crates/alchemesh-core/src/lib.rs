@@ -43,7 +43,7 @@ pub mod written;
 #[doc(hidden)]
 pub use alchemesh_geometry::bvh4;
 pub use alchemesh_geometry::{
-    analytic, boolean, influence, invariants, math, mesh, selector, spatial, units,
+    analytic, boolean, heights, influence, invariants, math, mesh, selector, spatial, units,
 };
 use alchemesh_geometry::fasthash;
 #[doc(hidden)]
