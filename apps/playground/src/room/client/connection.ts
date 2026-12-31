@@ -52,6 +52,8 @@ export class RoomConnection {
   #presence!: Awareness;
   readonly #canEdit: boolean;
   #join: Join;
+  /** Somebody else came in with the number of this page while it was away. */
+  #isTaken = false;
   readonly #events: RoomEvents;
   /** Whether the page has work that needs the room, even when nobody looks at it. */
   readonly #isBusy: () => boolean;
@@ -190,6 +192,10 @@ export class RoomConnection {
         this.#retry = BUSY_MS;
         this.#drop();
         this.#events.busy();
+      } else if (why === Closed.Garbled && this.#hasJoined && !this.#isLive && !this.#isTaken) {
+        this.#isTaken = true;
+        this.#retry = FIRST_RETRY_MS;
+        this.renew();
       } else if (why && why !== Closed.Lost) {
         this.leave();
         this.#events.ended(why);
@@ -263,8 +269,13 @@ export class RoomConnection {
       if (isForked && !this.#hasJoined) this.#arrive();
       applyUpdate(this.doc, change, SERVER);
       // Somebody wrote under a number of this page, or of what it brings, while it was away.
-      if (!isForked && this.doc.clientID === this.#join.person) return true;
-      this.renew(mine ? [change, mine] : undefined);
+      if (!isForked && !this.#isTaken && this.doc.clientID === this.#join.person) return true;
+      // The room takes no letters under a taken number from this page, so the editor writes them again.
+      const states = this.#isTaken ? [change] : mine ? [change, mine] : undefined;
+      this.#isTaken = false;
+      // The server is there.
+      this.#retry = FIRST_RETRY_MS;
+      this.renew(states);
     } catch (error) {
       console.error(error);
       this.fail();

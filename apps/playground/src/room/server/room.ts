@@ -1,4 +1,5 @@
 /** One room on this server: its script, and the people who are connected here. */
+import { createHash } from "node:crypto";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
@@ -67,8 +68,8 @@ export class Room {
   #members = new Set<Member>();
   /** Which connection speaks for each person. Someone who comes back has a new one. */
   #voices = new Map<number, Member>();
-  /** How many people are connected to each of the other servers. */
-  #others = new Map<string, number>();
+  /** How many people are connected to each of the other servers, and the mark of each of them. */
+  #others = new Map<string, { people: number; marks: Map<number, string> }>();
   /** The last word to the other servers did not go out. */
   #isCutOff = false;
   #store: RoomStore;
@@ -140,13 +141,15 @@ export class Room {
   }
 
   get people(): number {
-    return this.#members.size + [...this.#others.values()].reduce((sum, count) => sum + count, 0);
+    return [...this.#others.values()].reduce((sum, { people }) => sum + people, this.#members.size);
   }
 
   enter(member: Member): Closed | null {
     if (this.#isOver) return Closed.Missing;
     const before = this.#voices.get(member.person);
     if (before && before.secret !== member.secret) return Closed.Garbled;
+    const mark = markOf(member);
+    if ([...this.#others.values()].some(({ marks }) => (marks.get(member.person) ?? mark) !== mark)) return Closed.Garbled;
     const isHere = before && this.#members.has(before);
     if (!isHere && this.people >= LIMITS.people) return Closed.Full;
     this.#voices.set(member.person, member);
@@ -381,6 +384,11 @@ export class Room {
       encoding.writeVarUint(encoder, this.#members.size);
       encoding.writeUint8(encoder, wantsAnswer ? 1 : 0);
       encoding.writeVarUint8Array(encoder, encodeStateVector(this.doc));
+      encoding.writeVarUint(encoder, this.#voices.size);
+      for (const [person, member] of this.#voices) {
+        encoding.writeVarUint(encoder, person);
+        encoding.writeVarString(encoder, markOf(member));
+      }
     });
   }
 
@@ -451,7 +459,10 @@ export class Room {
     const people = decoding.readVarUint(decoder);
     const wantsAnswer = decoding.readUint8(decoder) === 1;
     const vector = decoding.readVarUint8Array(decoder);
-    if (people || wantsAnswer) this.#others.set(server, people);
+    const marks = new Map<number, string>();
+    // A server that runs the code of before does not say them.
+    if (decoding.hasContent(decoder)) for (let left = decoding.readVarUint(decoder); left > 0; left--) marks.set(decoding.readVarUint(decoder), decoding.readVarString(decoder));
+    if (people || wantsAnswer) this.#others.set(server, { people, marks });
     else this.#others.delete(server);
     this.#answered?.();
     const missing = this.since(vector);
@@ -462,6 +473,9 @@ export class Room {
       .catch(report);
   }
 }
+
+/** Tells the other servers who somebody is, without the secret itself. */
+const markOf = ({ secret }: Member) => createHash("sha256").update(secret).digest("base64url").slice(0, 22);
 
 /** Bytes that wait for a change that is not here yet. */
 const waiting = ({ store }: Doc) => (store.pendingStructs?.update.length ?? 0) + (store.pendingDs?.length ?? 0);

@@ -454,6 +454,25 @@ function betweenServers(name: string, stores: () => { one: RoomStore; two: RoomS
       await leave(...people);
     });
 
+    test("nobody can be somebody else on another server, and that person comes in there", async (t) => {
+      const { one, two, key } = (await world(t)) ?? {};
+      if (!one || !two || !key) return;
+      const [ana, bo] = [await Visitor.enter(one, key), await Visitor.enter(two, key)];
+      ana.appear("Ana");
+      await until(() => bo.others.length === 1, "Ana");
+      const mask = { doc: ana.doc, presence: ana.presence, secret: crypto.randomUUID() } as Visitor;
+      for (const as of [key, await toView(key)]) assert.equal((await Visitor.enter(two, as, mask)).closed, Closed.Garbled);
+      const cy = await Visitor.enter(two, key);
+      assert.deepEqual(cy.others, ["Ana"]);
+      // Her connection breaks, and the next one ends up on the other server.
+      void ana.drop();
+      const back = await Visitor.enter(two, key, ana);
+      assert.equal(back.closed, null);
+      back.write(0, "back ");
+      assert.equal(bo.text, "back seat\n");
+      await leave(back, bo, cy);
+    });
+
     test("a server that dies takes nothing with it that another one heard", async (t) => {
       const { one, two, key, pair } = (await world(t)) ?? {};
       if (!one || !two || !key || !pair) return;
