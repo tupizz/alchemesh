@@ -31,7 +31,7 @@ export class KeptFiles {
     this.#projects.delete(id);
   }
 
-  /** A project that gave its files up asks for them again. */
+  /** A project that gave its files up gets them from the disk, or asks for them again when the browser keeps none. */
   #makeRoom(): void {
     for (const id of this.#projects.keys()) {
       // A copy has the same bytes as the first one.
