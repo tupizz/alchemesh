@@ -19,6 +19,8 @@ export interface RoomState {
   canEdit: boolean;
   /** False while the connection comes back. */
   isLive: boolean;
+  /** False while the server cannot save what people write. */
+  isSaved: boolean;
   me: Omit<Somebody, "id">;
   /** Everyone else. */
   people: Somebody[];
@@ -39,6 +41,12 @@ export interface RoomHost {
   changed: (room: RoomState) => void;
   ended: (why: Closed) => void;
   busy: () => void;
+  /** What this browser has and the room may not have, from the last time. */
+  rest: Uint8Array | null;
+  /** What the room may lose when everybody goes now. `isMine` says that this page wrote something in it. */
+  keeps: (rest: Uint8Array | null, isMine: boolean) => void;
+  /** Whether the server can save the scene. */
+  saved: (isSaved: boolean) => void;
 }
 
 const STORED = "alchemesh.me";
@@ -81,7 +89,7 @@ export class Together {
     this.#host = host;
     this.#isShown = !isMaker;
     const me = anyone([]);
-    this.#room = { canEdit: key.access === "edit", isLive: false, me: toSomebody(me), people: [], following: null, links };
+    this.#room = { canEdit: key.access === "edit", isLive: false, isSaved: true, me: toSomebody(me), people: [], following: null, links };
     this.#connection = new RoomConnection(
       key,
       { ...me, selected: null, cursor: null, pointer: null, pose: null, builds: false, holds: null },
@@ -100,12 +108,18 @@ export class Together {
         people: () => this.#meet(),
         live: (isLive) => this.#set({ isLive }),
         busy: () => host.busy(),
+        rest: (rest, isMine) => host.keeps(rest, isMine),
+        kept: (isSaved) => {
+          if (isSaved !== this.#room.isSaved) this.#set({ isSaved });
+          host.saved(isSaved);
+        },
         ended: (why) => {
           this.#clear();
           host.ended(why);
         },
       },
       host.isBusy,
+      host.rest,
     );
     this.#set({});
   }
@@ -177,6 +191,11 @@ export class Together {
   follow(id: number | null): void {
     this.#set({ following: id });
     this.#meet();
+  }
+
+  /** The page goes away: what the room may not have goes to the project now. */
+  sayRest(): void {
+    this.#connection.sayRest();
   }
 
   delete(): void {

@@ -6,9 +6,9 @@
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates } from "yjs";
 import type { Key } from "../key.ts";
-import { scriptOf } from "../script.ts";
-import { Closed, type Join, Kind, LEFT, pack, unpack } from "../protocol.ts";
+import { Closed, type Join, Kind, LEFT, pack, unpack, unpackKept } from "../protocol.ts";
 import { type Presence, toPresence } from "../person.ts";
+import { missingFrom, scriptOf } from "../script.ts";
 
 export interface Person extends Presence {
   id: number;
@@ -25,6 +25,10 @@ export interface RoomEvents {
   live: (isLive: boolean) => void;
   /** The server wants fewer connections from here. The page goes on and tries again later. */
   busy: () => void;
+  /** The store took the last change of the scene, or did not. */
+  kept: (takesMore: boolean) => void;
+  /** What the store does not have for sure, whoever wrote it. `isMine` says that this page wrote something in this room. */
+  rest: (rest: Uint8Array | null, isMine: boolean) => void;
   /** The server does not want this page any more. */
   ended: (why: Closed) => void;
 }
@@ -39,6 +43,7 @@ const FIRST_RETRY_MS = 250;
 const LONGEST_RETRY_MS = 10_000;
 const HIDDEN_MS = 20_000;
 const BUSY_MS = 60_000;
+const REST_MS = 300;
 
 const SERVER = Symbol("server");
 
@@ -57,13 +62,20 @@ export class RoomConnection {
   #changes: Uint8Array[] = [];
   #retry = FIRST_RETRY_MS;
   #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** What the store has for sure. */
+  #stored: Uint8Array | null = null;
+  #restTimer: ReturnType<typeof setTimeout> | null = null;
+  /** What this browser kept of the last time, for the room to have again. */
+  #before: Uint8Array | null;
+  #hasWritten = false;
 
-  constructor(key: Key, me: Presence, events: RoomEvents, isBusy: () => boolean) {
+  constructor(key: Key, me: Presence, events: RoomEvents, isBusy: () => boolean, before: Uint8Array | null) {
     this.#canEdit = key.access === "edit";
     this.#events = events;
     this.#isBusy = isBusy;
+    this.#before = this.#canEdit ? before : null;
     const doc = new Doc();
-    this.#join = { ...key, person: doc.clientID, secret: crypto.randomUUID() };
+    this.#join = { ...key, person: doc.clientID, secret: crypto.randomUUID(), keeps: true };
     this.#use(doc, me);
     document.addEventListener("visibilitychange", this.#looked);
     addEventListener("online", this.#open);
@@ -81,6 +93,9 @@ export class RoomConnection {
     this.#presence = new Awareness(doc);
     this.#presence.setLocalState(me);
     doc.on("update", (change: Uint8Array, from: unknown) => {
+      if (from !== SERVER) this.#hasWritten = true;
+      // Also without a connection.
+      if (this.#stored) this.#restTimer ??= setTimeout(() => this.sayRest(), REST_MS);
       if (from === SERVER || !this.#isLive) return;
       this.#changes.push(change);
       this.#later("change", CHANGE_MS, () => this.#sendChanges());
@@ -120,6 +135,13 @@ export class RoomConnection {
     this.#send(Kind.Delete, new Uint8Array());
   }
 
+  /** Says it now, for a page that goes away. */
+  sayRest(): void {
+    if (this.#restTimer) clearTimeout(this.#restTimer);
+    this.#restTimer = null;
+    if (this.#stored && !this.#isOver) this.#events.rest(missingFrom(this.#stored, this.doc), this.#hasWritten);
+  }
+
   /** Comes back as somebody new, with a copy of what is in these states. The number of before may stand for letters of somebody else. */
   renew(states: Uint8Array[] = [encodeStateAsUpdate(this.doc)]): void {
     const { me } = this;
@@ -145,6 +167,7 @@ export class RoomConnection {
   leave(): void {
     if (this.#isOver) return;
     this.#sendChanges();
+    this.sayRest();
     this.#isOver = true;
     this.#disconnect(LEFT);
     document.removeEventListener("visibilitychange", this.#looked);
@@ -204,6 +227,12 @@ export class RoomConnection {
   #hear(message: Uint8Array): void {
     this.#cancel("answer");
     const { kind, body } = unpack(message);
+    if (kind === Kind.Kept) {
+      const { takesMore, state } = unpackKept(body);
+      this.#stored = state.slice();
+      this.sayRest();
+      return this.#events.kept(takesMore);
+    }
     if (kind === Kind.Change) {
       if (!this.#take(body)) return;
     } else if (kind === Kind.Presence) applyAwarenessUpdate(this.#presence, body, SERVER);
@@ -211,22 +240,29 @@ export class RoomConnection {
     if (this.#isLive) return;
     this.#isLive = true;
     this.#retry = FIRST_RETRY_MS;
-    if (!this.#hasJoined) {
-      this.#hasJoined = true;
-      this.#events.joined();
-    }
+    if (!this.#hasJoined) this.#arrive();
     this.#events.live(true);
     this.#presence.setLocalState(this.me);
     this.#ask();
   }
 
+  #arrive(): void {
+    this.#hasJoined = true;
+    // The server asks next for what it does not have, and this is a part of it.
+    if (this.#before) applyUpdate(this.doc, this.#before);
+    this.#before = null;
+    this.#events.joined();
+  }
+
   /** Returns false when this connection ends with it. */
   #take(change: Uint8Array): boolean {
     try {
-      const mine = this.#hasJoined && !this.#isLive ? encodeStateAsUpdate(this.doc) : null;
+      const mine = this.#isLive ? null : this.#hasJoined ? encodeStateAsUpdate(this.doc) : this.#before;
       const isForked = mine !== null && !agree(change, mine);
+      // What this browser has comes first, so that the editor gets it.
+      if (isForked && !this.#hasJoined) this.#arrive();
       applyUpdate(this.doc, change, SERVER);
-      // Somebody wrote under the number of this page while it was away.
+      // Somebody wrote under a number of this page, or of what it brings, while it was away.
       if (!isForked && this.doc.clientID === this.#join.person) return true;
       this.renew(mine ? [change, mine] : undefined);
     } catch (error) {
