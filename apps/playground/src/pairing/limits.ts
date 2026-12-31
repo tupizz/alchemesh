@@ -1,5 +1,6 @@
 /** What the page and the server of a pairing agree on. */
 import { EDITOR } from "../addresses.ts";
+import type { Use } from "../budget.ts";
 import { isBusy } from "../busy-days.ts";
 
 /**
@@ -17,12 +18,6 @@ export const isOffered = (host: string): boolean => (IS_PUBLIC && host === new U
 export const PLACES = 100;
 /** And from one address. */
 export const PLACES_EACH = 3;
-/** Commands of Redis, bytes in and out of it, and seconds that connections and calls were open. */
-export interface Use {
-  commands: number;
-  bytes: number;
-  seconds: number;
-}
 /**
  * Hours that all of them together are open in a day. A server is awake, and paid for, as long as one is open on
  * it. Many can share a server, but nothing says how many do, so this holds when none does.

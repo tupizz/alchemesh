@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { nextDay } from "../next-day.ts";
 import { FULL_DAY } from "../room/protocol.ts";
 import { copy } from "./clipboard.ts";
 import { Check, Invite, Link } from "./icons.tsx";
@@ -106,7 +107,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
             </div>
           </>
         )}
-        {problem && <p role="alert">{problem}</p>}
+        {problem && <p role="alert">{problem === FULL_DAY ? FULL_DAY.replace("tomorrow", nextDay()) : problem}</p>}
         {problem && problem !== FULL_DAY && !room && (
           <button type="button" className="way" onClick={() => void invite()}>
             Try again
