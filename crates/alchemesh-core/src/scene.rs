@@ -2887,15 +2887,16 @@ impl Scene {
         if self
             .instances
             .get(name)
-            .is_some_and(|members| members.len() == 1)
+            .is_some_and(|members| members[0].name == name)
         {
             return Some(name);
         }
         let (set, index) = name.rsplit_once('_')?;
         let index: usize = index.parse().ok()?;
         let (set, members) = self.instances.get_key_value(set)?;
-        // Parsing the suffix narrows the search, but peg_00 is distinct from peg_0.
-        (members.get(index)?.name == name).then_some(set.as_str())
+        // Parsing the suffix narrows the search, but peg_00 is distinct from peg_0. A copy that was taken out
+        // leaves the ones after it a place further to the front.
+        members.iter().take(index.saturating_add(1)).rev().any(|member| member.name == name).then_some(set.as_str())
     }
 
     pub fn set_part(
@@ -3613,12 +3614,37 @@ impl Scene {
         self.revision += 1;
     }
 
-    /// Gives every copy of a set another place. When one has none, all stay where they are.
-    pub fn place_copies(&mut self, set: &str, place: impl Fn(&SceneInstance) -> Result<Trs, String>) -> Result<(), String> {
+    /// Gives every copy of a set another place, or `only` one of them, which goes from where it stands and not from
+    /// the middle of the world. When one has none, all stay where they are.
+    pub fn place_copies(&mut self, set: &str, only: Option<usize>, place: impl Fn(&Trs, &str) -> Result<Trs, String>) -> Result<(), String> {
         let copies = self.instances.get_mut(set).map_or(&mut [][..], |copies| Arc::make_mut(copies).as_mut_slice());
-        let places = copies.iter().map(place).collect::<Result<Vec<_>, _>>()?;
+        let copies = match only {
+            Some(only) => &mut copies[only..=only],
+            None => copies,
+        };
+        let places = copies.iter().map(|copy| {
+            if only.is_none() {
+                return place(&copy.trs, &copy.name);
+            }
+            let mut placed = place(&Trs { translation: [0.0; 3], ..copy.trs }, &copy.name)?;
+            placed.translation = [0, 1, 2].map(|side| placed.translation[side] + copy.trs.translation[side]);
+            Ok(placed)
+        });
+        let places = places.collect::<Result<Vec<_>, _>>()?;
         copies.iter_mut().zip(places).for_each(|(copy, place)| copy.trs = place);
         self.revision += 1;
+        Ok(())
+    }
+
+    /// Takes one copy out of a set. The others keep their places and their names.
+    pub fn take_out_copy(&mut self, set: &str, only: Option<usize>) -> Result<(), String> {
+        if let (Some(only), Some(copies)) = (only, self.instances.get_mut(set)) {
+            if copies.len() == 1 {
+                return Err(format!("no copy of '{set}' would be left. Take its inst() out"));
+            }
+            Arc::make_mut(copies).remove(only);
+            self.revision += 1;
+        }
         Ok(())
     }
 

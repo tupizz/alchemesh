@@ -2322,7 +2322,8 @@ impl LocalPatch {
                 }
             })
             .collect();
-        seam_edges.sort_unstable();
+        // A seam is short, and equal edges are the same: the shared sort gives the same list, without 6 KB of its own.
+        seam_edges.sort_shared();
 
         // Parity rays leave every queried point (inside a window) along `INSIDE_RAYS`, whose
         // components are all positive: a kept face can only be hit if its padded box meets the

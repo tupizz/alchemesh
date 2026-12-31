@@ -209,6 +209,32 @@ A size that is not the same in every axis is an error when it would lean a copy 
 To paint one set, paint the part that it copies: `inst(_leg | color(0.1, 0.1, 0.1), at=..., name="leg")`.
 Without `name=`, a part that is painted in the call has no name to give, and its copies are called `inst`.
 
+### One copy of a set
+
+`change` and `without` are for one copy, and the others stay as they are:
+
+```text
+_fir = cone(0.4, 0, 1.6)
+forest = inst(_fir, at=[(i % 10 * 1.1, i // 10 * 1.2, 0) for i in range(60)], name="forest") | change(17, move=(0.5, 0, 0), rot=(0, 0, 30), scale=1.2, was=(7.7, 1.2, 0)) | without(18, was=(8.8, 1.2, 0))
+```
+
+- The number is the one in the name of the copy, from 0: `forest_17`.
+- `move` goes from where the copy stands. `rot` and `scale` turn it and size it there, and come before `move`.
+- After `without(18)` there is no `forest_18`. The others keep their names, and the value of the set is 59.
+- The steps run from left to right, so `| move(...)` for the whole set can come before or after them.
+
+`was=(x, y, z)` is the place of the copy before the step.
+Write it when the script can still change, because the numbers go to other copies when the list does.
+The copy on that spot of the ground is the one that changes. If several stand above each other, it is the one at the nearest height.
+
+| What changed in the script | What happens |
+| --- | --- |
+| More copies at the end, or another height of the land | The same copy changes |
+| Another number for the copy on that spot | The same copy changes, and a warning gives its new number |
+| No copy stands there any more | Every copy stays as it is, and a warning says so |
+
+Without `was`, only the number counts.
+
 ## Warnings and the `diff:` line
 
 A script can run and still not do what it says.
@@ -218,6 +244,7 @@ These cases leave a warning, in the `WARN:` line and in `warnings`:
 | --- | --- |
 | `cut(tool)` with a tool that does not reach the part | the part came out as it went in. A round part has flat sides inside its radius, so a shallow cut can need more `segs=` |
 | `subsurf(2, crease=0.5)` | `crease` is an angle in degrees, not a weight from 0 to 1 |
+| `change(17, ...)` or `without(17)` of a copy with another number, or of one that is gone | the new number, or that nothing changed |
 | `deform("noise", ...)` with points farther apart than half a bump, `1 / scale` | how to add points first |
 
 After a change, `diff:` says what is different in each part: volume and faces, size, materials (`material red -> blue`, or `material paint: roughness 0.5 -> 0.1` when the name stays), vertex colors, UVs, tags, shading and pivot.

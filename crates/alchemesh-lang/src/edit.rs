@@ -164,10 +164,11 @@ impl Working {
     /// Why no statement makes the part, for a person who sees it on the screen.
     fn origin(&self, part: &str) -> String {
         if let Some(set) = self.scene.set_of_copy(part).filter(|set| *set != part) {
+            let number = part.strip_prefix(set).map_or("0", |number| number.trim_start_matches('_'));
             let line = self.makers.sets.iter().find(|(name, _)| name == set).and_then(|(_, start)| self.tree.statements.iter().find(|statement| statement.span.start == *start));
             let line = line.map_or(String::new(), |statement| format!(" of line {}", statement.line));
             return match self.scene.find_part(set).is_some() {
-                false => format!("'{part}' is one of the copies in '{set}'{line}, and they change together. Change '{set}'"),
+                false => format!("'{part}' is one of the copies in '{set}'{line}. Change '{set}', or end that line with | change({number}, move=(1, 0, 0))"),
                 true => format!("'{part}' is one of the copies in '{set}'{line}, which has the name of a part. Give the copies another one, such as name=\"{set}_copies\""),
             };
         }

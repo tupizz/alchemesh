@@ -40,6 +40,11 @@ impl Placement {
         })
     }
 
+    /// `change(17)` and `without(17)` are for one copy of a set.
+    pub(crate) fn is_of_one_copy(name: &str) -> bool {
+        matches!(name, "change" | "without")
+    }
+
     pub(crate) fn apply(self, mesh: &mut PolyMesh) {
         match self {
             Self::Move(by) => mesh.translate(by),
