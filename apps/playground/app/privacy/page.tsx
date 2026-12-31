@@ -70,6 +70,11 @@ export default function Privacy() {
         </p>
         <p>“Copy link” is something else: the whole scene is inside the link, and the server keeps nothing.</p>
 
+        <h2>Your own agent</h2>
+        <p>
+          When you connect an agent on your computer to a scene, their messages go through the server of this site encrypted between your browser and the agent. The server cannot read them and keeps none. It gets no other project, no key and no conversation. What the agent reads, which is the script, the parts and pictures of the scene, goes on to the service that runs that agent.
+        </p>
+
         <h2>What is counted</h2>
         <p>
           For each day this site keeps five numbers: how many visits there were, and in how many of them someone moved a part by hand, sent a message, downloaded a file, or shared a scene. It deletes them after {KEPT_DAYS} days.
@@ -78,7 +83,7 @@ export default function Privacy() {
           Your browser sends the name of what happened, such as “moved”, once for each visit. The page adds nothing to it. As with every request, the server sees your address and browser, and these numbers do not keep them. The server adds one to a number of that day. It does not store the time of day, a code for you, or anything that you wrote, and it has no numbers for each visitor. If your browser asks sites not to track you, with “Do Not Track” or Global Privacy Control, nothing is counted.
         </p>
         <p>
-          Free messages and new shared scenes have limits, so the server counts them, and what the messages cost, for each internet address. It stores a code in place of the address. For messages the code changes every day and is deleted after two days. For shared scenes it changes every hour and is deleted after one.
+          Free messages, new shared scenes and connections of agents have limits, so the server counts them, and what the messages cost, for each internet address. It stores a code in place of the address. For messages the code changes every day and is deleted after two days. For shared scenes and agents it changes every hour and is deleted after one.
         </p>
         <p>All these numbers and the shared scenes are in a database at Upstash.</p>
 

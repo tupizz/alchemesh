@@ -2,7 +2,7 @@
 import { greet } from "../lib/pairing.mjs";
 
 const HOME = "https://editor.alchemesh.dev";
-const PATIENCE_MS = 8_000;
+const PATIENCE_MS = 5_000;
 const ANSWER_MS = 60_000;
 const LARGEST = 1_000_000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -34,7 +34,7 @@ export async function pairEditor(given) {
       return [0];
     }
   };
-  const failed = (status) => Error(WHY[status] ?? WHY[0]);
+  const failed = (status) => Object.assign(Error(WHY[status] ?? WHY[0]), { isOver: status === 404 });
 
   const door = await greet(code);
   // A code is good for one try, so nothing is sent twice here.

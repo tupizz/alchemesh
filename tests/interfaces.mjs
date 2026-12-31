@@ -772,6 +772,8 @@ for (const method of LISTS) {
   );
   await check(`${method} is the same in both servers`, Object.keys(MCP_SERVERS).join(" and "), () => {
     assert.ok(Object.values(answers[0])[0].length > 0);
+    // The npm server alone can go into the open page of a person, with the code from it.
+    for (const { name, inputSchema } of answers[0].tools ?? []) if (name === "inspect") delete inputSchema.properties.editor;
     assert.deepEqual(answers[0], answers.at(-1));
   });
 }
