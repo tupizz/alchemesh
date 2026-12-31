@@ -130,6 +130,61 @@ pub(crate) fn obj_maker_with_y_up(text: &str) -> Option<&'static str> {
     MAKERS.iter().find(|(start, _)| first.starts_with(start)).map(|(_, maker)| *maker)
 }
 
+/// Both OBJ readers weld positions, but the RGB extension belongs to the original
+/// corners. Two colours at one vertex must stay separate across a paint boundary.
+#[derive(Default)]
+pub(crate) struct ObjVertices {
+    pub(crate) points: Vec<Vec3>,
+    colors: Vec<[f32; 4]>,
+}
+
+impl ObjVertices {
+    pub(crate) fn push<'a>(&mut self, mut words: impl Iterator<Item = &'a str>, yup: bool) -> Result<(), String> {
+        let mut coordinate = |axis| -> Result<f64, String> {
+            words.next().ok_or_else(|| format!("OBJ v missing {axis}"))?.parse().map_err(|e| format!("OBJ v {axis}: {e}"))
+        };
+        let (x, y, z) = (coordinate('x')?, coordinate('y')?, coordinate('z')?);
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+            return Err("OBJ contains non-finite vertex coordinate".into());
+        }
+        // A fourth field alone is the homogeneous weight.
+        if let Some(r) = words.next() {
+            if let (Some(g), Some(b)) = (words.next(), words.next()) {
+                let mut color = [1.0; 4];
+                for (channel, value) in color.iter_mut().zip([r, g, b]) {
+                    *channel = value.parse::<f32>().ok().filter(|v| v.is_finite()).ok_or("OBJ invalid vertex color")?.clamp(0.0, 1.0);
+                }
+                self.colors.resize(self.points.len(), [1.0; 4]);
+                self.colors.push(color);
+            }
+        }
+        self.points.push(if yup { Vec3::new(x, -z, y) } else { Vec3::new(x, y, z) });
+        Ok(())
+    }
+
+    pub(crate) fn face(&self, raw: SmallVec<[usize; 4]>, mesh: &mut PolyMesh, weld: &mut VertexWeld, tags: &[crate::mesh::Tag]) {
+        let mut mapped = SmallVec::<[usize; 4]>::with_capacity(raw.len());
+        let mut colors = Vec::new();
+        for index in raw {
+            let vi = weld.vertex(mesh, self.points[index]);
+            if mapped.last() != Some(&vi) {
+                mapped.push(vi);
+                if !self.colors.is_empty() {
+                    colors.push(self.colors.get(index).copied().unwrap_or([1.0; 4]));
+                }
+            }
+        }
+        if mapped.len() >= 3 && mapped.first() == mapped.last() {
+            mapped.pop();
+            colors.pop();
+        }
+        if mapped.len() >= 3 {
+            let fi = mesh.add_face_with_tags(mapped, 0, None, tags);
+            mesh.faces[fi].colors = colors;
+        }
+    }
+}
+
 /// Import a Wavefront `.obj` mesh from bytes (supports `v`, `f`, `v/vt/vn`, negative indices, n-gons).
 pub fn read_obj_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     read_obj_bytes_with_opts(bytes, None)
@@ -146,7 +201,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
     let convert_yup = yup
         .or_else(|| detect_obj_yup_header(text))
         .unwrap_or(false);
-    let mut raw_verts: Vec<Vec3> = Vec::new();
+    let mut vertices = ObjVertices::default();
     let mut mesh = PolyMesh::new();
     let mut weld = VertexWeld::default();
     let imported_tag = [crate::mesh::Tag::from("imported")];
@@ -170,30 +225,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
         let mut parts = words(l);
         let Some(tag) = parts.next() else { continue };
         if tag == "v" {
-            let x: f64 = parts
-                .next()
-                .ok_or("OBJ v missing x")?
-                .parse()
-                .map_err(|e| format!("OBJ v x: {e}"))?;
-            let y: f64 = parts
-                .next()
-                .ok_or("OBJ v missing y")?
-                .parse()
-                .map_err(|e| format!("OBJ v y: {e}"))?;
-            let z: f64 = parts
-                .next()
-                .ok_or("OBJ v missing z")?
-                .parse()
-                .map_err(|e| format!("OBJ v z: {e}"))?;
-            if !x.is_finite() || !y.is_finite() || !z.is_finite() {
-                return Err("OBJ contains non-finite vertex coordinate".into());
-            }
-            let p = if convert_yup {
-                Vec3::new(x, -z, y)
-            } else {
-                Vec3::new(x, y, z)
-            };
-            raw_verts.push(p);
+            vertices.push(parts, convert_yup)?;
         } else if tag == "f" {
             if face_count >= max_faces {
                 return Err(too_many_faces("OBJ"));
@@ -211,14 +243,14 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
                     (raw_idx - 1) as usize
                 } else if raw_idx < 0 {
                     let abs = raw_idx.unsigned_abs();
-                    if abs > raw_verts.len() {
+                    if abs > vertices.points.len() {
                         return Err(format!("OBJ negative vertex index {raw_idx} out of range"));
                     }
-                    raw_verts.len() - abs
+                    vertices.points.len() - abs
                 } else {
                     return Err("OBJ vertex index 0 is invalid".into());
                 };
-                if vi >= raw_verts.len() {
+                if vi >= vertices.points.len() {
                     return Err(format!("OBJ vertex index {raw_idx} out of range"));
                 }
                 raw_face.push(vi);
@@ -227,20 +259,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
                 continue;
             }
             face_count += 1;
-            let mut face_verts: SmallVec<[usize; 4]> = SmallVec::with_capacity(raw_face.len());
-            for vi in raw_face {
-                let p = raw_verts[vi];
-                let mapped = weld.vertex(&mut mesh, p);
-                if face_verts.last().copied() != Some(mapped) {
-                    face_verts.push(mapped);
-                }
-            }
-            if face_verts.len() >= 3 && face_verts.first() == face_verts.last() {
-                face_verts.pop();
-            }
-            if face_verts.len() >= 3 {
-                mesh.add_face_with_tags(face_verts, 0, None, &imported_tag);
-            }
+            vertices.face(raw_face, &mut mesh, &mut weld, &imported_tag);
         }
     }
     if mesh.faces.is_empty() {

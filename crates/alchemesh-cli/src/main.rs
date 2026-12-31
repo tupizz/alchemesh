@@ -1057,7 +1057,7 @@ fn main() {
             let too_large = laid.as_ref().and_then(|laid| alchemesh_app::larger_than_bed(laid, &[]).ok().flatten());
             let shown = laid.as_mut().unwrap_or(&mut scene);
             let what = if export_scene { Selection::Scene } else { Selection::Part(None) };
-            for note in [too_large, faceted_in_files(shown, what, &out_paths)].into_iter().flatten() {
+            for note in [too_large, faceted_in_files(shown, what, &out_paths), alchemesh_app::material_note(shown, what, &out_paths)].into_iter().flatten() {
                 eprintln!("NOTE: {note}");
                 if as_json {
                     obs.warnings.push(note);

@@ -20,6 +20,7 @@ const NODE = process.execPath;
 const NATIVE = process.argv[2] && resolve(process.argv[2]);
 
 const ROUND_BODY = 'units("mm")\nbody = box(20, 20, 20) | bevel(all, 2, segs=8)\npin = cyl(5, 20, at=(40, 0, 0))\n';
+const LENS = 'lens = box(1,1,1) | mat("glass", transmission=1)\ncap = box(1,1,1, at=(2,0,0)) | color(1,0,0)';
 const FACETED = "The STEP file has flat facets in place of round faces of body";
 
 const COMMAND_LINES = {
@@ -315,6 +316,10 @@ const COMMANDS = {
     args: ["eval", "round.alchemesh", "--scene", "--out", "a.step"],
     err: new RegExp(`^NOTE: ${FACETED}$`, "m"),
   },
+  "the JSON answer names the glass in the 3MF file": {
+    args: ["eval", "lens.alchemesh", "--scene", "--json", "--out", "a.3mf"],
+    out: /"warnings":\["3MF omits light transmission for lens/,
+  },
   "the JSON answer has that sentence too": {
     args: ["eval", "round.alchemesh", "--scene", "--json", "--out", "a.stp"],
     out: new RegExp(`"warnings":\\[[^\\]]*${FACETED}"`),
@@ -368,6 +373,17 @@ const CALLS = {
   "a round part that is flat facets in a STEP file has its name told, by eval and by export": {
     input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"], scene: true })}\n${toolCall("export", { path: "b.stp", part: "body" })}`,
     out: new RegExp(`NOTE: ${FACETED}[^]*NOTE: ${FACETED}`),
+  },
+  "the answer names the glass once per export, including a batch": {
+    input: [
+      toolCall("eval", { code: LENS, out: ["a.obj", "a.3mf", "a.usda", "b.usdz", "a.glb"], scene: true }),
+      toolCall("export", { path: "b.obj", part: "lens" }),
+    ].join("\n"),
+    out: /NOTE: OBJ, 3MF and USD omit light transmission for lens[^]*NOTE: OBJ omits light transmission for lens/,
+  },
+  "a solid part and a GLB of the whole scene need no note about glass": {
+    input: [toolCall("eval", { code: LENS, out: ["a.usda", "a.obj"] }), toolCall("export", { path: "b.glb", scene: true })].join("\n"),
+    out: /^(?![^]*(?:omits opacity|light transmission))[^]*b\.glb/,
   },
   "a STEP file of a cylinder, and another format, have no such sentence": {
     input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"] })}\n${toolCall("export", { paths: ["b.stl"], scene: true })}`,
@@ -669,6 +685,7 @@ const FOLDER = {
   "part.alchemesh": "p = box(1, 2, 3)\n",
   "sign.alchemesh": SIGN,
   "round.alchemesh": ROUND_BODY,
+  "lens.alchemesh": LENS,
   "cube.alchemesh": 'm = load("cube.obj")\n',
   "shifted.alchemesh": "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))\n",
   "missing.alchemesh": 'm = load("nothing.obj")\n',
@@ -721,6 +738,27 @@ await check("a session says which parts are flat facets in a STEP file", "npm pa
   assert.equal(session.facetedInStep({ scene: true, without: ["body"] }), null);
   session.free();
 });
+await check("OBJ keeps the two colours of a block across a shared edge", "npm package", async () => {
+  const code = 'block = box(1,1,1) | color(1,0,0) | mat("top", color=(0,0,1), faces=top)';
+  const { file } = await inProcess({ code, files: {}, out: "block.obj" });
+  const back = await inProcess({ code: 'block = load("block.obj")', files: { "block.obj": file }, out: "back.png" });
+  assert.equal(back.error, undefined);
+  const at = pixels(back.file);
+  assert.ok(COLORS.red(at(0.25, 0.1)), "the front stays red right up to the edge");
+  assert.ok(COLORS.blue(at(0.25, 0.75)), "the top stays blue");
+});
+for (const format of ["3mf", "usda", "usdz"]) {
+  await check(`glass stays translucent after a trip through ${format}`, "npm package", async () => {
+    const name = "lens." + format;
+    const { file } = await inProcess({ code: LENS, files: {}, out: name, scene: true });
+    const back = await inProcess({ code: `model = load("${name}")`, files: { [name]: file }, out: "back.glb" });
+    assert.equal(back.error, undefined);
+    const glb = back.file;
+    const { materials } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+    assert.ok(materials.some(m => m.alphaMode === "BLEND" && m.pbrMetallicRoughness.baseColorFactor[3] < 0.5), "the lens lets light through");
+    assert.ok(materials.some(m => m.pbrMetallicRoughness.baseColorFactor[3] === 1), "the cap stays opaque");
+  });
+}
 await runEach(STARTS, MCP_SERVERS);
 await runEach(CALLS, MCP_SERVERS);
 

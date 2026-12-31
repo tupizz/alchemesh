@@ -89,7 +89,7 @@ pub fn write_scene_usda_bytes_with_unit(
         let r = crate::export::srgb_to_linear(mat.color[0]);
         let g = crate::export::srgb_to_linear(mat.color[1]);
         let b = crate::export::srgb_to_linear(mat.color[2]);
-        let a = mat.color[3].clamp(0.0, 1.0);
+        let a = mat.display_opacity();
         let er = crate::export::srgb_to_linear(mat.emissive[0]);
         let eg = crate::export::srgb_to_linear(mat.emissive[1]);
         let eb = crate::export::srgb_to_linear(mat.emissive[2]);
@@ -150,6 +150,11 @@ pub fn write_scene_usda_bytes_with_unit(
             crate::export::srgb_to_linear(col[1]),
             crate::export::srgb_to_linear(col[2])
         );
+
+        let opacity = mesh.materials.first().map_or(col[3], Material::display_opacity);
+        if opacity < 1.0 {
+            let _ = writeln!(out, "        float[] primvars:displayOpacity = [{opacity:.5}]");
+        }
 
         let _ = write!(out, "        int[] faceVertexCounts = [");
         for (fi, f) in mesh.faces.iter().enumerate() {

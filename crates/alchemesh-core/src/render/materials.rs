@@ -72,7 +72,6 @@ impl Images {
 
     pub fn surface(&self, material: &Material) -> Surface<'_> {
         let clear = material.transmission.clamp(0.0, 1.0);
-        let opacity = material.color[3].clamp(0.0, 1.0);
         let [r, g, b, _] = material.tint();
         let straight = (material.ior - 1.0) / (material.ior + 1.0);
         Surface {
@@ -82,7 +81,7 @@ impl Images {
             reflectance: straight * straight,
             emissive: material.emissive.map(|c| to_linear(c.clamp(0.0, 1.0)) * material.emissive_strength.max(0.0)),
             // Glass and water show what is behind them in the software preview too.
-            opacity: if clear > 1e-4 && opacity >= 0.995 { (1.0 - 0.72 * clear).clamp(0.12, 0.95) } else { opacity },
+            opacity: material.display_opacity(),
             glass: clear,
             image: self.get(material.base_color_tex.as_ref()),
             emissive_image: self.get(material.emissive_tex.as_ref()),

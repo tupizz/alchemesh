@@ -427,7 +427,7 @@ fn export_paths(
     if let Some(note) = consumed_helper_export_note(scene, what) {
         lines.push(note);
     }
-    if let Some(note) = faceted_in_files(scene, what, paths) {
+    for note in [faceted_in_files(scene, what, paths), alchemesh_app::material_note(scene, what, paths)].into_iter().flatten() {
         lines.push(format!("NOTE: {note}"));
     }
     Ok(ToolOk::with_pngs(lines.join("\n"), pngs))

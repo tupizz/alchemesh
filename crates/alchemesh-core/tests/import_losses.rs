@@ -187,7 +187,7 @@ Connections:  {
             ("f 1", "vt 0 0\n", "UV coordinates"),
             ("f 1", "l 1 2\n", "lines and points"),
             ("f 1", "curv 0 1 1 2 3\n", "free-form curves and surfaces"),
-            ("f 1", "v 0 0 1 1 0 0\n", "vertex colors"),
+            ("f 1", "v 0 0 1 1 0 0\n", ""),
             ("f 1", "lattice 1 2\n", "lattice lines"),
             // What says how to show the model or how to read its curves is no loss of its own.
             ("f 1", "# 1\nmtllib a.mtl\ng all\ns off\nvn 0 0 1\nf 1 2 \\\n 3\n", ""),

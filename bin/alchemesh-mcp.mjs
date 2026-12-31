@@ -639,10 +639,12 @@ async function exportPaths(engine, session, paths, options, lines) {
       return failed(path, err instanceof Error ? err.message : String(err));
     }
   }
+  const material = session.materialNote(paths, { part: options.part, scene: options.isScene });
   const notes = [
     multiPartSingleExportNote(session, options.part, options.isScene),
     consumedHelperExportNote(session, options.isScene),
     facetedNote(session, paths, options),
+    material && `NOTE: ${material}`,
   ];
   return [false, [...lines, ...notes.filter(Boolean)].join("\n"), pngs];
 }

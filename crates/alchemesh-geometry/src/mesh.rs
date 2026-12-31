@@ -525,6 +525,13 @@ impl DecalAnchor {
 }
 
 impl Material {
+    /// A visible tint for glass where only opacity is available. Keep an explicit alpha.
+    pub fn display_opacity(&self) -> f32 {
+        let opacity = self.color[3].clamp(0.0, 1.0);
+        let clear = self.transmission.clamp(0.0, 1.0);
+        if clear > 1e-4 && opacity >= 0.995 { (1.0 - 0.72 * clear).clamp(0.12, 0.95) } else { opacity }
+    }
+
     /// The colour that multiplies the image, or the colour itself without one.
     #[must_use]
     pub fn tint(&self) -> [f32; 4] {

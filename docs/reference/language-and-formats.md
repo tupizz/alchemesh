@@ -342,6 +342,19 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 | PNG preview | `.png` | No | Yes (`--render`, `alchemesh render`, `convert`) | Scale-invariant framed view | Pure-Rust software rasterizer (4-view `quad` default; single views `front\|back\|right\|left\|top\|iso`); supports `--scene` / `scene: true`. Shows `metallic`, `roughness`, `emissive`, glass and the images of materials; see [Materials in a preview](#materials-in-a-preview). |
 | Blender scene | `.blend` | Optional (`inspect` and `convert` via local Blender bridge; `load()` names the command to run first) | Yes (CLI & MCP via local Blender bridge) | Scaled to meters via `.glb` bridge | Invokes a local Blender executable (`BLENDER_BIN` or `blender` on `PATH`) to convert `.blend` ↔ `.glb` cleanly. |
 
+### Color and glass
+
+A single OBJ file can carry color in the common `v x y z r g b` extension.
+Alchemesh reads and writes these sRGB values from 0 to 1.
+Programs that read only the standard OBJ fields ignore the color.
+This export writes no separate MTL file, so glass looks opaque.
+
+3MF stores opacity in the color group.
+USDA and USDZ store it in both the preview material and the mesh's display opacity.
+For glass with no explicit alpha, these files use the same opacity as the PNG preview.
+Use GLB to keep light transmission.
+The CLI and MCP name the affected parts once per export.
+
 ### What is exact in a STEP file
 
 A STEP file has exact surfaces where the shape is one of these: a plane, a cylinder, a cone, a sphere or a torus.

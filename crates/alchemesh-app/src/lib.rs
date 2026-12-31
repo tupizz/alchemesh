@@ -122,6 +122,46 @@ pub fn faceted_in_files(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<
     if paths.iter().any(|path| is_step(path.as_ref())) { faceted_in_step(scene, what, &[]) } else { None }
 }
 
+/// Tell the caller once per batch about glass in the selected geometry. A part
+/// can still have unused materials from earlier edits, so check its faces.
+pub fn material_note(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<Path>]) -> Option<String> {
+    let has = |ext| paths.iter().any(|p| has_extension(p.as_ref(), ext));
+    let obj = has("obj");
+    let print = has("3mf");
+    let usd = has("usda") || has("usdz");
+    if !obj && !print && !usd {
+        return None;
+    }
+    let one = match what {
+        Selection::Part(name) => name.or_else(|| scene.last_part_name()),
+        Selection::Scene => None,
+    };
+    let mut glass = Vec::new();
+    let mut alpha = Vec::new();
+    for node in scene.placed_nodes().filter(|n| one.is_none_or(|name| name == n.name)) {
+        let mesh = node.mesh;
+        if mesh.materials.iter().any(|m| m.transmission > 0.0)
+            && mesh.faces.iter().any(|f| mesh.materials.get(f.mat_id as usize).is_some_and(|m| m.transmission > 0.0)) {
+            glass.push(node.name.to_owned());
+        } else if obj && mesh.faces.iter().any(|f| {
+            mesh.materials.get(f.mat_id as usize).is_some_and(|m| m.color[3] < 1.0) || f.colors.iter().any(|c| c[3] < 1.0)
+        }) {
+            alpha.push(node.name.to_owned());
+        }
+    }
+    let mut notes = Vec::new();
+    if let Some(who) = in_words(glass) {
+        let formats: Vec<_> = [(obj, "OBJ"), (print, "3MF"), (usd, "USD")].into_iter()
+            .filter(|(has, _)| *has).map(|(_, name)| name.to_owned()).collect();
+        let verb = if formats.len() == 1 { "omits" } else { "omit" };
+        notes.push(format!("{} {verb} light transmission for {who}", in_words(formats)?));
+    }
+    if let Some(who) = in_words(alpha) {
+        notes.push(format!("OBJ omits opacity for {who}"));
+    }
+    in_words(notes).map(|what| format!("{what} (use GLB)"))
+}
+
 fn in_words(mut names: Vec<String>) -> Option<String> {
     if names.len() > 3 {
         let more = format!("{} more", names.len() - 2);

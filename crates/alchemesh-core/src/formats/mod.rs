@@ -291,8 +291,6 @@ pub(super) fn obj_left_out(bytes: &[u8], left_out: &mut GlbImportWarnings) {
         }
         let mut words = words(line);
         match words.next() {
-            // Some programs write a color after x, y and z.
-            Some("v") if words.nth(5).is_some_and(|word| word.parse::<f64>().is_ok()) => left_out.record("vertex colors"),
             Some(tag) if OBJ_LEFT_OUT.iter().any(|(left, _)| *left == tag) => left_out.seen(tag, OBJ_LEFT_OUT),
             Some(tag) if !OBJ_KNOWN.contains(&tag) => left_out.unknown(&format!("{} lines", crate::import::short_name(tag))),
             _ => {}
@@ -319,7 +317,7 @@ pub fn read_obj_parts_with_opts(
         .or_else(|| crate::import::detect_obj_yup_header(text))
         .unwrap_or(false);
 
-    let mut raw_verts: Vec<Vec3> = Vec::new();
+    let mut vertices = crate::import::ObjVertices::default();
     let mut parts_raw: Vec<(String, Vec<SmallVec<[usize; 4]>>)> = Vec::new();
     let mut current_name: Option<String> = None;
     let mut saw_o_tag = false;
@@ -350,33 +348,10 @@ pub fn read_obj_parts_with_opts(
         };
         match tag {
             "v" => {
-                if raw_verts.len() >= most_verts() {
+                if vertices.points.len() >= most_verts() {
                     return Err(too_many_verts("OBJ"));
                 }
-                let x: f64 = tokens
-                    .next()
-                    .ok_or("OBJ v missing x")?
-                    .parse()
-                    .map_err(|e| format!("OBJ v x: {e}"))?;
-                let y: f64 = tokens
-                    .next()
-                    .ok_or("OBJ v missing y")?
-                    .parse()
-                    .map_err(|e| format!("OBJ v y: {e}"))?;
-                let z: f64 = tokens
-                    .next()
-                    .ok_or("OBJ v missing z")?
-                    .parse()
-                    .map_err(|e| format!("OBJ v z: {e}"))?;
-                if !x.is_finite() || !y.is_finite() || !z.is_finite() {
-                    return Err("OBJ contains non-finite vertex coordinate".into());
-                }
-                let p = if convert_yup {
-                    Vec3::new(x, -z, y)
-                } else {
-                    Vec3::new(x, y, z)
-                };
-                raw_verts.push(p);
+                vertices.push(tokens, convert_yup)?;
             }
             "o" => {
                 saw_o_tag = true;
@@ -418,17 +393,17 @@ pub fn read_obj_parts_with_opts(
                         (raw_idx - 1) as usize
                     } else if raw_idx < 0 {
                         let back = (-raw_idx) as usize;
-                        raw_verts
+                        vertices.points
                             .len()
                             .checked_sub(back)
                             .ok_or("OBJ negative vertex index out of range")?
                     } else {
                         return Err("OBJ 0 vertex index is invalid".into());
                     };
-                    if vi >= raw_verts.len() {
+                    if vi >= vertices.points.len() {
                         return Err(format!(
                             "OBJ vertex index {raw_idx} out of bounds ({})",
-                            raw_verts.len()
+                            vertices.points.len()
                         ));
                     }
                     ring.push(vi);
@@ -456,20 +431,7 @@ pub fn read_obj_parts_with_opts(
         let mut mesh = PolyMesh::new();
         let mut weld = VertexWeld::default();
         for ring in faces {
-            let mut mapped: SmallVec<[usize; 4]> = SmallVec::new();
-            for raw_vi in ring {
-                let p = raw_verts[raw_vi];
-                let vi = weld.vertex(&mut mesh, p);
-                if mapped.last() != Some(&vi) {
-                    mapped.push(vi);
-                }
-            }
-            if mapped.len() >= 3 && mapped.first() == mapped.last() {
-                mapped.pop();
-            }
-            if mapped.len() >= 3 {
-                mesh.add_face_with_tags(mapped, 0, None, &imported_tag);
-            }
+            vertices.face(ring, &mut mesh, &mut weld, &imported_tag);
         }
         if !mesh.faces.is_empty() {
             ensure_outward_winding_if_closed(&mut mesh);
