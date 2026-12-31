@@ -2689,7 +2689,7 @@ dialog:focus-visible {
 
 /* Who is in the scene matters more than what else can connect, so this gives way first. */
 .controls:has(.agent) > :is(.quiet:not(.agent), select) {
-  flex: 0 9 auto;
+  flex: 0 999 auto;
   min-width: 76px;
   overflow: hidden;
   text-overflow: ellipsis;

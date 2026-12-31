@@ -592,15 +592,15 @@ function exportOptions(args, paths) {
   return { part, isScene, size, view, mode, inline };
 }
 
-/**
- * Refuse an argument the tool does not declare, so a typo (`stirct`) or an option the tool
- * does not have (`camera`) is an error instead of being ignored. Same text as native.
- */
 /** The page of a paired session sends the lightest type that its browser can write. */
 function imageType(bytes) {
   return bytes[0] === 0x52 ? "image/webp" : bytes[0] === 0xff ? "image/jpeg" : "image/png";
 }
 
+/**
+ * Refuse an argument the tool does not declare, so a typo (`stirct`) or an option the tool
+ * does not have (`camera`) is an error instead of being ignored. Same text as native.
+ */
 function unknownArgumentError(tools, name, args) {
   const valid = tools.find((t) => t.name === name)?.inputSchema.properties;
   if (!valid) return null;
