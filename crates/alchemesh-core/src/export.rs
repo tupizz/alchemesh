@@ -4,7 +4,7 @@ use crate::sorting::SharedSort as _;
 use crate::fasthash::FastMap;
 use crate::glb::{object, Numbers};
 use crate::formats::table::{write_glb_part, Format, List, PartInput};
-use crate::image_places::ImagePlaces;
+use crate::image_places::with_places;
 use crate::math::Vec3;
 use crate::mesh::{AlphaRule, Material, PolyMesh, TangentMode, Texture};
 use crate::units::Unit;
@@ -690,7 +690,8 @@ fn pack_glb_primitives_with_mode(
     let has_mats = !mesh.materials.is_empty();
     let num_groups = if has_mats { mesh.materials.len() } else { 1 };
     let tm = mesh.tangent_mode();
-    let places = ImagePlaces::new(mesh, scale);
+    let mesh = &*with_places(mesh, scale, false);
+    let mut group_has_uvs = vec![false; num_groups];
     let mut group_has_colors = vec![false; num_groups];
     let mut group_tri_counts = vec![0usize; num_groups];
     let mut group_quad_counts = vec![0usize; num_groups];
@@ -707,6 +708,9 @@ fn pack_glb_primitives_with_mode(
         }
         if !f.colors.is_empty() && f.colors.len() == f.verts.len() {
             group_has_colors[gid] = true;
+        }
+        if !f.uvs.is_empty() && f.uvs.len() == f.verts.len() {
+            group_has_uvs[gid] = true;
         }
     }
     let (corner_normals_flat, corner_offsets) = mesh.compute_corner_normals_flat();
@@ -818,7 +822,7 @@ fn pack_glb_primitives_with_mode(
                 group_tri_counts[gid],
                 group_quad_counts[gid],
                 mesh.verts.len(),
-                places.shows(gid),
+                group_has_uvs[gid],
                 group_has_colors[gid],
                 has_surfaces,
             )
@@ -832,7 +836,7 @@ fn pack_glb_primitives_with_mode(
         } else {
             0
         };
-        let emit_group_uvs = places.shows(gid);
+        let emit_group_uvs = group_has_uvs[gid];
         let emit_group_colors = group_has_colors[gid];
         let grp = &mut groups[gid];
         let has_face_colors = f.colors.len() == f.verts.len();
@@ -857,13 +861,6 @@ fn pack_glb_primitives_with_mode(
             } else {
                 conv(raw_n)
             };
-            let proj_n = if raw_n.len_sq() > 1e-18 {
-                raw_n
-            } else if tri_n.len_sq() > 1e-18 {
-                tri_n
-            } else {
-                cn[ca]
-            };
 
             let mut tri_idx = [0u32; 3];
             for (slot, ci) in [ca, cb, cc].into_iter().enumerate() {
@@ -872,7 +869,7 @@ fn pack_glb_primitives_with_mode(
                 let p = conv(v);
                 let n = normalize_f32_unit(conv(cn[ci]), fallback_n, yup);
                 let uv_opt = if emit_group_uvs {
-                    let uv = places.at(mesh, f, ci, proj_n);
+                    let uv = f.uvs[ci].map(|at| if at.is_finite() { at } else { 0.0 });
                     // glTF's V axis points down; Alchemesh's unwrap is V-up, so flip it here
                     // (without this every UV triangle arrives mirrored in Blender and other glTF tools).
                     Some([uv[0], 1.0 - uv[1]])

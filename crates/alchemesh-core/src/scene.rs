@@ -4047,7 +4047,7 @@ impl Scene {
         }
         let mut out: Option<PolyMesh> = None;
         for p in self.parts.values() {
-            let mesh = with_places(&p.mesh);
+            let mesh = with_places(&p.mesh, 1.0, true);
             match &mut out {
                 None => out = Some(mesh.into_owned()),
                 Some(acc) => acc.append_mesh(&mesh),
@@ -4055,7 +4055,7 @@ impl Scene {
         }
         for inst_list in self.instances.values() {
             for inst in inst_list.iter() {
-                let transformed = inst.trs.transform_mesh(&with_places(&inst.mesh));
+                let transformed = inst.trs.transform_mesh(&with_places(&inst.mesh, 1.0, true));
                 match &mut out {
                     None => out = Some(transformed),
                     Some(acc) => acc.append_mesh(&transformed),

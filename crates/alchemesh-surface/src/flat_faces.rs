@@ -570,10 +570,19 @@ impl Net<'_> {
             // The same edges from the other side: an outer wall has one at each end, and a wall of the hole has none.
             let wall = self.side(turns[0][1]);
             let across = |p: Point| Point { corner: self.mate(p.corner), along: 1.0 - p.along, ..p };
-            let ends: Vec<_> = lines.iter().filter(|line| self.side(self.mate(line[0].corner)) == wall).map(|line| line.map(across)).collect();
+            let mut ends = Vec::new();
+            for line in &lines {
+                if self.side(self.mate(line[0].corner)) == wall {
+                    ends.push(line.map(across));
+                }
+            }
             match &ends[..] {
                 [] => faces.push(turns.iter().map(|turn| start(turn[1])).collect()),
-                [one, other] => faces.extend((0..3).map(|i| vec![one[i + 1], one[i], other[3 - i], other[2 - i]])),
+                [one, other] => {
+                    for i in 0..3 {
+                        faces.push(vec![one[i + 1], one[i], other[3 - i], other[2 - i]]);
+                    }
+                }
                 _ => return None,
             }
         }
@@ -1143,38 +1152,34 @@ impl Net<'_> {
 /// The mesh with one face in the place of each flat fan of triangles that closes something round, or `None` without one.
 #[inline(never)]
 pub(crate) fn with_whole_lids(mesh: &PolyMesh) -> Option<PolyMesh> {
-    // Each corner of a triangle, as its point, the point after it and its face.
-    let mut corners: Vec<[usize; 3]> = Vec::new();
-    let mut faces_at = vec![0_usize; mesh.verts.len()];
-    let mut in_triangles = vec![0_usize; mesh.verts.len()];
+    // How many triangles meet at each point, or [`NONE`] where another face does.
+    let mut triangles = vec![0; mesh.verts.len()];
     for face in &mesh.faces {
         for &v in &face.verts {
-            faces_at[v] += 1;
-            in_triangles[v] += usize::from(face.verts.len() == 3);
+            triangles[v] = if face.verts.len() == 3 && triangles[v] != NONE { triangles[v] + 1 } else { NONE };
         }
     }
-    let is_middle = |v: usize| faces_at[v] >= ROUND && in_triangles[v] == faces_at[v];
+    // The corners of triangles in the middle of a fan: that point in the high bits and the point after it, the face, and
+    // the point before it.
+    let mut corners: Vec<HalfEdge> = Vec::new();
     for (f, face) in mesh.faces.iter().enumerate() {
         for (i, &v) in face.verts.iter().enumerate() {
-            if is_middle(v) {
-                corners.push([v, face.verts[(i + 1) % 3], f]);
+            if (ROUND..NONE).contains(&triangles[v]) {
+                corners.push(((v as u64) << 32 | face.verts[(i + 1) % 3] as u64, f as u32, face.verts[(i + 2) % 3] as u32));
             }
         }
     }
-    corners.sort_unstable();
-    if corners.is_empty() {
-        return None;
-    }
-    let mut faces = mesh.faces.clone();
-    let mut is_any = false;
-    for fan in corners.chunk_by(|a, b| a[0] == b[0]) {
-        let first = &mesh.faces[fan[0][2]];
-        let normal = mesh.face_normal(fan[0][2]);
-        let is_like = |&[_, _, f]: &[usize; 3]| {
-            let face = &mesh.faces[f];
+    sort_edges(&mut corners);
+    let mut out: Option<PolyMesh> = None;
+    for fan in corners.chunk_by(|a, b| a.0 >> 32 == b.0 >> 32) {
+        let head = fan[0].1 as usize;
+        let first = &mesh.faces[head];
+        let normal = mesh.face_normal(head);
+        let is_like = |&(_, f, _): &HalfEdge| {
+            let face = &mesh.faces[f as usize];
             // Written over, it is a part of another lid.
-            faces[f].verts.len() == 3
-                && mesh.face_normal(f).dot(normal) > SAME_WAY
+            out.as_ref().is_none_or(|out| out.faces[f as usize].verts.len() == 3)
+                && mesh.face_normal(f as usize).dot(normal) > SAME_WAY
                 && face.tags == first.tags
                 && face.mat_id == first.mat_id
                 && face.colors.len() == first.colors.len()
@@ -1183,35 +1188,33 @@ pub(crate) fn with_whole_lids(mesh: &PolyMesh) -> Option<PolyMesh> {
         if !fan.iter().all(is_like) {
             continue;
         }
-        let mut lid = first.clone();
-        lid.uvs.clear();
-        lid.verts.clear();
         // From each point of the rim to the next one, once around.
-        let mut at = fan[0][1];
-        while let Ok(i) = fan.binary_search_by_key(&at, |corner| corner[1]) {
-            lid.verts.push(at);
-            let triangle = &mesh.faces[fan[i][2]].verts;
-            at = triangle.iter().copied().find(|&v| v != at && v != fan[0][0]).unwrap_or(NONE);
-            if at == fan[0][1] || lid.verts.len() > fan.len() {
+        let mut rim = Vec::new();
+        let mut key = fan[0].0;
+        while let Ok(i) = fan.binary_search_by_key(&key, |corner| corner.0) {
+            rim.push(key as u32 as usize);
+            key = key >> 32 << 32 | u64::from(fan[i].2);
+            if key == fan[0].0 || rim.len() > fan.len() {
                 break;
             }
         }
-        if at == fan[0][1] && lid.verts.len() == fan.len() {
-            lid.colors.resize(if first.colors.is_empty() { 0 } else { fan.len() }, first.colors.first().copied().unwrap_or_default());
+        if key == fan[0].0 && rim.len() == fan.len() {
+            let faces = &mut out.get_or_insert_with(|| mesh.clone()).faces;
             for corner in fan {
-                faces[corner[2]].verts.clear();
+                faces[corner.1 as usize].verts.clear();
             }
-            faces[fan[0][2]] = lid;
-            is_any = true;
+            let lid = &mut faces[head];
+            lid.uvs.clear();
+            if let Some(&color) = first.colors.first() {
+                lid.colors.resize(rim.len(), color);
+            }
+            lid.verts = rim.into();
         }
     }
-    if !is_any {
-        return None;
+    if let Some(out) = &mut out {
+        out.faces.retain(|face| !face.verts.is_empty());
     }
-    faces.retain(|face| !face.verts.is_empty());
-    let mut out = mesh.clone();
-    out.faces = faces;
-    Some(out)
+    out
 }
 
 /// A mesh with strips along its edges, and the first of its faces that must stay as they are. `None`

@@ -16,17 +16,7 @@ const FEW: f64 = 0.1;
 /// The number of glTF for an image that does not repeat: past its border, only the last pixels go on.
 const ONLY_ONCE: u16 = 33071;
 
-/// How a part shows the image of each of its materials.
-pub(crate) struct ImagePlaces {
-    /// For each material, how many images per unit its new faces show to the right and up. `None` when no face has a
-    /// place in the image, and then it shows nowhere.
-    steps: Vec<Option<[f64; 2]>>,
-    /// The middle of a spun part, its axis, and two directions across it.
-    spun: Option<[Vec3; 4]>,
-    scale: f64,
-}
-
-/// What some faces show together.
+/// What a face shows.
 #[derive(Clone, Copy, Default)]
 struct Shown {
     /// How many images per unit to the right and up, times twice their area, and that.
@@ -36,7 +26,7 @@ struct Shown {
     share: f64,
 }
 
-pub(crate) fn has_place(face: &Face) -> bool {
+fn has_place(face: &Face) -> bool {
     !face.uvs.is_empty() && face.uvs.len() == face.verts.len()
 }
 
@@ -46,18 +36,20 @@ fn material(mesh: &PolyMesh, face: &Face) -> usize {
 }
 
 impl Shown {
-    fn add(&mut self, mesh: &PolyMesh, face: usize) {
+    fn new(mesh: &PolyMesh, face: usize) -> Self {
+        let mut shown = Self::default();
         let Face { verts, uvs, .. } = &mesh.faces[face];
         for [a, b, c] in mesh.triangulate_face_corners(face) {
             let [side, other] = [b, c].map(|corner| mesh.verts[verts[corner]] - mesh.verts[verts[a]]);
             let ways = [0, 1].map(|k| [b, c].map(|corner| f64::from(uvs[corner][k] - uvs[a][k])));
-            for (images, [along, across]) in self.images.iter_mut().zip(ways) {
+            for (images, [along, across]) in shown.images.iter_mut().zip(ways) {
                 // The slope of this coordinate on the triangle, times twice its area
                 *images += (other * along - side * across).len();
             }
-            self.area += side.cross(other).len();
-            self.share += (ways[0][0] * ways[1][1] - ways[0][1] * ways[1][0]).abs();
+            shown.area += side.cross(other).len();
+            shown.share += (ways[0][0] * ways[1][1] - ways[0][1] * ways[1][0]).abs();
         }
+        shown
     }
 }
 
@@ -71,137 +63,129 @@ fn axis(n: Vec3) -> usize {
     }
 }
 
-impl ImagePlaces {
-    /// `scale` is how long a unit is in the file.
-    pub(crate) fn new(mesh: &PolyMesh, scale: f64) -> Self {
-        let mode = mesh.tangent_mode();
-        let count = mesh.materials.len().max(1);
-        let mut has = vec![[false; 2]; count];
-        for face in &mesh.faces {
-            has[material(mesh, face)][usize::from(has_place(face))] = true;
-        }
-        let mut sums = vec![Shown::default(); count];
-        for (at, face) in mesh.faces.iter().enumerate() {
-            let its = material(mesh, face);
-            // Only a material with faces of both kinds needs the size.
-            if has[its] == [true; 2] && has_place(face) {
-                sums[its].add(mesh, at);
-            }
-        }
-        let steps = has.iter().zip(sums).map(|([_, is_placed], Shown { images, area, .. })| {
-            let steps = images.map(|images| images / area);
-            let is_known = steps.iter().all(|step: &f64| step.is_finite());
-            (*is_placed || mode.is_some()).then_some(if is_known { steps } else { [scale; 2] })
-        });
-        let spun = match mode {
-            Some(TangentMode::Radial { origin, axis }) => {
-                let axis = if axis.len_sq() > 1e-18 { axis.normalized() } else { Vec3::Z };
-                let across = ortho_ref_dir(axis, None);
-                Some([origin, axis, across, axis.cross(across).normalized()])
-            }
-            _ => None,
-        };
-        Self { steps: steps.collect(), spun, scale }
+/// For each material, whether it has faces without a place in the image, and faces with one.
+fn kinds(mesh: &PolyMesh) -> Vec<[bool; 2]> {
+    let mut kinds = vec![[false; 2]; mesh.materials.len().max(1)];
+    for face in &mesh.faces {
+        kinds[material(mesh, face)][usize::from(has_place(face))] = true;
     }
+    kinds
+}
 
-    /// Whether an image on this material shows at all.
-    pub(crate) fn shows(&self, material: usize) -> bool {
-        self.steps.get(material).is_some_and(Option::is_some)
-    }
+/// Whether a material has an image of this kind.
+fn has_image(mesh: &PolyMesh, which: usize, is_so: fn(&Texture) -> bool) -> bool {
+    mesh.materials.get(which).is_some_and(|its| [&its.base_color_tex, &its.emissive_tex].into_iter().any(|image| image.as_ref().is_some_and(is_so)))
+}
 
-    /// The place in the image of a corner of a face that looks along `n`, from the lowest row up.
-    pub(crate) fn at(&self, mesh: &PolyMesh, face: &Face, corner: usize, n: Vec3) -> [f32; 2] {
-        if has_place(face) {
-            return face.uvs[corner].map(|at| if at.is_finite() { at } else { 0.0 });
+/// The faces of a material that have a place in the image, and what each of them shows.
+fn placed(mesh: &PolyMesh, which: usize) -> Vec<(usize, Shown)> {
+    let mut placed = Vec::new();
+    for (at, face) in mesh.faces.iter().enumerate() {
+        if has_place(face) && material(mesh, face) == which {
+            placed.push((at, Shown::new(mesh, at)));
         }
-        let p = mesh.verts[face.verts[corner]];
-        if let Some([middle, axis, across, beside]) = self.spun {
-            let from = p * self.scale - middle * self.scale;
+    }
+    placed
+}
+
+/// How many images per unit these faces show to the right and up, on average. `None` when there is no such number.
+fn steps(faces: &[(usize, Shown)]) -> Option<[f64; 2]> {
+    let (mut images, mut area) = ([0.0; 2], 0.0);
+    for (_, shown) in faces {
+        images = [images[0] + shown.images[0], images[1] + shown.images[1]];
+        area += shown.area;
+    }
+    let steps = images.map(|images: f64| images / area);
+    steps.iter().all(|step| step.is_finite()).then_some(steps)
+}
+
+/// The part with a place in the image for each face of a material that shows one: on its other faces, or around the
+/// middle of a spun part. With `only_images`, only for the materials that have an image. `scale` is how long a unit is.
+///
+/// What joins parts asks for this first: together, two parts of one material would have one size for the new faces of both.
+pub(crate) fn with_places(mesh: &PolyMesh, scale: f64, only_images: bool) -> Cow<'_, PolyMesh> {
+    let mode = mesh.tangent_mode();
+    let mut new_steps = Vec::new();
+    let mut is_any = false;
+    for (which, [is_bare, is_placed]) in kinds(mesh).into_iter().enumerate() {
+        let is_wanted = is_bare && (is_placed || mode.is_some()) && (!only_images || has_image(mesh, which, |_| true));
+        is_any |= is_wanted;
+        new_steps.push(is_wanted.then(|| steps(&placed(mesh, which)).unwrap_or([scale; 2])));
+    }
+    if !is_any {
+        return Cow::Borrowed(mesh);
+    }
+    let spun = match mode {
+        Some(TangentMode::Radial { origin, axis }) => {
+            let axis = if axis.len_sq() > 1e-18 { axis.normalized() } else { Vec3::Z };
+            let across = ortho_ref_dir(axis, None);
+            Some([origin * scale, axis, across, axis.cross(across).normalized()])
+        }
+        _ => None,
+    };
+    let mut out = mesh.clone();
+    for (at, face) in mesh.faces.iter().enumerate() {
+        let Some([right, up]) = new_steps[material(mesh, face)].filter(|_| !has_place(face)) else { continue };
+        let looks = axis(mesh.face_normal(at));
+        let place = |&v: &usize| {
+            let p = mesh.verts[v];
+            let Some([middle, axis, across, beside]) = spun else {
+                let (x, y) = [(p.y, p.z), (p.x, p.z), (p.x, p.y)][looks];
+                return [(x * right) as f32, (y * up) as f32];
+            };
+            let from = p * scale - middle;
             let [x, y] = [from.dot(across), from.dot(beside)];
             let far = x.hypot(y);
             let turn = if far > 1e-9 { (y.atan2(x) + PI) / (2.0 * PI) } else { 0.0 };
-            return [far as f32, (turn + from.dot(axis)) as f32];
-        }
-        let [right, up] = self.steps[material(mesh, face)].unwrap_or([self.scale; 2]);
-        let (x, y) = [(p.y, p.z), (p.x, p.z), (p.x, p.y)][self::axis(n)];
-        [(x * right) as f32, (y * up) as f32]
+            [far as f32, (turn + from.dot(axis)) as f32]
+        };
+        out.faces[at].uvs = face.verts.iter().map(place).collect();
     }
-
-    /// Whether the faces of a material without a place in its image show it as the others do: about as large, and as a
-    /// pattern that goes on. An image that was laid out once over the part, as `unwrap` does, has nothing for a new face.
-    fn is_alike(&self, mesh: &PolyMesh, which: usize) -> bool {
-        let Some(steps) = self.steps[which] else { return false };
-        let (mut area, mut other_size) = (0.0, 0.0);
-        // Along each axis, how much of the image its faces show together, and between which places.
-        let mut seen = [(0.0, [f32::INFINITY; 2], [f32::NEG_INFINITY; 2]); 3];
-        for (at, face) in mesh.faces.iter().enumerate() {
-            if material(mesh, face) != which || !has_place(face) {
-                continue;
-            }
-            let mut on = Shown::default();
-            on.add(mesh, at);
-            area += on.area;
-            let is_near = |(images, step): (f64, f64)| images < SIZES * step * on.area && images * SIZES > step * on.area;
-            if !on.images.into_iter().zip(steps).all(is_near) {
-                other_size += on.area;
-            }
-            let (share, low, high) = &mut seen[axis(mesh.face_normal(at))];
-            *share += 0.5 * on.share;
-            for uv in &face.uvs {
-                *low = [low[0].min(uv[0]), low[1].min(uv[1])];
-                *high = [high[0].max(uv[0]), high[1].max(uv[1])];
-            }
-        }
-        // More than there is between these places is there twice, as on the front and on the back.
-        let repeats = |&(share, low, high): &(f64, [f32; 2], [f32; 2])| share > 1.01 * f64::from(high[0] - low[0]) * f64::from(high[1] - low[1]);
-        other_size <= FEW * area && seen.iter().filter(|(share, ..)| *share > 0.0).any(repeats)
-    }
+    Cow::Owned(out)
 }
 
-fn images(mesh: &PolyMesh, which: usize) -> impl Iterator<Item = &Texture> {
-    [&mesh.materials[which].base_color_tex, &mesh.materials[which].emissive_tex].into_iter().flatten()
-}
-
-/// For each material, whether it has an image and a face without a place in it. `None` when there is no such one.
-fn bare(mesh: &PolyMesh) -> Option<Vec<bool>> {
-    let has_image: Vec<bool> = (0..mesh.materials.len()).map(|which| images(mesh, which).next().is_some()).collect();
-    if !has_image.contains(&true) {
-        return None;
-    }
-    let mut is_bare = vec![false; has_image.len()];
-    for face in mesh.faces.iter().filter(|face| !has_place(face)) {
-        let which = usize::from(face.mat_id);
-        if has_image.get(which) == Some(&true) {
-            is_bare[which] = true;
+/// Whether the new faces of a material show its image as the others do: about as large, and as a pattern that goes on.
+/// An image that was laid out once over the part, as `unwrap` does, has nothing for a new face.
+fn is_alike(mesh: &PolyMesh, which: usize) -> bool {
+    let faces = placed(mesh, which);
+    let Some(steps) = steps(&faces) else { return false };
+    let (mut area, mut other_size) = (0.0, 0.0);
+    // Along each axis, how much of the image its faces show together, and between which places.
+    let mut seen = [(0.0, [f32::INFINITY; 2], [f32::NEG_INFINITY; 2]); 3];
+    for (at, shown) in faces {
+        area += shown.area;
+        for k in 0..2 {
+            let ratio = shown.images[k] / (steps[k] * shown.area);
+            if !(1.0 / SIZES..=SIZES).contains(&ratio) {
+                other_size += shown.area;
+                break;
+            }
+        }
+        let (share, low, high) = &mut seen[axis(mesh.face_normal(at))];
+        *share += 0.5 * shown.share;
+        for uv in &mesh.faces[at].uvs {
+            for k in 0..2 {
+                low[k] = low[k].min(uv[k]);
+                high[k] = high[k].max(uv[k]);
+            }
         }
     }
-    is_bare.contains(&true).then_some(is_bare)
+    // More than there is between these places is there twice, as on the front and on the back.
+    let repeats = |(share, low, high): (f64, [f32; 2], [f32; 2])| share > 0.0 && share > 1.01 * f64::from(high[0] - low[0]) * f64::from(high[1] - low[1]);
+    other_size <= FEW * area && seen.into_iter().any(repeats)
 }
 
 /// Whether a person misses the image on some faces of a part: `Some(true)` when it is on others, and `Some(false)` when it
 /// shows nowhere.
 #[must_use]
 pub fn lost_image(mesh: &PolyMesh) -> Option<bool> {
-    let is_bare = bare(mesh)?;
-    let places = ImagePlaces::new(mesh, 1.0);
-    let is_once = |which: usize| images(mesh, which).any(|image| image.sampler[2..].contains(&ONLY_ONCE));
-    let is_lost = |which: usize| is_bare[which] && (is_once(which) || !places.is_alike(mesh, which));
-    let is_seen = |face: &Face| has_place(face) && mesh.materials.get(usize::from(face.mat_id)).is_some_and(|m| m.base_color_tex.is_some() || m.emissive_tex.is_some());
-    (0..is_bare.len()).any(is_lost).then(|| mesh.faces.iter().any(is_seen))
-}
-
-/// The part with a place in the image for each face that shows one. What joins parts asks for this first: together, two
-/// parts of one material would have one size for the new faces of both.
-pub(crate) fn with_places(mesh: &PolyMesh) -> Cow<'_, PolyMesh> {
-    let Some(is_bare) = bare(mesh) else { return Cow::Borrowed(mesh) };
-    let places = ImagePlaces::new(mesh, 1.0);
-    let mut out = mesh.clone();
-    for (at, face) in mesh.faces.iter().enumerate() {
-        let which = usize::from(face.mat_id);
-        if !has_place(face) && is_bare.get(which) == Some(&true) && places.shows(which) {
-            let normal = mesh.face_normal(at);
-            out.faces[at].uvs = (0..face.verts.len()).map(|corner| places.at(mesh, face, corner, normal)).collect();
+    let (mut is_lost, mut is_seen) = (false, false);
+    for (which, [is_bare, is_placed]) in kinds(mesh).into_iter().enumerate() {
+        if has_image(mesh, which, |_| true) {
+            let is_once = has_image(mesh, which, |image| image.sampler[2..].contains(&ONLY_ONCE));
+            is_seen |= is_placed;
+            is_lost |= is_bare && (is_once || !is_alike(mesh, which));
         }
     }
-    Cow::Owned(out)
+    is_lost.then_some(is_seen)
 }
