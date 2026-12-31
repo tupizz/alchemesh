@@ -12,8 +12,8 @@ export const PACKAGE = "0.4.10";
 /** By name: a preview of the site has another one, and shares the Redis of the site. */
 export const isOffered = (host: string): boolean => (IS_PUBLIC && host === new URL(EDITOR).host) || /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
 
-/** Pairings that are open at the same time. */
-export const PLACES = 20;
+/** Pairings that are open at the same time. What they use in a day is the limit that counts. */
+export const PLACES = 100;
 /** And from one address. */
 export const PLACES_EACH = 3;
 /** Commands of Redis, and bytes in and out of it. */
