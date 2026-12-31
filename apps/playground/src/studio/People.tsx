@@ -75,7 +75,7 @@ export function People({ studio, state }: { studio: Studio | null; state: State 
     <>
       {room && !(room.isLive && room.isSaved) && !state.opening && (
         <p className="away" role="status">
-          {room.isLive ? "Not saved" : "Reconnecting"}
+          {room.isLive ? "Not saved" : room.isOffline ? "Offline" : "Reconnecting"}
         </p>
       )}
       {room && <Faces studio={studio} room={room} />}
