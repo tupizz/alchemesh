@@ -53,3 +53,48 @@ fn marked_area(scene: &Scene) -> f64 {
     let part = scene.get_part("p").expect("plate");
     part.faces.iter().enumerate().filter(|(_, f)| f.has_tag("mark")).map(|(i, _)| part.face_area(i)).sum()
 }
+
+#[test]
+fn a_flat_drawing_crosses_the_seams_around_a_hole() {
+    let hole = 8.0 * 0.3 * 0.3 * (std::f64::consts::TAU / 16.0).sin();
+    for finish in ["", "| repair()"] {
+        let mut scene = Scene::new();
+        scene.strict_manifold = true;
+        let script = format!(r#"p = box(6,4,1) | cut(cyl(0.3,3,16))
+            | imprint(rect2d(3,2), faces=top, tag="mark") {finish}"#);
+        let result = eval_script(&mut scene, Dialect::Pipe, &script).expect(&script);
+        assert!(result.parts["p"].watertight);
+        assert!((result.parts["p"].volume - (24.0 - hole)).abs() < 1e-8);
+        assert!((marked_area(&scene) - (6.0 - hole)).abs() < 1e-8);
+    }
+}
+
+#[test]
+fn a_pocket_and_a_drawing_leave_the_same_bevel_as_the_pocket_alone() {
+    for edge in ["bottom_rim,0.2", "vertical,0.2,3"] {
+        let mut scene = Scene::new();
+        scene.strict_manifold = true;
+        let script = format!(r#"
+base = box(6,4,1) | cut(box(1,1,1,at=(2,0,0.5)))
+control = base | bevel({edge})
+p = base | imprint(rect2d(1.5,1,at=(-0.5,0)), faces=top, tag="mark") | bevel({edge})
+"#);
+        let seen = eval_script(&mut scene, Dialect::Pipe, &script).expect(&script);
+        assert!((seen.parts["p"].volume - seen.parts["control"].volume).abs() < 1e-8, "{edge}: {:?}", seen.parts["p"]);
+        assert!((marked_area(&scene) - 1.5).abs() < 1e-8, "{edge}");
+    }
+}
+
+#[test]
+fn a_mark_over_a_narrow_pocket_stays_closed_when_the_bevel_is_clamped() {
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    let script = r#"
+p = box(6,4,1) | cut(box(0.25,1,1,at=(1.7,0,0.5)))
+    | imprint(rect2d(3.12,2.27,at=(0.31,0.78)),faces=top,tag="mark")
+    | bevel(vertical,0.17,3)
+"#;
+    let seen = eval_script(&mut scene, Dialect::Pipe, script).expect(script);
+    assert!(seen.parts["p"].watertight);
+    assert!(marked_area(&scene) > 6.8);
+}
