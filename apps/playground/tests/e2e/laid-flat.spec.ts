@@ -94,6 +94,19 @@ test("a part that a common bed is too small for has its name told with both file
   await expect(told(page)).toHaveCount(0);
 });
 
+test("the file for CAD has the names of the parts told that are flat facets in it", async ({ playground, page }) => {
+  await playground.replaceScript('units("mm")\nbody = box(20, 20, 20) | bevel(all, 2, segs=8)\npin = cyl(5, 20, at=(40, 0, 0))\n');
+  await expect(playground.partNames).toHaveText(["body", "pin"]);
+
+  const file = await download(page, "CAD .step");
+  expect(file.suggestedFilename()).toBe("alchemesh.step");
+  await expect(told(page)).toHaveText("The STEP file has flat facets in place of round faces of body");
+
+  await page.getByRole("button", { name: "Hide body" }).click();
+  await download(page, "CAD .step");
+  await expect(told(page)).toHaveCount(0);
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

@@ -270,7 +270,7 @@ const table = {
   "download-flat": download("3mf", "3D printing, laid flat", "print printer slicer bed plate arrange side by side", (studio) => studio.print(true)),
   "download-3mf": download("3mf", "3D printing, as in the scene", "print printer slicer in place assembled", (studio) => studio.print(false)),
   "download-stl": download("stl", "older 3D printers", "print printing slicer mesh"),
-  "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
+  "download-step": download("step", "CAD", "stp fusion freecad solidworks", (studio) => studio.step()),
   "download-picture": picture("Download a picture", true, "wallpaper"),
   "download-cutout": picture("Download a picture without background", false, "transparent cutout alpha logo"),
   "download-video": {

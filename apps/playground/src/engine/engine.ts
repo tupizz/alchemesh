@@ -3,7 +3,7 @@ import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
 import { NO_MEMORY } from "./types.ts";
-import type { Aimed, Bent, Coated, EdgePlace, Effects, Extent, Format, Instant, Limb, Measured, Origin, Picture, PrintFile, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Coated, EdgePlace, Effects, Extent, Format, Instant, Limb, Measured, Origin, Picture, ToldFile, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** A script that needs longer than this is stopped, unless somebody let it take its time. */
 const TIME_LIMIT_MS = 20_000;
@@ -318,8 +318,13 @@ export class Engine {
   }
 
   /** The .3mf of the same parts. `isFlat` lays each one on its best side, beside the others. */
-  print(hidden: readonly string[], isFlat: boolean): Promise<PrintFile> {
+  print(hidden: readonly string[], isFlat: boolean): Promise<ToldFile> {
     return this.#ask({ kind: "print", hidden, isFlat });
+  }
+
+  /** The .step of the same parts. */
+  step(hidden: readonly string[]): Promise<ToldFile> {
+    return this.#ask({ kind: "step", hidden });
   }
 
   /** Gives up what it is doing. */

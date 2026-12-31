@@ -8,7 +8,7 @@
 
 use alchemesh_app::editor_link::{EditorLink, Mode, INSTRUCTIONS};
 use alchemesh_app::adrift::Told;
-use alchemesh_app::{arguments, has_extension, omitted_parts, tools, unsupported_path, Omitted, Preview, Selection, Written};
+use alchemesh_app::{arguments, faceted_in_files, has_extension, omitted_parts, tools, unsupported_path, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
 use alchemesh_core::{RenderMode, Scene};
 use alchemesh_lang::{eval_script, spec_topic, with_limits, Dialect, SPEC_PIPE};
@@ -426,6 +426,9 @@ fn export_paths(
     }
     if let Some(note) = consumed_helper_export_note(scene, what) {
         lines.push(note);
+    }
+    if let Some(note) = faceted_in_files(scene, what, paths) {
+        lines.push(format!("NOTE: {note}"));
     }
     Ok(ToolOk::with_pngs(lines.join("\n"), pngs))
 }

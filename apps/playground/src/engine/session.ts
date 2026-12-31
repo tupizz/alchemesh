@@ -20,7 +20,7 @@ import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
 import { boxOf, extentOf, hasCornerIn, resized, resizedTo, sizeAfter } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Bent, Box, Coated, EdgePlace, Effects, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, PrintFile, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Effects, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, ToldFile, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -28,14 +28,17 @@ const ORDER = new Intl.Collator("en", { numeric: true });
 const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAQAAqgCpFxm74wAAAABJRU5ErkJggg=="), (letter) => letter.charCodeAt(0));
 const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
 
-/** Which parts are too large for a common bed, as they stand. The file is ready by then, and a problem here does not take it away. */
-function tooLarge(scene: AlchemeshSession, without: readonly string[] = []): string | null {
+/** What there is to know about a file. It is ready by then, and a problem here does not take it away. */
+function told(ask: () => string | null): string | null {
   try {
-    return scene.largerThanBed({ without });
+    return ask();
   } catch {
     return null;
   }
 }
+
+/** Which parts are too large for a common bed, as they stand. */
+const tooLarge = (scene: AlchemeshSession, without: readonly string[] = []) => told(() => scene.largerThanBed({ without }));
 
 /** Ends a turn, and is no error. */
 const LATER = Symbol("later");
@@ -643,7 +646,7 @@ export class Session {
   }
 
   /** The .3mf, and a sentence about the parts that are too large as they are in it. */
-  print(hidden: readonly string[], isFlat: boolean): PrintFile {
+  print(hidden: readonly string[], isFlat: boolean): ToldFile {
     const without = this.#nodesOf(hidden);
     if (!isFlat) return { bytes: this.export("3mf", hidden), warning: tooLarge(this.#current(), without) };
     const laid = this.#current().laidFlat({ without });
@@ -652,6 +655,11 @@ export class Session {
     } finally {
       laid.free();
     }
+  }
+
+  /** The .step, and a sentence about the parts whose round faces are flat facets in it. */
+  step(hidden: readonly string[]): ToldFile {
+    return { bytes: this.export("step", hidden), warning: told(() => this.#current().facetedInStep({ scene: true, without: this.#nodesOf(hidden) })) };
   }
 
   #nodesOf(parts: readonly string[]): string[] {

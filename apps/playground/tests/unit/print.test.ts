@@ -13,7 +13,7 @@ async function scene(): Promise<Session> {
 }
 
 /** Takes a word away from the engine while something runs. */
-function without<T>(word: "laidFlat" | "largerThanBed", run: () => T): T {
+function without<T>(word: "laidFlat" | "largerThanBed" | "facetedInStep", run: () => T): T {
   const kept = AlchemeshSession.prototype[word];
   AlchemeshSession.prototype[word] = () => {
     throw new RangeError(`no memory for ${word}`);
@@ -44,4 +44,17 @@ test("a problem with the sentence takes neither file away", async () => {
 
   assert.deepEqual(files.map(({ bytes }) => bytes), whole);
   assert.deepEqual(files.map(({ warning }) => warning), [null, null]);
+});
+
+test("the file for CAD comes with the names of the parts that are flat facets in it", async () => {
+  const session = new Session((await loadAlchemesh()) as never);
+  assert.ok(session.run('units("mm")\nbody = box(20, 20, 20) | bevel(all, 2, segs=8)\npin = cyl(5, 20, at=(40, 0, 0))\n').ok);
+
+  const { bytes, warning } = session.step([]);
+
+  assert.deepEqual(bytes, session.export("step"));
+  assert.equal(warning, "The STEP file has flat facets in place of round faces of body");
+  assert.equal(session.step(["body"]).warning, null);
+  const untold = without("facetedInStep", () => session.step([]));
+  assert.deepEqual([untold.bytes, untold.warning], [bytes, null]);
 });

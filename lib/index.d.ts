@@ -512,6 +512,11 @@ export class AlchemeshSession {
   laidFlat(opts?: { without?: readonly string[] }): AlchemeshSession;
   /** A sentence with the names of the parts that are larger, as they stand, than a common bed of a 3D printer, or `null`. */
   largerThanBed(opts?: { without?: readonly string[] }): string | null;
+  /**
+   * A sentence with the names of the parts whose round faces are flat facets in a STEP file, or `null`.
+   * It is about the file of `exportBytes("step", { part })`, and with `scene` about the one of `exportSceneBytes`.
+   */
+  facetedInStep(opts?: { part?: string; scene?: boolean; without?: readonly string[] }): string | null;
   /** Render a studio PNG preview (`quad|front|back|right|left|top|iso`) of all named scene parts combined. */
   exportScenePngBytes(size?: number, view?: AlchemeshView | string): Uint8Array;
   /** Render a named view (`quad|front|back|right|left|top|iso`) PNG for a part or the full scene. */
