@@ -113,6 +113,7 @@ const isWorking = (place: string): boolean => {
 export function hold(socket: Socket, kept: RoomStore, who: string | null): Promise<void> {
   const budget = budgetOf(kept);
   const store = budget.for(who);
+  const closes = budget.opens(who);
   const { pages, asking } = nearOf(kept);
   const owner = who ?? "unknown";
   const done = Promise.withResolvers<void>();
@@ -188,7 +189,7 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
       // A page that did not say goodbye is mostly back in a moment, and its place ends by itself.
       if (saidGoodbye) await store.release(place!, owner);
     };
-    done.resolve(work.then(tidy).catch(report));
+    done.resolve(work.then(tidy).catch(report).then(closes));
   };
   const end = (why: number) => {
     if (isOver) return;
@@ -388,6 +389,7 @@ export async function pass(request: Request, store: RoomStore, who: string | nul
 async function ask(kept: RoomStore, place: string, body: Uint8Array, who: string | null): Promise<Response> {
   const budget = budgetOf(kept);
   const store = budget.for(who);
+  const closes = budget.opens(who);
   const { pages, asking } = nearOf(kept);
   const id = newId();
   const answer = Promise.withResolvers<Uint8Array | null>();
@@ -425,6 +427,7 @@ async function ask(kept: RoomStore, place: string, body: Uint8Array, who: string
     clearTimeout(timer);
     asking.delete(id);
     void stop?.().catch(report);
+    closes();
   }
 }
 
