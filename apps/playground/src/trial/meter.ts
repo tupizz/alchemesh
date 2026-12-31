@@ -7,7 +7,8 @@ import { Refused, report } from "./report.ts";
 
 /** Messages for a person and for everyone in a day, and dollars for everyone in a month. */
 export interface Limits {
-  perPerson: number;
+  /** `null` when the owner did not set it: then the day decides. */
+  perPerson: number | null;
   perDay: number;
   dollarsPerMonth: number;
 }
@@ -26,11 +27,14 @@ export interface Admission {
 
 /** A day may take so many times its even share of what the month has left, so that no day takes it from the others. */
 const SHARES = 1.5;
+/** Messages of a person on any other day than a busy one. */
+const PER_PERSON = 10;
 /**
- * What everyone has on a busy day on top of any other day, in dollars, and what a message costs there. It is a purse of its
- * own beside the one of the month, so the other days keep their shares. It goes with the last of the busy days.
+ * A busy day: the messages of a person, the dollars that everyone has on top of any other day, and what a message costs
+ * there. The dollars are a purse of their own beside the one of the month, so the other days keep their shares. It goes
+ * with the last of the busy days.
  */
-const BUSY = { dollars: 5, message: 0.006 };
+const BUSY = { perPerson: 30, dollars: 5, message: 0.006 };
 /** Longer than an answer can take, so a lock never outlives a request by much. */
 const BUSY_SECONDS = 320;
 /** The counter answers in a few milliseconds, or something is wrong. */
@@ -95,6 +99,7 @@ export class Meter {
       };
 
       const isBusyDay = isBusy(today) && this.#limits.perDay > 0 && this.#limits.dollarsPerMonth > 0;
+      const perPerson = this.#limits.perPerson ?? (isBusyDay ? BUSY.perPerson : PER_PERSON);
       const own = `${this.#prefix}:${today}:${person}`;
       const everyone = `${this.#prefix}:${today}`;
       // Anyone can say that they go on, so a message has as many requests as the page makes for one. The next is another message.
@@ -102,7 +107,7 @@ export class Meter {
       if (!goesOn || (await this.#count(left, -1, TWO_DAYS)) < 0) {
         // A person over their limit does not use up the day of the others.
         for (const { key, most, refusal } of [
-          { key: own, most: this.#limits.perPerson, refusal: "person" as const },
+          { key: own, most: perPerson, refusal: "person" as const },
           { key: everyone, most: this.#limits.perDay + (isBusyDay ? Math.floor(BUSY.dollars / BUSY.message) : 0), refusal: "day" as const },
         ]) {
           const count = await this.#count(key, 1, TWO_DAYS);
@@ -118,7 +123,7 @@ export class Meter {
 
       // On average a message costs at most what the most expensive request does. This one comes on top, until it is settled.
       const messages = (count: number) => (count + 1) * micro(reserve);
-      const ofPerson: Purse = { key: `${own}:dollars`, seconds: TWO_DAYS, most: messages(this.#limits.perPerson), refusal: "person" };
+      const ofPerson: Purse = { key: `${own}:dollars`, seconds: TWO_DAYS, most: messages(perPerson), refusal: "person" };
       const ofDay: Purse = { key: `${everyone}:dollars`, seconds: TWO_DAYS, most: messages(this.#limits.perDay), refusal: "day" };
       const ofMonth: Purse = { key: `${this.#prefix}:dollars:${today.slice(0, 7)}`, seconds: FORTY_DAYS, most: micro(this.#limits.dollarsPerMonth), refusal: "month" };
       const add = (purses: Purse[], dollars: number) => purses.map(({ key }): Command => ["INCRBY", key, dollars]);

@@ -238,7 +238,7 @@ These variables of the server turn it on:
 | --- | --- |
 | `NEXT_PUBLIC_FREE_TRIAL` | `on` |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | An Upstash Redis, which counts |
-| `FREE_TRIAL_PER_PERSON` | Messages a day from one address, 10 if not set |
+| `FREE_TRIAL_PER_PERSON` | Messages a day from one address. If not set, 10, or 30 on the days of `src/busy-days.ts` |
 | `FREE_TRIAL_PER_DAY` | Messages a day from everyone, 80 if not set |
 | `FREE_TRIAL_DOLLARS_PER_MONTH` | 18 if not set |
 
