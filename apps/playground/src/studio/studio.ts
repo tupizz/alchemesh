@@ -2,7 +2,7 @@
 import { wornBy } from "../language/person.ts";
 import { toLinear } from "./color.ts";
 import { isKeptOpen, keepOpen } from "./aside.ts";
-import { describeProject, linkProject, returning, type Request as EditorRequest } from "./local-mcp.ts";
+import { describeProject, linkProject, keepLast, LONGEST, type Made, type Request as EditorRequest, returning, stepsOf, type Told } from "./local-mcp.ts";
 import { Agent, AgentError, type AgentEvent, type Workspace } from "../agent/agent.ts";
 import { base64 } from "../agent/base64.ts";
 import { isEdit } from "../agent/tools.ts";
@@ -30,6 +30,7 @@ import { whole } from "../files/gltf.ts";
 import { hasSides } from "../engine/sides.ts";
 import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sized, Spot, Vec3 } from "../engine/types.ts";
 import { another, type Change, clipIn, type Field, fields, find, isYUp, patternOf, readsOf, splice, steps, write } from "../language/change.ts";
+import { merge, place } from "../language/merge.ts";
 import { findNumber, numbersOf, type SceneNumber } from "../language/numbers.ts";
 import { coatOf, materialOf, nameOfColor } from "../language/coat.ts";
 import { differences } from "../language/diff.ts";
@@ -69,6 +70,8 @@ import type { RoomHost, Together } from "./together.ts";
 /** Where the stylesheet gives each panel a tab. */
 const TABS = "(max-width: 820px), (max-width: 960px) and (max-height: 480px)";
 const TYPING_MS = 90;
+/** An agent waits this long for a hand to let go. Its own side gives up after 30 seconds. */
+const MCP_READY_MS = 25_000;
 
 /** A part that gets another length, and what the panel says about it in the meantime. */
 interface Sizing {
@@ -774,6 +777,8 @@ export class Studio {
 
   #link(ticket: string, project: OpenProject): void {
     this.disconnectMcp();
+    this.#told.clear();
+    this.#agentMade.clear();
     const id = project.state.id;
     const live = () => this.#unlink === unlink && this.#project === project && project.state.id === id &&
       !this.#disposed && !project.room && !this.#together && !this.#isInviting && !project.isDropped;
@@ -788,50 +793,90 @@ export class Studio {
     this.#unlink = unlink;
   }
 
+  /** What the agent of this connection read and changed. */
+  #told: Told = new Map();
+  #agentMade: Made = new Map();
+
   async #fromMcp({ name, args }: EditorRequest, project: OpenProject, live: () => boolean): Promise<object> {
-    const expires = performance.now() + 25000;
+    if (Object.values(args).some((value) => typeof value !== "string" || value.length > LONGEST)) throw Error(`Each argument is a text of at most ${LONGEST} characters.`);
+    const until = performance.now() + MCP_READY_MS;
+    /** Waits while a hand or the engine has the scene. Nothing that a person holds is taken from them. */
     const read = async () => {
-      const version = await project.savedVersion();
-      const state = this.#state;
-      if (performance.now() >= expires || !live() || !version || !this.#isCurrent || state.busy || state.gesture || state.listing || this.#copying ||
-          this.document.text !== this.document.settled || project.script !== this.document.text || state.error || state.trouble)
-        throw Error("The project is not ready. Inspect it again.");
-      return describeProject(state, project.state.id, version);
+      for (;;) {
+        if (!live()) throw Error("The person disconnected this session.");
+        const version = await project.savedVersion();
+        const state = this.#state;
+        const { text, settled } = this.document;
+        const isReady = version && (this.#isCurrent || state.error) && !this.#running && !this.#typing && !state.busy && !state.gesture && !state.listing && !this.#copying &&
+          !this.#hasUnwritten && text === settled && project.script === text && !state.trouble;
+        if (isReady && live()) {
+          return { scene: describeProject(state, project.state.id, version, text), text };
+        }
+        if (performance.now() > until) throw Error(state.busy ? "The chat of the page is changing the scene. Try again when it ends." : "The person is changing the scene, or it still runs. Try again.");
+        await new Promise((later) => setTimeout(later, 50));
+      }
     };
-    const { scene, fields } = await read();
-    if (name === "inspect") return scene;
+    const { scene, text } = await read();
+    // A revision counts from the answer that has it. One that the agent only guessed could write over what it never read.
+    if (name === "inspect") keepLast(this.#told, scene.revision, text);
+    if (name === "inspect") return args.part ? { ...scene, parts: scene.parts.filter(({ name }) => name === args.part || name === args.part + COPIES), script: stepsOf(text, args.part) } : scene;
     if (name === "export") {
       const bytes = await this.#engine.export("glb");
       if (bytes.length > 5 * 1024 * 1024) throw Error("Use Download for scenes over 5 MiB.");
       if ((await read()).scene.revision !== scene.revision) throw Error("The scene changed during export.");
       return { glb: base64(bytes) };
     }
-    const stale = () => { throw Error("The revision is stale. Inspect the project again."); };
-    if (args.revision !== scene.revision) return stale();
-    if (name === "tx" && args.action === "undo") {
-      if (!this.document.canUndo) throw Error("Nothing to undo.");
-      this.document.undo();
-      await this.#run(this.document.text, false);
-    } else if (name === "eval") {
-      const field = fields.get(args.field ?? "");
-      const value = args.value;
-      if (!field || !scene.selected || typeof value !== "number" || !Number.isFinite(value) || this.#files.size)
-        throw Error("Choose one numeric field on a part without imported files.");
-      const change = { kind: "number" as const, field, value };
-      const script = carry(this.document.text, [scene.selected], change);
-      if (!script || script === this.document.text) throw Error("No change to this field.");
-      // Check the proposal away from the live worker. A rejected edit must not add an undo step.
-      const trial = new Engine(() => {});
-      try {
-        if (!(await trial.run(script, { isNew: true }))?.ok) throw Error("The engine rejected this value.");
-      } finally { trial.dispose(); }
-      if ((await read()).scene.revision !== scene.revision || !live()) return stale();
-      this.change(change, "keep");
-      await this.#engine.turn();
-    } else throw Error("Unsupported editor action.");
-    const saved = (await read()).scene;
-    if (saved.version !== scene.version + 1) throw Error("Check the new revision with inspect before continuing.");
+    const undone = name === "tx" && args.action === "undo" ? (args.revision ?? [...this.#agentMade.keys()].at(-1) ?? "") : null;
+    const wanted = undone === null ? this.#editFor(args) : this.#agentMade.get(undone);
+    if (!wanted) throw Error(this.#agentMade.size ? "That revision is no change of yours." : "There is no change of yours to undo.");
+    // Its own change goes the other way round, and the rest stays.
+    const { before, after } = undone === null ? wanted : { before: wanted.after, after: wanted.before };
+    const next = (now: string) => {
+      const made = merge(before, after, now);
+      if ("error" in made) throw Error(`${made.error}\nInspect the project before you try again.`);
+      if (made.script === now) throw Error("This changes nothing.");
+      return made.script;
+    };
+    // The engine tries it away from the scene of the page, so an error reaches nobody but the agent.
+    let now = text;
+    let script = next(now);
+    let names: string[] = [];
+    const trial = new Engine(() => {});
+    trial.bring(this.#files);
+    try {
+      for (;;) {
+        const result = await trial.run(script, { isNew: true });
+        if (!result?.ok) throw Error(result ? `${result.line ? `line ${result.line}: ` : ""}${result.message}` : "The engine stopped.");
+        names = result.parts.map(({ name }) => name);
+        const { text } = await read();
+        if (text === now) break;
+        // The person was faster. Theirs stays, and the engine tries both together.
+        [now, script] = [text, next(text)];
+      }
+    } finally { trial.dispose(); }
+    this.#viewer?.follow("nothing");
+    const sizes = new Map(this.#state.parts.map(({ name, measures }) => [name, `${measures?.size}`]));
+    await this.#write(script, this.#state.selection.filter((name) => names.includes(name)), false);
+    if (undone !== null) this.#agentMade.delete(undone);
+    const done = await read().catch(() => {
+      if (undone === null) keepLast(this.#agentMade, "", { before: now, after: script });
+      throw Error("The change is in the scene, and the person goes on with it. Inspect the project again.");
+    });
+    keepLast(this.#told, done.scene.revision, done.text);
+    if (undone === null) keepLast(this.#agentMade, done.scene.revision, { before: now, after: script });
+    const saved = { ...done.scene, parts: done.scene.parts.filter(({ name, size }) => sizes.get(name) !== `${size}`) };
+    // An agent that knows the script by now does not get it again.
+    if (undone === null && done.text === after && "script" in saved) delete (saved as { script?: string }).script;
     return saved;
+  }
+
+  /** What the agent wants, from the script that it read. */
+  #editFor({ code, replace, revision }: EditorRequest["args"]): { before: string; after: string } {
+    const before = this.#told.get(revision ?? "");
+    if (before === undefined) throw Error("This page does not know that revision. Inspect the project again.");
+    const made = place(before, code ?? "", replace);
+    if ("error" in made) throw Error(made.error);
+    return { before, after: made.script };
   }
 
   // The scene
