@@ -291,7 +291,7 @@ Without either, the page has no "Invite".
 - **One internet address**, in `src/allowance.ts`: 120 connections in a minute and 1,500 in an hour, and in the store 15,000 commands and 150 MB in an hour, 30,000 commands and 400 MB in a day.
   Its new scenes and changes may add 20 MB to the store in a day.
   Of the count of visits it gets 150 in a day.
-  A school or an office can be one address, and does not reach that in a day of work.
+  A school or an office can be one address.
   Each server counts in its own memory, together for the shared scenes and the free trial, so a refusal costs the store nothing.
   A page that is turned away says so, keeps what is written and tries again every minute.
 - **Time**, in `src/room/server/hours.ts`: a server is paid for as long as one connection is open on it, so a day has so many hours for all shared scenes, and fewer for one address.
