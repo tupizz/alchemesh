@@ -2657,11 +2657,17 @@ impl Scene {
         Ok(tag)
     }
 
+    /// Saved checkpoint names in alphabetical order, for transaction diagnostics.
+    pub fn checkpoint_tags(&self) -> Vec<&str> {
+        let mut names: Vec<_> = self.history.snapshots.iter().map(|(tag, _)| tag.as_str()).collect();
+        names.sort_shared();
+        names
+    }
+
     pub fn rollback(&mut self, name: &str) -> Result<(), SceneError> {
         let saved = &self.history.snapshots;
         let Some((_, scene)) = saved.iter().find(|(tag, _)| tag == name) else {
-            let mut names: Vec<_> = saved.iter().map(|(tag, _)| tag.as_str()).collect();
-            names.sort_shared();
+            let names = self.checkpoint_tags();
             let avail = if names.is_empty() {
                 String::new()
             } else {
