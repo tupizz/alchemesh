@@ -592,15 +592,15 @@ function exportOptions(args, paths) {
   return { part, isScene, size, view, mode, inline };
 }
 
-/**
- * Refuse an argument the tool does not declare, so a typo (`stirct`) or an option the tool
- * does not have (`camera`) is an error instead of being ignored. Same text as native.
- */
 /** The page of a paired session sends the lightest type that its browser can write. */
 function imageType(bytes) {
   return bytes[0] === 0x52 ? "image/webp" : bytes[0] === 0xff ? "image/jpeg" : "image/png";
 }
 
+/**
+ * Refuse an argument the tool does not declare, so a typo (`stirct`) or an option the tool
+ * does not have (`camera`) is an error instead of being ignored. Same text as native.
+ */
 function unknownArgumentError(tools, name, args) {
   const valid = tools.find((t) => t.name === name)?.inputSchema.properties;
   if (!valid) return null;
@@ -609,6 +609,14 @@ function unknownArgumentError(tools, name, args) {
   if (unknown === undefined) return null;
   return `ERR: ${name}: unknown argument '${unknown}' (valid: ${Object.keys(valid).sort().join(", ")})`;
 }
+
+/** The tools, with the way into an open page. The engine does not know about pages, so its list does not have it. */
+const withEditor = (tools, description) =>
+  tools.map((tool) => (tool.name === "inspect" ? { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...tool.inputSchema.properties, editor: { type: "string", description } } } } : tool));
+
+/** For a client that does not ask for the list of tools again. */
+const pairedNews = (tools) =>
+  ["These tools work in the open scene of the person now:", ...tools.map(({ name, description, inputSchema }) => `${name}(${Object.keys(inputSchema.properties).join(", ")}): ${description}`)].join("\n");
 
 /** Write `paths` and add a line for each to `lines`, which has the evaluation when there was one. */
 async function exportPaths(engine, session, paths, options, lines) {
@@ -789,11 +797,12 @@ async function runServer() {
   const specPipe = engine.spec({ dialect: "pipe", gbnf: false });
   const flag = process.argv.slice(2).find(arg => arg.startsWith("--editor="));
   const bridge = flag && await import("./editor-session.mjs");
-  const editor = bridge && await bridge.connectEditor(flag.slice("--editor=".length), process.cwd());
-  const tools = bridge ? bridge.editorTools : engine.mcpTools();
+  let editor = bridge && await bridge.connectEditor(flag.slice("--editor=".length), process.cwd());
+  const ownTools = withEditor(engine.mcpTools(), "Code of an open editor page.");
+  let tools = bridge ? bridge.editorTools : ownTools;
   let session = engine.createSession();
   // A paired session works in the editor itself.
-  const link = new EditorLink(editor ? "off" : LINK_MODE, (path) => assertInsideRoots(path, "filesystem import path"));
+  const link = new EditorLink(bridge ? "off" : LINK_MODE, (path) => assertInsideRoots(path, "filesystem import path"));
   /** Who asks. A paired page shows the name beside each change. */
   let client;
   let recSeq = 0;
@@ -801,6 +810,23 @@ async function runServer() {
   let prevCallFailed = false;
 
   const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
+
+  /** Works in the open page that has this code from now on, or in the scene of this server again without one. */
+  const goTo = async (code) => {
+    if (typeof code !== "string") throw Error("editor is a text.");
+    if (code) {
+      // Node 18 has this only in a module.
+      globalThis.crypto ??= (await import("node:crypto")).webcrypto;
+      const [{ pairEditor }, { callsOver, editorTools }] = await Promise.all([import("./editor-pairing.mjs"), import("./editor-session.mjs")]);
+      const call = callsOver(await pairEditor(code));
+      editor = { close() {}, call: (...args) => call(...args).catch(error => { throw error.isOver ? Error(`${error.message} To go back to your own scene, call inspect with an empty editor.`) : error; }) };
+      tools = withEditor(editorTools, "Another code, or nothing to go back to your own scene.");
+    } else {
+      editor = null;
+      tools = ownTools;
+    }
+    send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+  };
 
   for await (const line of readLines(process.stdin, MAX_FRAME_BYTES)) {
     if (line === null) {
@@ -834,9 +860,9 @@ async function runServer() {
         id,
         result: {
           protocolVersion: "2024-11-05",
-          capabilities: { tools: {}, prompts: {}, resources: {} },
+          capabilities: { tools: { ...(!bridge && { listChanged: true }) }, prompts: {}, resources: {} },
           serverInfo: { name: "alchemesh-mcp", version: VERSION },
-          ...(!editor && LINK_MODE !== "off" && { instructions: INSTRUCTIONS }),
+          ...(!bridge && LINK_MODE !== "off" && { instructions: INSTRUCTIONS }),
         },
       });
     } else if (method === "ping") {
@@ -865,10 +891,22 @@ async function runServer() {
       }
     } else if (method === "tools/call") {
       const name = req.params?.name ?? "";
-      const args = req.params?.arguments ?? {};
+      let args = req.params?.arguments ?? {};
       recSeq += 1;
       const t0 = performance.now();
-      const argError = unknownArgumentError(tools, name, args);
+      let argError = unknownArgumentError(tools, name, args);
+      let news = "";
+      if (!bridge && name === "inspect" && args?.editor !== undefined) {
+        const { editor: code, ...rest } = args;
+        // The code never gets into the journal.
+        args = rest;
+        if (!argError) try {
+          await goTo(code);
+          if (code) news = pairedNews(tools);
+        } catch (error) {
+          argError = "ERR: " + error.message;
+        }
+      }
       const [isError, text, pngs, editorVersion = null] = argError
         ? [true, argError, []]
         : editor
@@ -914,7 +952,8 @@ async function runServer() {
           }
         }
       }
-      const editorLine = await link.after(session, name, args, { failed: isError, ms });
+      if (news && !isError) content.push({ type: "text", text: news });
+      const editorLine = editor ? null : await link.after(session, name, args, { failed: isError, ms });
       if (editorLine) content.push({ type: "text", text: editorLine });
       send({
         jsonrpc: "2.0",

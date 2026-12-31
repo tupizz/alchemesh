@@ -2,7 +2,7 @@ import { Redis } from "ioredis";
 import { applyUpdate, Doc, encodeStateAsUpdate, mergeUpdates } from "yjs";
 import { report } from "./report.ts";
 import { LIMITS } from "../protocol.ts";
-import { daysOf, type Kept, type Listener, type RoomStore, SPACE, type Space } from "./store.ts";
+import { daysOf, type Kept, type Lease, type Leased, type Listener, type RoomStore, SPACE, type Space } from "./store.ts";
 
 const DAY_SECONDS = 86_400;
 /** More changes than this become one, so that a room opens fast. */
@@ -64,6 +64,27 @@ redis.call("EXPIRE", KEYS[1], ARGV[4])
 redis.call("SET", KEYS[2], ARGV[1] + 1, "EX", ARGV[4])
 return 1`;
 
+/** One step, so that two who ask for the last place do not both get it. A place is "owner name". */
+const LEASE = `
+local places = KEYS[1]
+local name, owner, before, now, life, most, each = unpack(ARGV)
+redis.call("ZREMRANGEBYSCORE", places, "-inf", now)
+local all, mine, old = 0, 0, {}
+for _, place in ipairs(redis.call("ZRANGE", places, 0, -1)) do
+  local whose, which = place:match("^(.-) (.*)$")
+  if which == name or which == before then old[#old + 1] = place
+  else
+    all = all + 1
+    if whose == owner then mine = mine + 1 end
+  end
+end
+if all >= tonumber(most) then return "full" end
+if mine >= tonumber(each) then return "enough" end
+for _, place in ipairs(old) do redis.call("ZREM", places, place) end
+redis.call("ZADD", places, now + life, owner .. " " .. name)
+if redis.call("PTTL", places) < tonumber(life) then redis.call("PEXPIRE", places, life) end
+return "kept"`;
+
 export interface RedisOptions {
   mostChanges?: number;
   space?: Space;
@@ -76,7 +97,7 @@ export class RedisStore implements RoomStore {
   #redis: Redis;
   /** Redis does not take other commands on a connection that listens. */
   #ears: Redis | null = null;
-  #listeners = new Map<string, Listener>();
+  #listeners = new Map<string, Set<Listener>>();
   #prefix: string;
   #mostChanges: number;
   #space: Space;
@@ -132,10 +153,13 @@ export class RedisStore implements RoomStore {
 
   async listen(room: string, listener: Listener): Promise<() => Promise<void>> {
     const channel = `${this.#prefix}:${room}`;
-    this.#listeners.set(channel, listener);
+    const listeners = this.#listeners.get(channel) ?? new Set();
+    this.#listeners.set(channel, listeners.add(listener));
     const ears = (this.#ears ??= this.#listenAll());
     const stop = async () => {
       this.#left.delete(room);
+      // Whoever else listens there goes on.
+      if (!listeners.delete(listener) || listeners.size) return;
       this.#listeners.delete(channel);
       await soon(ears.unsubscribe(channel)).catch(report);
     };
@@ -156,6 +180,14 @@ export class RedisStore implements RoomStore {
     const key = `${this.#prefix}:count:${name}`;
     const [value] = await soon(all(this.#redis.multi().incr(key).expire(key, seconds, "NX")));
     return value as number;
+  }
+
+  async lease({ name, owner, seconds, most, each, before = "" }: Lease): Promise<Leased> {
+    return (await soon(this.#redis.eval(LEASE, 1, `${this.#prefix}:places`, name, owner, before, Date.now(), seconds * 1000, most, each))) as Leased;
+  }
+
+  async release(name: string, owner: string): Promise<void> {
+    await soon(this.#redis.zrem(`${this.#prefix}:places`, `${owner} ${name}`));
   }
 
   close(): void {
@@ -194,14 +226,16 @@ export class RedisStore implements RoomStore {
   /** Whoever asks what they missed must be listening already, or the answer is lost too. */
   async #hearAgain(ears: Redis): Promise<void> {
     await ears.subscribe(...this.#listeners.keys());
-    for (const { missed } of this.#listeners.values()) missed();
+    for (const listeners of this.#listeners.values()) for (const { missed } of [...listeners]) missed();
   }
 
   #listenAll(): Redis {
     // What it asks for has to survive a connection that comes back.
     const ears = this.#redis.duplicate({ lazyConnect: false, maxRetriesPerRequest: null });
     ears.on("error", report);
-    ears.on("messageBuffer", (channel: Buffer, message: Buffer) => this.#listeners.get(channel.toString())?.heard(message));
+    ears.on("messageBuffer", (channel: Buffer, message: Buffer) => {
+      for (const { heard } of [...(this.#listeners.get(channel.toString()) ?? [])]) heard(message);
+    });
     let first = true;
     ears.on("ready", () => {
       if (!first && this.#listeners.size) void this.#hearAgain(ears).catch(report);

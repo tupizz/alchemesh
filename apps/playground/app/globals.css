@@ -2636,7 +2636,7 @@ dialog:focus-visible {
   color: var(--link);
 }
 
-.key input[type="password"] {
+.key input:not([type="checkbox"]) {
   width: 100%;
   height: 36px;
   margin: 0 0 8px;
@@ -2645,6 +2645,7 @@ dialog:focus-visible {
   border-radius: 6px;
   background: #141414;
   font-family: var(--font-mono), monospace;
+  text-overflow: ellipsis;
 }
 
 .key p {
@@ -2671,6 +2672,34 @@ dialog:focus-visible {
 .quiet {
   background: none;
   color: var(--text-quiet);
+}
+
+/* A long name makes way for the button to send. */
+.agent {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 72px;
+}
+
+.controls:has(.agent) > :is(.icon, .send) {
+  flex: none;
+}
+
+/* Who is in the scene matters more than what else can connect, so this gives way first. */
+.controls:has(.agent) > :is(.quiet:not(.agent), select) {
+  flex: 0 999 auto;
+  min-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .primary {

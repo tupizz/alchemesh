@@ -1280,7 +1280,7 @@ section(flange, 0.0)
   assert.deepEqual(argTexts, [
     [true, "ERR: export: unknown argument 'camera' (valid: inline, mode, part, path, paths, scene, size, view)"],
     [true, "ERR: eval: unknown argument 'stirct' (valid: code, inline, mode, out, part, scene, size, strict, view)"],
-    [true, "ERR: inspect: unknown argument 'lnit' (valid: lint, part, topic)"],
+    [true, "ERR: inspect: unknown argument 'lnit' (valid: editor, lint, part, topic)"],
     [true, "ERR: tx: unknown argument 'name' (valid: action, tag)"],
   ]);
   assert.ok(!existsSync(argCam), "a refused export must not write");
