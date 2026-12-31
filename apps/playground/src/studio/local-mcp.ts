@@ -1,25 +1,52 @@
-import type { Field } from "../language/change.ts";
+import { statements } from "../language/statements.ts";
 import type { State } from "./state.ts";
 
 const BACK = "alchemesh.mcp.reload";
+/** Characters of a script that one answer has. A motion can have millions, and nobody can read that. */
+export const LONGEST = 100_000;
+/** An agent goes on from what it read lately. */
+const MOST = 20;
 
 export interface Request {
   name: "inspect" | "eval" | "tx" | "export";
-  args: { revision?: string; field?: string; value?: number; action?: string };
+  args: { revision?: string; code?: string; replace?: string; part?: string; action?: string };
 }
 
-export function describeProject(state: State, project: string, version: number) {
-  const fields = new Map<string, Field | null>();
-  for (const field of state.fields ?? []) {
-    if (typeof field.value !== "number" || field.file) continue;
-    const name = (field.step + " " + field.label).trim();
-    fields.set(name, fields.has(name) ? null : field);
-  }
-  const { selected, unit } = state;
-  const revision = JSON.stringify([project, version, selected]);
-  const parts = state.parts.map(({ name, measures }) => ({ name, size: measures?.size }));
-  const values = Object.fromEntries([...fields].flatMap(([key, field]) => field ? [[key, field.value]] : []));
-  return { fields, scene: { project, version, revision, selected, unit, parts, fields: values } };
+/** A script that the agent knows, by its revision. */
+export type Told = Map<string, string>;
+/** What the agent changed, by the revision that it got for that. */
+export type Made = Map<string, { before: string; after: string }>;
+
+export function keepLast<T>(all: Map<string, T>, revision: string, value: T): void {
+  all.delete(revision);
+  all.set(revision, value);
+  if (all.size > MOST) all.delete(all.keys().next().value!);
+}
+
+/** What an agent reads of the open project. All of it is data that people wrote. */
+export function describeProject({ selected, unit, parts, error, warnings }: State, project: string, version: number, script: string) {
+  return {
+    project,
+    version,
+    revision: `${project}:${version}`,
+    selected,
+    unit,
+    parts: parts.map(({ name, measures }) => ({ name, size: measures?.size })),
+    ...(error && { error: `${error.line ? `line ${error.line}: ` : ""}${error.message}` }),
+    ...(warnings.length && { warnings }),
+    ...shown(script),
+  };
+}
+
+export function shown(script: string): { script: string } | { note: string } {
+  return script.length > LONGEST ? { note: `The script has ${script.length} characters. Inspect one part.` } : { script };
+}
+
+/** The statements that make one part, or one number. */
+export function stepsOf(script: string, part: string): string {
+  const steps = statements(script).filter(({ name }) => name === part);
+  if (!steps.length) throw Error(`No statement has the name ${part}.`);
+  return steps.map(({ from, to }) => script.slice(from, to)).join("\n");
 }
 
 export function localEditor(): boolean {
