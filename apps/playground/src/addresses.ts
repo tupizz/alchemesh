@@ -5,6 +5,8 @@
  */
 export const HOME = "https://alchemesh.dev";
 export const EDITOR = "https://editor.alchemesh.dev";
+/** The service for assistants in a browser, in `apps/mcp`. */
+export const SERVICE = "https://mcp.alchemesh.dev";
 
 /** Hosts that show the presentation. */
 const HOSTS = [new URL(HOME).hostname, `www.${new URL(HOME).hostname}`];

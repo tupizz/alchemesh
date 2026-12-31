@@ -209,6 +209,14 @@ export class RedisStore implements RoomStore {
     await soon(this.#redis.zrem(`${this.#prefix}:places`, `${owner} ${name}`));
   }
 
+  async note(name: string, word: string, seconds: number): Promise<void> {
+    await soon(this.#redis.set(`${this.#prefix}:note:${name}`, word, "EX", seconds));
+  }
+
+  noted(name: string): Promise<string | null> {
+    return soon(this.#redis.get(`${this.#prefix}:note:${name}`));
+  }
+
   close(): void {
     this.#redis.disconnect();
     this.#ears?.disconnect();
