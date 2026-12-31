@@ -61,7 +61,10 @@ pub fn extrude_faces(
         }
         // On a full turn, normalizing the rounding error picks an arbitrary direction.
         let length = s.len();
-        if length <= 1e-10 * sorted_selected.len() as f64 {
+        // A rounded rim can leave only a vertical component. Moving the
+        // sides along it would lift the rim and hollow out the top.
+        let span = if matches!(sel, FaceSelector::Sides) { s.x.hypot(s.y) } else { length };
+        if span <= 1e-10 * sorted_selected.len() as f64 {
             return extrude_cylinder_wall(mesh, &sorted_selected, dist, op_id);
         }
         s / length
