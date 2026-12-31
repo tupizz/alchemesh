@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
 import { Session } from "../../src/engine/session.ts";
 import type { Material, Vec3 } from "../../src/engine/types.ts";
+import { toShow } from "../../src/studio/materials.ts";
 import { Materials } from "../../src/viewer/materials.ts";
 
 const engine = await loadAlchemesh();
@@ -25,6 +26,22 @@ test("the trial of a colour says which parts change, and the scene of the script
   for (const { geometry } of tint.parts) assert.deepEqual(tint.geometries.find(({ id }) => id === geometry)!.materials.map(({ color }) => color), [MAGENTA]);
   assert.deepEqual(session.export("glb"), before);
   assert.match(session.check("rod"), /rod/);
+});
+
+test("wood and brick are one material each in the panel, in the colour that the person gave", () => {
+  for (const [step, name] of [['mat("oak", color=(1, 0, 1))', "oak"], ['mat("brick", color=(1, 0, 1))', "brick"]]) {
+    const { scene } = open(`p = box(2, 1, 1) | ${step}`);
+    const [{ materials }] = scene.geometries;
+    assert.deepEqual(toShow(materials).map(({ name, color }) => ({ name, color })), [{ name, color: MAGENTA }]);
+  }
+});
+
+test("another tone of a wood needs no new scene, because its image has no colour", () => {
+  const script = 'p = box(2, 1, 1) | mat("oak", color=(0.5, 0.4, 0.3))';
+  const { session } = open(script);
+  const tint = session.tint(script.replace("0.5, 0.4, 0.3", "1, 0, 1"));
+  assert.ok(tint !== "scene");
+  assert.deepEqual(toShow(tint.geometries[0].materials).map(({ color }) => color), [MAGENTA]);
 });
 
 test("a script that makes other parts, or does not run, is no trial of a colour", () => {

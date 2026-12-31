@@ -17,7 +17,7 @@ pub type FileBytes = Arc<Vec<u8>>;
 
 /// A glTF image kept as its encoded PNG or JPEG bytes (never decoded), with the sampler it was
 /// read with. Clones share the bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Texture {
     pub name: String,
     /// `image/png` or `image/jpeg`, the two image formats glTF 2.0 core allows.
@@ -25,6 +25,13 @@ pub struct Texture {
     pub data: FileBytes,
     /// glTF sampler `[magFilter, minFilter, wrapS, wrapT]`; `0` means the field is not set.
     pub sampler: [u16; 4],
+}
+
+/// Without the bytes, which can be millions. Of the images that the engine draws, the name says what is in them.
+impl std::fmt::Debug for Texture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.name.fmt(f)
+    }
 }
 
 /// An immutable semantic face tag. Clones share one allocation, so copying a mesh does not copy
@@ -174,6 +181,31 @@ pub struct Material {
     /// glTF `emissiveTexture`, sampled with the faces' `uvs` (`TEXCOORD_0`).
     #[serde(skip)]
     pub emissive_tex: Option<Texture>,
+    /// The engine drew `base_color_tex`, and this is how the image lies on the part.
+    #[serde(skip)]
+    pub pattern: Option<Pattern>,
+}
+
+/// How an image that the engine drew lies on a part. Lengths are in units of the model.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Pattern {
+    /// What the image shows across and up
+    pub size: [f64; 2],
+    /// Around a closed wall, the image has to go on after a whole number of these.
+    pub step: f64,
+    /// The image goes up along the grain of the part, and its ends have another one that shows this much.
+    pub end: Option<f64>,
+    /// This is the material of those ends.
+    pub is_end: bool,
+    /// The colour of the material is in the image already, beside others such as the one of the joints.
+    pub has_color: bool,
+}
+
+/// The names of the material and of its image say the rest. The code for each field took 2,400 bytes of the page module.
+impl std::fmt::Debug for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.size.fmt(f)
+    }
 }
 
 impl Default for Material {
@@ -191,6 +223,7 @@ impl Default for Material {
             alpha_rule: None,
             base_color_tex: None,
             emissive_tex: None,
+            pattern: None,
         }
     }
 }
@@ -492,6 +525,13 @@ impl DecalAnchor {
 }
 
 impl Material {
+    /// The colour that multiplies the image, or the colour itself without one.
+    #[must_use]
+    pub fn tint(&self) -> [f32; 4] {
+        let [r, g, b, a] = self.color;
+        if self.pattern.is_some_and(|its| its.has_color) { [1.0, 1.0, 1.0, a] } else { [r, g, b, a] }
+    }
+
     /// True when a file says that it blends, or when it says nothing and `color[3] < 1.0`.
     #[inline]
     pub fn is_alpha_blended(&self) -> bool {
@@ -1083,7 +1123,7 @@ impl PolyMesh {
         }
         if materials
             .iter()
-            .any(|m| m.base_color_tex.is_some() || m.emissive_tex.is_some()) {
+            .any(|m| m.pattern.is_none() && m.base_color_tex.is_some() || m.emissive_tex.is_some()) {
             return false;
         }
         key.debug(materials);
@@ -1918,21 +1958,26 @@ impl PolyMesh {
         idx
     }
 
-    /// Assign a PBR material to faces matching `selector`.
+    /// Assign a PBR material to faces matching `selector`. Gives its number, and these faces.
     pub fn assign_material_selector(
         &mut self,
         mat: Material,
         selector: &crate::selector::FaceSelector,
-    ) {
+    ) -> (u16, Vec<usize>) {
         let is_all = matches!(selector, crate::selector::FaceSelector::All);
         if !is_all && self.materials.is_empty() {
             self.materials.push(Material::default());
         }
         let selected = selector.select(self);
         let id = self.add_material(mat);
-        for fi in selected {
+        for &fi in &selected {
+            // The places of a pattern mean nothing for another image.
+            if self.materials.get(usize::from(self.faces[fi].mat_id)).is_some_and(|before| before.pattern.is_some()) {
+                self.faces[fi].uvs.clear();
+            }
             self.faces[fi].mat_id = id;
         }
+        (id, selected)
     }
 
     /// Assign a PBR material to all faces, or only faces matching `tag_filter`

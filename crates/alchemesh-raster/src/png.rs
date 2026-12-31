@@ -370,6 +370,28 @@ impl Framebuffer {
     }
 }
 
+/// An image of 16 colours as a PNG file. Each row starts with a 0 and has two pixels in a byte. No program for the page
+/// compresses well, so the pixels stay as they are.
+#[must_use]
+pub fn indexed_png([wide, high]: [usize; 2], colors: &[[u8; 3]; 16], rows: &[u8]) -> Vec<u8> {
+    // One block that is not compressed, which has room for 65,535 bytes
+    let long = rows.len() as u16;
+    let mut packed = vec![0x78, 0x01, 1];
+    packed.extend_from_slice(&long.to_le_bytes());
+    packed.extend_from_slice(&(!long).to_le_bytes());
+    packed.extend_from_slice(rows);
+    packed.extend_from_slice(&crate::inflate::adler32(rows).to_be_bytes());
+    let mut header = [0, 0, 0, 0, 0, 0, 0, 0, 4, 3, 0, 0, 0];
+    header[..4].copy_from_slice(&(wide as u32).to_be_bytes());
+    header[4..8].copy_from_slice(&(high as u32).to_be_bytes());
+    let mut png = vec![137, 80, 78, 71, 13, 10, 26, 10];
+    write_png_chunk(&mut png, b"IHDR", &header);
+    write_png_chunk(&mut png, b"PLTE", colors.as_flattened());
+    write_png_chunk(&mut png, b"IDAT", &packed);
+    write_png_chunk(&mut png, b"IEND", &[]);
+    png
+}
+
 fn write_png_chunk(out: &mut Vec<u8>, tag: &[u8; 4], data: &[u8]) {
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     out.extend_from_slice(tag);

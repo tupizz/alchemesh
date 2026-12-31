@@ -4085,17 +4085,24 @@ impl Evaluator<'_> {
             "mat" | "material" => {
                 let mname = args.text(&["name"], 0, "mat")?.to_string();
                 let texture = kw.get_any(&["texture", "map", "base_color_texture"]);
+                // The pattern of a material by its name, unless there is an image with this name.
+                let drawn = match texture {
+                    Some(Val::Str(image)) => Some(image.to_string()).filter(|image| look::has_pattern(image) && self.scene.read_sandboxed_asset_bytes(image).is_err()),
+                    _ => None,
+                };
+                let texture = texture.filter(|_| drawn.is_none());
                 let color = kw.get("color").or(pos.get(1));
                 // A script that gives a colour and more describes all of its material, and the name is a label.
                 let is_described = color.is_some()
                     && (pos.len() > 2 || kw.keys().any(|word| !matches!(word.as_str(), "name" | "color" | "double_sided" | "faces" | "tag")));
-                let known = if is_described || texture.is_some() { None } else { look::known_material(&mname) };
+                let known = if is_described || texture.is_some() || drawn.is_some() { None } else { look::known_material(&mname) };
+                let is_known = known.is_some();
                 let base = known.unwrap_or(alchemesh_core::Material { roughness: 0.5, ..Default::default() });
                 let mut rgba = match color {
                     Some(cv) => cv.as_rgba(&ctx)?,
                     // The color multiplies the texture, and white leaves it as it is.
                     None if texture.is_some() => [1.0; 4],
-                    None => base.color,
+                    None => drawn.as_deref().and_then(look::known_material).map_or(base.color, |its| its.color),
                 };
                 let metallic = args.number(&["metallic", "m"], 2, base.metallic.into())? as f32;
                 let roughness = args.number(&["roughness", "r"], 3, base.roughness.into())? as f32;
@@ -4154,7 +4161,8 @@ impl Evaluator<'_> {
                 } else {
                     None
                 };
-                let mat = alchemesh_core::Material {
+                let drawn = drawn.or_else(|| is_known.then(|| mname.clone()));
+                let mut mat = alchemesh_core::Material {
                     name: mname,
                     color: rgba,
                     metallic: metallic.clamp(0.0, 1.0),
@@ -4167,7 +4175,9 @@ impl Evaluator<'_> {
                     alpha_rule: None,
                     base_color_tex,
                     emissive_tex,
+                    pattern: None,
                 };
+                let end = drawn.and_then(|name| look::draw_pattern(&mut mat, &name, self.scene.unit.meters_per_unit()));
                 if (pos.len() == 1 || (pos.is_empty() && kw.contains_key("name")))
                     && kw
                         .keys()
@@ -4186,7 +4196,8 @@ impl Evaluator<'_> {
                             other_owner: None,
                         });
                 }
-                mesh.assign_material_selector(mat, &painted);
+                let (side, faces) = mesh.assign_material_selector(mat, &painted);
+                alchemesh_core::lay_pattern(&mut mesh, &faces, side, end);
                 Ok(mesh)
             }
             "color" => {
