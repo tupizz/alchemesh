@@ -241,7 +241,7 @@ These variables of the server turn it on:
 | --- | --- |
 | `NEXT_PUBLIC_FREE_TRIAL` | `on` |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | An Upstash Redis, which counts |
-| `FREE_TRIAL_PER_PERSON` | Messages a day from one address, 10 if not set |
+| `FREE_TRIAL_PER_PERSON` | Messages a day from one address. If not set, 10, or 30 on the days of `src/busy-days.ts` |
 | `FREE_TRIAL_PER_DAY` | Messages a day from everyone, 80 if not set |
 | `FREE_TRIAL_DOLLARS_PER_MONTH` | 18 if not set |
 
@@ -258,6 +258,7 @@ That keeps the most expensive request at 2 cents.
 The messages of a person in a day may cost as much as that for each one.
 The day of everyone may take one and a half times its even share of what the month has left, which is 0.87 dollars on the first of 31 days.
 So a few expensive days do not take the free messages from the rest of the month.
+On the days of `src/busy-days.ts` everyone together has more, from a purse of its own in `src/trial/meter.ts`, and the other days keep their shares.
 31 full days of 80 messages stay below what a month may cost.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 An answer whose price is not known keeps them, and so does one that the person stops.

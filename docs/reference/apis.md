@@ -8,7 +8,7 @@ The interfaces of Alchemesh, as these files define them: `crates/alchemesh-mcp/s
 - **Transport**: newline-delimited JSON-RPC 2.0 over stdin/stdout.
 - **Frame limit** (native server): a single request line larger than 16 MiB is rejected with JSON-RPC error `-32600`; the rest of the line is drained and the session stays usable.
 - **Protocol version**: `"2024-11-05"`.
-- **Server identity**: `{ "name": "alchemesh-mcp", "version": "0.4.9" }`.
+- **Server identity**: `{ "name": "alchemesh-mcp", "version": "0.4.10" }`.
 - **Supported methods**: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`, `prompts/list`, `prompts/get`.
 - **Size budget**: CI keeps the JSON of the four tool definitions under 4,200 bytes (`scripts/check_budgets.py`).
 - **File-access roots**: start either server with `--root DIR` (repeatable) or `ALCHEMESH_MCP_ROOT=DIR[:DIR]` to confine `eval.out`, `export.path`/`paths`, and `load()`/`import()` files to those folders. Symlinks (including dangling links) are resolved and `..` is collapsed before the check; a request with any path outside the roots is refused whole, before anything is written. With no root, `alchemesh-mcp` (native and npm) keeps to the folder it was started in. When that folder is a whole disk, or has your home folder in it, the server makes `alchemesh-workspace` in the home folder, or a new private folder in the temporary one if it cannot, keeps to it, and says so on stderr. The native `alchemesh-mcp`, `alchemesh-print --mcp` and `alchemesh-cad --mcp` exit 2 when a root is blank, a `--root` has no folder, or a root is not an existing folder. An `ALCHEMESH_MCP_ROOT` that is set and empty is a blank root, so `docker run -e ALCHEMESH_MCP_ROOT=$FOLDER` does not start an open server when `FOLDER` is missing. Recommended whenever an agent can be steered by untrusted content.
@@ -115,7 +115,7 @@ Binary built with `cargo build --profile static-release -p alchemesh-server` (ex
 
 | Method and path | Request | Response |
 | --- | --- | --- |
-| `GET /health` | None | `200 OK` JSON: `{"status":"ok","version":"0.4.9","workers":N}` |
+| `GET /health` | None | `200 OK` JSON: `{"status":"ok","version":"0.4.10","workers":N}` |
 | `GET /spec` | Optional query `gbnf=1`, `dialect=compact`, or `topic=<name>` | `200 OK` `text/plain; charset=utf-8` |
 | `POST /v1/eval` | JSON `{ code, strict?, dialect?, format?, part?, scene?, size?, view?, mode?, unit?, assets? }` | `part`, `scene`, `size`, `view` and `mode` mean the same as in the MCP tool `export`. `format="json"` (default) returns the same JSON as `alchemesh eval --json` (`ok`, `boolean_approximate`, `elapsed_ms`, `text`, `parts`, `diff`, `warnings`, and `sections` and `chord_features` when the script has them); `format="text"` returns `text/plain`; any other output format of `alchemesh convert`, except `blend` and `fbx`, returns the file with its MIME type + `X-Alchemesh-*` headers. |
 | `POST /v1/process` | JSON `{ asset_base64, input_format?, output_format?, size?, yup?, scale?, center_z0?, decimate?, target_faces?, unit? }` | `scale` accepts a uniform number or `[sx, sy, sz]`; `target_faces` works with or without `decimate`. An input that declares its unit keeps its real size in `unit` (default `m`); the others are read as model units. Returns binary mesh/render (`output_format` defaults to `"glb"`) + `X-Alchemesh-*` headers. |
