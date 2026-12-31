@@ -186,3 +186,20 @@ fn reapplying_a_drawing_never_moves_a_rim_or_accepts_a_shifted_cut() {
         assert!(marked_area(&scene) > 0.0 || seen.warnings.iter().any(|w| w.contains("left out the imprint")));
     }
 }
+
+#[test]
+fn default_repair_does_not_weld_away_a_fine_bevel_on_an_imprinted_plate() {
+    for script in [
+        r#"plate = box(1000,5,1) | cut(box(0.5,1.1,1,at=(-1,0.8,0.5)))
+            | imprint(rect2d(1,1,at=(-15.914,0)),faces=top,tag="mark") | bevel(vertical,0.001,3)"#,
+        r#"plate = box(50,10,1) | cut(cyl(0.3,3,16,at=(1.2,0.7,0)))
+            | imprint(circle2d(0.5,segs=24,at=(-12.437,0)),faces=top,tag="mark") | bevel(top_rim,0.001,1)"#,
+    ] {
+        let mut scene = Scene::new();
+        scene.strict_manifold = true;
+        let seen = eval_script(&mut scene, Dialect::Pipe, &format!("{script}\np = plate | repair()")).expect(script);
+        assert!(seen.parts["p"].watertight);
+        assert!((seen.parts["p"].volume - seen.parts["plate"].volume).abs() < 1e-9);
+        assert!(marked_area(&scene) > 0.7);
+    }
+}
