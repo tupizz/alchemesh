@@ -4745,6 +4745,7 @@ impl Evaluator<'_> {
                 self.pending_group = Some((path.to_string(), pivot));
                 Ok(mesh)
             }
+            "change" | "without" => Err(refused(&ctx, "changes one copy of a set. Write it after inst(...)")),
             _ => Err(unknown_step(op_name, &ctx)),
         }
     }
