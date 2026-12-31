@@ -253,7 +253,7 @@ describe("on one server", () => {
     };
     const ana = await Visitor.enter(hub, key);
     ana.write(0, "a ");
-    const open = (await hub.open(await roomOf(key)))!;
+    const open = (await hub.open(await roomOf(key), { pay: () => true, end: () => {} }))!;
     await open.save();
     store.append = append;
     ana.write(0, "still ");
@@ -367,7 +367,7 @@ describe("on one server", () => {
     await makeRoom(hub, key, "seat\n");
     const ana = await Visitor.enter(hub, key);
     ana.write(0, "x".repeat(3000));
-    const open = (await hub.open(await roomOf(key)))!;
+    const open = (await hub.open(await roomOf(key), { pay: () => true, end: () => {} }))!;
     await open.save();
     assert.equal(ana.closed, Closed.NoSpace);
     await hub.release(open);

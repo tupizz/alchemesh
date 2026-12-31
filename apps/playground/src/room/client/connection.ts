@@ -20,6 +20,8 @@ export interface RoomEvents {
   people: () => void;
   /** The connection is down, or back. */
   live: (isLive: boolean) => void;
+  /** The server wants fewer connections from here. The page goes on and tries again later. */
+  busy: () => void;
   /** The server does not want this page any more. */
   ended: (why: Closed) => void;
 }
@@ -33,6 +35,7 @@ const OPEN_MS = 8_000;
 const FIRST_RETRY_MS = 250;
 const LONGEST_RETRY_MS = 10_000;
 const HIDDEN_MS = 20_000;
+const BUSY_MS = 60_000;
 
 const SERVER = Symbol("server");
 
@@ -124,7 +127,11 @@ export class RoomConnection {
     socket.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => this.#hear(new Uint8Array(data));
     socket.onclose = ({ code }) => {
       const why = Object.values(Closed).find((closed) => closed === code);
-      if (why && why !== Closed.Lost) {
+      if (why === Closed.Busy) {
+        this.#retry = BUSY_MS;
+        this.#drop();
+        this.#events.busy();
+      } else if (why && why !== Closed.Lost) {
         this.leave();
         this.#events.ended(why);
       } else this.#drop();

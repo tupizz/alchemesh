@@ -2140,6 +2140,7 @@ export class Studio {
       received: (at) => this.#received(at),
       changed: (room) => this.#set({ room }),
       ended: (why) => this.#ended(why),
+      busy: () => this.#waits(),
     };
     const together = await rooms.enter(key, host, isMaker);
     if (this.#disposed || !(isMaker || this.#invited)) {
@@ -2169,6 +2170,13 @@ export class Studio {
     const end = text.indexOf("\n", at);
     const script = runnablePrefix(text.slice(0, at)) + (end < 0 ? "" : text.slice(end + 1));
     this.#runLive(script, this.#engine.isOnTrial(script));
+  }
+
+  /** The server wants less from this network. It says so once, however often the page tries. */
+  #waits(): void {
+    const text = "Too much came from your network. This page keeps your changes and tries again every minute.";
+    const { log } = this.#state;
+    if (!log.some((entry) => entry.kind === "problem" && entry.text === text)) this.#log({ kind: "problem", text, fix: null });
   }
 
   #ended(why: Closed): void {

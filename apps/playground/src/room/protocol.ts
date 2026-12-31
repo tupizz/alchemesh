@@ -50,7 +50,7 @@ export function unpack(message: Uint8Array): { kind: number; body: Uint8Array } 
   return { kind: decoding.readVarUint(decoder), body: decoding.readTailAsUint8Array(decoder) };
 }
 
-/** Why the server ended a connection. Only `Lost` is worth another try. */
+/** Why the server ended a connection. Only `Lost` and `Busy` are worth another try. */
 export const Closed = {
   Missing: 4404,
   /** Somebody who can only look sent a change. */
@@ -63,6 +63,8 @@ export const Closed = {
   /** The store cannot keep what is new in the room. */
   NoSpace: 4507,
   Garbled: 4400,
+  /** This internet address used too much. Later it works again. */
+  Busy: 4430,
   Lost: 4503,
 } as const;
 export type Closed = (typeof Closed)[keyof typeof Closed];

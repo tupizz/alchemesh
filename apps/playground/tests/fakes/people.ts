@@ -31,7 +31,7 @@ export class Visitor {
   #joined = Promise.withResolvers<void>();
 
   /** Coming back with the doc of before is what the page does after it loses the connection. */
-  constructor(hub: Hub, key: Key, before?: Visitor) {
+  constructor(hub: Hub, key: Key, before?: Visitor, address: string | null = null) {
     this.doc = before?.doc ?? new Doc();
     this.presence = before?.presence ?? new Awareness(this.doc);
     this.secret = before?.secret ?? crypto.randomUUID();
@@ -44,12 +44,12 @@ export class Visitor {
       },
     };
     everyone.add(this);
-    this.#done = connect(socket, hub);
+    this.#done = connect(socket, hub, address);
     this.#emit("message", new TextEncoder().encode(JSON.stringify({ ...key, person: this.doc.clientID, secret: this.secret })), false);
   }
 
-  static async enter(hub: Hub, key: Key, before?: Visitor): Promise<Visitor> {
-    const visitor = new Visitor(hub, key, before);
+  static async enter(hub: Hub, key: Key, before?: Visitor, address: string | null = null): Promise<Visitor> {
+    const visitor = new Visitor(hub, key, before, address);
     await visitor.#joined.promise;
     return visitor;
   }

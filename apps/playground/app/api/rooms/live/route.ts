@@ -15,5 +15,5 @@ export function GET(request: Request): Response | Promise<Response> {
   // Any site can open a socket to any other one, so the server has to look.
   const origin = request.headers.get("origin");
   if (!origin || new URL(origin).host !== request.headers.get("host")) return new Response(null, { status: 403 });
-  return upgradeWebSocket((socket) => after(connect(socket as unknown as Socket, rooms)), { maxPayload: LIMITS.message });
+  return upgradeWebSocket((socket) => after(connect(socket as unknown as Socket, rooms, request.headers.get("x-real-ip"))), { maxPayload: LIMITS.message });
 }

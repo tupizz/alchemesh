@@ -38,6 +38,7 @@ export interface RoomHost {
   received: (at: number) => void;
   changed: (room: RoomState) => void;
   ended: (why: Closed) => void;
+  busy: () => void;
 }
 
 const STORED = "alchemesh.me";
@@ -90,6 +91,7 @@ export class Together {
         },
         people: () => this.#meet(),
         live: (isLive) => this.#set({ isLive }),
+        busy: () => host.busy(),
         ended: (why) => {
           this.#clear();
           host.ended(why);
