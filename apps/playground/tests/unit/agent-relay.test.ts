@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, test, type TestContext } from "node:test";
 import { pairEditor } from "../../../../bin/editor-pairing.mjs";
 import { newCode, nameOf } from "../../../../lib/pairing.mjs";
-import { Closed, type Ended, LARGEST_QUESTION, LIMITS, type Limits, PER_DAY, PLACES, PLACES_EACH, SHARE, type Use } from "../../src/pairing/limits.ts";
+import { Closed, type Ended, LARGEST_QUESTION, LIMITS, type Limits, perDay, PLACES, PLACES_EACH, SHARE, type Use } from "../../src/pairing/limits.ts";
 import { here } from "../../src/allowance.ts";
 import { openDoor } from "../../src/pairing/page.ts";
 import { budgetOf } from "../../src/pairing/budget.ts";
@@ -36,9 +36,11 @@ const enter = (address: string) =>
     pages.push({ stop });
   });
 
+const today = () => new Date().toISOString().slice(0, 10);
+const PER_DAY = perDay(today());
 /** Adds to what the servers wrote for everybody on this day, or for one address. */
-const use = (store: RoomStore, { commands = 0, bytes = 0 }: Partial<Use>, who = "all") =>
-  store.add(`${new Date().toISOString().slice(0, 10)}:pairings`, 100, { [`${who} commands`]: commands, [`${who} bytes`]: bytes });
+const use = (store: RoomStore, { commands = 0, bytes = 0, seconds = 0 }: Partial<Use>, who = "all") =>
+  store.add(`${today()}:pairings`, 100, { [`${who} commands`]: commands, [`${who} bytes`]: bytes, [`${who} seconds`]: seconds });
 
 /** To show that nothing comes, or to go at the pace of a person. What must come is an event, and `until` waits for it. */
 const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -452,7 +454,8 @@ describe("a stranger who wants to use up the store", () => {
       await settle();
       assert.equal(answers.filter((status) => status === 404).length, 10);
       assert.equal(answers.filter((status) => status === 429).length, 40);
-      assert.ok(relay.asked.length <= 40, `${relay.asked.length} calls`);
+      // At most five for each that is not a miss too many: the server looks twice whether the page of a code is there.
+      assert.ok(relay.asked.length <= 10 * 5, `${relay.asked.length} calls`);
       relay.agent = () => "others";
       assert.equal(await ask(1), 404, "others go on");
     });
@@ -801,6 +804,25 @@ for (const kind of ["memory", "Redis"]) {
       assert.deepEqual(relay.asked, []);
     });
 
+    test("a server that lets nobody new in ends all its pages when another one says that the day is over", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, pair, relay, ended } = await scene(t, { store });
+      await ready();
+      const send = await pair();
+      await send(ask("x"));
+      // Its agent asks for nothing.
+      const quiet: string[] = [];
+      await new Promise<void>((ready) => t.after(openDoor({ address: relay.live, code: newCode(), limits: LIMITS, respond: async () => ({}), ready, met: () => {}, ended: (why) => quiet.push(why) }).stop));
+      await use(store, PER_DAY.new);
+      await budgetOf(relay.servers[0]).ask("somebody new");
+      await use(store, PER_DAY.all);
+      await budgetOf(relay.servers[1]).ask("somebody new");
+      await assert.rejects(send(ask("x")), /limit of this site for today/);
+      await until(() => ended.length + quiet.length === 2);
+      assert.deepEqual([ended, quiet], [["spent"], ["spent"]]);
+    });
+
     test("when the count cannot be written nobody new gets in, and who is in goes on", async (t) => {
       const store = open(t);
       if (!store) return;
@@ -938,6 +960,46 @@ for (const kind of ["memory", "Redis"]) {
           });
       }
 
+    for (const isNear of [true, false])
+      test(`an agent that is faster than its page waits for it (${isNear ? "one server" : "two servers"})`, async (t) => {
+        const store = open(t);
+        if (!store) return;
+        const relay = await startRelay(store);
+        t.after(relay.stop);
+        relay.isNear = isNear;
+        const agent = crypto.randomUUID();
+        relay.agent = () => agent;
+        const code = newCode();
+        const paired = pairEditor(`${relay.home}/#${code}`);
+        await until(() => relay.asked.includes("tell"));
+        await settle(300);
+        const met: string[] = [];
+        t.after(openDoor({ address: relay.live, code, limits: LIMITS, respond: async ({ args }) => ({ said: args.code }), ready: () => {}, met: () => met.push("an agent"), ended: () => {} }).stop);
+        const send = await paired;
+        assert.deepEqual(await send(ask("x")), { said: "x" });
+        assert.deepEqual(met, ["an agent"]);
+        await assert.rejects(pairEditor(`${relay.home}/#${code}`), /Somebody used this code/);
+      });
+
+    test("an agent whose page never comes hears it after some seconds, and nothing goes on listening", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const relay = await startRelay(store);
+      t.after(relay.stop);
+      let listening = 0;
+      const listen = store.listen.bind(store);
+      store.listen = async (...args) => {
+        const stop = await listen(...args);
+        listening++;
+        return () => (listening--, stop());
+      };
+      const start = performance.now();
+      await assert.rejects(pairEditor(`${relay.home}/#${newCode()}`), /No open page has this pairing/);
+      const seconds = (performance.now() - start) / 1000;
+      assert.ok(seconds > 3 && seconds < 10, `${seconds} seconds`);
+      await until(() => listening === 0);
+    });
+
     test("after a limit the servers say it once for each pairing, and whoever asks again costs nothing", async (t) => {
       const store = open(t);
       if (!store) return;
@@ -1040,6 +1102,110 @@ for (const kind of ["memory", "Redis"]) {
       assert.equal(await store.noted("x"), "share");
       await settle(1100);
       assert.equal(await store.noted("x"), null);
+    });
+
+    test("the hours that pages are connected stop new pairings first, then all of them, and everybody hears why", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, pair, relay, ended } = await scene(t, { store });
+      await ready();
+      const send = await pair();
+      await send(ask("x"));
+      await use(store, { seconds: PER_DAY.new.seconds });
+      relay.person = () => crypto.randomUUID();
+      assert.equal((await enter(relay.live)).why, "spent");
+      relay.cut();
+      assert.deepEqual(await send(ask("still here")), { said: "still here" });
+      assert.deepEqual(ended, []);
+
+      const all = open(t)!;
+      const last = await scene(t, { store: all });
+      await last.ready();
+      const sendLast = await last.pair();
+      await sendLast(ask("x"));
+      await use(all, { seconds: PER_DAY.all.seconds });
+      for (const server of last.relay.servers) await budgetOf(server).ask("somebody new");
+      await until(() => last.ended.length > 0);
+      assert.deepEqual(last.ended, ["spent"]);
+      await assert.rejects(sendLast(ask("x")), /limit of this site for today/);
+    });
+
+    test("two days have room for many more hours, and the day after them does not", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      t.mock.timers.enable({ apis: ["Date"], now: 0 });
+      const relay = await startRelay(store);
+      t.after(relay.stop);
+      relay.person = () => crypto.randomUUID();
+      // As many as a usual day has, and what one of the two has.
+      for (const [day, hours, why] of [["2027-01-04", 47, "spent"], ["2027-01-05", 47, ""], ["2027-01-05", 188, "spent"], ["2027-01-06", 47, ""], ["2027-01-07", 47, "spent"]] as const) {
+        t.mock.timers.setTime(Date.parse(`${day}T12:00:00Z`));
+        await use(store, { seconds: hours * 3600 });
+        const { why: said, stop } = await enter(relay.live);
+        stop();
+        assert.equal(said, why, `${hours} hours on ${day}`);
+      }
+    });
+
+    test("an address whose pages were connected for its hours stops, and three of them leave the day to the others", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const other = await scene(t, { store });
+      const mine = await scene(t, { store });
+      const me = crypto.randomUUID();
+      mine.relay.person = mine.relay.agent = () => me;
+      await Promise.all([other.ready(), mine.ready()]);
+      const [send, sendMine] = await Promise.all([other.pair(), mine.pair()]);
+      await sendMine(ask("x"));
+      for (const who of [me, "a second one", "a third one"]) for (const whose of [who, "all"]) await use(store, { seconds: SHARE.seconds }, whose);
+      for (const server of mine.relay.servers) await budgetOf(server).ask(me);
+      await until(() => mine.ended.length > 0);
+      assert.deepEqual(mine.ended, ["share"]);
+      await assert.rejects(sendMine(ask("x")), /Agents from this network have reached their limit for today/);
+      assert.deepEqual(await send(ask("y")), { said: "y" });
+      assert.deepEqual(other.ended, []);
+      mine.relay.person = () => crypto.randomUUID();
+      const next = await enter(mine.relay.live);
+      assert.equal(next.why, "");
+      next.stop();
+    });
+
+    test("every second of a connection and of a call that waits counts, and a working day of one person fits in", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const noon = Date.UTC(2030, 0, 1, 12);
+      let now = noon;
+      t.mock.timers.enable({ apis: ["Date"], now });
+      const pass = (seconds: number) => t.mock.timers.setTime((now += seconds * 1000));
+      const { ready, pair, relay, ended } = await scene(t, { store, limits: { idle: 1e9, longest: 1e9 }, respond: async () => (pass(20), {}) });
+      const me = crypto.randomUUID();
+      relay.person = relay.agent = () => me;
+      const counted = async () => Number((await use(store, {}, me))[`${me} seconds`]);
+      await ready();
+      const send = await pair();
+      await send(ask("x"));
+      await relay.rest();
+      // A connection lasts four and a half minutes, and then the page has the next one.
+      for (let i = 0; i < 8; i++) {
+        pass(270);
+        const connections = relay.connections();
+        relay.cut();
+        await until(() => relay.connections() > connections);
+        await relay.rest();
+      }
+      // The servers wrote this without a question from anybody.
+      const connected = await counted();
+      assert.ok(connected >= 7 * 270 && connected <= 8 * 280 + 2 * 25, `${connected} seconds`);
+      // Eight hours of it are the working day.
+      assert.ok((connected / (8 * 270)) * 8 * 3600 < SHARE.seconds);
+      await send(ask("x"));
+      relay.cut();
+      await relay.rest();
+      for (const server of relay.servers) await budgetOf(server).ask("somebody new");
+      // The call for as long as it waited, and the connection that was open meanwhile.
+      const all = await counted();
+      assert.ok(all >= 8 * 270 + 4 * 20 && all <= 8 * 280 + 4 * 25, `${all} seconds`);
+      assert.deepEqual(ended, []);
     });
 
     test("large answers use up the share of an address, and little of what the site has", async (t) => {
@@ -1185,7 +1351,8 @@ test("what the pairings used is what Upstash bills, and to count it takes few co
   for (const server of relay.servers) await budgetOf(server).ask("somebody new");
   const { commands } = bill;
   t.diagnostic(`${commands} commands: ${JSON.stringify(bill.by)}`);
-  assert.ok(bill.by.hincrby <= commands / 5, `${bill.by.hincrby} counters`);
+  // Every connection here is another address, and each has its own numbers.
+  assert.ok(bill.by.hincrby <= commands / 4, `${bill.by.hincrby} counters`);
   const { "all commands": written } = await use(store, {});
   assert.ok(Math.abs(written - commands) <= commands / 50, `${written} written of ${commands}`);
 });

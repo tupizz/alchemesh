@@ -1,14 +1,14 @@
 /**
- * Adds up what the pairings use of Redis, so that they never take what the rest of the site needs, and that
- * one address never takes what the others need. Each server counts its own and writes the sums now and then.
- * What it did not write yet is all that the count can miss: less than `WRITE_AT` for each server, also for
- * one that ends without a word.
+ * Adds up what the pairings use of Redis and how long they are open, so that they never take what the rest of the
+ * site needs or cost more than a day may, and that one address never takes what the others need. Each server
+ * counts its own and writes the sums now and then. What it did not write yet is all that the count can miss: less
+ * than `WRITE_AT` for each server, also for one that ends without a word, and what is still open.
  */
 import { report } from "../room/server/report.ts";
 import type { Lease, Listener, RoomStore } from "../room/server/store.ts";
-import { PER_DAY, SHARE, type Use } from "./limits.ts";
+import { perDay, SHARE, type Use } from "./limits.ts";
 
-const WRITE_AT: Use = { commands: 100, bytes: 4_000_000 };
+const WRITE_AT: Use = { commands: 100, bytes: 4_000_000, seconds: 1_800 };
 const TWO_DAYS = 2 * 86_400;
 /**
  * What Upstash bills: a transaction is its commands and two more, a script is one and each call inside it
@@ -20,9 +20,11 @@ const LEASE_AGAIN = 3;
 
 const today = () => new Date().toISOString().slice(0, 10);
 const ALL = "all";
-const NOTHING: Use = { commands: 0, bytes: 0 };
-const plus = (a: Use, b: Use): Use => ({ commands: a.commands + b.commands, bytes: a.bytes + b.bytes });
-const reaches = (use: Use, line: Use) => use.commands >= line.commands || use.bytes >= line.bytes;
+const NOTHING: Use = { commands: 0, bytes: 0, seconds: 0 };
+const KINDS = Object.keys(NOTHING) as (keyof Use)[];
+const each = (of: (kind: keyof Use) => number) => Object.fromEntries(KINDS.map((kind) => [kind, of(kind)])) as unknown as Use;
+const plus = (a: Use, b: Partial<Use>): Use => each((kind) => a[kind] + (b[kind] ?? 0));
+const reaches = (use: Use, line: Use) => KINDS.some((kind) => use[kind] >= line[kind]);
 
 /** `new`: no other pairing starts today. `share`: this address had its part of the day. `all`: nobody goes on. */
 export type Stopped = "nothing" | "new" | "share" | "all";
@@ -36,6 +38,8 @@ export class Budget {
   /** The last try to write it did not work. */
   #isBlind = false;
   #writing: Promise<void> | null = null;
+  /** The day on which another server said that all is used up. */
+  #over = "";
   readonly #open = new Set<{ who: string | null; end: (why: "share" | "all") => void }>();
 
   constructor(store: RoomStore) {
@@ -65,19 +69,33 @@ export class Budget {
     };
   }
 
+  /** Counts a connection or a call that opens now. Returns the way to say that it is over. */
+  opens(who: string | null): () => void {
+    const start = Date.now();
+    return () => this.#spend(who, { seconds: Math.max(0, Math.ceil((Date.now() - start) / 1000)) });
+  }
+
   /** What this server knows, without a question to the store. It remembers a stop until the day changes. */
   stopped(who: string | null): Stopped {
     if (this.#known.day !== today()) return "nothing";
     const all = this.#sum(ALL);
-    if (reaches(all, PER_DAY.all)) return "all";
+    const lines = perDay(this.#known.day);
+    if (reaches(all, lines.all) || this.#over === this.#known.day) return "all";
     if (who && reaches(this.#sum(who), SHARE)) return "share";
-    return reaches(all, PER_DAY.new) || this.#isBlind ? "new" : "nothing";
+    return reaches(all, lines.new) || this.#isBlind ? "new" : "nothing";
   }
 
   /** The same with what the other servers wrote. Fails when the store cannot say it, and then nothing new starts. */
   async ask(who: string | null): Promise<Stopped> {
     if (this.stopped(who) === "nothing" || this.#isBlind) await this.#write(who);
     return this.stopped(who);
+  }
+
+  /** Another server said that all is used up. This one may know less, and believes it when the day is that far. */
+  async hear(who: string | null): Promise<void> {
+    if ((await this.ask(who)) !== "new" || this.#isBlind) return;
+    this.#over = this.#known.day;
+    this.#look();
   }
 
   /** What a server that is new today has to know before it does anything. */
@@ -96,7 +114,7 @@ export class Budget {
     return plus(this.#known.sums.get(who) ?? NOTHING, this.#unwritten.get(who) ?? NOTHING);
   }
 
-  #spend(who: string | null, use: Use): void {
+  #spend(who: string | null, use: Partial<Use>): void {
     for (const one of who ? [ALL, who] : [ALL]) this.#unwritten.set(one, plus(this.#unwritten.get(one) ?? NOTHING, use));
     if (reaches(this.#unwritten.get(ALL)!, WRITE_AT)) void this.#write(who).catch(report);
     this.#look();
@@ -123,21 +141,27 @@ export class Budget {
     const day = today();
     const mine = new Map(this.#unwritten);
     if (who && !mine.has(who)) mine.set(who, NOTHING);
+    // What is nothing is not worth a command, unless this server wants the sum.
+    const kindsOf = (one: string) => KINDS.filter((kind) => kind === "commands" || mine.get(one)![kind] || one === who || one === ALL);
     // To write costs something too. Each address pays for its own numbers, and whoever made it necessary for the rest.
-    const pay = (one: string, commands: number) => mine.set(one, plus(mine.get(one) ?? NOTHING, { commands, bytes: 0 }));
+    const pay = (one: string, commands: number) => mine.set(one, plus(mine.get(one) ?? NOTHING, { commands }));
     const addresses = [...mine.keys()].filter((one) => one !== ALL);
-    for (const one of addresses) pay(one, 2);
-    if (who) pay(who, 5);
-    pay(ALL, 2 * addresses.length + 5);
+    const counters = addresses.map((one) => kindsOf(one).length);
+    addresses.forEach((one, i) => pay(one, counters[i]));
+    if (who) pay(who, KINDS.length + 3);
+    pay(ALL, counters.reduce((sum, one) => sum + one, KINDS.length + 3));
     this.#unwritten = new Map();
     const add = (to: Map<string, Use>) => mine.forEach((use, one) => to.set(one, plus(to.get(one) ?? NOTHING, use)));
     // Until the answer is here this server knows at least its own.
     const before = this.#known;
     if (before.day === day) add((this.#known = { day, sums: new Map(before.sums) }).sums);
     try {
-      const said = await this.#store.add(`${day}:pairings`, TWO_DAYS, Object.fromEntries([...mine].flatMap(([one, { commands, bytes }]) => [[`${one} commands`, commands], [`${one} bytes`, bytes]])));
+      const said = await this.#store.add(`${day}:pairings`, TWO_DAYS, Object.fromEntries([...mine].flatMap(([one, use]) => kindsOf(one).map((kind) => [`${one} ${kind}`, use[kind]]))));
       if (this.#known.day !== day) this.#known = { day, sums: new Map() };
-      for (const one of mine.keys()) this.#known.sums.set(one, { commands: said[`${one} commands`], bytes: said[`${one} bytes`] });
+      for (const one of mine.keys()) {
+        const known = this.#known.sums.get(one);
+        this.#known.sums.set(one, each((kind) => said[`${one} ${kind}`] ?? known?.[kind] ?? 0));
+      }
       this.#isBlind = false;
     } catch (error) {
       if (this.#known.day === day) this.#known = before;

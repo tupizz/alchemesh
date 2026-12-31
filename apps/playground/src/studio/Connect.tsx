@@ -84,9 +84,15 @@ export function Ways({ studio, state }: { studio: Studio; state: State }) {
   );
 }
 
-function AgentForm({ studio, state: { agentLine, connectProblem } }: { studio: Studio; state: State }) {
+function AgentForm({ studio, state: { agentLine, isAgentDue, connectProblem } }: { studio: Studio; state: State }) {
   const [copied, setCopied] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // Whoever types the line by hand leaves this window for that.
+    const take = () => studio.takeAgentLine();
+    addEventListener("blur", take);
+    return () => removeEventListener("blur", take);
+  }, [studio]);
   if (connectProblem)
     return isForToday(connectProblem) ? null : (
       <div className="key">
@@ -98,13 +104,14 @@ function AgentForm({ studio, state: { agentLine, connectProblem } }: { studio: S
       </div>
     );
   const copy = async () => {
+    studio.takeAgentLine();
     // A browser that refuses leaves the text selected, to copy by hand.
     field.current?.select();
     await navigator.clipboard.writeText(agentLine!).then(() => setCopied(agentLine), () => {});
   };
   return (
     <div className="key">
-      <input ref={field} readOnly aria-label="Message for your agent" value={agentLine ?? ""} onFocus={(event) => event.target.select()} />
+      <input ref={field} readOnly aria-label="Message for your agent" value={agentLine ?? ""} onFocus={(event) => event.target.select()} onCopy={() => studio.takeAgentLine()} />
       <p>
         Paste this to an agent that has the{" "}
         <a href="https://github.com/tupizz/alchemesh/blob/main/docs/how-to/connect-ai-agents.md" target="_blank" rel="noreferrer">
@@ -113,7 +120,7 @@ function AgentForm({ studio, state: { agentLine, connectProblem } }: { studio: S
         . It can read and change this scene until you disconnect it. The code works once, in the next 10 minutes.
       </p>
       <div className="controls">
-        <span className="keep" role="status">{agentLine ? "Waiting for your agent" : "Making a code"}</span>
+        <span className="keep" role="status">{isAgentDue ? "Waiting for your agent" : !agentLine && "Making a code"}</span>
         <button type="button" className="primary" disabled={!agentLine} onClick={() => void copy()}>
           {agentLine && copied === agentLine ? "Copied" : "Copy"}
         </button>

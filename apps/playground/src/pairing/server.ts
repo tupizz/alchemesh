@@ -22,6 +22,8 @@ const PLACELESS_MS = 10_000;
 /** And quicker when its address opened too many. */
 const HURRY_MS = 2_000;
 const ANSWER_MS = 55_000;
+/** A page connects when the person takes its code, and a fast agent can be here before it. */
+const COMES_MS = 5_000;
 /** What a socket says of a connection that ended without a word. */
 const BROKEN = 1006;
 const OVERLAP_MS = 2_000;
@@ -113,6 +115,7 @@ const isWorking = (place: string): boolean => {
 export function hold(socket: Socket, kept: RoomStore, who: string | null): Promise<void> {
   const budget = budgetOf(kept);
   const store = budget.for(who);
+  const closes = budget.opens(who);
   const { pages, asking } = nearOf(kept);
   const owner = who ?? "unknown";
   const done = Promise.withResolvers<void>();
@@ -152,7 +155,7 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
     if (isLimit(said)) {
       at.holder.end(ENDS[said]);
       // Then this server knows it too, and ends all that it has.
-      if (said === "all") budget.ask(who).catch(report);
+      if (said === "all") budget.hear(who).catch(report);
     } else if (said !== at.me) at.holder.end(Closed.Moved);
   };
   /** Nobody finds this place here any more. */
@@ -188,7 +191,7 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
       // A page that did not say goodbye is mostly back in a moment, and its place ends by itself.
       if (saidGoodbye) await store.release(place!, owner);
     };
-    done.resolve(work.then(tidy).catch(report));
+    done.resolve(work.then(tidy).catch(report).then(closes));
   };
   const end = (why: number) => {
     if (isOver) return;
@@ -388,6 +391,7 @@ export async function pass(request: Request, store: RoomStore, who: string | nul
 async function ask(kept: RoomStore, place: string, body: Uint8Array, who: string | null): Promise<Response> {
   const budget = budgetOf(kept);
   const store = budget.for(who);
+  const closes = budget.opens(who);
   const { pages, asking } = nearOf(kept);
   const id = newId();
   const answer = Promise.withResolvers<Uint8Array | null>();
@@ -401,13 +405,30 @@ async function ask(kept: RoomStore, place: string, body: Uint8Array, who: string
     const listen = async () => void (stop ??= await store.listen(answerTo(id), { heard: answer.resolve, missed: () => answer.resolve(null) }));
     asking.set(id, { heard: answer.resolve, listen });
     const question = join(id, body.subarray(NAME + 1));
-    const page = pages.get(place);
-    if (page) {
+    /** Whether the page got it. */
+    const give = async () => {
+      const page = pages.get(place);
+      if (!page) return await listen(), (await store.tell(pageAt(place), question)) > 0;
       page.waiting.add(id);
       page.holder.send(question);
-    }
-    else await listen();
-    if (!page && !(await store.tell(pageAt(place), question))) {
+      return true;
+    };
+    /** The same for a page that comes in a moment: it says so to everybody who listens to its place. */
+    const giveLate = async () => {
+      const came = Promise.withResolvers<boolean>();
+      const wait = setTimeout(() => came.resolve(false), COMES_MS);
+      const stopWaiting = await store.listen(pageAt(place), { heard: (message) => text(message.subarray(0, NAME)) === MOVED && came.resolve(true), missed: () => came.resolve(false) });
+      try {
+        // It may have come just before this listened, and then it answers.
+        await give();
+        const isHere = await Promise.race([came.promise, answer.promise.then(() => null)]);
+        return isHere ? await give() : isHere === null;
+      } finally {
+        clearTimeout(wait);
+        void stopWaiting().catch(report);
+      }
+    };
+    if (!(await give()) && !(place[0] === "d" && (await giveLate()))) {
       const over = await askOver(kept, place, who);
       if (over) return refuse(SPENT[over]);
       // Its page may be back in a moment, and until then this is no miss.
@@ -425,6 +446,7 @@ async function ask(kept: RoomStore, place: string, body: Uint8Array, who: string
     clearTimeout(timer);
     asking.delete(id);
     void stop?.().catch(report);
+    closes();
   }
 }
 
