@@ -1346,14 +1346,18 @@ export class Viewer {
 
   /**
    * What is in the hand can be a set of copies, which not every size is for. One copy turns and grows where the
-   * script places it, such as the foot of a tree, when that is not beside it.
+   * script places it, such as the foot of a tree, when that is not beside it. Several, or a set, grow from under the
+   * lowest one, so that they stay on what they stand on.
    */
   #asCopies(motion: Motion): Motion {
     if (!("around" in motion) || this.#grab?.lead) return motion;
     const sets = this.#handled.filter(({ part }) => isSet(part.name) || part.copyOf);
     const [one, other] = this.#handled;
     const place = one?.part.copyOf && !other ? new Vector3().setFromMatrixPosition(one.places[0]) : null;
-    const foot = place && one.box.distanceToPoint(place) < 1e-6 ? place.toArray() : motion.around;
+    const [x, y] = motion.around;
+    const isAllCopies = sets.length > 0 && sets.length === this.#handled.length && motion.kind !== "rotate";
+    const under: Vec3 = isAllCopies ? [x, y, around(this.#handled).min.z] : motion.around;
+    const foot = place && one.box.distanceToPoint(place) < 1e-6 ? place.toArray() : under;
     if (motion.kind !== "scale" || !sets.length) return { ...motion, around: foot };
     return { ...motion, around: foot, by: sizeFor(sets.flatMap(({ part }) => part.matrices), motion.by) };
   }
