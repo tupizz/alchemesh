@@ -41,7 +41,7 @@ const STRAY_BYTES = 1_000;
 const MESSAGES_PER_SECOND = 30;
 
 const READY = new Uint8Array();
-/** In the place of the number of an answer: another connection has this name now. */
+/** In the place of the number of an answer: another connection has this name now, or its agent reached a limit. */
 const MOVED = "-".repeat(NAME);
 
 const encoder = new TextEncoder();
@@ -138,7 +138,14 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
     if (id !== MOVED) {
       at.waiting.add(id);
       at.holder.send(message);
-    } else if (text(message.subarray(NAME)) !== at.me) at.holder.end(Closed.Moved);
+      return;
+    }
+    const said = text(message.subarray(NAME));
+    if (isLimit(said)) {
+      at.holder.end(ENDS[said]);
+      // Then this server knows it too, and ends all that it has.
+      if (said === "all") budget.ask(who).catch(report);
+    } else if (said !== at.me) at.holder.end(Closed.Moved);
   };
   /** Nobody finds this place here any more. */
   const close = async (at: Seat, name: string, isMoved = false) => {
@@ -283,8 +290,25 @@ const misses = {
     if (mine) mine.count--;
   },
 };
-/** The pairings reached their limit for today, or those of this address. */
+/** The pairings reached their limit for today, or those of this address. What an agent hears, and what its page hears. */
 const SPENT = { all: 423, share: 424 };
+const ENDS = { all: Closed.Spent, share: Closed.Share };
+type Limit = keyof typeof SPENT;
+const isLimit = (word: string): word is Limit => word === "all" || word === "share";
+
+/**
+ * The page of this agent may be on a server that does not know of the limit yet. It hears it once, and only
+ * when the pairing worked lately: other names cost nothing after a limit.
+ */
+function stopFor(kept: RoomStore, place: string, why: Limit, who: string | null): Response {
+  if (isWorking(place)) {
+    working.delete(place);
+    const page = nearOf(kept).pages.get(place);
+    if (page) page.holder.end(ENDS[why]);
+    else budgetOf(kept).for(who).tell(pageAt(place), join(MOVED, encoder.encode(why))).catch(report);
+  }
+  return refuse(SPENT[why]);
+}
 
 const refuse = (status: number) => new Response(null, { status, headers: { "cache-control": "no-store" } });
 
@@ -301,7 +325,7 @@ export async function pass(request: Request, store: RoomStore, who: string | nul
   const counted = works ? place : who;
   if (counted && (here.add(`${counted} asks 60`, 60) > ASKS.minute || here.add(`${counted} asks 3600`, HOUR) > ASKS.hour)) return refuse(429);
   const stopped = budgetOf(store).stopped(who);
-  if (stopped === "all" || stopped === "share") return refuse(SPENT[stopped]);
+  if (isLimit(stopped)) return stopFor(store, place, stopped, who);
   if (!who) return ask(store, place, body, who);
   if (works) {
     if (here.add(`${who} calls`, HOUR) > TOGETHER.calls || here.get(`${who} bytes`) >= TOGETHER.bytes) return refuse(429);
@@ -325,7 +349,7 @@ async function ask(kept: RoomStore, place: string, body: Uint8Array, who: string
   let stop: (() => Promise<void>) | undefined;
   try {
     const stopped = await budget.begin(who);
-    if (stopped === "all" || stopped === "share") return refuse(SPENT[stopped]);
+    if (isLimit(stopped)) return stopFor(kept, place, stopped, who);
     // One step in the store decides who was first.
     if (place[0] === "d" && (await store.count(`door:${place}`, CODE_SECONDS)) > 1) return refuse(410);
     const listen = async () => void (stop ??= await store.listen(answerTo(id), { heard: answer.resolve, missed: () => answer.resolve(null) }));

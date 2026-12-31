@@ -741,15 +741,17 @@ for (const kind of ["memory", "Redis"]) {
       const { ready, pair, relay, ended } = await scene(t, { store });
       await ready();
       const send = await pair();
+      // Its agent asks for nothing.
+      assert.equal((await enter(relay.live)).why, "");
       await use(store, { commands: PER_DAY.all.commands - 150 });
       let why = "";
       let calls = 0;
       while (!why && calls < 200) await send(ask(`${calls++}`)).catch((error: Error) => (why = error.message));
       assert.match(why, /limit of this site for today/);
-      // The page is on another server, which hears it when it writes what it used.
-      await budgetOf(relay.servers[0]).ask("somebody");
-      await until(() => ended.length > 0);
+      // The page is on another server, which did not write or ask since.
+      await settle(500);
       assert.deepEqual(ended, ["spent"]);
+      assert.equal(relay.open(), 0);
       await settle(100);
       relay.asked.length = 0;
       relay.person = () => crypto.randomUUID();
@@ -802,9 +804,7 @@ for (const kind of ["memory", "Redis"]) {
       let why = "";
       for (let i = 0; !why && i < 200; i++) await sendMine(ask("x")).catch((error: Error) => (why = error.message));
       assert.match(why, /Agents from this network have reached their limit for today/);
-      // The page is on another server, which hears it when it writes what it used.
-      await budgetOf(mine.relay.servers[0]).ask("greedy");
-      await until(() => mine.ended.length > 0);
+      await settle(500);
       assert.deepEqual(mine.ended, ["share"]);
       assert.equal((await enter(mine.relay.live)).why, "share");
       mine.relay.asked.length = 0;
@@ -817,6 +817,23 @@ for (const kind of ["memory", "Redis"]) {
       const next = await enter(mine.relay.live);
       assert.equal(next.why, "");
       next.stop();
+    });
+
+    test("a page hears once that the network of its agent used its share, and it costs one command", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, pair, relay, ended } = await scene(t, { store });
+      relay.agent = () => "elsewhere";
+      await ready();
+      const send = await pair();
+      await send(ask("x"));
+      await use(store, { commands: SHARE.commands }, "elsewhere");
+      await budgetOf(relay.servers[1]).ask("elsewhere");
+      relay.asked.length = 0;
+      for (let i = 0; i < 3; i++) await assert.rejects(send(ask("x")), /Agents from this network have reached their limit for today/);
+      await settle(500);
+      assert.deepEqual(ended, ["share"]);
+      assert.equal(relay.asked.filter((name) => name === "tell").length, 1);
     });
 
     test("large answers use up the share of an address, and little of what the site has", async (t) => {
