@@ -43,7 +43,7 @@ export class Budget {
   }
 
   /** The store, for everything that a pairing does with it. `who` pays, unless nobody knows the address. */
-  for(who: string | null): Pick<RoomStore, "count" | "lease" | "release" | "listen" | "tell"> {
+  for(who: string | null): Pick<RoomStore, "count" | "lease" | "release" | "listen" | "tell" | "note" | "noted"> {
     const spend = (commands: number, bytes = 0) => this.#spend(who, { commands, bytes });
     return {
       count: (...args) => (spend(COUNT), this.#store.count(...args)),
@@ -53,6 +53,8 @@ export class Budget {
         return leased;
       },
       release: (...args) => (spend(1), this.#store.release(...args)),
+      note: (...args) => (spend(1), this.#store.note(...args)),
+      noted: (...args) => (spend(1), this.#store.noted(...args)),
       // Into the store, and out of it again.
       tell: (room, message) => (spend(1, 2 * message.length), this.#store.tell(room, message)),
       listen: async (room: string, listener: Listener) => {
