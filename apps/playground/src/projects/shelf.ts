@@ -166,9 +166,9 @@ export class Shelf {
   }
 
   /** Only for the page that has the project. */
-  async keepVersion(version: Omit<Version, "id" | "bytes">, picture: Blob | undefined): Promise<void> {
+  async keepVersion(version: Omit<Version, "id" | "bytes">, picture: Blob | undefined, showsIt = false): Promise<void> {
     const versions = await this.#earlier;
-    await this.#withRoom(() => versions.add(version, picture));
+    await this.#withRoom(() => versions.add(version, picture, showsIt));
     await this.#trim(version.project);
   }
 

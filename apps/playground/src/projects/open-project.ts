@@ -273,12 +273,12 @@ export class OpenProject {
     const version = { made: (this.#versioned = Date.now()), script, isBroken };
     this.#coming.add(version);
     // At once: when the disk is slow, the next scene has its picture before this one is written.
-    const seen = painted.catch(() => {}).then(() => this.#picture ?? this.#shelf.picture(this.#project.id).catch(() => undefined));
+    const seen = painted.catch(() => {}).then(async () => ({ showsIt: this.#painted === script, picture: this.#picture ?? (await this.#shelf.picture(this.#project.id).catch(() => undefined)) }));
     const keep = async () => {
-      const picture = await seen;
+      const { picture, showsIt } = await seen;
       // The project comes first: a version without one is thrown away.
       await this.#saving;
-      if (this.#isKept) await this.#shelf.keepVersion({ ...version, project: this.#project.id }, picture);
+      if (this.#isKept) await this.#shelf.keepVersion({ ...version, project: this.#project.id }, picture, showsIt);
     };
     return (this.#versioning = this.#versioning.then(keep).catch(() => {}).finally(() => this.#coming.delete(version)));
   }
