@@ -40,7 +40,7 @@ export interface RoomHost {
   received: (at: number) => void;
   changed: (room: RoomState) => void;
   ended: (why: Closed) => void;
-  busy: () => void;
+  busy: (isDay: boolean) => void;
   /** What this browser has and the room may not have, from the last time. */
   rest: Uint8Array | null;
   /** What the room may lose when everybody goes now. `isMine` says that this page wrote something in it. */
@@ -107,7 +107,7 @@ export class Together {
         },
         people: () => this.#meet(),
         live: (isLive) => this.#set({ isLive }),
-        busy: () => host.busy(),
+        busy: (isDay) => host.busy(isDay),
         rest: (rest, isMine) => host.keeps(rest, isMine),
         kept: (isSaved) => {
           if (isSaved !== this.#room.isSaved) this.#set({ isSaved });

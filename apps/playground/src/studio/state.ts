@@ -119,8 +119,11 @@ export interface State {
   absentWhy: string | null;
   /** The image on the selected part, and how wide it is when that is a number. */
   image: { file: string; width: number | null } | null;
-  /** The page came with a link to a shared scene, which is not here yet. It is `late` when the person may want to leave. */
-  opening: "soon" | "late" | null;
+  /**
+   * The page came with a link to a shared scene, which is not here yet. It is `late` when the person may want to leave,
+   * and `tomorrow` when the day has no room for more shared scenes and the page waits for the next one.
+   */
+  opening: "soon" | "late" | "tomorrow" | null;
   /** What takes long enough to say so. */
   work: Work | null;
   /** Why the script has no scene, when nothing in it is wrong. */
