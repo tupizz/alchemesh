@@ -16,6 +16,7 @@ import { replay } from "../agent/replay.ts";
 import type { Demo } from "../demo/demo.ts";
 import type { Listed } from "../demo/demos.ts";
 import { persist, unlessStopped } from "../arrival.ts";
+import { apart, copyAt, gather, instantApart, placesApart, wholeOf } from "../engine/chosen.ts";
 import { Engine } from "../engine/engine.ts";
 import { Joints } from "../engine/joints.ts";
 import { hasCamera, type ScriptCamera } from "../engine/cameras.ts";
@@ -29,7 +30,7 @@ import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import { hasSides } from "../engine/sides.ts";
 import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sight, Sized, Spot, Vec3, View } from "../engine/types.ts";
-import { another, type Change, clipIn, type Field, fields, find, isYUp, makerOf, patternOf, readsOf, setOf, splice, steps, write } from "../language/change.ts";
+import { another, type Change, clipIn, type Field, fields, fieldsOfCopy, find, isYUp, makerOf, patternOf, readsOf, setOf, splice, steps, stepsOf as stagesOf, write } from "../language/change.ts";
 import { merge, place } from "../language/merge.ts";
 import { type Ended, isOffered, LIMITS as PAIRING } from "../pairing/limits.ts";
 import { askFor, whyEnded } from "../pairing/words.ts";
@@ -41,7 +42,8 @@ import { hasKeys } from "../language/keys.ts";
 import { materialNamed } from "../language/material.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { heightOf, isPerson, straight } from "../language/shape.ts";
-import { baseOf, COPIES, isSet } from "../language/copies.ts";
+import { baseOf, COPIES, copyIn, isSet, numberAt } from "../language/copies.ts";
+import { placeIn } from "../language/one-copy.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
@@ -306,6 +308,9 @@ export class Studio {
   /** The part whose points the handles have. */
   #posed: string | null = null;
   #chosen: Chosen | null = null;
+  /** The scene as the script makes it, and the chosen copies, which `#state.parts` has as parts of their own. */
+  #whole: Extract<RunResult, { ok: true }> | null = null;
+  #apart: readonly string[] = [];
   /** The colour of the chosen face and the way that it looks, in the scene where it was found. The next scene has other faces. */
   #face: { color: Vec3 | null; name: string | null; way: string | null } = { color: null, name: null, way: null };
   /** What a script calls the chosen side alone. It is about that script and no other. */
@@ -413,8 +418,8 @@ export class Studio {
 
   open(container: HTMLElement, turned: (rotation: number[]) => void, ticked: (second: number) => void): void {
     this.#viewer = new Viewer(container, {
-      picked: (part, adds, piece) => {
-        if (!piece) return this.select(part, true, adds);
+      picked: (part, adds, piece, copy) => {
+        if (!piece) return this.select(this.#copyUnder(part, adds, copy) ?? part, true, adds);
         void this.#chooseFace(piece);
       },
       turned: (rotation) => {
@@ -931,7 +936,7 @@ export class Studio {
       }
     } finally { trial.dispose(); }
     this.#viewer?.follow("nothing");
-    const was = { script: now, parts: this.#state.parts.map(({ name }) => name) };
+    const was = { script: now, parts: this.#scene.parts };
     const sizes = new Map(this.#state.parts.map(({ name, measures }) => [name, `${measures?.size}`]));
     await this.#write(script, this.#state.selection.filter((name) => names.includes(name)), false);
     this.#log({ kind: "step", tool: "edit_script", input: {}, state: "done", image: null, before: was, after: { script, parts: names }, request: 0, isEarlier: false, by: callerOf(by), isUndo: undone !== null });
@@ -970,6 +975,63 @@ export class Studio {
 
   // The scene
 
+  /** The first click is for the whole set, and the ones after it are for the copy under the pointer. */
+  #copyUnder(part: string | null, adds: boolean, copy: number): string | null {
+    const { parts, selection } = this.#state;
+    const set = parts.find(({ name }) => name === part);
+    if (!set || !isSet(set.name) || !this.#canEdit) return null;
+    const isInside = selection.some((name) => parts.some((one) => one.name === name && one.copyOf === part)) || (!adds && selection.includes(set.name));
+    return isInside ? this.#copyNamed(set.name, numberAt(set, copy)) : null;
+  }
+
+  /** `null` for a set of one, which is a copy already. */
+  #copyNamed(set: string, number: number): string | null {
+    const name = `${baseOf(set)}_${number}`;
+    return this.#whole && copyAt(this.#whole.parts, name) ? name : null;
+  }
+
+  /** The set that the last chosen part is, or is a copy of. */
+  get #ownSet(): string | null {
+    const { selected, parts } = this.#state;
+    return selected && (isSet(selected) ? selected : (parts.find(({ name }) => name === selected)?.copyOf ?? null));
+  }
+
+  /** The next copy of the set by its number. From the whole set that is the first one. */
+  nextCopy(by: 1 | -1): void {
+    const { selected } = this.#state;
+    const set = this.#whole?.parts.find(({ name }) => name === this.#ownSet);
+    if (!set) return;
+    const now = copyAt(this.#whole!.parts, selected!)?.index ?? (by > 0 ? -1 : 0);
+    const count = set.matrices.length;
+    const next = this.#copyNamed(set.name, numberAt(set, (now + by + count) % count));
+    if (next) this.select(next, true);
+  }
+
+  /** Where each copy is. One that a hand has just moved can be somewhere else in the script than in the view. */
+  #placesIn(script: string): (part: string) => Vec3 | undefined {
+    const parts = this.#whole?.parts ?? [];
+    return (part) => {
+      const copy = this.#drawn === script ? null : copyIn(part);
+      const written = copy && placeIn(script, stagesOf(script, makerOf(script, part)) ?? [], copy.number);
+      if (written) return written;
+      const at = copyAt(parts, part);
+      return at ? (at.set.matrices[at.index].slice(12, 15) as Vec3) : undefined;
+    };
+  }
+
+  /** The chosen copies are parts of their own in the view and in the panels, for as long as they are chosen. */
+  #takeApart(names: readonly string[]): void {
+    const { parts } = this.#whole ?? {};
+    const out = parts ? names.filter((name) => copyAt(parts, name)) : [];
+    if (!parts || (out.length === this.#apart.length && out.every((name) => this.#apart.includes(name)))) return;
+    this.#apart = out;
+    const { rig, moving, unit, lights } = this.#whole!;
+    const scene = apart(this.#whole!, out);
+    this.#hold(rig && scene.rig);
+    this.#viewer?.show(scene.parts, [], [], unit, null, moving && new Movement(scene.moving!), lights);
+    this.#set({ parts: scene.parts });
+  }
+
   /** `adds` leaves the other parts selected, and lets go of the one that the panels are about. */
   select(part: string | null, reveal: boolean, adds = false): void {
     const { selection, selected } = this.#state;
@@ -991,7 +1053,7 @@ export class Studio {
 
   selectAll(): void {
     const { parts, hidden, selected } = this.#state;
-    const names = parts.map(({ name }) => name).filter((name) => !hidden.has(name));
+    const names = wholeOf(parts).map(({ name }) => name).filter((name) => !hidden.has(name));
     // The panels stay with the part that they are about.
     this.#choose(names.toSorted((a, b) => Number(a === selected) - Number(b === selected)), false);
   }
@@ -1001,7 +1063,11 @@ export class Studio {
     return selected === null && this.#canEdit ? numbersOf(this.document.text) : [];
   }
 
-  #choose(selection: readonly string[], reveal: boolean): void {
+  #choose(names: readonly string[], reveal: boolean): void {
+    const parts = this.#whole?.parts ?? [];
+    // The whole set has its copies in it, and all of its copies are the whole set.
+    const selection = gather(parts, names.filter((name) => !names.includes(copyAt(parts, name)?.set.name ?? "")));
+    this.#takeApart(selection);
     const selected = selection.at(-1) ?? null;
     const made = selection.map((part) => this.#statementOf(part));
     const shared = selection.find((_, i) => !made[i]) ?? null;
@@ -1017,7 +1083,7 @@ export class Studio {
     this.document.markParts(step ? [step] : made.filter((statement) => statement !== null), reveal);
     this.#noteCoat();
     this.#together?.show({ selected });
-    if (isOwn) {
+    if (isOwn && !this.#apart.includes(selected)) {
       void this.#noteShared(selected);
       void this.#noteExtent(selected);
     } else {
@@ -1042,6 +1108,7 @@ export class Studio {
   }
 
   #fieldsOf(part: string, within?: number): Field[] {
+    if (this.#apart.includes(part)) return fieldsOfCopy(this.document.text, part, this.#placesIn(this.document.text)(part), this.#operations);
     return fields(this.document.text, part, this.#operations, within, this.#tables);
   }
 
@@ -1303,7 +1370,8 @@ export class Studio {
 
   /** Lets go of the face, and then of the part. */
   leave(): void {
-    if (!this.#chosen) return this.select(null, false);
+    // From a copy back to its set, as from a face back to its part.
+    if (!this.#chosen) return this.select(this.#apart.includes(this.#state.selected ?? "") ? this.#ownSet : null, false);
     this.#leavePiece();
     this.#choose(this.#state.selection, false);
   }
@@ -1334,6 +1402,8 @@ export class Studio {
   /** The part of the script that a colour for this one goes to. `null` when there is none. */
   #sourceOf(part: string): string | null {
     if (isSet(part)) return copiedFrom(this.document.text, baseOf(part));
+    // All the copies have the materials of the part that they are of.
+    if (this.#apart.includes(part)) return null;
     return this.#statementOf(part) ? part : null;
   }
 
@@ -1602,7 +1672,8 @@ export class Studio {
   /** Takes the selected parts out of the scene. */
   remove(): void {
     this.#viewer?.follow("nothing");
-    void this.#write(remove(this.document.settled, [...this.#state.selection]), []);
+    const { settled } = this.document;
+    void this.#write(remove(settled, this.#state.selection, this.#placesIn(settled)), []);
   }
 
   /** Writes what a hand did, as one step to undo. */
@@ -1641,7 +1712,7 @@ export class Studio {
     const parts = change.kind === "color" ? this.#painted(moving) : isShape ? [selected] : moving;
     // Without its material each part keeps a colour of its own.
     const plain = change.kind === "color" && change.name === null ? change : null;
-    const script = carry(before, parts, field ? { ...change, field } as Change : plain && parts.length > 1 ? (part) => ({ ...plain, color: this.#shownBy(part, plain.on?.faces) ?? plain.color }) : change);
+    const script = carry(before, parts, field ? { ...change, field } as Change : plain && parts.length > 1 ? (part) => ({ ...plain, color: this.#shownBy(part, plain.on?.faces) ?? plain.color }) : change, this.#placesIn(before));
     if (script === null) return this.#giveUp();
     // Letting go of copies leaves the part that they came from chosen, and this was not about that one.
     if (script === before && (change.kind === "round" || (change.kind === "color" && !change.color))) {
@@ -2667,6 +2738,8 @@ export class Studio {
 
   /** Hides the parts, or shows them when none of them is on the screen. */
   toggleHidden(parts: readonly string[]): void {
+    // A chosen copy goes back to its set first, and goes away with it.
+    if (this.#apart.length && parts.includes(this.#ownSet ?? "")) this.select(this.#ownSet, false);
     const hidden = new Set(this.#state.hidden);
     const hides = parts.some((part) => !hidden.has(part));
     for (const part of parts) hides ? hidden.add(part) : hidden.delete(part);
@@ -3095,12 +3168,16 @@ export class Studio {
   }
 
   get #scene(): Scene {
-    return { script: this.document.settled, parts: this.#state.parts.map(({ name }) => name) };
+    return { script: this.document.settled, parts: (this.#whole?.parts ?? []).map(({ name }) => name) };
   }
 
   async #look(view: View, part: string): Promise<Sight> {
     // A change by hand may still be on its way.
     await this.#engine.turn();
+    // A picture of a set has all of its copies.
+    const { selection } = this.#state;
+    if (this.#apart.length) this.#takeApart([]);
+    queueMicrotask(() => this.#state.selection === selection && this.#choose(selection, false));
     return look({ viewer: this.#viewer, engine: this.#engine, parts: this.#state.parts, isCurrent: this.#isCurrent, moves: this.#state.time !== null }, view, part);
   }
 
@@ -3347,7 +3424,7 @@ export class Studio {
         this.#noteHistory();
         if (!time || mine.needsWhole || this.#drawn === null) return void this.#run(script);
         this.#engine.instant(script, time.second, this.#drawn).then(
-          (instant) => instant && mine === hand && !this.#disposed && this.#viewer?.holdInstant(instant),
+          (instant) => instant && mine === hand && !this.#disposed && this.#viewer?.holdInstant(this.#apart.length && this.#whole?.moving ? instantApart(instant, this.#whole.moving, placesApart(this.#whole.parts, this.#apart)) : instant),
           // Such as another colour at the start. The whole scene has all that a script can say.
           () => {
             if (mine !== hand || this.#disposed) return;
@@ -3404,13 +3481,16 @@ export class Studio {
     requestAnimationFrame(() => whenIdle(startCounting));
   }
 
-  #show(scene: Extract<RunResult, { ok: true }>, script: string): void {
+  #show(whole: Extract<RunResult, { ok: true }>, script: string): void {
     if (this.#drawn === null) performance.mark("alchemesh:first-scene");
     this.#drawn = script;
     this.#isPiece = false;
     const hand = this.#state.gesture !== null && this.#underHand?.script === script ? this.#underHand.names : null;
     if (hand && this.#copying) this.#copying.names = [...hand];
     if (hand) this.#set({ selection: hand, selected: hand.at(-1) ?? null });
+    this.#whole = whole;
+    this.#apart = this.#state.selection.filter((name) => copyAt(whole.parts, name));
+    const scene = apart(whole, this.#apart);
     if (this.#brush && this.#brush.dyed !== "scene") this.#brush.dyed = this.#brush.asked = null;
     this.#hold(scene.rig, script === this.#ahead);
     this.#clips = new Map((scene.moving?.data.people ?? []).flatMap(({ mesh, recorded }) => (recorded ? [[mesh, recorded.clips]] : [])));

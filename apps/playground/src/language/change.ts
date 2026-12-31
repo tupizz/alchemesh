@@ -5,10 +5,11 @@
 import type { Coated, Vec3 } from "../engine/types.ts";
 import { sized } from "./sized.ts";
 import { coat, isAnywhere, paintsSome } from "./coat.ts";
-import { baseOf, isSet, placesCopies, setNameIn } from "./copies.ts";
+import { baseOf, copyIn, isSet, placesCopies, setNameIn } from "./copies.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import { widen } from "./image.ts";
 import { givenBy } from "./material.ts";
+import { changeCopy, stepOf } from "./one-copy.ts";
 import type { Operations } from "./operations.ts";
 import { release, wear, type Worn } from "./person.ts";
 import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
@@ -71,9 +72,16 @@ const WRITES = new Set(["text3d", "text"]);
 /** Functions that call each other have no end. */
 const DEEPEST = 8;
 
-/** The last statement that gives the part its shape, or that places the set. */
-export const makerOf = (script: string, part: string, all = statements(script)): Statement | undefined =>
-  isSet(part) ? all.findLast((statement) => setOf(script, statement) === baseOf(part)) : all.findLast(({ name }) => name === part);
+/** The last statement that gives the part its shape, or that places the set, also for one copy of it. */
+export function makerOf(script: string, part: string, all = statements(script)): Statement | undefined {
+  if (isSet(part)) return all.findLast((statement) => setOf(script, statement) === baseOf(part));
+  const own = all.findLast(({ name }) => name === part);
+  const copy = own ? null : copyIn(part);
+  return own ?? (copy ? makerOf(script, copy.set, all) : undefined);
+}
+
+/** The number of a copy, when the script has no part with that name. */
+export const numberOf = (script: string, part: string): number | null => (statements(script).some(({ name }) => name === part) ? null : (copyIn(part)?.number ?? null));
 
 /** The set of copies that this statement places, when it does nothing else. */
 export function setOf(script: string, statement: Statement): string | null {
@@ -82,10 +90,16 @@ export function setOf(script: string, statement: Statement): string | null {
   return placesCopies(call) ? setNameIn(call.args) : null;
 }
 
-/** The new script, or `null` when no statement makes the part. Only the text of `maker` changes. */
-export function edit(script: string, part: string, change: Change, maker = makerOf(script, part)): string | null {
+/**
+ * The new script, or `null` when no statement makes the part. Only the text of `maker` changes. A copy of a set
+ * needs its `place` in the scene.
+ */
+export function edit(script: string, part: string, change: Change, maker = makerOf(script, part), place?: Vec3): string | null {
   if (change.kind === "number") return splice(script, change.field, write(change.value));
   if (change.kind === "text") return splice(script, change.field, quote(change.value, script[change.field.from]));
+  const copy = numberOf(script, part);
+  // The statement can be longer by now, after another copy of the set.
+  if (copy !== null) return place && isTransform(change) ? changeCopy(script, stepsOf(script, makerOf(script, part)) ?? [], copy, change, place) : null;
   if (change.kind === "round") return change.width > 0 ? roundAfter(script, part, change.step, change.name, change.width, change.isRound) : script;
   if (change.kind === "turn") {
     const turned = turnAndSize(script, change, maker);
@@ -214,6 +228,13 @@ export function fields(script: string, part: string, operations: Operations, wit
   return found;
 }
 
+/** The numbers of the step for one copy of a set. The rest of the line is about all of them. */
+export function fieldsOfCopy(script: string, part: string, place: Vec3 | undefined, operations: Operations): Field[] {
+  const [steps, number] = [stepsOf(script, makerOf(script, part)), numberOf(script, part)];
+  const at = steps && number !== null && place ? stepOf(script, steps, number, place) : -1;
+  return at < 0 ? [] : fields(script, part, operations, at).filter(({ label }) => /^(?:move|rot|scale)\b/.test(label));
+}
+
 /** From where a step is read: the part itself, or a function that it calls. */
 interface Reach {
   scope: Scope;
@@ -293,7 +314,7 @@ export function write(value: number): string {
   const text = String(rounded);
   return text.includes("e") ? rounded.toFixed(10).replace(/\.?0+$/, "") : text;
 }
-const list = (values: number[]) => values.map(write).join(", ");
+export const list = (values: readonly number[]): string => values.map(write).join(", ");
 
 /** Whether the step paints the whole part, and not some of its faces. */
 export const paintsAll = ({ name, args }: Step) => !!name && PAINT.has(name) && !facesOf(args);
@@ -365,7 +386,9 @@ function outside(script: string, range: Range): string {
   return text;
 }
 
-type Transform = Exclude<Change, { kind: "number" | "text" | "round" | "color" | "image" | "up" | "clip" | "turn" | "wear" | "release" }>;
+type Transform = Extract<Change, { kind: "move" | "rotate" | "scale" }>;
+export type Placing = Transform | Extract<Change, { kind: "turn" }>;
+const isTransform = (change: Change): change is Placing => ["move", "rotate", "scale", "turn"].includes(change.kind);
 
 const numbers = (step: Step | undefined, name: string): Vec3 | null =>
   step?.name === name && step.args.length === 3 && step.args.every((argument) => argument.name === null && NUMBER.test(argument.text))
@@ -425,7 +448,7 @@ function transform(script: string, steps: Step[], change: Transform, fine?: numb
   return insert(text, steps, moved ? end - 1 : end, `${name}(${list(total)})`);
 }
 
-function apply(change: Exclude<Transform, { kind: "move" }>, point: Vec3): Vec3 {
+export function apply(change: Exclude<Transform, { kind: "move" }>, point: Vec3): Vec3 {
   if (change.kind === "scale") return point.map((value, i) => value * change.by[i]) as Vec3;
   const angle = (change.degrees * Math.PI) / 180;
   const [a, b] = [(change.axis + 1) % 3, (change.axis + 2) % 3];

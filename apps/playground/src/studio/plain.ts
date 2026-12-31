@@ -11,8 +11,9 @@ export function plain(warning: string): string[] {
   const [, format, leftOut] = /(\w+) features not kept on import: (.+)$/s.exec(warning) ?? [];
   const [, from, hidden] = /(\w+) hides these shapes, and they came in too: (.+?)(?=\. \w+ features not kept|$)/s.exec(warning) ?? [];
   const [, unseen] = /features that only a \.glb keeps, and nothing here shows: (.+?)(?=\. \w+ features not kept|$)/s.exec(warning) ?? [];
+  const [, copy] = /\| (?:change|without)\((\d+)\) changed nothing/.exec(warning) ?? [];
   const ofPart = plainOfPart(warning);
-  return [...(warning.includes("set yup=true") ? [ON_SIDE] : []), ...(hidden ? [`Hidden in the ${from}, and here all the same: ${hidden}`] : []), ...(unseen ? [`Not shown here, and only the .glb keeps it: ${unseen}`] : []), ...(leftOut ? [`Left out of the ${format}: ${leftOut}`] : []), ...(ofPart ? [ofPart] : [])];
+  return [...(warning.includes("set yup=true") ? [ON_SIDE] : []), ...(copy ? [`Copy ${copy} is not in its old place any more, so its change by hand does nothing`] : []), ...(hidden ? [`Hidden in the ${from}, and here all the same: ${hidden}`] : []), ...(unseen ? [`Not shown here, and only the .glb keeps it: ${unseen}`] : []), ...(leftOut ? [`Left out of the ${format}: ${leftOut}`] : []), ...(ofPart ? [ofPart] : [])];
 }
 
 function plainOfPart(warning: string): string | null {

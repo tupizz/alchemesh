@@ -3,7 +3,7 @@
  * tips and the search read it, so a new action is one entry here.
  */
 import { hasSides } from "../engine/sides.ts";
-import { isSet } from "../language/copies.ts";
+import { countOf, isSet } from "../language/copies.ts";
 import type { Format } from "../engine/types.ts";
 import type { Shape } from "../language/parts.ts";
 import type { Shading, Tool, ViewName } from "../viewer/viewer.ts";
@@ -57,8 +57,15 @@ export const untouchable = (state: State): string | null => closed(state) ?? uns
 const closedFaces = (state: State): string | null => {
   const { selection, selected, hidden, parts } = state;
   const why = untouchable(state) ?? (selection.length > 1 ? "Select one part only" : hidden.has(selected!) ? "The part is hidden" : null);
-  return why ?? (isSet(selected!) || !parts.some(({ name }) => name === selected) ? "The part has copies" : null);
+  return why ?? (isInSet(state) || !parts.some(({ name }) => name === selected) ? "The part has copies" : null);
 };
+
+/** A set of copies is chosen, or one of its copies. */
+const isInSet = ({ parts, selected }: State): boolean => selected !== null && (isSet(selected) || isCopy({ parts, selected }));
+const isCopy = ({ parts, selected }: Pick<State, "parts" | "selected">): boolean => parts.some(({ name, copyOf }) => name === selected && !!copyOf);
+const ofWhole = (state: State): string | null => (isCopy(state) ? "This is for the whole set. Press Escape first" : null);
+const closedCopies = (state: State): string | null =>
+  untouchable(state) ?? (state.hidden.has(state.selected!) ? "The part is hidden" : null) ?? (state.parts.some(({ name, matrices, apart }) => name === state.selected && countOf({ matrices, apart }) < 2 && isSet(name)) ? "The set has one copy" : null);
 
 /** Nobody can choose a side of a part with too many triangles, so nothing speaks of it. */
 const withSides = ({ parts, selected }: State): boolean => parts.every((part) => part.name !== selected || hasSides(part));
@@ -156,7 +163,7 @@ const table = {
     name: "Duplicate",
     words: "copy clone double again another",
     keys: "Shift+D",
-    blocked: untouchable,
+    blocked: (state) => untouchable(state) ?? ofWhole(state),
     run: (studio) => studio.duplicate(),
     press: (studio) => void studio.duplicateInHand(),
   },
@@ -165,7 +172,7 @@ const table = {
     words: "name call title",
     keys: "F2",
     everywhere: true,
-    blocked: (state) => closed(state) ?? unselected(state) ?? (state.fields ? null : sharedLine(state.selected)),
+    blocked: (state) => closed(state) ?? unselected(state) ?? ofWhole(state) ?? (state.fields ? null : sharedLine(state.selected)),
     run: (studio) => studio.askName(true),
   },
   delete: { name: "Delete", words: "remove erase clear trash", keys: "X", alsoKeys: ["Delete", "Backspace"], blocked: untouchable, run: (studio) => studio.remove() },
@@ -173,7 +180,7 @@ const table = {
     name: "Hide or show the part",
     words: "invisible visible eye",
     keys: "H",
-    blocked: unselected,
+    blocked: (state) => unselected(state) ?? ofWhole(state),
     run: (studio) => studio.toggleHidden(studio.state.selection),
   },
   "select-all": {
@@ -201,6 +208,8 @@ const table = {
     blocked: ({ hasKeys }) => (hasKeys ? null : "The script has no keys"),
     run: (studio) => studio.showSheet(),
   },
+  "next-copy": { name: "Next copy", words: "one instance single alone of set choose tree", keys: "N", repeats: true, offered: isInSet, blocked: closedCopies, run: (studio) => studio.nextCopy(1) },
+  "previous-copy": { name: "Previous copy", words: "one instance single alone of set choose back", keys: "Shift+N", repeats: true, offered: isInSet, blocked: closedCopies, run: (studio) => studio.nextCopy(-1) },
   "next-face": { name: "Next face", words: "hole side round surface inside part choose", keys: "F", repeats: true, offered: withSides, blocked: closedFaces, run: (studio) => studio.nextFace(1) },
   "previous-face": { name: "Previous face", words: "hole side round surface inside part choose back", keys: "Shift+F", repeats: true, offered: withSides, blocked: closedFaces, run: (studio) => studio.nextFace(-1) },
   "next-edge": { name: "Next edge", words: "rim corner line inside part choose round bevel chamfer", keys: "E", repeats: true, offered: withSides, blocked: closedFaces, run: (studio) => studio.nextEdge(1) },

@@ -3,9 +3,10 @@
  * stays as it is, and so do the parts that nobody chose.
  */
 import type { Vec3 } from "../engine/types.ts";
-import { type Change, earlierOf, edit, makerOf, setOf, splice, stepsOf, valueOf } from "./change.ts";
+import { type Change, earlierOf, edit, makerOf, numberOf, setOf, splice, stepsOf, valueOf } from "./change.ts";
 import { baseOf, COPIES, isSet } from "./copies.ts";
 import { free, namesIn, toName } from "./names.ts";
+import { takeOut } from "./one-copy.ts";
 import { isDefinition, type Statement, statements } from "./statements.ts";
 
 /** A name where a script uses it. */
@@ -34,6 +35,7 @@ export const SHAPES = {
 } satisfies Record<string, (size: number, at: Vec3) => string>;
 
 export type Shape = keyof typeof SHAPES;
+export type PlaceOf = (part: string) => Vec3 | undefined;
 
 interface Filled {
   min: Vec3;
@@ -109,10 +111,12 @@ export function rename(script: string, part: string, written: string): string {
 
 /**
  * Takes the parts out of the scene. One that others are made from stays in the script, under a name
- * that starts with `_`, which the scene does not show.
+ * that starts with `_`, which the scene does not show. `placeOf` says where the scene has a copy of a set.
  */
-export function remove(script: string, parts: readonly string[]): string {
-  let text = script;
+export function remove(script: string, all: readonly string[], placeOf?: PlaceOf): string {
+  const copies = all.filter((part) => numberOf(script, part) !== null);
+  const parts = all.filter((part) => !copies.includes(part));
+  let text = copies.reduce((text, copy) => takeOut(text, stepsOf(text, makerOf(text, copy)) ?? [], numberOf(text, copy)!, placeOf?.(copy)), script);
   const needed = neededOf(text, parts);
   const unused: string[] = [];
   for (const part of parts) {
@@ -137,21 +141,21 @@ export function remove(script: string, parts: readonly string[]): string {
  *
  * A part can be made from another one: it stands on it, or it is cut by it. When both go, the one
  * that is made from the other must not go twice, so it keeps using what the other was before.
- * `change` is one for all of them, or gives each its own.
+ * `change` is one for all of them, or gives each its own. `placeOf` says where the scene has a copy of a set.
  */
-export function carry(script: string, parts: readonly string[], change: Change | ((part: string) => Change)): string | null {
+export function carry(script: string, parts: readonly string[], change: Change | ((part: string) => Change), placeOf?: PlaceOf): string | null {
   const start = parts.length > 1 ? apart(script, parts) : script;
   const all = statements(start);
   const makers = parts.map((part) => ({ part, maker: makerOf(start, part, all) }));
   // From the end, so that the statements before are still where they were.
   makers.sort((a, b) => (b.maker?.from ?? 0) - (a.maker?.from ?? 0));
-  return makers.reduce((text: string | null, { part, maker }) => (text !== null && maker ? edit(text, part, typeof change === "function" ? change(part) : change, maker) : null), start);
+  return makers.reduce((text: string | null, { part, maker }) => (text !== null && maker ? edit(text, part, typeof change === "function" ? change(part) : change, maker, placeOf?.(part)) : null), start);
 }
 
 /** Gives a part that others of these are made from a second name, for what it is before it goes. */
 function apart(script: string, parts: readonly string[]): string {
   const all = statements(script).map((statement) => ({ ...statement, words: new Set(script.slice(statement.from, statement.to).match(/[A-Za-z_]\w*/g)) }));
-  const sets = new Set(parts.filter(isSet).map((part) => makerOf(script, part)?.from));
+  const sets = new Set(parts.filter((part) => isSet(part) || numberOf(script, part) !== null).map((part) => makerOf(script, part)?.from));
   // Another part, or something that the scene does not show, can stand between two of these. It stays where it is.
   const going = new Set(parts);
   const goes = ({ name, from }: Statement) => sets.has(from) || (name !== null && going.has(name));

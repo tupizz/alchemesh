@@ -2,7 +2,7 @@
 import type { Engine } from "../engine/engine.ts";
 import { toPicture } from "../engine/picture.ts";
 import type { Part, Picture, Sight, View } from "../engine/types.ts";
-import { baseOf, COPIES, isSet } from "../language/copies.ts";
+import { baseOf, COPIES, indexOf, isSet, numberAt } from "../language/copies.ts";
 import type { Photo } from "../viewer/photo.ts";
 import type { Viewer } from "../viewer/viewer.ts";
 
@@ -57,12 +57,13 @@ function find(parts: readonly Part[], name: string): Part | undefined {
   const [, base, number] = /^(.+)_(0|[1-9]\d*)$/.exec(name) ?? [];
   const known = (name: string) => parts.find((part) => part.name === name);
   const all = base === undefined ? undefined : known(base + COPIES);
-  return known(name) ?? known(name + COPIES) ?? (all && Number(number) < all.matrices.length ? all : undefined);
+  return known(name) ?? known(name + COPIES) ?? (all && indexOf(all, Number(number)) >= 0 ? all : undefined);
 }
 
 /** It can only show one of the copies. */
-function engineName({ name }: Part, asked: string): string {
+function engineName(part: Part, asked: string): string {
+  const { name } = part;
   if (!isSet(name)) return name;
   const base = baseOf(name);
-  return asked === base || asked === name ? `${base}_0` : asked;
+  return asked === base || asked === name ? `${base}_${numberAt(part, 0)}` : asked;
 }

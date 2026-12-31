@@ -37,7 +37,7 @@ import { spanOf } from "../engine/origin.ts";
 import { hasSides } from "../engine/sides.ts";
 import type { Bent, Box, Geometry, Image, Instant, Material, Part, Tint, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
-import { isSet, sizeFor } from "../language/copies.ts";
+import { copyIn, indexOf, isSet, sizeFor } from "../language/copies.ts";
 import { Ball } from "./ball.ts";
 import { hasShadow, put, surface } from "./bodies.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
@@ -79,9 +79,9 @@ export type { Motion, Other, Piece, Pose, Shading, Tool, ViewName };
 export interface ViewerEvents {
   /**
    * A click on a part, or on nothing. `adds` leaves the rest of the selection as it is, and `piece`
-   * is the face or the edge there, on a part that shows its faces.
+   * is the face or the edge there, on a part that shows its faces. `copy` is the place of the copy in its set.
    */
-  picked: (part: string | null, adds: boolean, piece: Piece | null) => void;
+  picked: (part: string | null, adds: boolean, piece: Piece | null, copy: number) => void;
   /** The camera turned. Column-major rotation from the scene to the screen. */
   turned: (rotation: number[]) => void;
   /** The selection is being moved, turned or scaled. `null` means that the person let go of it. */
@@ -459,7 +459,8 @@ export class Viewer {
         this.#remove(old);
         this.#isChanging = true;
       }
-      this.#shown.set(part.name, this.#build(part, old ? 0 : now));
+      // A copy that somebody chose was there already.
+      this.#shown.set(part.name, this.#build(part, old || part.copyOf ? 0 : now));
     }
     for (const gone of before.values()) this.#remove(gone);
     const used = new Set(parts.map((part) => part.geometry));
@@ -1290,11 +1291,16 @@ export class Viewer {
 
   /** On a level surface of another part, or on the ground. `null` on a slope or a wall, and where the view has no ground. */
   #standAt(line: Raycaster, ground: number): Vector3 | null {
-    const hit = this.#hit(line, new Set(this.#handled));
-    if (hit) {
-      const top = this.#levelAt(hit);
-      return top === null ? null : hit.point.setZ(top);
+    const own = new Set(this.#handled);
+    const set = this.#handled.flatMap(({ part }) => this.#shown.get(part.copyOf ?? "") ?? []);
+    let hit = this.#hit(line, own);
+    let top = hit && this.#levelAt(hit);
+    // One tree goes over the land and between the others, and not up their slopes.
+    if (hit && top === null && set.some(({ part }) => part.name === hit!.name)) {
+      hit = this.#hit(line, new Set([...own, ...set]));
+      top = hit && this.#levelAt(hit);
     }
+    if (hit) return top === null ? null : hit.point.setZ(top);
     const { origin, direction } = line.ray;
     const { active, isOrthographic, distance } = this.#camera;
     if (origin.z <= ground || active.getWorldDirection(new Vector3()).z > -FLAT_VIEW) return null;
@@ -1338,11 +1344,18 @@ export class Viewer {
     this.#events.grabbed(grab.motion, describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit));
   }
 
-  /** What is in the hand can be a set of copies, which not every size is for. */
+  /**
+   * What is in the hand can be a set of copies, which not every size is for. One copy turns and grows where the
+   * script places it, such as the foot of a tree, when that is not beside it.
+   */
   #asCopies(motion: Motion): Motion {
-    if (motion.kind !== "scale" || this.#grab?.lead) return motion;
-    const sets = this.#handled.filter(({ part }) => isSet(part.name));
-    return sets.length ? { ...motion, by: sizeFor(sets.flatMap(({ part }) => part.matrices), motion.by) } : motion;
+    if (!("around" in motion) || this.#grab?.lead) return motion;
+    const sets = this.#handled.filter(({ part }) => isSet(part.name) || part.copyOf);
+    const [one, other] = this.#handled;
+    const place = one?.part.copyOf && !other ? new Vector3().setFromMatrixPosition(one.places[0]) : null;
+    const foot = place && one.box.distanceToPoint(place) < 1e-6 ? place.toArray() : motion.around;
+    if (motion.kind !== "scale" || !sets.length) return { ...motion, around: foot };
+    return { ...motion, around: foot, by: sizeFor(sets.flatMap(({ part }) => part.matrices), motion.by) };
   }
 
   /** The target goes with the hand for as long as the joint gets there, and waits at the last such place. */
@@ -1755,13 +1768,13 @@ export class Viewer {
   }
 
   #pick(hit: Hit | null, x: number, y: number, adds: boolean): void {
-    this.#events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null);
+    this.#events.picked(hit?.name ?? null, adds, hit && !adds && hit.name === this.#opened ? this.#piecesOf(hit.name)!.at(hit.name, this.#placeOf(hit.name), hit.triangle, this.#under(hit, x, y).edge) : null, hit?.copy ?? 0);
   }
 
   /** The part whose faces a click finds: the only selected one, when a person can change it. The faces of someone who moves are not where they were. */
   get #opened(): string | null {
     const [shown, other] = this.#handled;
-    return shown && !other && this.#selection.length === 1 && shown.places.length === 1 && !this.#shapes.get(shown.part.geometry)!.skin && hasSides(shown.part) ? shown.part.name : null;
+    return shown && !other && this.#selection.length === 1 && shown.places.length === 1 && !shown.part.copyOf && !this.#shapes.get(shown.part.geometry)!.skin && hasSides(shown.part) ? shown.part.name : null;
   }
 
   #piecesOf(part: string): Pieces | null {
@@ -1973,14 +1986,32 @@ export class Viewer {
   }
 
   #drawOutline(parts: readonly string[], color: string, camera: TurntableCamera["active"]): void {
+    const lent: Mesh[] = [];
     const solids = parts.flatMap((name) => {
-      const group = this.#shown.get(name)?.group;
-      return (group?.visible && solidOf(group)) || [];
+      const shown = this.#shown.get(name);
+      const solid = shown ? shown.group.visible && solidOf(shown.group) : this.#lend(name);
+      if (solid && !shown) lent.push(solid);
+      return solid || [];
     });
     if (!solids.length) return;
     for (const solid of solids) solid.layers.enable(OUTLINED);
     this.#outline.draw(this.#renderer, this.#scene, camera, color);
     for (const solid of solids) solid.layers.disable(OUTLINED);
+    for (const solid of lent) solid.removeFromParent();
+  }
+
+  /** A copy that only a friend has chosen is one of many in the mesh of its set here, so its line needs a mesh of its own. */
+  #lend(name: string): Mesh | null {
+    const copy = copyIn(name);
+    const shown = copy && this.#shown.get(copy.set);
+    const place = shown?.group.visible && shown.places[indexOf(shown.part, copy!.number)];
+    if (!place) return null;
+    const mesh = new Mesh(this.#shapes.get(shown.part.geometry)!.mesh);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(place);
+    mesh.matrixWorldNeedsUpdate = true;
+    shown.group.add(mesh);
+    return mesh;
   }
 
   /** The face is in the scene only for its line, so no picture has it. */
