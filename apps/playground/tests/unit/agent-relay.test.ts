@@ -747,7 +747,8 @@ for (const kind of ["memory", "Redis"]) {
       while (!why && calls < 200) await send(ask(`${calls++}`)).catch((error: Error) => (why = error.message));
       assert.match(why, /limit of this site for today/);
       // The page is on another server, which hears it when it writes what it used.
-      for (let i = 0; i < 100 && !ended.length; i++) await (relay.cut(), settle(30));
+      await budgetOf(relay.servers[0]).ask("somebody");
+      await until(() => ended.length > 0);
       assert.deepEqual(ended, ["spent"]);
       await settle(100);
       relay.asked.length = 0;
@@ -801,7 +802,9 @@ for (const kind of ["memory", "Redis"]) {
       let why = "";
       for (let i = 0; !why && i < 200; i++) await sendMine(ask("x")).catch((error: Error) => (why = error.message));
       assert.match(why, /Agents from this network have reached their limit for today/);
-      for (let i = 0; i < 100 && !mine.ended.length; i++) await (mine.relay.cut(), settle(30));
+      // The page is on another server, which hears it when it writes what it used.
+      await budgetOf(mine.relay.servers[0]).ask("greedy");
+      await until(() => mine.ended.length > 0);
       assert.deepEqual(mine.ended, ["share"]);
       assert.equal((await enter(mine.relay.live)).why, "share");
       mine.relay.asked.length = 0;
