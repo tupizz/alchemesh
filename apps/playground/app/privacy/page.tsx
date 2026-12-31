@@ -72,7 +72,7 @@ export default function Privacy() {
 
         <h2>Your own agent</h2>
         <p>
-          When you connect an agent on your computer to a scene, their messages go through the server of this site encrypted between your browser and the agent. The server cannot read them and keeps none. The agent gets no other project, no key and no conversation. What the agent reads, which is the script, the parts and pictures of the scene, goes on to the service that runs that agent.
+          When you connect an agent on your computer to a scene, their messages go through the server of this site encrypted between your browser and the agent. The server passes them on encrypted and keeps none. As with everything on this page, you trust the code that this site sends. The agent gets no other project, no key and no conversation. What the agent reads, which is the script, the parts and pictures of the scene, goes on to the service that runs that agent.
         </p>
 
         <h2>What is counted</h2>
