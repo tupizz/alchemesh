@@ -1,5 +1,6 @@
 /** Puts an image on a part by writing its statement: `box_uv` says how large it is, and `mat` which one. */
 import { facesOf, insert, makerOf, PAINT, paintsAll, splice, stepsOf, write } from "./change.ts";
+import { copiedIn, setNameIn } from "./copies.ts";
 import { type Argument, call, closing, NUMBER, type Step, tuple } from "./reading.ts";
 
 export interface Image {
@@ -107,10 +108,8 @@ export function copiedFrom(script: string, copies: string): string | null {
   for (const { index } of script.matchAll(/#[^\n]*|"[^"\n]*"|'[^'\n]*'|\binst\(/g)) {
     if (!script.startsWith("inst(", index)) continue;
     const { args } = call(script, { from: index, to: closing(script, index + "inst(".length, script.length) + 1 });
-    const [first] = args;
-    if (!first || first.name !== null) continue;
-    const name = wordOf(args.find(({ name }) => name === "name")) ?? /^_?(\w+)/.exec(first.text)?.[1];
-    if (name === copies) return /^\w+$/.test(first.text) && makerOf(script, first.text) ? first.text : null;
+    const copied = copiedIn(args);
+    if (copied && setNameIn(args) === copies) return /^\w+$/.test(copied.text) && makerOf(script, copied.text) ? copied.text : null;
   }
   return null;
 }

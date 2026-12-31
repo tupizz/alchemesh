@@ -29,7 +29,7 @@ import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import { hasSides } from "../engine/sides.ts";
 import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sight, Sized, Spot, Vec3, View } from "../engine/types.ts";
-import { another, type Change, clipIn, type Field, fields, find, isYUp, patternOf, readsOf, splice, steps, write } from "../language/change.ts";
+import { another, type Change, clipIn, type Field, fields, find, isYUp, makerOf, patternOf, readsOf, setOf, splice, steps, write } from "../language/change.ts";
 import { merge, place } from "../language/merge.ts";
 import { type Ended, isOffered, LIMITS as PAIRING } from "../pairing/limits.ts";
 import { askFor, whyEnded } from "../pairing/words.ts";
@@ -41,6 +41,7 @@ import { hasKeys } from "../language/keys.ts";
 import { materialNamed } from "../language/material.ts";
 import { describe, type Operations, type Row } from "../language/operations.ts";
 import { heightOf, isPerson, straight } from "../language/shape.ts";
+import { baseOf, COPIES, isSet } from "../language/copies.ts";
 import { add, carry, copy as copyParts, isJointed, remove, rename, type Shape, spotFor } from "../language/parts.ts";
 import { replaceOnce } from "../language/replace.ts";
 import { runnablePrefix, type Statement, statements } from "../language/statements.ts";
@@ -60,7 +61,7 @@ import { type Connection, keep, keptConnection } from "./connection.ts";
 import { ScriptDocument } from "./document.ts";
 import { Calculation, forgive, hasFallen } from "./fallen.ts";
 import { type Desk, KeyHand } from "./key-hand.ts";
-import { COPIES, develop, EARLIER, look } from "./look.ts";
+import { develop, EARLIER, look } from "./look.ts";
 import { toShow } from "./materials.ts";
 import { type SignIn, signIn } from "./openrouter.ts";
 import { explain, explainLostFile } from "./problems.ts";
@@ -1332,7 +1333,7 @@ export class Studio {
 
   /** The part of the script that a colour for this one goes to. `null` when there is none. */
   #sourceOf(part: string): string | null {
-    if (part.endsWith(COPIES)) return copiedFrom(this.document.text, part.slice(0, -COPIES.length));
+    if (isSet(part)) return copiedFrom(this.document.text, baseOf(part));
     return this.#statementOf(part) ? part : null;
   }
 
@@ -1350,7 +1351,7 @@ export class Studio {
     const materials = this.#ownMaterials;
     const sources = selection.map((part) => this.#sourceOf(part));
     if (!selected || !this.#canEdit || piece?.edge || !materials.length || sources.includes(null)) return this.#set({ coat: null });
-    const faces = piece ? this.#face.way : selection.length > 1 || selected.endsWith(COPIES) ? (selection.every((part) => this.#viewer?.isUpright(part)) ? "top" : null) : null;
+    const faces = piece ? this.#face.way : selection.length > 1 || isSet(selected) ? (selection.every((part) => this.#viewer?.isUpright(part)) ? "top" : null) : null;
     const steps = faces ? sources.map((source) => coatOf(text, source!, faces)) : [];
     const own = sources.at(-1)!;
     if (!piece) {
@@ -1589,8 +1590,8 @@ export class Studio {
     const before = this.document.settled;
     const script = rename(before, part, written);
     if (script === before || this.#state.busy || !this.#canEdit) return;
-    const at = statements(before).findLastIndex(({ name }) => name === part);
-    const name = statements(script)[at].name!;
+    const made = statements(script)[statements(before).indexOf(makerOf(before, part)!)];
+    const name = isSet(part) ? setOf(script, made) + COPIES : made.name!;
     const { hidden, selection } = this.#state;
     const named = (one: string) => (one === part ? name : one);
     if (hidden.has(part)) this.#hide(new Set([...hidden].map(named)));
@@ -2289,7 +2290,7 @@ export class Studio {
   /** One image over a whole person would cover the face, the clothes and the hair with the same picture. */
   #spotOn(part: string, piece: Piece | null): ImageSpot {
     const script = this.document.settled;
-    const source = part.endsWith(COPIES) ? copiedFrom(script, part.slice(0, -COPIES.length)) : part;
+    const source = isSet(part) ? copiedFrom(script, baseOf(part)) : part;
     return !piece && source && isPerson(script, source) ? "beside" : { part, piece };
   }
 
@@ -2429,8 +2430,8 @@ export class Studio {
   /** The part of the script that an image on this part goes to, and how wide it is there. Fails with why nobody can put one on it. */
   #paintable({ part, piece }: Exclude<ImageSpot, "beside" | null>): { part: string; source: string; size: number; faces?: string } {
     const script = this.document.settled;
-    const isCopied = part.endsWith(COPIES);
-    const name = isCopied ? part.slice(0, -COPIES.length) : part;
+    const isCopied = isSet(part);
+    const name = isCopied ? baseOf(part) : part;
     const source = isCopied ? copiedFrom(script, name) : this.#statementOf(part) ? part : null;
     if (!source) {
       throw new Error(isCopied ? `the script paints the copies of ${name} in their inst(). Take the color out of that line, and drop the image again.` : `no line of the script makes only ${part}, so there is no place to write the image.`);
@@ -3441,13 +3442,14 @@ export class Studio {
 
   #selectAt(at: number): void {
     const statement = statements(this.document.text).find(({ from, to }) => at >= from && at <= to);
-    const part = statement?.name && this.#state.parts.some(({ name }) => name === statement.name) ? statement.name : null;
+    const made = statement && (setOf(this.document.text, statement)?.concat(COPIES) ?? statement.name);
+    const part = made && this.#state.parts.some(({ name }) => name === made) ? made : null;
     if (part !== this.#state.selected) this.select(part, false);
   }
 
   /** The last statement that assigns the part. */
   #statementOf(part: string): Statement | null {
-    return statements(this.document.text).findLast(({ name }) => name === part) ?? null;
+    return makerOf(this.document.text, part) ?? null;
   }
 
   #log(entry: Entry extends infer E ? (E extends Entry ? Omit<E, "id"> : never) : never): void {

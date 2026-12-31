@@ -37,6 +37,7 @@ import { spanOf } from "../engine/origin.ts";
 import { hasSides } from "../engine/sides.ts";
 import type { Bent, Box, Geometry, Image, Instant, Material, Part, Tint, Vec3, View } from "../engine/types.ts";
 import { IN_A_METRE } from "../files/lines.ts";
+import { isSet, sizeFor } from "../language/copies.ts";
 import { Ball } from "./ball.ts";
 import { hasShadow, put, surface } from "./bodies.ts";
 import { type Pose, TurntableCamera, type ViewName } from "./camera.ts";
@@ -1323,7 +1324,7 @@ export class Viewer {
   #carry(coarse: boolean): void {
     const grab = this.#grab!;
     grab.coarse = coarse;
-    grab.motion = grab.hand.motion(coarse);
+    grab.motion = this.#asCopies(grab.hand.motion(coarse));
     if (grab.lead?.isLimb) return this.#events.posing(grab.lead.joint, goal(grab.lead, grab.motion));
     if (grab.lead) {
       const isThere = this.#aim(grab.lead, grab.motion);
@@ -1335,6 +1336,13 @@ export class Viewer {
     this.#shadowIsOld = true;
     this.#draw();
     this.#events.grabbed(grab.motion, describe(grab.motion, grab.hand.axis, grab.hand.typed, this.#unit));
+  }
+
+  /** What is in the hand can be a set of copies, which not every size is for. */
+  #asCopies(motion: Motion): Motion {
+    if (motion.kind !== "scale" || this.#grab?.lead) return motion;
+    const sets = this.#handled.filter(({ part }) => isSet(part.name));
+    return sets.length ? { ...motion, by: sizeFor(sets.flatMap(({ part }) => part.matrices), motion.by) } : motion;
   }
 
   /** The target goes with the hand for as long as the joint gets there, and waits at the last such place. */

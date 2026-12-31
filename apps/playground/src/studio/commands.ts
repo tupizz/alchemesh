@@ -3,6 +3,7 @@
  * tips and the search read it, so a new action is one entry here.
  */
 import { hasSides } from "../engine/sides.ts";
+import { isSet } from "../language/copies.ts";
 import type { Format } from "../engine/types.ts";
 import type { Shape } from "../language/parts.ts";
 import type { Shading, Tool, ViewName } from "../viewer/viewer.ts";
@@ -56,7 +57,7 @@ export const untouchable = (state: State): string | null => closed(state) ?? uns
 const closedFaces = (state: State): string | null => {
   const { selection, selected, hidden, parts } = state;
   const why = untouchable(state) ?? (selection.length > 1 ? "Select one part only" : hidden.has(selected!) ? "The part is hidden" : null);
-  return why ?? (parts.find(({ name }) => name === selected)?.matrices.length === 1 ? null : "The part has copies");
+  return why ?? (isSet(selected!) || !parts.some(({ name }) => name === selected) ? "The part has copies" : null);
 };
 
 /** Nobody can choose a side of a part with too many triangles, so nothing speaks of it. */
