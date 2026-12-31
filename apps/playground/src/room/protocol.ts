@@ -19,6 +19,9 @@ export const LIMITS = {
 /** The one refusal of a new room that no other try changes today. */
 export const FULL_DAY = "Too many new scenes today. Try again tomorrow.";
 
+/** What the server says beside `Closed.Busy` when it is not this address, and all shared scenes had their day. */
+export const DAY = "day";
+
 /** The page asks for a room with its first message, so that the code is never part of an address. */
 export interface Join {
   access: "edit" | "view";
@@ -29,6 +32,8 @@ export interface Join {
   secret: string;
   /** This page understands `Kept`. One that was open before the site had it does not. */
   keeps?: boolean;
+  /** This page was in the room already. Near the end of what a day has, only those get in. */
+  was?: boolean;
 }
 
 /** After that, every message is one of these, in bytes. */

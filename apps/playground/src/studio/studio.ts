@@ -2238,10 +2238,13 @@ export class Studio {
       received: (at) => this.#received(at),
       changed: (room) => {
         this.#set({ room });
-        if (room.isLive) this.#say(BUSY, false);
+        if (room.isLive) for (const text of [BUSY, DAY_OVER]) this.#say(text, false);
       },
       ended: (why) => this.#ended(why),
-      busy: () => this.#say(BUSY, true),
+      busy: (isDay) => {
+        this.#say(isDay ? BUSY : DAY_OVER, false);
+        this.#say(isDay ? DAY_OVER : BUSY, true);
+      },
       rest: this.#project?.rest && this.#project.room?.code === key.code ? fromBase64(this.#project.rest) : null,
       keeps: (rest, isMine) => this.#keepsRest(rest, isMine),
       saved: (isSaved) => this.#saved(isSaved),
@@ -2334,7 +2337,7 @@ export class Studio {
 
   #alone(address = location.pathname): void {
     // Why it ended is said by itself.
-    for (const text of [BUSY, ...Object.values(NOT_SAVED)]) this.#say(text, false);
+    for (const text of [BUSY, DAY_OVER, ...Object.values(NOT_SAVED)]) this.#say(text, false);
     this.#together = null;
     this.#invited = null;
     this.#set({ room: null });
@@ -3569,6 +3572,7 @@ const ENDED: Partial<Record<Closed, string>> = {
 
 /** The server wants less from this network. */
 const BUSY = "Too much came from your network. This page keeps your changes and tries again every minute.";
+const DAY_OVER = "Shared scenes have reached their limit for today. This page keeps your changes and tries again every minute.";
 const NOT_SAVED = {
   edit: "This shared scene cannot be saved right now. This browser keeps a copy, and puts it back in the scene when you open the link again.",
   view: "This shared scene cannot be saved right now. This browser keeps a copy under Projects.",

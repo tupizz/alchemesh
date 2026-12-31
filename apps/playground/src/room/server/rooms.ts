@@ -1,10 +1,11 @@
 /** The rooms of this site: what the routes in `app/api/rooms` answer. */
 import { z } from "zod";
 import { allowanceOf, everyone } from "../../allowance.ts";
-import { visitor } from "../../visitor.ts";
+import { visitor, visitorToday } from "../../visitor.ts";
 import { newKey, roomOf } from "../key.ts";
 import { FULL_DAY, LIMITS } from "../protocol.ts";
 import { firstState } from "../script.ts";
+import { hoursOf } from "./hours.ts";
 import { Hub } from "./hub.ts";
 import { RedisStore } from "./redis-store.ts";
 import { report } from "./report.ts";
@@ -57,6 +58,8 @@ export async function createRoom(request: Request, store: RoomStore | null, env 
   const body = wanted.safeParse(await request.json().catch(() => null));
   if (!body.success) return refuse(413, `A shared scene has at most ${LIMITS.script / 1000} KB of script.`);
   try {
+    // Nobody could go into it today.
+    if ((await hoursOf(store).begin(visitorToday(request.headers.get("x-real-ip"), env)).catch((error) => (report(error), "nothing"))) !== "nothing") return refuse(429, FULL_DAY);
     const hour = new Date().toISOString().slice(0, 13);
     // The address of the store has its password, so only the server knows it.
     const person = visitor(request.headers.get("x-real-ip"), hour, addressOf(env) ?? "");

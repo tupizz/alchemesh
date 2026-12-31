@@ -6,7 +6,7 @@ import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import { applyUpdate, createRelativePositionFromTypeIndex, Doc, encodeStateAsUpdate, encodeStateVector } from "yjs";
 import { TRIAL_PORT } from "../../playwright.config.ts";
 import { fromHash, type Key, toView } from "../../src/room/key.ts";
-import { Closed, Kind, LIMITS, pack, packKept, unpack, unpackKept } from "../../src/room/protocol.ts";
+import { Closed, DAY, Kind, LIMITS, pack, packKept, unpack, unpackKept } from "../../src/room/protocol.ts";
 import { scriptOf } from "../../src/room/script.ts";
 import { toLink } from "../../src/studio/share.ts";
 import { arm, armWithCrate, FORE_AFTER, FORE_BEFORE, Front, isCrate, isFore, WITH_CRATE } from "./arm.ts";
@@ -30,7 +30,7 @@ class Guest extends Playground {
   readonly #context: BrowserContext;
   #wire: { page: WebSocketRoute; server: WebSocketRoute } | null = null;
   #isCut = false;
-  #isRefused = false;
+  #refused: { code: number; reason: string } | null = null;
   /** What the store has, as the server said last. */
   #kept = new Uint8Array();
   #silentMs = 0;
@@ -67,7 +67,7 @@ class Guest extends Playground {
       this.connections++;
       const ms = this.#silentMs;
       this.#silentMs = 0;
-      if (this.#isRefused) return void page.close({ code: Closed.Busy });
+      if (this.#refused) return void page.close(this.#refused);
       if (this.#isCut || ms) return void setTimeout(() => page.close({ code: 1001 }), ms);
       const server = page.connectToServer();
       this.#wire = { page, server };
@@ -102,16 +102,16 @@ class Guest extends Playground {
     this.#wire!.page.send(Buffer.from(packKept(false, this.#kept)));
   }
 
-  /** The server wants no more connections from this address for now. */
-  async turnAway(): Promise<void> {
-    this.#isRefused = true;
-    await this.#wire!.server.close({ code: Closed.Busy });
-    await this.#wire!.page.close({ code: Closed.Busy });
+  /** The server wants no more connections for now, from this address or from anybody. */
+  async turnAway(reason: string): Promise<void> {
+    this.#refused = { code: Closed.Busy, reason };
+    await this.#wire!.server.close(this.#refused);
+    await this.#wire!.page.close(this.#refused);
   }
 
   /** The browser says that the network is back, so the page does not wait for its next try. */
   async letIn(): Promise<void> {
-    this.#isRefused = false;
+    this.#refused = null;
     await this.page.evaluate(() => void dispatchEvent(new Event("online")));
   }
 
@@ -1420,32 +1420,34 @@ for (const how of ["drops", "goes silent"] as const) {
   });
 }
 
-test("a page that is turned away because of its network says so once, keeps what is written and comes back", async ({ browser, claude }) => {
-  claude.willAnswer();
-  const { ana, bo } = await together(browser);
-  await bo.turnAway();
-  const sentence = bo.page.getByText("Too much came from your network. This page keeps your changes and tries again every minute.");
-  await expect(sentence).toBeVisible();
-  await expect(bo.page.getByText("Reconnecting")).toBeVisible();
-  const { connections } = bo;
-  await bo.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
-  await ana.writeAtEndOf("top = box", " | move(0, 0, 5)");
-  // A page that lost its connection for another reason would have tried again by now.
-  await bo.page.waitForTimeout(3000);
-  expect(bo.connections).toBe(connections);
+for (const [whose, reason, words] of [["its network", "", "Too much came from your network."], ["the limit of the day", DAY, "Shared scenes have reached their limit for today."]] as const) {
+  test(`a page that is turned away because of ${whose} says so once, keeps what is written and comes back`, async ({ browser, claude }) => {
+    claude.willAnswer();
+    const { ana, bo } = await together(browser);
+    await bo.turnAway(reason);
+    const sentence = bo.page.getByText(`${words} This page keeps your changes and tries again every minute.`);
+    await expect(sentence).toBeVisible();
+    await expect(bo.page.getByText("Reconnecting")).toBeVisible();
+    const { connections } = bo;
+    await bo.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
+    await ana.writeAtEndOf("top = box", " | move(0, 0, 5)");
+    // A page that lost its connection for another reason would have tried again by now.
+    await bo.page.waitForTimeout(3000);
+    expect(bo.connections).toBe(connections);
 
-  // Its next try is too early.
-  await bo.page.evaluate(() => void dispatchEvent(new Event("online")));
-  await expect.poll(() => bo.connections).toBe(connections + 1);
-  await expect(sentence).toHaveCount(1);
+    // Its next try is too early.
+    await bo.page.evaluate(() => void dispatchEvent(new Event("online")));
+    await expect.poll(() => bo.connections).toBe(connections + 1);
+    await expect(sentence).toHaveCount(1);
 
-  await bo.letIn();
-  await expect(bo.page.getByText("Reconnecting")).toHaveCount(0);
-  await expect(sentence).toHaveCount(0);
-  for (const one of [ana, bo]) await expect(one.script).toContainText("top = box(120, 80, 6, at=(0, 0, 60)) | move(0, 0, 5)");
-  await expect(ana.script).toContainText("leg = cyl(5, 57) | move(40, 20, 0)");
-  await same(ana, bo);
-});
+    await bo.letIn();
+    await expect(bo.page.getByText("Reconnecting")).toHaveCount(0);
+    await expect(sentence).toHaveCount(0);
+    for (const one of [ana, bo]) await expect(one.script).toContainText("top = box(120, 80, 6, at=(0, 0, 60)) | move(0, 0, 5)");
+    await expect(ana.script).toContainText("leg = cyl(5, 57) | move(40, 20, 0)");
+    await same(ana, bo);
+  });
+}
 
 for (const when of ["after the page said that it is not saved", "at once"] as const) {
   test(`what the store never got is back in the scene when its writer, who left ${when}, opens the link again`, async ({ browser, claude }) => {
