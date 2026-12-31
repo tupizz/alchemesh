@@ -79,8 +79,8 @@ export class Meter {
    * Counts a message of a person, unless the request goes on with one that was counted. Reserves the
    * most that a request can cost, so that many at once cannot pass the ceiling together.
    */
-  async admit(address: string | null, allowance: Allowance | null, reserve: number, goesOn: boolean): Promise<Admission | Refusal> {
-    const today = new Date().toISOString().slice(0, 10);
+  async admit(address: string | null, allowance: Allowance | null, reserve: number, goesOn: boolean, now: number): Promise<Admission | Refusal> {
+    const today = new Date(now).toISOString().slice(0, 10);
     const person = visitor(address, today, this.#token);
     this.#allowance = allowance;
     if (this.#allowance?.isUsedUp) return "network";
