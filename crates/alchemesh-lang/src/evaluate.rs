@@ -318,8 +318,16 @@ impl<'a> Evaluator<'a> {
 
     fn expression_alone(&mut self, statement: &Statement, value: &Expr) -> Result<(), String> {
         let line = statement.line;
+        let (notes, revision) = (self.scene.query_notes.len(), self.scene.revision());
         let (Outcome { value: result, certs, checks, part }, finished) =
             self.remembered(statement, &|this| this.certified(value).map(Outcome::new))?;
+        // A measure on a line of its own is a question. Some of them have said more than the number, and `inst`
+        // makes copies and gives their count.
+        let is_question = self.scene.query_notes.len() == notes && self.scene.revision() == revision;
+        if let (Val::Num(number), true) = (&result, is_question) {
+            let note = format!("{} = {}", self.script.source[statement.span.start..statement.span.end].trim(), (number * 1e6).round() / 1e6);
+            self.scene.push_note(note);
+        }
         match result {
             // A single standalone mesh in an empty scene is the implicit result.
             Val::Mesh(mesh) if self.scene.last_part_name().is_none() => {
