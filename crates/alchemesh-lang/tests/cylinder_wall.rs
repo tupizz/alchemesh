@@ -39,13 +39,17 @@ fn a_wall_cannot_move_through_its_axis() {
 }
 
 #[test]
-fn a_rounded_rim_does_not_turn_a_radial_pull_into_a_cup() {
-    for rim in ["top_rim", "bottom_rim"] {
+fn ambiguous_side_pulls_leave_the_shape_alone_and_suggest_a_flat_face() {
+    for input in [
+        "p=cyl(2,3,32) | bevel(top_rim,0.2,3)",
+        "p=cyl(2,3,32) | bevel(bottom_rim,0.2,3)",
+        "p=cone(0.5,0,3,32)",
+        "p=extrude2d([(0,0),(1,0),(0.5,3)],z0=0,z1=4) | rot(90,0,0)",
+    ] {
         let mut scene = Scene::new();
-        let input = format!("p=cyl(2,3,32) | bevel({rim},0.2,3)");
-        let before = eval_script(&mut scene, Dialect::Pipe, &input).expect(&input);
+        let before = eval_script(&mut scene, Dialect::Pipe, input).expect(input);
         let err = eval_script(&mut scene, Dialect::Pipe, "p=p|extrude(sides,0.4)").expect_err("ambiguous wall");
-        assert!(err.contains("radius") && err.contains("flat face"), "{err}");
+        assert!(err.contains("flat face") && !err.contains("cyl("), "{err}");
         assert_eq!(scene.get_invariants("p").unwrap().volume, before.parts["p"].volume);
     }
 }

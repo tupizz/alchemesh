@@ -151,7 +151,7 @@ pub fn extrude_faces(
 /// A whole cylinder wall moves radially. A hole, a trimmed wall or a selection
 /// that includes other faces cannot be resized by moving every vertex.
 fn extrude_cylinder_wall(mesh: &PolyMesh, faces: &[usize], dist: f64, op_id: u32) -> Result<PolyMesh, String> {
-    let hint = "extrude: the selected faces point in opposite directions. Select one flat face or change the radius in cyl()";
+    let hint = "extrude: select one flat face or resize the original shape";
     let first = &mesh.faces[faces[0]];
     let Some(surface @ AnalyticSurface::Cylinder { axis, radius, .. }) = mesh.surface_of(first) else {
         return Err(hint.into());
