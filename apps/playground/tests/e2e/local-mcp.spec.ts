@@ -31,7 +31,7 @@ function client(root: string, port?: string, log?: string) {
   }
   return {
     async start() {
-      await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "editor-<b>test</b>", version: "1" } });
+      await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "editor-<b>test</b>\u202e\u2066", version: "1" } });
       await rpc("notifications/initialized", {}, true);
       const { tools } = await rpc("tools/list", {});
       expect(tools.map((tool: { name: string }) => tool.name).sort()).toEqual(["eval", "export", "inspect", "tx"]);
