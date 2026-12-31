@@ -4,7 +4,7 @@
 
 use alchemesh_app::adrift::Told;
 use alchemesh_app::edit::{edit_script, numbers, points};
-use alchemesh_app::{export_bytes, export_without, laid_flat, larger_than_bed, render, sandboxed_scene, transaction, Preview, Selection};
+use alchemesh_app::{export_bytes, export_without, faceted_in_step, laid_flat, larger_than_bed, render, sandboxed_scene, transaction, Preview, Selection};
 use alchemesh_core::scene::MotionNumbers;
 use alchemesh_core::screen::{Screen, ScreenMesh};
 use alchemesh_core::{limits, Format, MeshInvariants, PreviewOptions, Scene, SceneError};
@@ -73,7 +73,7 @@ impl WasmState {
     }
 
     /// What `ask` says about a scene without the parts of a JSON list of names.
-    fn of_parts<T>(&self, id: u32, names: Result<String, String>, ask: fn(&Scene, &[String]) -> Result<T, SceneError>) -> Result<T, String> {
+    fn of_parts<T>(&self, id: u32, names: Result<String, String>, ask: impl FnOnce(&Scene, &[String]) -> Result<T, SceneError>) -> Result<T, String> {
         let scene = self.scene(id).ok_or_else(|| format!("invalid session id {id}"))?;
         let names: Vec<String> = serde_json::from_str(&names?).map_err(|e| format!("the names of the parts: {e}"))?;
         ask(scene, &names).map_err(|e| e.to_string())
@@ -991,6 +991,31 @@ pub unsafe extern "C" fn alchemesh_session_larger_than_bed(id: u32, names_ptr: *
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         match s.of_parts(id, names, larger_than_bed) {
+            Ok(sentence) => s.set_ok_str(sentence.unwrap_or_default()),
+            Err(e) => s.set_err(e),
+        }
+    })
+}
+
+/// A sentence about the parts whose round faces are flat facets in a STEP file, or nothing. `is_scene` asks about all of
+/// them without the ones of the list, and otherwise it is about one part, or the last one when it has no name.
+///
+/// # Safety
+///
+/// A non-empty pointer and length pair must be valid for reads of that many bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_faceted_in_step(id: u32, is_scene: u32, part_ptr: *const u8, part_len: usize, names_ptr: *const u8, names_len: usize) -> u32 {
+    // SAFETY: Caller upholds the `# Safety` contract for `part_ptr`/`part_len`.
+    let part = unsafe { read_utf8(part_ptr, part_len) };
+    // SAFETY: Caller upholds the `# Safety` contract for `names_ptr`/`names_len`.
+    let names = unsafe { read_utf8(names_ptr, names_len) };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let told = part.and_then(|part| {
+            let what = if is_scene != 0 { Selection::Scene } else { Selection::Part(Some(part.as_str()).filter(|name| !name.is_empty())) };
+            s.of_parts(id, names, |scene, names| Ok(faceted_in_step(scene, what, names)))
+        });
+        match told {
             Ok(sentence) => s.set_ok_str(sentence.unwrap_or_default()),
             Err(e) => s.set_err(e),
         }

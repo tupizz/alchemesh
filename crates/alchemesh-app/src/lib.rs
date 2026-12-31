@@ -100,14 +100,36 @@ pub fn laid_flat(scene: &Scene, without: &[String]) -> Result<Scene, SceneError>
 
 /// A sentence for the person who prints the scene, when one of these parts is larger, as it stands, than a common bed.
 pub fn larger_than_bed(scene: &Scene, without: &[String]) -> Result<Option<String>, SceneError> {
-    let who = match &posed_without(scene, without)?.larger_than_bed()[..] {
-        [] => return Ok(None),
-        [one] => format!("{one} is"),
-        [one, two] => format!("{one} and {two} are"),
-        [one, two, three] => format!("{one}, {two} and {three} are"),
-        [one, two, more @ ..] => format!("{one}, {two} and {} more are", more.len()),
+    let parts = posed_without(scene, without)?.larger_than_bed();
+    let are = if parts.len() == 1 { "is" } else { "are" };
+    Ok(in_words(parts).map(|who| format!("{who} {are} larger than a common bed ({COMMON_BED_MM} x {COMMON_BED_MM} mm)")))
+}
+
+/// A sentence for the person who gets the STEP file of `what`, when round faces are flat facets in it.
+/// `without` is for the whole scene.
+pub fn faceted_in_step(scene: &Scene, what: Selection<'_>, without: &[String]) -> Option<String> {
+    let one = match what {
+        Selection::Part(name) => name.or_else(|| scene.last_part_name()),
+        Selection::Scene => None,
     };
-    Ok(Some(format!("{who} larger than a common bed ({COMMON_BED_MM} x {COMMON_BED_MM} mm)")))
+    in_words(scene.faceted_in_step(one, without)).map(|who| format!("The STEP file has flat facets in place of round faces of {who}"))
+}
+
+/// The sentence of [`faceted_in_step`] when one of the files is a STEP file.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn faceted_in_files(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<Path>]) -> Option<String> {
+    let is_step = |path: &Path| has_extension(path, "step") || has_extension(path, "stp");
+    if paths.iter().any(|path| is_step(path.as_ref())) { faceted_in_step(scene, what, &[]) } else { None }
+}
+
+fn in_words(mut names: Vec<String>) -> Option<String> {
+    if names.len() > 3 {
+        let more = format!("{} more", names.len() - 2);
+        names.truncate(2);
+        names.push(more);
+    }
+    let last = names.pop()?;
+    Some(if names.is_empty() { last } else { format!("{} and {last}", names.join(", ")) })
 }
 
 /// The joints of a part that stays can hang from one that goes, so everything is in its place before.
@@ -195,6 +217,15 @@ pub fn inspect(scene: &Scene) -> Observation {
 ///
 /// A reset keeps the rules of the host: which files the scene may read, and its cache.
 pub fn transaction(scene: &mut Scene, action: &str, tag: Option<&str>) -> Result<String, String> {
+    if let ("undo" | "reset", Some(tag)) = (action, tag) {
+        let names = scene.checkpoint_tags();
+        let saved = if names.is_empty() {
+            "no checkpoints saved".to_string()
+        } else {
+            format!("saved checkpoints: {}", names.join(", "))
+        };
+        return Err(format!("{action} takes no tag (got '{tag}'). Use rollback for a checkpoint ({saved})"));
+    }
     match action {
         "checkpoint" => {
             let tag = tag.unwrap_or("default");
