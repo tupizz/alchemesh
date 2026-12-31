@@ -1014,6 +1014,13 @@ pub(crate) fn eval_comparison(op: Comparison, lhs: &Val, rhs: &Val, ctx: &str) -
     }
 }
 
+/// Says where a part is, to somebody who looked for its height beside it.
+pub(crate) fn nothing_at(what: &str, bounds: Aabb, x: f64, y: f64) -> String {
+    let [left, right, front, back] = [bounds.min.x, bounds.max.x, bounds.min.y, bounds.max.y].map(|side| (side * 1000.0).round() / 1000.0);
+    let hole = if (left..=right).contains(&x) && (front..=back).contains(&y) { ", which is in a hole or a gap" } else { "" };
+    format!("the {what} has nothing at ({x}, {y}){hole}. It has x from {left} to {right} and y from {front} to {back}")
+}
+
 impl Evaluator<'_> {
     fn run(&mut self) -> Result<(), String> {
         self.statements()?;
@@ -3104,10 +3111,7 @@ impl Evaluator<'_> {
                 if let [Some(height)] = Grid::point(x, y).tops(part)[..] {
                     return finite_result(height, ctx);
                 }
-                let bounds = part.aabb();
-                let [left, right, front, back] = [bounds.min.x, bounds.max.x, bounds.min.y, bounds.max.y].map(|side| (side * 1000.0).round() / 1000.0);
-                let hole = if (left..=right).contains(&x) && (front..=back).contains(&y) { ", which is in a hole or a gap" } else { "" };
-                Err(refused(ctx, format!("the part has nothing at ({x}, {y}){hole}. It has x from {left} to {right} and y from {front} to {back}")))
+                Err(refused(ctx, nothing_at("part", part.aabb(), x, y)))
             }
             "swing_clear" => {
                 let (moving, m_name) = if let Some(v) = pos.first() {

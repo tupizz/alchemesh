@@ -23,6 +23,7 @@ pub(crate) enum Value {
     Points(Vec<Vec3>),
     List(Vec<Val>),
     Part(Arc<PolyMesh>),
+    Parts(Vec<Arc<PolyMesh>>),
     Faces(FaceSelector),
 }
 
@@ -51,6 +52,7 @@ kinds! {
     Points is Vec<Vec3>,
     List is Vec<Val>,
     Part is Arc<PolyMesh>,
+    Parts is Vec<Arc<PolyMesh>>,
     Faces is FaceSelector,
 }
 
@@ -73,6 +75,7 @@ kinds! {
 /// | `points` | one point or a list of them | `Vec<Vec3>` |
 /// | `list` | `[...]`, which the code of the operation reads | `Vec<Val>` |
 /// | `part` | a part | `Arc<PolyMesh>` |
+/// | `parts` | a part or a list of them | `Vec<Arc<PolyMesh>>` |
 /// | `faces`, in a step | `top`, a tag or `"z>1"`, which must match a face of the part | `FaceSelector` |
 ///
 /// An argument without a kind is not read here. For a shape, those are `rot`, `at` and `z0`, which place it
@@ -266,6 +269,10 @@ fn read_value(name: &str, kind: &str, value: &Val, part: Option<&PolyMesh>, ctx:
             _ => return Err(format!("{ctx}: {name} is a list")),
         },
         "part" => Value::Part(Arc::clone(value.as_part(ctx)?)),
+        "parts" => {
+            let parts = if let Val::List(parts) = value { &parts[..] } else { std::slice::from_ref(value) };
+            Value::Parts(parts.iter().map(|part| part.as_part(ctx).map(Arc::clone)).collect::<Result<_, _>>().map_err(|_| format!("{ctx}: {name} takes a part, or a list of parts"))?)
+        }
         "faces" => match part {
             Some(part) => Value::Faces(faces::select(part, value.as_str(ctx)?, ctx)?),
             None => unreachable!("only a step can have an argument of the kind 'faces'"),

@@ -10,6 +10,7 @@
 mod answer;
 mod bend;
 mod fold;
+mod ground;
 mod moves;
 mod number;
 mod pack;
@@ -19,6 +20,7 @@ mod room;
 mod shape;
 
 pub use bend::{Pose, Side};
+pub use ground::Ground;
 pub use moves::{Act, Hands, Move};
 pub use points::Part;
 pub use shape::{Shape, Shaped};
