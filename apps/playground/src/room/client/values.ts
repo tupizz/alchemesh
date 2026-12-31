@@ -21,6 +21,7 @@ interface Mine extends Letters {
 }
 
 type Turn = [from: number, turn: number];
+const isTurn = (value: unknown): value is Turn => Array.isArray(value) && value.length === 2 && value.every((one) => Number.isSafeInteger(one) && one >= 0);
 /** Only values that come at the same moment are compared. */
 const MOST_TURNS = 20;
 /** So many of their last values each person looks after. */
@@ -33,7 +34,7 @@ const has = ({ client, clock, length }: Letters, id: ID | null) => id !== null &
 export class Values {
   readonly #doc: Doc;
   /** For each person, from which of their letters on they have which turn. */
-  readonly #turns: YMap<Turn[]>;
+  readonly #turns: YMap<unknown>;
   #mine: Mine[] = [];
 
   constructor(doc: Doc) {
@@ -60,7 +61,7 @@ export class Values {
       if (insert && isValue(before.slice(from, to), insert)) mine.push({ client, clock, length: insert.length, heard });
       moved += insert.length - (to - from);
     }
-    if (turn > last) this.#turns.set(String(client), [...(this.#turns.get(String(client)) ?? []), [first, turn] satisfies Turn].slice(-MOST_TURNS));
+    if (turn > last) this.#turns.set(String(client), [...this.#turnsOf(client), [first, turn] satisfies Turn].slice(-MOST_TURNS));
     if (mine.length) this.#mine = [...this.#mine, ...mine].slice(-MOST);
   }
 
@@ -131,7 +132,13 @@ export class Values {
 
   /** A value that somebody made out of the one of another person has a higher turn than that one, so it also wins where that one did. */
   #turnOf({ client, clock }: ID): number {
-    return this.#turns.get(String(client))?.findLast(([from]) => from <= clock)?.[1] ?? 0;
+    return this.#turnsOf(client).findLast(([from]) => from <= clock)?.[1] ?? 0;
+  }
+
+  /** Whoever can edit can write anything here, so what is no turn does not count. */
+  #turnsOf(client: number): Turn[] {
+    const turns = this.#turns.get(String(client));
+    return Array.isArray(turns) ? turns.slice(-MOST_TURNS).filter(isTurn) : [];
   }
 
   /** With the same turn, the person with the lower number wins. */

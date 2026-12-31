@@ -1,4 +1,4 @@
-import { decodeSnapshot, Doc, encodeStateAsUpdate, encodeStateVector, equalSnapshots, snapshot, type Text } from "yjs";
+import { decodeSnapshot, Doc, encodeStateAsUpdate, equalSnapshots, snapshot, type Text } from "yjs";
 
 /** The script of a shared scene. */
 export const scriptOf = (doc: Doc): Text => doc.getText("script");
@@ -12,8 +12,10 @@ export function firstState(script: string): Uint8Array {
   return state;
 }
 
-/** What is in the document and not in that snapshot of the store, or `null` when the store has all of it. */
+/**
+ * The document, or `null` when that snapshot of the store has all of it. A part would not do: whoever brings it
+ * back could not tell whether the room has other letters under the same numbers by then.
+ */
 export function missingFrom(state: Uint8Array, doc: Doc): Uint8Array | null {
-  const stored = decodeSnapshot(state);
-  return equalSnapshots(stored, snapshot(doc)) ? null : encodeStateAsUpdate(doc, encodeStateVector(stored.sv));
+  return equalSnapshots(decodeSnapshot(state), snapshot(doc)) ? null : encodeStateAsUpdate(doc);
 }

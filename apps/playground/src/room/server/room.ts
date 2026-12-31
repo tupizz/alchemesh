@@ -2,7 +2,7 @@
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
-import { applyUpdate, Doc, encodeSnapshot, encodeStateAsUpdate, encodeStateVector, mergeUpdates, snapshot } from "yjs";
+import { applyUpdate, Doc, encodeSnapshot, encodeStateAsUpdate, encodeStateVector, getState, mergeUpdates, parseUpdateMeta, snapshot } from "yjs";
 import { Closed, Kind, LIMITS, pack, packKept } from "../protocol.ts";
 import { scriptOf } from "../script.ts";
 import { report } from "./report.ts";
@@ -69,6 +69,8 @@ export class Room {
   #voices = new Map<number, Member>();
   /** How many people are connected to each of the other servers. */
   #others = new Map<string, number>();
+  /** The last word to the other servers did not go out. */
+  #isCutOff = false;
   #store: RoomStore;
   #server: string;
   /** Who did something last, and at first who opened it. */
@@ -173,7 +175,12 @@ export class Room {
   change(member: Member, change: Uint8Array): Closed | null {
     if (!member.canEdit) return Closed.ReadOnly;
     try {
+      // An honest page can be faster than the person it heard this from, and comes back a moment later.
+      if (this.#speaksForAnother(member, change)) return Closed.Lost;
+      const waited = waiting(this.#draft);
       applyUpdate(this.#draft, change);
+      // It would come in with a change of somebody else, who would then answer for it.
+      if (waiting(this.#draft) > waited) return this.#discard(Closed.Lost);
     } catch {
       return this.#discard(Closed.Garbled);
     }
@@ -190,6 +197,13 @@ export class Room {
     this.#payer = member;
     applyUpdate(this.doc, change, member);
     return null;
+  }
+
+  /** Yjs takes the first letters that come under a number, and drops the ones that their owner wrote. */
+  #speaksForAnother({ person }: Member, change: Uint8Array): boolean {
+    // Without the other servers nobody knows who is still there, and the letters of those people may never come from themselves.
+    const isHere = (id: number) => this.#voices.has(id) || (!this.#isCutOff && this.presence.states.has(id));
+    return [...parseUpdateMeta(change).to].some(([id, end]) => id !== person && isHere(id) && end > getState(this.doc.store, id));
   }
 
   move(member: Member, update: Uint8Array): void {
@@ -402,14 +416,21 @@ export class Room {
     if (listeners <= 1) this.#others.clear();
   }
 
-  #send(write: (encoder: encoding.Encoder) => void): Promise<number> {
+  async #send(write: (encoder: encoding.Encoder) => void): Promise<number> {
     const message = encoding.encode((encoder) => {
       encoding.writeVarString(encoder, this.#server);
       write(encoder);
     });
     // In once, and out to each server.
     this.#pay(1, message.length * (2 + this.#others.size));
-    return this.#store.tell(this.name, message);
+    try {
+      const listeners = await this.#store.tell(this.name, message);
+      this.#isCutOff = false;
+      return listeners;
+    } catch (error) {
+      this.#isCutOff = true;
+      throw error;
+    }
   }
 
   #heard(message: Uint8Array): void {
@@ -441,5 +462,8 @@ export class Room {
       .catch(report);
   }
 }
+
+/** Bytes that wait for a change that is not here yet. */
+const waiting = ({ store }: Doc) => (store.pendingStructs?.update.length ?? 0) + (store.pendingDs?.length ?? 0);
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));

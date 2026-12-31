@@ -74,6 +74,8 @@ export class Together {
   /** Whoever makes the room gets its links when they are in. */
   #isShown: boolean;
   #cursors = "";
+  /** A second time, a fresh copy of the room does not help. */
+  #hasFailed = false;
   /** Whoever has a model building right now. */
   #builders = new Set<number>();
 
@@ -96,6 +98,12 @@ export class Together {
           this.#binding = new Binding(this.#connection.doc, host.document, host.received, isMaker);
           this.#isShown = true;
           host.joined();
+        },
+        // The editor has all of it, and what differs was written here.
+        renewed: () => {
+          if (!this.#binding) return;
+          this.#binding.end();
+          this.#binding = new Binding(this.#connection.doc, host.document, host.received, true);
         },
         people: () => this.#meet(),
         live: (isLive) => this.#set({ isLive }),
@@ -130,7 +138,19 @@ export class Together {
   }
 
   wrote(changes: ChangeSet): void {
-    this.#binding?.send(changes);
+    try {
+      this.#binding?.send(changes);
+    } catch (error) {
+      console.error(error);
+      if (!this.#hasFailed) {
+        this.#hasFailed = true;
+        return this.#connection.renew();
+      }
+      this.#binding?.end();
+      this.#binding = null;
+      // The editor is still telling everyone about this change.
+      queueMicrotask(() => this.#connection.fail());
+    }
   }
 
   /** The person took something in the hand, or let go. */
