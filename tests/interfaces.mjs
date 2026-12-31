@@ -724,6 +724,35 @@ await check("a session says which parts are flat facets in a STEP file", "npm pa
 await runEach(STARTS, MCP_SERVERS);
 await runEach(CALLS, MCP_SERVERS);
 
+for (const [who, [command, ...args]] of Object.entries(MCP_SERVERS)) {
+  for (const action of ["undo", "reset"]) {
+    await check(`${action} with a tag preserves the scene, undo history and checkpoints`, who, async (cwd) => {
+      const input = [
+        toolCall("eval", { code: "block = box(1,1,1)" }),
+        toolCall("tx", { action, tag: "missing" }),
+        toolCall("tx", { action: "checkpoint", tag: "base" }),
+        toolCall("eval", { code: "block = box(2,2,2)" }),
+        toolCall("tx", { action: "checkpoint", tag: "wide" }),
+        toolCall("eval", { code: "block = box(2,2,3)" }),
+        toolCall("tx", { action, tag: "typo" }),
+        toolCall("tx", { action, tag: "base" }),
+        toolCall("inspect", {}),
+        toolCall("tx", { action: "undo" }),
+        toolCall("tx", { action: "rollback", tag: "base" }),
+      ].join("\n");
+      const { stdout } = await run(command, args, { cwd, input: input + "\n" });
+      const [, empty, , , , , unknown, known, now, previous, saved] = stdout.trim().split("\n").map(line => JSON.parse(line).result);
+      for (const reply of [empty, unknown, known]) {
+        assert.equal(reply.isError, true, reply.content[0].text);
+        assert.match(reply.content[0].text, new RegExp(`${action} takes no tag.*rollback`));
+      }
+      assert.match(empty.content[0].text, /no checkpoints/);
+      assert.match(unknown.content[0].text, /typo.*base.*wide/);
+      assert.deepEqual([now, previous, saved].map(reply => summary(reply.content[0], []).volumes.block), [12, 8, 1]);
+    });
+  }
+}
+
 /** The folders of `LIMITS`. The home folder is given through a link, as macOS does with /var. */
 function limitFolders(dir) {
   for (const folder of ["start", "start-evil", "other", "third", "home/project", "tmp"]) mkdirSync(join(dir, folder), { recursive: true });
