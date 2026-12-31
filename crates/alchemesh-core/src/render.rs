@@ -5,6 +5,7 @@
 //! pure-Rust PNG encoder (for VLM visual inspection without needing a GPU, X11/Wayland, or Blender).
 
 use crate::sorting::SharedSort as _;
+use crate::image_places::with_places;
 use crate::invariants::{length_text, precise_length_text};
 use crate::math::Vec3;
 use crate::mesh::{AlphaRule, Material, PolyMesh};
@@ -528,6 +529,7 @@ fn render_framebuffer(
         return Err(crate::formats::table::NO_FACES.into());
     }
 
+    let mesh = &*with_places(mesh, 1.0, true);
     // Triangles as indices alone. Everything else about a corner is looked up for the triangles
     // that reach the picture, so a dense mesh does not hold a second copy of its attributes.
     struct RenderTri {

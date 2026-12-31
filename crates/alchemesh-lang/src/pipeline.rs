@@ -1029,24 +1029,21 @@ impl Evaluator<'_> {
         Ok(())
     }
 
-    /// An image without texture coordinates shows nowhere, and nothing else says so. When only some faces have none,
-    /// such as the new one of a cut, it is on the others.
+    /// An image without texture coordinates shows nowhere, and nothing else says so. The new faces of a cut have none, and
+    /// only say so when the image looks different there.
     fn warn_lost_images(&mut self) {
         let mut lost: Vec<(*const PolyMesh, String, bool)> = Vec::new();
         for node in self.scene.placed_nodes() {
             let mesh = node.mesh;
-            if lost.iter().any(|(known, ..)| *known == Arc::as_ptr(mesh)) || mesh.materials.iter().all(|m| m.base_color_tex.is_none() && m.emissive_tex.is_none()) {
+            if lost.iter().any(|(known, ..)| *known == Arc::as_ptr(mesh)) {
                 continue;
             }
-            let mut with_image = mesh.faces.iter()
-                .filter(|face| mesh.materials.get(usize::from(face.mat_id)).is_some_and(|m| m.base_color_tex.is_some() || m.emissive_tex.is_some()));
-            let has_place = |face: &alchemesh_core::mesh::Face| face.uvs.len() == face.verts.len();
-            if with_image.clone().any(|face| !has_place(face)) {
-                lost.push((Arc::as_ptr(mesh), node.name.to_owned(), with_image.any(has_place)));
+            if let Some(is_on_others) = alchemesh_core::lost_image(mesh) {
+                lost.push((Arc::as_ptr(mesh), node.name.to_owned(), is_on_others));
             }
         }
         for (_, name, is_on_others) in lost {
-            let what = if is_on_others { "faces with no texture coordinates, so the image can look different there" } else { "no texture coordinates, so the image does not show" };
+            let what = if is_on_others { "faces with no texture coordinates, so the image looks different there" } else { "no texture coordinates, so the image does not show" };
             self.scene.push_warning(format!("'{name}' has an image and {what}. Add box_uv(size=width of the image) to it"));
         }
     }

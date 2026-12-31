@@ -8,7 +8,10 @@
 //!
 //! A hollow box has no hole to hold in place, and becomes round as a whole. It is written again with one
 //! face for each side, so that it does not matter in which pieces a boolean left them. A square tube is one
-//! with two openings.
+//! with two openings, and with a small hole it is a plate, which is written as a grid.
+//!
+//! `revolve` closes a round end with triangles around its middle. [`with_whole_lids`] makes one face of them, as `cyl`
+//! has it.
 //!
 //! The web module has little room left, so this is written with plain loops and few types.
 
@@ -53,8 +56,8 @@ const WALL: f64 = 0.25;
 /// A box with a hole through it is a tube when the hole takes at least this part of it in both directions.
 const TUBE: f64 = 1.0 / 2.0;
 /// It is a plate when the hole takes at most this part in one of them, and between the two the shape goes over from
-/// one to the other. A cut leaves points on the outline beside the corners of the hole. They pull a tube in at its
-/// middle, and do no harm at a third of the side, where they are when the hole takes the third in the middle.
+/// one to the other. The sides of a plate are divided across from the corners of the hole, which keeps them straight.
+/// On a tube that would pull the walls in.
 const PLATE: f64 = 1.0 / 3.0;
 
 const NONE: usize = usize::MAX;
@@ -138,6 +141,8 @@ struct Side {
     is_split: bool,
     /// More than one when its pieces would pull unevenly.
     odd: usize,
+    /// Whether its pieces stay as they are, because no strip touches it.
+    stays: bool,
     /// The round wall that it is in, or [`NONE`], the direction around that, and how far around the side is.
     wall: usize,
     across: Vec3,
@@ -480,12 +485,13 @@ impl Net<'_> {
                 downs.push((self.after(self.mate(turn[1])), depth));
             }
         }
-        let is_block = if is_tube { self.is_plate || open < PLATE + 1e-6 } else { is_thick };
-        if is_block {
-            return None;
+        if is_tube && (self.is_plate || open < PLATE + 1e-6) {
+            return if is_retry { None } else { self.write_plate(&pieces, &plain) };
         }
         if is_tube {
             self.plate = ((TUBE - open) / (TUBE - PLATE)).max(0.0);
+        } else if is_thick {
+            return None;
         }
         if is_retry {
             for side in rims {
@@ -522,6 +528,66 @@ impl Net<'_> {
                 points[j] = right;
             }
             self.write(turns[0][1], &points);
+        }
+        Some(true)
+    }
+
+    /// Write a plate with a hole through it as a grid: eight faces around each opening, and three side by side on each
+    /// outer wall. `None` when it has a corner that is not square.
+    #[inline(never)]
+    fn write_plate(&mut self, pieces: &[[usize; 4]], plain: &[Vec<Turn>]) -> Option<bool> {
+        // Each outer edge of a rim, with the points across from the two corners of the hole.
+        let mut lines: Vec<[Point; 4]> = Vec::new();
+        for &[c, next, across, beside] in pieces {
+            if self.inward(c).dot(self.inward(next)).abs() > 1e-6 {
+                return None;
+            }
+            lines.push([c, beside, across, next].map(|to| {
+                let way = self.along(c).normalized();
+                let far = (self.at(to) - self.at(c)).dot(way);
+                // The cut may have left the edge in pieces.
+                let (mut corner, mut along) = (c, far / self.along(c).len());
+                while along > 1.0 + 1e-9 {
+                    let rest = (along - 1.0) * self.along(corner).len();
+                    corner = self.after(corner);
+                    along = rest / self.along(corner).len();
+                }
+                let is_end = to == c || to == next;
+                let vert = if is_end { self.corners[to].vert } else { self.out.add_vert(self.at(c) + way * far) };
+                Point { vert, corner, along }
+            }));
+        }
+        let start = |c: usize| Point { vert: self.corners[c].vert, corner: c, along: 0.0 };
+        let mut faces: Vec<Vec<Point>> = Vec::new();
+        for (piece, line) in pieces.chunks(4).zip(lines.chunks(4)) {
+            for i in 0..4 {
+                let hole = start(piece[i][2]);
+                faces.push(vec![line[i][1], line[i][2], hole, start(piece[i][3])]);
+                faces.push(vec![line[i][2], line[i][3], line[(i + 1) % 4][1], hole]);
+            }
+        }
+        for turns in plain {
+            // The same edges from the other side: an outer wall has one at each end, and a wall of the hole has none.
+            let wall = self.side(turns[0][1]);
+            let across = |p: Point| Point { corner: self.mate(p.corner), along: 1.0 - p.along, ..p };
+            let mut ends = Vec::new();
+            for line in &lines {
+                if self.side(self.mate(line[0].corner)) == wall {
+                    ends.push(line.map(across));
+                }
+            }
+            match &ends[..] {
+                [] => faces.push(turns.iter().map(|turn| start(turn[1])).collect()),
+                [one, other] => {
+                    for i in 0..3 {
+                        faces.push(vec![one[i + 1], one[i], other[3 - i], other[2 - i]]);
+                    }
+                }
+                _ => return None,
+            }
+        }
+        for face in &faces {
+            self.write(face[0].corner, face);
         }
         Some(true)
     }
@@ -952,7 +1018,27 @@ impl Net<'_> {
             self.write(first, &points);
             return Some(());
         }
+        if self.sides[side].odd < 2 && points.iter().all(|point| !self.corners[point.corner].has_strip) {
+            self.sides[side].stays = true;
+            return Some(());
+        }
         self.fill(&outlines, &points)
+    }
+
+    /// Write the pieces of the sides that stay.
+    #[inline(never)]
+    fn write_pieces(&mut self) {
+        let mut piece = Vec::new();
+        for c in 0..self.corners.len() {
+            piece.push(Point { vert: self.corners[c].placed, corner: c, along: 0.0 });
+            // The last corner of a face goes on to its first one.
+            if self.next(c) <= c {
+                if self.sides[self.side(c)].stays {
+                    self.write(c, &piece);
+                }
+                piece.clear();
+            }
+        }
     }
 
     /// Write the triangles between outlines. Around what is written they go to the left, and around a hole to the
@@ -989,7 +1075,7 @@ impl Net<'_> {
     #[inline(never)]
     fn even_out(&mut self, half_edges: &[HalfEdge], is_retry: bool) -> Option<usize> {
         for (face, f) in self.mesh.faces.iter().enumerate() {
-            self.sides.push(Side { border: NONE, edges: 0, is_split: false, odd: 0, wall: NONE, across: Vec3::ZERO, shift: 0.0 });
+            self.sides.push(Side { border: NONE, edges: 0, is_split: false, odd: 0, stays: false, wall: NONE, across: Vec3::ZERO, shift: 0.0 });
             let first = self.corners.len();
             for &vert in &f.verts {
                 let next = self.corners.len() + 1;
@@ -1054,10 +1140,81 @@ impl Net<'_> {
                     self.write_inside(side, scale)?;
                 }
             }
+            if !is_fixed {
+                self.write_pieces();
+            }
         }
         self.out.compact_unused_verts();
         Some(first_fixed)
     }
+}
+
+/// The mesh with one face in the place of each flat fan of triangles that closes something round, or `None` without one.
+#[inline(never)]
+pub(crate) fn with_whole_lids(mesh: &PolyMesh) -> Option<PolyMesh> {
+    // How many triangles meet at each point, or [`NONE`] where another face does.
+    let mut triangles = vec![0; mesh.verts.len()];
+    for face in &mesh.faces {
+        for &v in &face.verts {
+            triangles[v] = if face.verts.len() == 3 && triangles[v] != NONE { triangles[v] + 1 } else { NONE };
+        }
+    }
+    // The corners of triangles in the middle of a fan: that point in the high bits and the point after it, the face, and
+    // the point before it.
+    let mut corners: Vec<HalfEdge> = Vec::new();
+    for (f, face) in mesh.faces.iter().enumerate() {
+        for (i, &v) in face.verts.iter().enumerate() {
+            if (ROUND..NONE).contains(&triangles[v]) {
+                corners.push(((v as u64) << 32 | face.verts[(i + 1) % 3] as u64, f as u32, face.verts[(i + 2) % 3] as u32));
+            }
+        }
+    }
+    sort_edges(&mut corners);
+    let mut out: Option<PolyMesh> = None;
+    for fan in corners.chunk_by(|a, b| a.0 >> 32 == b.0 >> 32) {
+        let head = fan[0].1 as usize;
+        let first = &mesh.faces[head];
+        let normal = mesh.face_normal(head);
+        let is_like = |&(_, f, _): &HalfEdge| {
+            let face = &mesh.faces[f as usize];
+            // Written over, it is a part of another lid.
+            out.as_ref().is_none_or(|out| out.faces[f as usize].verts.len() == 3)
+                && mesh.face_normal(f as usize).dot(normal) > SAME_WAY
+                && face.tags == first.tags
+                && face.mat_id == first.mat_id
+                && face.colors.len() == first.colors.len()
+                && face.colors.iter().all(|color| *color == first.colors[0])
+        };
+        if !fan.iter().all(is_like) {
+            continue;
+        }
+        // From each point of the rim to the next one, once around.
+        let mut rim = Vec::new();
+        let mut key = fan[0].0;
+        while let Ok(i) = fan.binary_search_by_key(&key, |corner| corner.0) {
+            rim.push(key as u32 as usize);
+            key = key >> 32 << 32 | u64::from(fan[i].2);
+            if key == fan[0].0 || rim.len() > fan.len() {
+                break;
+            }
+        }
+        if key == fan[0].0 && rim.len() == fan.len() {
+            let faces = &mut out.get_or_insert_with(|| mesh.clone()).faces;
+            for corner in fan {
+                faces[corner.1 as usize].verts.clear();
+            }
+            let lid = &mut faces[head];
+            lid.uvs.clear();
+            if let Some(&color) = first.colors.first() {
+                lid.colors.resize(rim.len(), color);
+            }
+            lid.verts = rim.into();
+        }
+    }
+    if let Some(out) = &mut out {
+        out.faces.retain(|face| !face.verts.is_empty());
+    }
+    out
 }
 
 /// A mesh with strips along its edges, and the first of its faces that must stay as they are. `None`

@@ -137,12 +137,74 @@ fn an_image_that_nobody_can_see_leaves_a_warning() {
     let found = lost(&format!("a = box(1, 1, 1) | {WOOD}"));
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].contains("'a'") && found[0].contains("box_uv(size="), "{found:?}");
-    // A cut makes a new face, which has none. The image is still on the others.
-    let cut = lost(&format!("a = box(1, 1, 1) | box_uv() | {WOOD} | bisect((0, 0, 1), 0.2)"));
-    assert!(cut.len() == 1 && cut[0].contains("box_uv(size=") && !cut[0].contains("does not show"), "{cut:?}");
     // It is the finished part that counts.
     assert!(lost(&format!("a = box(1, 1, 1) | {WOOD} | box_uv()")).is_empty());
     assert!(lost(&format!("a = box(1, 1, 1) | {WOOD} | mat(\"plain\")")).is_empty());
+}
+
+/// The parts of a scene are joined for one picture, and each keeps the size that its image has: on the wall of a hole, a
+/// second part of the same material changes nothing.
+#[test]
+fn another_part_with_the_same_material_does_not_change_the_image_in_a_hole() {
+    let places_in_the_hole = |more: &str| {
+        let mut scene = Scene::new();
+        scene.insert_asset("wood.png", PNG.to_vec());
+        let mut session = Session::new(scene, DEFAULT_MEMORY);
+        session.run(&format!("a = box(4, 1, 2) | box_uv(size=(4, 2)) | {WOOD} | cut(cyl(0.3, 9) | rot(90, 0, 0))\n{more}")).expect("a scene");
+        let mesh = session.scene().merged_scene_mesh().expect("one mesh");
+        let mut places = Vec::new();
+        for face in &mesh.faces {
+            let corners = face.verts.iter().map(|&v| mesh.verts[v]);
+            if corners.clone().all(|p| p.x.hypot(p.z) < 0.301) {
+                assert_eq!(face.uvs.len(), face.verts.len(), "the wall of the hole has the image");
+                places.extend(corners.zip(&face.uvs).map(|(p, uv)| (p.to_f32_array(), *uv)));
+            }
+        }
+        places
+    };
+    let alone = places_in_the_hole("");
+    assert!(alone.len() > 90);
+    for (p, [_, v]) in &alone {
+        // Seen from the side, the wall is as deep as the part, and up the image is two high.
+        assert!(p[1].abs() < 0.501 && v.abs() < 0.3, "{p:?} is at {v} of the image");
+    }
+    assert_eq!(alone, places_in_the_hole(&format!("b = box(4, 1, 2, at=(0, 0, -5)) | box_uv(size=0.1) | {WOOD}\n")));
+}
+
+/// The new faces of a cut have no place in the image of their own. They go on with a pattern as the faces around them have
+/// it, and nobody has to do anything. An image that is laid out once over a part has nothing to go on with.
+#[test]
+fn a_cut_only_warns_when_the_image_looks_different_on_the_new_faces() {
+    let warned = |script: &str| {
+        let found: Vec<_> = seen(script).warnings.into_iter().filter(|warning| warning.contains("texture coordinates")).collect();
+        assert!(found.iter().all(|warning| warning.contains("box_uv(size=") && !warning.contains("does not show")), "{found:?}");
+        found.len()
+    };
+    let hole = "cut(cyl(0.2, 90) | rot(90, 0, 0))";
+    for part in [
+        format!("box(4, 1, 2) | box_uv(size=(4, 2)) | {WOOD} | {hole}"),
+        format!("box(4, 1, 2) | box_uv(size=0.5) | {WOOD} | cut(box(1, 9, 1, at=(2, 0, 1)))"),
+        format!("box(1, 1, 1) | box_uv() | {WOOD} | bisect((0, 0, 1), 0.2)"),
+        format!("box(4, 1, 2) | box_uv(size=(4, 2)) | rot(20, 0, 30) | {WOOD} | bisect((1, 0, 1), 0.5)"),
+        format!("sphere(1) | box_uv(size=1) | {WOOD} | {hole}"),
+        format!("cyl(1, 4) | box_uv(size=1) | {WOOD} | {hole}"),
+        // Long and thin, with an image as large as all of it.
+        format!("box(0.5, 30, 0.5) | box_uv(size=30) | {WOOD} | cut(cyl(0.1, 9))"),
+        format!("box(30, 0.5, 0.5) | box_uv(size=30) | {WOOD} | cut(cyl(0.1, 9))"),
+    ] {
+        assert_eq!(warned(&format!("a = {part}")), 0, "{part}");
+    }
+    for part in [
+        // Each piece of the image belongs to one place of the part.
+        format!("sphere(1) | unwrap() | {WOOD} | {hole}"),
+        format!("box(4, 1, 2) | unwrap() | {WOOD} | {hole}"),
+        // A label on one side, and none on the others.
+        format!("box(4, 1, 2) | {WOOD} | box_uv(rect=(0, 0, 1, 1), faces=front) | {hole}"),
+        // Ten times as large on the front as on the other sides.
+        format!("box(4, 1, 2) | box_uv(size=0.4) | {WOOD} | box_uv(rect=(0, 0, 1, 1), faces=front) | {hole}"),
+    ] {
+        assert_eq!(warned(&format!("a = {part}")), 1, "{part}");
+    }
 }
 
 /// The corners of a part in a GLB, three for each triangle: the place with Z up, the normal, and the place in the image.

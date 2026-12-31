@@ -157,11 +157,11 @@ Give the second part a `mat` to choose.
 
 `subsurf` makes a hollow box round as a whole: `box(3, 2, 1) | shell(0.1) | subsurf(2)` is a round tray with a flat rim.
 A box with a square hole through it becomes a round tube when the hole takes at least half of the box in both directions: `box(2, 2, 3) | cut(box(1.6, 1.6, 4)) | subsurf(2)`.
-When it takes a third or less in one direction, the box is a plate and keeps flatter sides. Between the two, the shape changes little by little.
+When it takes a third or less in one direction, the box is a plate and keeps straight sides. Between the two, the shape changes little by little.
 Smoothing makes a box smaller, to 88% of its size after two steps and 84% after four, and the wall may lose the same share.
 Write a thicker wall if it has to keep its measure, or `crease=true` to keep the box as it is.
 
-A bar keeps its flat ends and gets round rims: `cyl(1, 3) | subsurf(2)`. The same goes for every solid whose ends are one flat face with 16 corners or more, such as a cone or a bent `tube`.
+A bar keeps its flat ends and gets round rims: `cyl(1, 3) | subsurf(2)`. The same goes for every solid whose ends are flat and round with 16 corners or more, such as a cone, a bent `tube` or a part made with `revolve`.
 With fewer corners the whole part becomes round, as a box does.
 
 Round walls that something crosses keep their size, and their edges are rounded by the same width: a hole across a cylinder, two cylinders that are joined, a block with two round holes.
@@ -393,7 +393,7 @@ wall = box(3.6, 0.12, 2.7) | box_uv(size=0.9) | mat("brick", texture="brick.png"
 jar = box(60, 60, 90) | box_uv(rect=(0, 0, 1, 1), faces="front") | mat("label", texture="label.png", faces="front")
 ```
 
-The image stays where it is when `cut`, `add`, `intersect` or `bisect` changes the part. The new faces of a cut show it as large as the faces around them do, in the preview and in the `.glb`. A `box_uv` after the cut puts it where you want it.
+The image stays where it is when `cut`, `add`, `intersect` or `bisect` changes the part. The new faces of a cut show it as large as the faces around them do, in the preview and in the `.glb`. The script only leaves a warning when the image looks different there, as after `unwrap`, which gives each face a piece of its own. A `box_uv` after the cut puts it where you want it.
 `box_uv(scale=)` counts from the origin of the world and not from the part, so an image can start in the middle of it.
 An image that cannot be read is magenta.
 Lights that a script adds with `light()` are in the `.glb`.

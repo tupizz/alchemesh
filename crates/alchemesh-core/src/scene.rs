@@ -16,6 +16,7 @@ use crate::export::{unsupported_export_extension, write_part_bytes};
 use crate::features::{extract_features, MeshFeatures};
 use crate::formats::table::{Format, List, Loaded, PartInput, SceneInput, NO_FACES};
 use crate::glb::object;
+use crate::image_places::with_places;
 use crate::import::{read_format, Folder, GlbImportWarnings};
 use crate::limits::limits;
 use crate::instancing::{GlbSceneOptions, SceneExportNode, Trs};
@@ -4046,14 +4047,15 @@ impl Scene {
         }
         let mut out: Option<PolyMesh> = None;
         for p in self.parts.values() {
+            let mesh = with_places(&p.mesh, 1.0, true);
             match &mut out {
-                None => out = Some((*p.mesh).clone()),
-                Some(acc) => acc.append_mesh(&p.mesh),
+                None => out = Some(mesh.into_owned()),
+                Some(acc) => acc.append_mesh(&mesh),
             }
         }
         for inst_list in self.instances.values() {
             for inst in inst_list.iter() {
-                let transformed = inst.trs.transform_mesh(&inst.mesh);
+                let transformed = inst.trs.transform_mesh(&with_places(&inst.mesh, 1.0, true));
                 match &mut out {
                     None => out = Some(transformed),
                     Some(acc) => acc.append_mesh(&transformed),
