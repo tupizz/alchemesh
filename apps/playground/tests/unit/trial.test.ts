@@ -682,6 +682,19 @@ test("the log names the service that failed, and never what a person wrote", asy
   }
 });
 
+test("whoever is refused while a day ends does not have to wait for the one after it", async () => {
+  at("2027-03-30T23:59:59.500Z");
+  const { services, network } = world();
+  const env = { ...ON, FREE_TRIAL_PER_PERSON: "1" };
+  assert.equal((await talk(services, env)).status, 200);
+  // The answers of the store take a moment, and the day ends in it.
+  network.fate = () => (at("2027-03-31T00:00:00.100Z"), "fine");
+  const refused = await talk(services, env);
+  assert.equal(await typeOf(refused), "trial_person_used_up");
+  assert.equal(refused.headers.get("retry-after"), "1");
+  assert.equal((await talk(services, env)).status, 200);
+});
+
 test("at the end of the year the day, the month and the person start again, and an answer from before stays there", async () => {
   at("2026-12-31T23:59:50Z");
   const { services, store, locks } = world();
