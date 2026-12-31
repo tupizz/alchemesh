@@ -98,3 +98,18 @@ p = box(6,4,1) | cut(box(0.25,1,1,at=(1.7,0,0.5)))
     assert!(seen.parts["p"].watertight);
     assert!(marked_area(&scene) > 6.8);
 }
+
+#[test]
+fn an_imprint_that_would_wrap_suggests_a_flat_face_and_changes_nothing() {
+    let mut scene = Scene::new();
+    let run = |scene: &mut Scene, code: &str| eval_script(scene, Dialect::Pipe, code);
+    let before = run(&mut scene, "p = cyl(15,20,96)").expect("cylinder");
+    let error = run(&mut scene, r#"p = p | imprint(text3d("BOX",7,1),faces=sides)"#).expect_err("cannot wrap text");
+    assert!(error.contains("imprint") && error.contains("flat") && error.contains("faces=top"), "{error}");
+    assert_eq!(scene.get_invariants("p").expect("original").faces, before.parts["p"].faces);
+
+    scene.strict_manifold = true;
+    let after = run(&mut scene, r#"p = p | imprint(text3d("BOX",7,1),faces=top)"#).expect("the suggested fix");
+    assert!(after.parts["p"].watertight && after.parts["p"].tags.contains_key("imprint"));
+    assert!((after.parts["p"].volume - before.parts["p"].volume).abs() < 1e-8);
+}

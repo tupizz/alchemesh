@@ -75,13 +75,7 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 | `facets` | `facets(points, faces, t=, offset=0, tags=)` | Watertight faceted polyhedron or mitred thickened shell from explicit 3D corners and face index tuples. Validates consistent face winding across shared edges and optionally assigns one tag per face (`tags=["south", "north"]`). |
 | `thread` | `thread(r0, r1, pitch, turns)` | Helical screw thread solid (`r0`/`r_minor`, `r1`/`r_major`). |
 | `sweep` | `sweep(profile2d, path3d, scale_end=1.0, twist=0.0, closed=false)` | Parallel-transport 3D rail sweep with optional taper and twist. |
-| `text3d` | `text3d("A\nB", height=0.5, depth=0.1, font="round")` | Watertight 3D extruded text (`size=` alias). Without `font=` the letters are square capitals, and accents are left out. `font="round"` and `font="plain"` are typefaces with small letters and accents, and need no file: `height` is the height of a capital, and a letter that they do not have is an error. `font="Name.ttf"` is a TrueType file, where `height` is the height of its em square. |
-
-In `text3d` and `text`, `\n` starts a new line, so `text3d("A\nB", 10, 2)` puts A above B.
-Each line is centered, and `\n\n` leaves a blank line.
-Use `\n` alone for a line break.
-Writing `\r\n` leaves the backslash and r in the first line, and `\\n` leaves one backslash before the break.
-There is no escape for a literal backslash followed by n in a label.
+| `text3d` | `text3d("TEXT", height=0.5, depth=0.1, font="round")` | Watertight 3D extruded text (`size=` alias). Without `font=` the letters are square capitals, and accents are left out. `font="round"` and `font="plain"` are typefaces with small letters and accents, and need no file: `height` is the height of a capital, and a letter that they do not have is an error. `font="Name.ttf"` is a TrueType file, where `height` is the height of its em square. |
 
 > **Hollow `revolve()` bowl profile:** an open profile automatically caps to the `r = 0` axis, which fills the center. To build a hollow stadium bowl or open ring, trace both the outer and inner wall and repeat the starting `(r, z)` point to close the 2D loop:
 > ```text
@@ -103,10 +97,6 @@ There is no escape for a literal backslash followed by n in a label.
 | Materials | `mat("oak")` ([names that have a look](#materials-by-name)), `mat(name, color=(r, g, b[, a]), metallic=0.0, roughness=0.5, alpha=1.0, emissive=(r, g, b), emissive_strength=1.0, transmission=0.0, ior=1.5, double_sided=false, faces=)`, `color(r, g, b[, a], alpha=)` (display sRGB converted to linear RGB in glTF `.glb` export) |
 | Export pivots & smoothing | `pivot("origin"\|"center"\|"base")` and `smooth(50)` / `flat()` as bare statements set scene export defaults (parts are auto-smoothed at 35 degrees otherwise); `part \| pivot("base")` or `part \| pivot((x, y, z))` sets one part's glTF node origin |
 | Queries, contracts, state & units | `assert <expr> [, "msg"]` (`== != < <= > >=`; rolls back on failure), `clearance(a, b)`, `swing_clear(moving, obstacle, origin=, axis=, deg=, steps=24, tol=0)`, `slide_clear(moving, obstacle, dir=, dist=, steps=24, tol=0)`, `grounded(part, z=0, tol=1e-4)`, `connected([part], tol=1e-4)`, `section(part, z\|[z,...])` (also accepts `range(start, stop, step)` and emits a `sections` array in `--json`), `section_loops(part, z)`, `section_area(part, z)`, `volume(part)`, `size_x/y/z(part)`, `height_at(part, x, y)` (the z of its highest place there, as in `move(2, 1, height_at(land, 2, 1))`), `units("m\|cm\|mm\|um\|in\|ft")`, `chord_tol(d)`, `checkpoint(tag)`, `rollback(tag)`, `undo()`, `del(name)`. A line that only has a number, such as `size_x(part)`, answers with it |
-
-On a plain upright cylinder with at least 16 sides, `extrude(sides, d)` adds `d` to the radius and keeps both ends in place.
-For example, `cyl(2, 3) | extrude(sides, -0.4)` has radius 1.6 and height 3.
-Keep the radius positive and resize the cylinder before rounding a rim or cutting a hole.
 
 > **`on(base, gap=0)` is a Z-only, absolute placement.** It sets the part's lowest point to `base`'s highest point plus `gap`, and leaves the part's own X/Y untouched — it does **not** centre the part on `base`. Chain `| move(x, y, 0)` afterwards to offset or centre it. Because the placement is absolute, a part authored at `z=100` and one authored at `z=-100` land in the same place.
 
