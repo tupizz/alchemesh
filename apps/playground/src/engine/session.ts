@@ -144,9 +144,15 @@ export class Session {
       for (const { name, copy_of, mesh, matrix } of nodes) {
         const key = copy_of === null ? name : copy_of + COPIES;
         const part = parts.get(key);
+        const index = part?.matrices.length ?? 0;
         if (part) part.matrices.push(matrix);
         else parts.set(key, { name: key, geometry: mesh, matrices: [matrix], triangles: 0, measures: copy_of === null ? measures(measured[name]) : null });
-        places.set(name, { part: key, copy: part ? part.matrices.length - 1 : 0 });
+        places.set(name, { part: key, copy: index });
+        if (copy_of === null || name === copy_of) continue;
+        const set = parts.get(key)!;
+        const number = Number(name.slice(copy_of.length + 1));
+        if (number !== index) set.numbers ??= Array.from({ length: index }, (_, i) => i);
+        set.numbers?.push(number);
       }
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));

@@ -107,6 +107,12 @@ export interface Part {
   triangles: number;
   /** Absent for the copies that `inst()` makes. */
   measures: Measures | null;
+  /** The number of each copy, when some of them were taken out of the set. */
+  numbers?: number[];
+  /** How many copies of the set are parts of their own while somebody has them chosen. */
+  apart?: number;
+  /** The set of such a copy. */
+  copyOf?: string;
 }
 
 /** One copy of a part. */
