@@ -2,6 +2,7 @@
 import type { Engine } from "../engine/engine.ts";
 import { toPicture } from "../engine/picture.ts";
 import type { Part, Picture, Sight, View } from "../engine/types.ts";
+import { baseOf, COPIES, isSet } from "../language/copies.ts";
 import type { Photo } from "../viewer/photo.ts";
 import type { Viewer } from "../viewer/viewer.ts";
 
@@ -15,7 +16,6 @@ export interface Stage {
   moves: boolean;
 }
 
-export const COPIES = " copies";
 export const EARLIER = "This is an earlier scene: the script as it is now has an error, or still runs.";
 
 /** An empty name stands for the whole scene. */
@@ -27,13 +27,13 @@ export async function look({ viewer, engine, parts, isCurrent, moves }: Stage, v
   const photo = viewer?.photograph(view, part?.name ?? null);
   let picture = photo && (await develop(viewer!, photo.canvas));
   if (photo && picture) {
-    if (photo.name?.endsWith(COPIES)) words.push(`This shows all ${part!.matrices.length} copies of ${baseOf(photo.name)}.`);
+    if (photo.name && isSet(photo.name)) words.push(`This shows all ${part!.matrices.length} copies of ${baseOf(photo.name)}.`);
     if (photo.unseenFrom.length) words.push(unseen(name, view, photo));
     if (photo.isAlone) words.push(`Other parts hide ${name} from here, so it is shown alone.`);
   } else {
     picture = await engine.look(view, part ? engineName(part, name) : "");
     words.push("The page cannot draw now, so this is a plain preview from the engine. The light and some colours are not what the person sees.");
-    if (part?.name.endsWith(COPIES)) words.push(`It shows one of the ${part.matrices.length} copies of ${baseOf(part.name)}.`);
+    if (part && isSet(part.name)) words.push(`It shows one of the ${part.matrices.length} copies of ${baseOf(part.name)}.`);
   }
   return { picture, words: words.join(" ") };
 }
@@ -43,8 +43,6 @@ export async function develop(viewer: Viewer, photo: OffscreenCanvas): Promise<P
   const picture = await toPicture(photo);
   return viewer.canDraw ? picture : null;
 }
-
-const baseOf = (copies: string) => copies.slice(0, -COPIES.length);
 
 function unseen(name: string, asked: View, { view, name: shown, unseenFrom }: Photo): string {
   const why = "(too thin or too small, or a sheet with one side)";
@@ -64,7 +62,7 @@ function find(parts: readonly Part[], name: string): Part | undefined {
 
 /** It can only show one of the copies. */
 function engineName({ name }: Part, asked: string): string {
-  if (!name.endsWith(COPIES)) return name;
+  if (!isSet(name)) return name;
   const base = baseOf(name);
   return asked === base || asked === name ? `${base}_0` : asked;
 }

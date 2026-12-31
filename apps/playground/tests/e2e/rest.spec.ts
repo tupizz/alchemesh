@@ -150,7 +150,7 @@ test("a part that goes under zero stays on the ground of its scene", async ({ pl
 });
 
 test("what no hand can move alone says why, and the scene turns as before", async ({ playground, page }) => {
-  const { bolts } = await open(playground, page, 'units("mm")\na = box(9, 9, 9) | color(0, 0.6, 0.1)\ninst(box(9, 9, 9) | color(0, 0.1, 0.9), at=[(20, 0, 0)], name="bolt")\n', "bolt copies", { bolts: isBlue });
+  const { bolts } = await open(playground, page, 'units("mm")\na = box(9, 9, 9) | color(0, 0.6, 0.1)\ndef row(part) = inst(part, at=[(20, 0, 0)], name="bolt")\nrow(box(9, 9, 9) | color(0, 0.1, 0.9))\n', "bolt copies", { bolts: isBlue });
   const before = await textOf(page);
   await drag(page, bolts, { x: bolts.x + 90, y: bolts.y });
   await expect(words(page).filter({ hasText: "No line of the script makes only bolt copies" })).toBeVisible();

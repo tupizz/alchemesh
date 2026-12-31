@@ -5,6 +5,7 @@
 import type { Coated, Vec3 } from "../engine/types.ts";
 import { sized } from "./sized.ts";
 import { coat, isAnywhere, paintsSome } from "./coat.ts";
+import { baseOf, isSet, placesCopies, setNameIn } from "./copies.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import { widen } from "./image.ts";
 import { givenBy } from "./material.ts";
@@ -70,8 +71,16 @@ const WRITES = new Set(["text3d", "text"]);
 /** Functions that call each other have no end. */
 const DEEPEST = 8;
 
-/** The last statement that gives the part its shape. */
-export const makerOf = (script: string, part: string, all = statements(script)): Statement | undefined => all.findLast(({ name }) => name === part);
+/** The last statement that gives the part its shape, or that places the set. */
+export const makerOf = (script: string, part: string, all = statements(script)): Statement | undefined =>
+  isSet(part) ? all.findLast((statement) => setOf(script, statement) === baseOf(part)) : all.findLast(({ name }) => name === part);
+
+/** The set of copies that this statement places, when it does nothing else. */
+export function setOf(script: string, statement: Statement): string | null {
+  if (!/\binst/.test(script.slice(statement.from, statement.to))) return null;
+  const [call] = stepsOf(script, statement) ?? [];
+  return placesCopies(call) ? setNameIn(call.args) : null;
+}
 
 /** The new script, or `null` when no statement makes the part. Only the text of `maker` changes. */
 export function edit(script: string, part: string, change: Change, maker = makerOf(script, part)): string | null {
@@ -261,9 +270,11 @@ export function earlierOf(script: string, part: string): string | null {
 /** The steps of a statement, with their arguments. */
 export function stepsOf(script: string, statement: Statement | undefined): Step[] | null {
   if (!statement || isDefinition(script, statement.from)) return null;
-  const value = { from: script.indexOf("=", statement.from) + 1, to: statement.to };
-  return stagesOf(script, value);
+  return stagesOf(script, valueOf(script, statement));
 }
+
+/** What comes after the name and its `=`, when the statement has them. */
+export const valueOf = (script: string, { name, from, to }: Statement): Range => ({ from: name === null ? from : skipSpace(script, script.indexOf("=", from) + 1), to });
 
 // Writing
 

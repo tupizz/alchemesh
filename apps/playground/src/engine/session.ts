@@ -7,6 +7,7 @@ import { kindOf, missingFrom } from "../files/files.ts";
 import { IN_A_METRE } from "../files/lines.ts";
 import { another, type Field, roundAfter, steps } from "../language/change.ts";
 import { TRIAL, trials, tried } from "../language/coat.ts";
+import { COPIES } from "../language/copies.ts";
 import { isAlone, only, readersOf, withOneHole } from "../language/shape.ts";
 import { camerasIn, hasCamera, looking, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
@@ -141,7 +142,7 @@ export class Session {
       const parts = new Map<string, Part>();
       const places = new Map<string, Place>();
       for (const { name, copy_of, mesh, matrix } of nodes) {
-        const key = copy_of === null ? name : `${copy_of} copies`;
+        const key = copy_of === null ? name : copy_of + COPIES;
         const part = parts.get(key);
         if (part) part.matrices.push(matrix);
         else parts.set(key, { name: key, geometry: mesh, matrices: [matrix], triangles: 0, measures: copy_of === null ? measures(measured[name]) : null });
@@ -216,7 +217,7 @@ export class Session {
       const isKnown = ({ image, glow }: Material) => [image, glow].every((one) => !one || known.has(one.id));
       // The colour of a corner can be mixed from the one of the material.
       if (geometries.some(({ colors, materials }) => colors || !materials.every(isKnown))) return "scene";
-      return { parts: [...new Map(other.map(({ name, copy_of, mesh }) => [copy_of === null ? name : `${copy_of} copies`, mesh]))].map(([name, geometry]) => ({ name, geometry })), geometries };
+      return { parts: [...new Map(other.map(({ name, copy_of, mesh }) => [copy_of === null ? name : copy_of + COPIES, mesh]))].map(([name, geometry]) => ({ name, geometry })), geometries };
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) throw error;
       return "scene";

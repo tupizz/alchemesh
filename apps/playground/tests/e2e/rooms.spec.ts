@@ -473,6 +473,22 @@ test("both write at the same moment, and each undo takes back only their own", a
   await bo.leave();
 });
 
+test("two people move the same set of copies, and both see it where both moves put it", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.replaceScript("_leg = cyl(2, 20)\nlegs = inst(_leg, at=[(0, 0, 0), (30, 0, 0)], name=\"legs\")\n");
+  for (const [guest, axis] of [[ana, "x"], [bo, "y"]] as const) {
+    await guest.parts.getByRole("button", { name: "legs copies ×2" }).click();
+    const { x, y } = await guest.middle();
+    await guest.page.mouse.move(x, y);
+    for (const key of ["g", axis, "9", "Enter"]) await guest.page.keyboard.press(key);
+    await expect(bo.script).toContainText(axis === "x" ? "| move(9, 0, 0)" : "| move(9, 9, 0)");
+  }
+  await same(ana, bo);
+  await bo.leave();
+  await ana.leave();
+});
+
 test("what a friend writes stays when a gesture is taken back", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);

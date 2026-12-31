@@ -3,7 +3,8 @@
  * stays as it is, and so do the parts that nobody chose.
  */
 import type { Vec3 } from "../engine/types.ts";
-import { type Change, earlierOf, edit, makerOf } from "./change.ts";
+import { type Change, earlierOf, edit, makerOf, setOf, splice, stepsOf, valueOf } from "./change.ts";
+import { baseOf, COPIES, isSet } from "./copies.ts";
 import { free, namesIn, toName } from "./names.ts";
 import { isDefinition, type Statement, statements } from "./statements.ts";
 
@@ -77,21 +78,29 @@ export function copy(script: string, parts: readonly string[]): { script: string
   for (const part of parts.filter((name) => madeBy(script, name).length)) {
     const own = madeBy(text, part);
     const last = own.at(-1)!;
-    const name = free(namesIn(text), part);
+    // The copies of a set have its name and a number, so another set cannot have a number.
+    const name = isSet(part) ? free(taken(text), `${baseOf(part)}_b`) : free(namesIn(text), part);
     // The lines before the last one changed the part, and the copy would do that twice.
-    const value = own.length === 1 && !usesIn(text, part, last).some(({ from }) => from !== last.from) ? whole(text, part, last) : part;
+    const value = isSet(part) ? textOf(...nameSet(text, last, name)) : own.length === 1 && !usesIn(text, part, last).some(({ from }) => from !== last.from) ? whole(text, part, last) : part;
     const end = text.indexOf("\n", last.to);
     const line = `${name} = ${value}`;
     text = end < 0 ? `${text}\n${line}` : `${text.slice(0, end + 1)}${line}\n${text.slice(end + 1)}`;
-    names.push(name);
+    names.push(isSet(part) ? name + COPIES : name);
   }
   return { script: text, names };
 }
 
 /** Gives the part the name that is closest to what a person wrote. */
 export function rename(script: string, part: string, written: string): string {
-  const name = toName(written);
+  const name = toName(isSet(written) ? baseOf(written) : written);
   if (!name || name === part) return script;
+  if (isSet(part)) {
+    const maker = makerOf(script, part);
+    if (!maker || name === baseOf(part)) return script;
+    const next = free(taken(script), name);
+    const [text] = nameSet(script, maker, next);
+    return makerOf(script, baseOf(part)) === (maker.name === baseOf(part) ? maker : undefined) ? replace(text, baseOf(part), next) : text;
+  }
   const earlier = earlierOf(script, part);
   const next = free(namesIn(script), name);
   const text = replace(script, part, next);
@@ -108,9 +117,13 @@ export function remove(script: string, parts: readonly string[]): string {
   const unused: string[] = [];
   for (const part of parts) {
     const earlier = earlierOf(text, part);
-    if (needed.has(part)) text = replace(text, part, free(namesIn(text), `_${part}`), true);
+    const placed = isSet(part) ? makerOf(text, part) : undefined;
+    // The name of the line stands for how many copies there are.
+    if (placed?.name && usesOf(text, placed.name).length > 1) text = splice(text, valueOf(text, placed), "0");
+    else if (needed.has(part)) text = replace(text, part, free(namesIn(text), `_${part}`), true);
     else {
-      text = unlist(text, part);
+      if (!isSet(part)) text = unlist(text, part);
+      else if (!placed?.name || placed.name === baseOf(part)) text = unlist(text, baseOf(part));
       for (const statement of madeBy(text, part).toReversed()) text = cut(text, statement);
     }
     if (earlier) unused.push(earlier);
@@ -138,15 +151,17 @@ export function carry(script: string, parts: readonly string[], change: Change |
 /** Gives a part that others of these are made from a second name, for what it is before it goes. */
 function apart(script: string, parts: readonly string[]): string {
   const all = statements(script).map((statement) => ({ ...statement, words: new Set(script.slice(statement.from, statement.to).match(/[A-Za-z_]\w*/g)) }));
+  const sets = new Set(parts.filter(isSet).map((part) => makerOf(script, part)?.from));
   // Another part, or something that the scene does not show, can stand between two of these. It stays where it is.
   const going = new Set(parts);
-  for (const { name, words } of all.toReversed()) if (name && going.has(name)) for (const word of words) going.add(word);
+  const goes = ({ name, from }: Statement) => sets.has(from) || (name !== null && going.has(name));
+  for (const one of all.toReversed()) if (goes(one)) for (const word of one.words) going.add(word);
 
   const used = namesIn(script);
   const pieces: { from: number; to: number; text: string }[] = [];
   for (const part of parts) {
     const last = all.findLastIndex(({ name }) => name === part);
-    const users = all.slice(last + 1).filter(({ name, words }) => name && going.has(name) && words.has(part));
+    const users = all.slice(last + 1).filter((one) => goes(one) && one.words.has(part));
     const uses = users.flatMap((statement) => usesIn(script, part, statement)).filter(({ isText }) => !isText);
     if (last < 0 || !uses.length) continue;
     const earlier = free(used, `_${part}`);
@@ -162,13 +177,28 @@ function apart(script: string, parts: readonly string[]): string {
 
 /** What makes the part, with what it was before in its place. */
 function whole(script: string, part: string, statement: Statement): string {
-  const value = valueOf(script, statement);
+  const value = textOf(script, statement);
   const earlier = earlierOf(script, part);
   const own = earlier ? madeBy(script, earlier) : [];
-  const before = own.length === 1 ? valueOf(script, own[0]) : "";
+  const before = own.length === 1 ? textOf(script, own[0]) : "";
   return before && !/\b(?:if|for)\b/.test(before) ? before + value.slice(earlier!.length) : value;
 }
-const valueOf = (script: string, { from, to }: Statement): string => script.slice(script.indexOf("=", from) + 1, to).trim();
+const textOf = (script: string, statement: Statement): string => {
+  const { from, to } = valueOf(script, statement);
+  return script.slice(from, to);
+};
+
+/** The script with another name for the set that this statement places, and the statement in it. */
+function nameSet(script: string, statement: Statement, name: string): [string, Statement] {
+  const { args } = stepsOf(script, statement)![0];
+  const given = args.find((one) => one.name === "name");
+  const { to } = args.at(-1)!;
+  const text = given ? splice(script, given, `"${name}"`) : splice(script, { from: to, to }, `, name="${name}"`);
+  return [text, { ...statement, to: statement.to + text.length - script.length }];
+}
+
+/** The names that a new set cannot have. The one of a set can be only in quotes. */
+const taken = (script: string): Set<string> => new Set([...namesIn(script), ...statements(script).flatMap((statement) => setOf(script, statement) ?? [])]);
 
 /** Whether a joint holds the part, so that a move of the part alone would take it out of the joint. */
 export const isJointed = (script: string, part: string): boolean =>
@@ -178,14 +208,16 @@ export const isJointed = (script: string, part: string): boolean =>
   });
 
 /** The statements that make a part. */
-export const madeBy = (script: string, part: string): Statement[] => statements(script).filter(({ name, from }) => name === part && !isDefinition(script, from));
+export const madeBy = (script: string, part: string): Statement[] =>
+  isSet(part) ? [makerOf(script, part) ?? []].flat() : statements(script).filter(({ name, from }) => name === part && !isDefinition(script, from));
 
 // Reading
 
 /** The parts that something needs which stays. */
 function neededOf(script: string, parts: readonly string[]): Set<string> {
   const needed = new Set<string>();
-  const all = statements(script);
+  const sets = parts.filter(isSet).map((part) => makerOf(script, part));
+  const all = statements(script).filter((statement) => !sets.includes(statement));
   for (let before = -1; before < needed.size; ) {
     before = needed.size;
     const staying = all.filter(({ name }) => !name || !parts.includes(name) || needed.has(name));
