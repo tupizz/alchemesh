@@ -16,17 +16,19 @@ pub(crate) const END: &str = " end";
 enum Look {
     Plain,
     Wood,
-    Brick,
+    /// How wide and high the image is, in metres, and after how much a closed wall can go on
+    Drawn(Drawing, [f64; 2], f64),
 }
 
 impl Look {
     /// The drawing on the sides of a part and on the ends of its grain, and how it lies on a part, in metres.
     fn drawings(&self) -> Option<(Drawing, Option<Drawing>, Pattern)> {
-        match self {
+        let pattern = |size, step, end, has_color| Pattern { size, step, end, is_end: false, has_color };
+        match *self {
             Self::Plain => None,
-            Self::Wood => Some((Drawing::Grain, Some(Drawing::Rings), Pattern { size: [0.4, 1.6], step: 0.4, end: Some(0.3), is_end: false, has_color: false })),
-            // Bricks of 21 by 6.5 cm, with joints of 1 cm
-            Self::Brick => Some((Drawing::Brick, None, Pattern { size: [0.88, 0.6], step: 0.22, end: None, is_end: false, has_color: true })),
+            Self::Wood => Some((Drawing::Grain, Some(Drawing::Rings), pattern([0.4, 1.6], 0.4, Some(0.3), false))),
+            // Joints have a colour of their own.
+            Self::Drawn(drawing, size, step) => Some((drawing, None, pattern(size, step, None, matches!(drawing, Drawing::Brick | Drawing::Tile)))),
         }
     }
 }
@@ -34,7 +36,7 @@ impl Look {
 /// To add one, add a line.
 const KNOWN: &[Known] = &[
     Known(&["steel", "stainless steel"], 0xc0c3c7, [1.0, 0.35, 0.0], Look::Plain),
-    Known(&["brushed steel"], 0xb4b7bb, [1.0, 0.45, 0.0], Look::Plain),
+    Known(&["brushed steel"], 0xb4b7bb, [1.0, 0.45, 0.0], Look::Drawn(Drawing::Brushed, [0.2, 0.2], 0.2)),
     Known(&["iron", "cast iron", "wrought iron"], 0x5b5c5f, [1.0, 0.6, 0.0], Look::Plain),
     Known(&["aluminium", "aluminum"], 0xd6d8da, [1.0, 0.4, 0.0], Look::Plain),
     Known(&["chrome"], 0xdfe1e3, [1.0, 0.06, 0.0], Look::Plain),
@@ -47,18 +49,18 @@ const KNOWN: &[Known] = &[
     Known(&["oak", "wood"], 0xcb975f, [0.0, 0.6, 0.0], Look::Wood),
     Known(&["walnut"], 0x764d35, [0.0, 0.55, 0.0], Look::Wood),
     Known(&["pine"], 0xf2c688, [0.0, 0.65, 0.0], Look::Wood),
-    Known(&["brick", "bricks"], 0x9e4b35, [0.0, 0.9, 0.0], Look::Brick),
-    Known(&["concrete", "cement"], 0xa3a19c, [0.0, 0.9, 0.0], Look::Plain),
-    Known(&["stone"], 0x8f8b84, [0.0, 0.85, 0.0], Look::Plain),
-    Known(&["marble"], 0xeae8e4, [0.0, 0.2, 0.0], Look::Plain),
-    Known(&["granite"], 0x7f7b79, [0.0, 0.35, 0.0], Look::Plain),
-    Known(&["tile", "tiles"], 0xe4e5e2, [0.0, 0.2, 0.0], Look::Plain),
+    Known(&["brick", "bricks"], 0x9e4b35, [0.0, 0.9, 0.0], Look::Drawn(Drawing::Brick, [0.88, 0.6], 0.22)),
+    Known(&["concrete", "cement"], 0xa3a19c, [0.0, 0.9, 0.0], Look::Drawn(Drawing::Concrete, [0.8, 0.8], 0.8)),
+    Known(&["stone"], 0x8f8b84, [0.0, 0.85, 0.0], Look::Drawn(Drawing::Stone, [0.6, 0.6], 0.6)),
+    Known(&["marble"], 0xeae8e4, [0.0, 0.2, 0.0], Look::Drawn(Drawing::Marble, [3.2, 3.2], 3.2)),
+    Known(&["granite"], 0x7f7b79, [0.0, 0.35, 0.0], Look::Drawn(Drawing::Granite, [0.25, 0.25], 0.25)),
+    Known(&["tile", "tiles"], 0xe4e5e2, [0.0, 0.2, 0.0], Look::Drawn(Drawing::Tile, [0.4, 0.4], 0.2)),
     Known(&["ceramic", "porcelain"], 0xf1efea, [0.0, 0.15, 0.0], Look::Plain),
     Known(&["plastic"], 0xd9dadc, [0.0, 0.4, 0.0], Look::Plain),
     Known(&["rubber"], 0x232325, [0.0, 0.85, 0.0], Look::Plain),
     Known(&["glass"], 0xeef6f4, [0.0, 0.05, 0.9], Look::Plain),
-    Known(&["leather"], 0x7a4a2c, [0.0, 0.6, 0.0], Look::Plain),
-    Known(&["fabric", "cloth"], 0x8b919b, [0.0, 0.95, 0.0], Look::Plain),
+    Known(&["leather"], 0x7a4a2c, [0.0, 0.6, 0.0], Look::Drawn(Drawing::Leather, [0.1, 0.1], 0.1)),
+    Known(&["fabric", "cloth"], 0x8b919b, [0.0, 0.95, 0.0], Look::Drawn(Drawing::Fabric, [0.06, 0.06], 0.06)),
     Known(&["paper"], 0xf4f2ec, [0.0, 0.9, 0.0], Look::Plain),
 ];
 
