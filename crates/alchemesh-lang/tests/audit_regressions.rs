@@ -1053,6 +1053,24 @@ fn arm_fixture() -> (&'static str, Vec<u8>) {
 }
 
 #[test]
+fn load_scene_reports_the_first_conflicting_path_and_keeps_the_scene() {
+    let (json, positions) = arm_fixture();
+    let mut scene = Scene::new();
+    scene.strict_manifold = false;
+    scene.insert_asset("arm.glb", make_glb(json, &positions));
+    let load = r#"load_scene("arm.glb", frames=true)"#;
+    eval_script(&mut scene, Dialect::Pipe, load).unwrap();
+    let before = scene.export_scene_glb_bytes(true).unwrap();
+
+    // Moving the parent changes both "body" and "body/arm" in world coordinates.
+    let moved = json.replace(r#""translation":[3,0,0]"#, r#""translation":[5,0,0]"#);
+    scene.insert_asset("arm.glb", make_glb(&moved, &positions));
+    let err = eval_script(&mut scene, Dialect::Pipe, load).unwrap_err();
+    assert!(err.contains("conflicting group frame 'body'"), "{err}");
+    assert_eq!(scene.export_scene_glb_bytes(true).unwrap(), before);
+}
+
+#[test]
 fn load_scene_frames_preserves_local_axes_after_world_edit() {
     let (json, positions) = arm_fixture();
     let mut scene = Scene::new();
