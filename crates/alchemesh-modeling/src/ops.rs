@@ -4480,7 +4480,7 @@ pub fn imprint_curves_on_faces(
         return Err("imprint: face selector matched 0 faces".into());
     }
 
-    let target_set: FastSet<usize> = target_faces.iter().copied().collect();
+    let mut target_set: FastSet<usize> = target_faces.into_iter().collect();
     let mut out = PolyMesh::new();
     out.verts = mesh.verts.clone();
     out.materials = mesh.materials.clone();
@@ -4494,7 +4494,6 @@ pub fn imprint_curves_on_faces(
     // Track boundary edges `(u, v)` split on any target face so adjacent untouched faces receive
     // the exact same intermediate collinear vertices (preserving 0 boundary / 0 T-junctions).
     let mut edge_splits: FastMap<(usize, usize), Vec<(f64, usize)>> = FastMap::default();
-    let mut any_imprinted = false;
 
     for (fi, f) in mesh.faces.iter().enumerate() {
         if !target_set.contains(&fi) {
@@ -4512,19 +4511,29 @@ pub fn imprint_curves_on_faces(
             &mut edge_splits,
         )?
         else {
+            target_set.remove(&fi);
             out.faces.push(f.clone());
             continue;
         };
-        any_imprinted = true;
         out.faces.extend(split_faces);
     }
 
-    if !any_imprinted {
+    if target_set.is_empty() {
         return Err("imprint: curves did not intersect any selected planar face".into());
     }
 
     // Splice any boundary split vertices into adjacent faces sharing the reversed edge `(v, u)`.
     if !edge_splits.is_empty() {
+        // Two projections use independent 2D frames. If one cuts an edge of the
+        // other, the new triangles cannot share the boundary vertices below.
+        for &fi in &target_set {
+            let ring = &mesh.faces[fi].verts;
+            for i in 0..ring.len() {
+                if edge_splits.contains_key(&(ring[(i + 1) % ring.len()], ring[i])) {
+                    return Err("imprint: the drawing crosses onto another selected face. Choose one flat face, such as faces=top on a cylinder".into());
+                }
+            }
+        }
         for f in &mut out.faces {
             if f.op_id == op_id {
                 continue;
