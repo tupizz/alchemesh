@@ -280,7 +280,7 @@ Without either, the page has no "Invite".
   The link to look carries a hash of the code to edit, and the name of the room in the store is a hash of that one.
 - **The text** is a [Yjs](https://github.com/yjs/yjs) document.
   The history of the editor stays in charge of undo, so each person takes back only what they did.
-- **Limits**, in `src/room/protocol.ts`: 12 people in a room, 100 KB of script, 30 messages a second from one person.
+- **Limits**, in `src/room/protocol.ts`: 12 people in a room, where whoever only looks never takes the place of somebody who can edit, 100 KB of script, 30 messages a second from one person.
   A room goes away 30 days after its last use, and at once when someone who can edit deletes it.
 - **One internet address**, in `src/allowance.ts`: 120 connections in a minute and 1,500 in an hour, and in the store 15,000 commands and 150 MB in an hour, 30,000 commands and 400 MB in a day.
   A school or an office can be one address, and does not reach that in a day of work.

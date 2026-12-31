@@ -2,10 +2,11 @@
 import { get } from "node:http";
 import type { Browser, BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { WebSocket } from "ws";
+import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import { applyUpdate, createRelativePositionFromTypeIndex, Doc, encodeStateAsUpdate, encodeStateVector } from "yjs";
 import { TRIAL_PORT } from "../../playwright.config.ts";
-import { fromHash, type Key } from "../../src/room/key.ts";
-import { Closed, Kind, pack, packKept, unpack, unpackKept } from "../../src/room/protocol.ts";
+import { fromHash, type Key, toView } from "../../src/room/key.ts";
+import { Closed, Kind, LIMITS, pack, packKept, unpack, unpackKept } from "../../src/room/protocol.ts";
 import { scriptOf } from "../../src/room/script.ts";
 import { toLink } from "../../src/studio/share.ts";
 import { arm, armWithCrate, FORE_AFTER, FORE_BEFORE, Front, isCrate, isFore, WITH_CRATE } from "./arm.ts";
@@ -236,6 +237,15 @@ class Stranger {
 
   get text(): string {
     return scriptOf(this.doc).toString();
+  }
+
+  /** Comes in, and the others see a face. */
+  async appear(name: string): Promise<void> {
+    await expect.poll(() => this.text).not.toBe("");
+    const presence = new Awareness(this.doc);
+    presence.setLocalState({ name, color: 1 });
+    this.#socket.send(pack(Kind.Presence, encodeAwarenessUpdate(presence, [this.doc.clientID])));
+    presence.destroy();
   }
 
   /** Whoever wrote these words. */
@@ -1252,7 +1262,7 @@ test("the link to look shows every change and lets nobody write", async ({ brows
   await Promise.all([ana, bo, cy].map((guest) => guest.leave()));
 });
 
-test("every button of the bar is within reach on a phone, with friends in the scene and without a connection", async ({ browser, claude }) => {
+test("every button of the bar is within reach on a phone, with friends in the scene and without a connection", async ({ browser, baseURL, claude }) => {
   claude.willAnswer();
   const ana = await Guest.arrive(browser, await toLink(TABLE, "http://localhost:4174/"), { width: 390, height: 844 });
   await expect(ana.page.getByText("2 parts")).toBeVisible();
@@ -1278,6 +1288,19 @@ test("every button of the bar is within reach on a phone, with friends in the sc
   await ana.cut();
   await expect(ana.page.getByText("Reconnecting")).toBeVisible();
   await isInReach();
+  // As many as a scene takes: some look, and then the others come to edit.
+  ana.mend();
+  await expect(ana.page.getByText("Reconnecting")).toHaveCount(0);
+  const edit = fromHash(new URL(shared).hash)!;
+  const crowd: Stranger[] = [];
+  for (const [key, count] of [[await toView(edit), 7], [edit, 7]] as const) {
+    const more = Array.from({ length: count }, () => new Stranger(baseURL!, key));
+    await Promise.all(more.map((one) => one.appear("Guest")));
+    crowd.push(...more);
+  }
+  await expect(ana.page.getByText("+15")).toBeVisible();
+  await isInReach();
+  for (const one of crowd) one.leave();
   for (const one of [ana, ...friends]) await one.leave();
 });
 
@@ -2154,6 +2177,26 @@ test("a key in the hand of somebody stays in the sheet of the other one, who ask
   // The key is still there to take, and still the chosen one.
   await bea.page.keyboard.press("Delete");
   await bothHave([ana, bea], crate("[(0, 1), (4, 9)]"));
+});
+
+test("whoever loses their place while they are away stays in the scene, and comes in when somebody goes", async ({ browser, baseURL }) => {
+  const { ana, bo, link } = await together(browser);
+  await ana.cut();
+  await ana.writeAtEndOf("leg", " # by ana");
+  await expect(bo.faces).toHaveCount(0, { timeout: 10_000 });
+  const guests = Array.from({ length: LIMITS.people - 1 }, () => new Stranger(baseURL!, fromHash(new URL(link).hash)!));
+  await Promise.all(guests.map((guest) => guest.appear("Guest")));
+  ana.mend();
+  const tries = ana.connections;
+  // One of them can still be from before the cable was back.
+  await expect.poll(() => ana.connections, { timeout: 25_000 }).toBeGreaterThan(tries + 1);
+  await expect(ana.page.getByText("Reconnecting")).toBeVisible();
+  await expect(ana.script).toContainText("# by ana");
+  guests[0].leave();
+  await expect.poll(() => bo.text, { timeout: 15_000 }).toContain("# by ana");
+  await expect(ana.page.getByText("Reconnecting")).toHaveCount(0);
+  await expect(ana.page.getByText("shared scene is full")).toHaveCount(0);
+  for (const guest of guests) guest.leave();
 });
 
 const CANNOT_REACH = "Your changes cannot reach the shared scene. You now work on a copy of your own.";
