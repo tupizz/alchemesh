@@ -114,6 +114,8 @@ export function openDoor({ address, code, limits, respond, ready, met, ended }: 
   };
   const empty = () => {
     current = null;
+    // The way back is a new connection already. Two at once would look like a change to the server.
+    clearTimeout(timers.get("renew"));
     seat = Promise.withResolvers();
   };
   const sits = (socket: WebSocket) => {
