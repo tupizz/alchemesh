@@ -6,7 +6,7 @@ import type { ChangeSet } from "@codemirror/state";
 import { ContentString, createAbsolutePositionFromRelativePosition, createID, createRelativePositionFromJSON, createRelativePositionFromTypeIndex, decodeStateVector, type Doc, encodeStateVector, getItem, getState, type ID, type Item, type Map as YMap } from "yjs";
 import { type Difference, piecesOf } from "../../language/replace.ts";
 import { isSame, isStep, isValue, tokensOf } from "../../language/values.ts";
-import { scriptOf } from "../script.ts";
+import { isTurn, MOST_TURNS, scriptOf, type Turn, turnsOf } from "../script.ts";
 
 /** Letters that one person wrote after each other. */
 interface Letters {
@@ -20,10 +20,6 @@ interface Mine extends Letters {
   heard: Map<number, number>;
 }
 
-type Turn = [from: number, turn: number];
-const isTurn = (value: unknown): value is Turn => Array.isArray(value) && value.length === 2 && value.every((one) => Number.isSafeInteger(one) && one >= 0);
-/** Only values that come at the same moment are compared. */
-const MOST_TURNS = 20;
 /** So many of their last values each person looks after. */
 const MOST = 500;
 /** What stands beside a value can be a whole script. The value of a rival is at the near end of it. */
@@ -39,7 +35,7 @@ export class Values {
 
   constructor(doc: Doc) {
     this.#doc = doc;
-    this.#turns = doc.getMap("turns");
+    this.#turns = turnsOf(doc);
   }
 
   /** Changes the script. */

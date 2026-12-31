@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { toEvents, toServerSentEvent } from "../../src/agent/replay.ts";
-import { Counters } from "../../src/allowance.ts";
+import { allowanceOf, Counters, here } from "../../src/allowance.ts";
 import { newKey } from "../../src/room/key.ts";
 import { Closed, Kind, LEFT, LIMITS } from "../../src/room/protocol.ts";
 import { Hub } from "../../src/room/server/hub.ts";
@@ -13,6 +13,7 @@ import { RedisStore } from "../../src/room/server/redis-store.ts";
 import { createRoom } from "../../src/room/server/rooms.ts";
 import { MemoryStore, type RoomStore } from "../../src/room/server/store.ts";
 import { trial } from "../../src/trial/trial.ts";
+import { visitor } from "../../src/visitor.ts";
 import { closeAll, makeRoom, Visitor } from "../fakes/people.ts";
 import { type LocalRedis, startBill, startRedis } from "../fakes/redis.ts";
 import { FakeStore } from "../fakes/store.ts";
@@ -30,6 +31,7 @@ after(async () => {
 let last = 0;
 /** Every test is somebody else, because the server remembers for a day. */
 const nobody = () => `198.51.100.${++last}`;
+const codeOf = (address: string) => visitor(address, "", "");
 const settle = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** A store that says how often it was asked. */
@@ -141,6 +143,70 @@ test("a stranger who writes a lot in many scenes is stopped, and the others in a
   assert.equal(ana.closed, null);
   assert.equal((await createRoom(newScene(me), hub.store, {})).status, 429);
   assert.equal((await createRoom(newScene(friend), hub.store, {})).status, 200);
+});
+
+for (const where of ["one server", "two servers"]) {
+  test(`whoever writes a lot pays for it, and not the friend who moves the pointer, on ${where}`, async (t) => {
+    let now = performance.now();
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.mock.method(performance, "now", () => now);
+    const store = new MemoryStore();
+    const hub = new Hub(store);
+    const key = newKey();
+    await makeRoom(hub, key, "seat = 1\n");
+    const [me, friend, late] = [nobody(), nobody(), nobody()];
+    const pass = async (ms: number) => {
+      for (let gone = 0; gone < ms; gone += 500) {
+        now += 500;
+        t.mock.timers.tick(500);
+        for (let i = 0; i < 30; i++) await Promise.resolve();
+      }
+    };
+    const enter = async (hub: Hub, address: string) => {
+      const entering = Visitor.enter(hub, key, undefined, address);
+      await pass(1500);
+      return entering;
+    };
+    const writer = await enter(hub, me);
+    const ana = await enter(hub, friend);
+    if (where === "two servers") await enter(new Hub(store), late);
+    const words = "x".repeat(20_000);
+    let saves = 0;
+    for (; saves < 400 && writer.closed === null && ana.closed === null; saves++) {
+      writer.write(0, words, saves && words.length);
+      ana.appear("Ana");
+      await pass(3000);
+    }
+    t.diagnostic(`${saves} saves`);
+    assert.deepEqual([writer.closed, ana.closed], [Closed.Busy, null]);
+    // She has almost all of what is hers: another scene, and the free messages.
+    assert.equal(allowanceOf(friend)!.isUsedUp, false);
+    assert.ok(here.get(`${codeOf(friend)} bytes 3600`) < 5_000_000, String(here.get(`${codeOf(friend)} bytes 3600`)));
+    await pass(6000);
+    ana.write(0, "leg = 2\n");
+    await pass(3000);
+    assert.equal(ana.closed, null);
+    assert.ok((await enter(hub, late)).text.startsWith("leg = 2\n"));
+  });
+}
+
+test("two people who write the same amount pay the same", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const hub = new Hub(new MemoryStore());
+  const key = newKey();
+  await makeRoom(hub, key, "seat = 1\n");
+  const addresses = [nobody(), nobody()];
+  const people = [await Visitor.enter(hub, key, undefined, addresses[0]), await Visitor.enter(hub, key, undefined, addresses[1])];
+  const paid = () => addresses.map((address) => here.get(`${codeOf(address)} bytes 3600`));
+  const before = paid();
+  for (let i = 0; i < 20; i++) {
+    // The same one is always the last.
+    for (const one of people) one.write(0, "y".repeat(1000));
+    t.mock.timers.tick(3000);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  }
+  const [first, last] = paid().map((bytes, i) => bytes - before[i]);
+  assert.ok(first > 20_000 && Math.abs(first - last) < 0.05 * last, `${first} and ${last}`);
 });
 
 test("a large scene that one address opens and leaves again and again is not read without end", async (t) => {

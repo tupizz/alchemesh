@@ -4,7 +4,7 @@ import { after, test } from "node:test";
 import { ChangeSet, type ChangeSpec, Text } from "@codemirror/state";
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, Map as YMap, type Text as YText } from "yjs";
 import { Binding } from "../../src/room/client/binding.ts";
-import { newKey } from "../../src/room/key.ts";
+import { newKey, roomOf } from "../../src/room/key.ts";
 import { Closed, Kind, LIMITS } from "../../src/room/protocol.ts";
 import { scriptOf } from "../../src/room/script.ts";
 import { Hub } from "../../src/room/server/hub.ts";
@@ -105,6 +105,61 @@ for (const [what, act] of Object.entries(SENT)) {
     assert.deepEqual([bo.text, late.text], [ana.text, ana.text]);
   });
 }
+
+const KILOBYTES = "x".repeat(50_000);
+const STRANGE: Record<string, (doc: Doc) => void> = {
+  "a list of their own": (doc) => doc.getArray("others").push([KILOBYTES]),
+  "a text of their own": (doc) => doc.getText("more").insert(0, KILOBYTES),
+  "a format": (doc) => scriptOf(doc).format(0, 4, { [KILOBYTES]: true }),
+  "a name on the script": (doc) => scriptOf(doc).setAttribute("more", KILOBYTES),
+  "something for nobody": (doc) => doc.getMap("turns").set(KILOBYTES, [[0, 1]]),
+  "words instead of a turn": (doc) => doc.getMap("turns").set("7", KILOBYTES),
+  "more turns than a page keeps": (doc) => doc.getMap("turns").set("7", Array.from({ length: 10_000 }, (_, i) => [i, i])),
+  "a list in the turns": (doc) => doc.getMap("turns").set("7", new YMap([["more", KILOBYTES]])),
+};
+for (const [what, change] of Object.entries(STRANGE)) {
+  test(`a scene takes a script and turns, and not ${what}`, async () => {
+    const { hub, key, ana, bo, bad } = await scene();
+    send(bad, change);
+    assert.equal(bad.closed, Closed.Garbled);
+    ana.type(0, "work = 1\n");
+    assert.ok(bo.text.startsWith("work = 1\n"));
+    const late = await Visitor.enter(hub, key);
+    assert.equal(late.text, ana.text);
+    assert.ok(encodeStateAsUpdate(late.doc).length < 1000);
+  });
+}
+
+test("a scene that has something strange from before goes on, also for a page that brings all of it back", async () => {
+  const hub = new Hub(new MemoryStore());
+  const key = newKey();
+  const doc = new Doc();
+  scriptOf(doc).insert(0, "seat = 1\n");
+  for (const change of Object.values(STRANGE)) change(doc);
+  await hub.store.create(await roomOf(key), encodeStateAsUpdate(doc));
+  const [ana, bo] = [new Writer(await Visitor.enter(hub, key)), new Writer(await Visitor.enter(hub, key))];
+  ana.type(0, "work = 1\n");
+  ana.visitor.say(Kind.Change, encodeStateAsUpdate(ana.visitor.doc));
+  assert.equal(ana.visitor.closed, null);
+  assert.ok(bo.text.startsWith("work = 1\n"));
+});
+
+test("a scene keeps the history of a long day, and ends before it takes the space of many", async () => {
+  /** Of `count` pairs of letters one goes each time, so the script stays small and what is left of the others grows. */
+  const history = (count: number) => (doc: Doc) => {
+    const script = scriptOf(doc);
+    script.insert(0, "ab".repeat(count));
+    for (let at = 2 * count - 1; at > 0; at -= 2) script.delete(at, 1);
+  };
+  const { ana, bo, bad } = await scene();
+  send(bad, history(11_000));
+  assert.equal(bad.closed, null);
+  const size = encodeStateAsUpdate(bo.visitor.doc).length;
+  assert.ok(size > 330_000 && size < 450_000, `${size} bytes`);
+  send(bo.visitor, history(6_000));
+  assert.equal(bo.visitor.closed, Closed.NoSpace);
+  assert.equal(ana.visitor.closed, null);
+});
 
 test("a letter that is on its way is not lost when a guest uses its number first", async () => {
   const { ana, bo, bad } = await scene();
