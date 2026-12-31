@@ -29,11 +29,13 @@ export interface Use {
  */
 export const PER_DAY: Record<"new" | "all", Use> = { new: { commands: 3_200, bytes: 80_000_000 }, all: { commands: 6_400, bytes: 160_000_000 } };
 /**
- * And what one address uses of that before only its own pairings stop. When the page and its agent are on the same
- * server, a call takes nothing, and a day of eight hours takes about 660 commands for its 110 connections.
- * On two servers a call takes 4, so 230 calls fit in the same day, and 60 pictures of 300 KB.
+ * And what one address uses of that before only its own pairings stop. It takes four addresses to reach the first
+ * line, and seven to reach the second one. A day of one person, measured with a real Redis, on one server | on two |
+ * on two when the page also changes its server each time:
+ * 8 hours with 60 calls: 458 | 704 | 1,004 commands. 3 hours with 150 calls: 221 | 917 | 993, and 17 MB.
+ * Every sixth call had a picture of 300 KB.
  */
-export const SHARE: Use = { commands: 1_600, bytes: 40_000_000 };
+export const SHARE: Use = { commands: 1_050, bytes: 25_000_000 };
 /** Bytes of one message. An answer can have a picture or a file in it. */
 export const LARGEST = 1_000_000;
 /** A question is at most a whole script. */
