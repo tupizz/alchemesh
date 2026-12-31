@@ -33,8 +33,13 @@ On a phone the name stands beside the tabs, and the cross ends it.
 - When the page and its agent are on the same server, their messages do not go through Redis.
 - `src/pairing/budget.ts` adds up the commands and bytes that pairings ask of Redis in a day, for all of them and for each address.
   An address that used its share stops until the next day, and the others go on.
+  The share is a little more than a day of one person takes, and it takes four addresses to stop new pairings for everybody.
   At the first line for all, no new pairing starts, and at the second one all of them end, so that shared scenes and free messages always have theirs.
   Previews count in the same budget as the site.
+- People behind one address, such as an office, share its limits: three pages, 60 connections, 1,800 calls and 200 MB in an hour, and the share of the day.
+  Somebody there who asks for things that do not exist does not stop an agent that works.
+  Somebody there who has the three pages, or opened all the connections, keeps the next page of the network out, but not one that works.
+  Somebody there who works with an agent of their own all the time can use up the calls of the hour or the share of the day, and then the others wait too.
 - `IS_PUBLIC` in `src/pairing/limits.ts` is the switch.
   While it is off, only a page on this computer offers the pairing, and the route of a public site answers 404.
   Even when it is on, only the address of the editor offers it, and a preview does not.

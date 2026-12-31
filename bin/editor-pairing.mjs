@@ -71,7 +71,8 @@ export async function pairEditor(given) {
     head.writeBigUInt64BE(BigInt(mine));
     const body = Buffer.concat([Buffer.from(`s${session.name}`), head, await session.seal(mine, dated(clock ? clock.page + Date.now() - clock.here : 0, message))]);
     if (body.length > LARGEST) throw failed(413);
-    const until = Date.now() + (lost ? 0 : patience);
+    let until = Date.now() + (lost ? 0 : patience);
+    let more = 3;
     let rest = 200;
     // The page knows a message by its number, so the same one can go again and counts once.
     for (;;) {
@@ -88,6 +89,8 @@ export async function pairEditor(given) {
           if (said.reply.error) throw Object.assign(Error(said.reply.error), { isFromPage: true });
           return said.reply;
         }
+        // The page changed its connection while it worked, and has the answer or will.
+        if (!bytes.length && more-- > 0) until = Math.max(until, Date.now() + patience);
         status = 0;
       }
       // Nothing of this is different in a moment.

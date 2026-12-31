@@ -11,6 +11,7 @@ import { after, before, describe, test, type TestContext } from "node:test";
 import { pairEditor } from "../../../../bin/editor-pairing.mjs";
 import { newCode, nameOf } from "../../../../lib/pairing.mjs";
 import { Closed, type Ended, LARGEST_QUESTION, LIMITS, type Limits, PER_DAY, PLACES, SHARE, type Use } from "../../src/pairing/limits.ts";
+import { here } from "../../src/allowance.ts";
 import { openDoor } from "../../src/pairing/page.ts";
 import { budgetOf } from "../../src/pairing/budget.ts";
 import { pass } from "../../src/pairing/server.ts";
@@ -328,6 +329,79 @@ describe("the route", () => {
     await assert.rejects(send(ask("SECRET"), { patience: 100 }));
     assert.ok(lines.length > 0);
     for (const line of lines) assert.ok(!line.includes("SECRET") && !line.includes(code) , line);
+  });
+});
+
+/** A connection of a page that follows no rule. */
+async function wild(live: string, place: string) {
+  const socket = new WebSocket(live);
+  const closed = new Promise<number>((done) => (socket.onclose = ({ code }) => done(code)));
+  await new Promise((done) => (socket.onopen = done));
+  const sits = new Promise<number>((done) => (socket.onmessage = () => done(0)));
+  socket.send(place);
+  return { socket, closed, why: await Promise.race([sits, closed]) };
+}
+
+describe("a stranger who wants to use up the day", () => {
+  test("comes back with one code all the time, pays for all of it, and others still get in", async (t) => {
+    const store = new MemoryStore();
+    const relay = await startRelay(store);
+    t.after(relay.stop);
+    const place = `d${newCode()}`;
+    let connections = 0;
+    let why = 0;
+    for (; !why && connections < 300; connections++) ({ why } = await wild(`${relay.live}?stranger`, place));
+    assert.ok(connections <= 61, `${connections} connections`);
+    assert.equal(why, Closed.Full);
+    // A stranger with more patience, and more names.
+    for (let i = 0; i < 300; i++) if ((await wild(`${relay.live}?${i % 2 ? "stranger" : "neighbour"}`, `s${newCode()}`)).why === Closed.Share) break;
+    await settle(100);
+    for (const server of relay.servers) await budgetOf(server).ask("somebody");
+    const sum = async (who: string) => (await use(store, {}, who))[`${who} commands`];
+    const each = [await sum("stranger"), await sum("neighbour"), await sum("somebody")];
+    assert.equal(await sum("all"), each.reduce((a, b) => a + b), `nobody pays for somebody else: ${each}`);
+    const honest = await enter(`${relay.live}?honest`);
+    assert.equal(honest.why, "");
+    honest.stop();
+  });
+
+  test("says answers that nobody asked for, and they do not reach the store", async (t) => {
+    const store = new MemoryStore();
+    const relay = await startRelay(store);
+    t.after(relay.stop);
+    const { ready, pair, ended } = await scene(t, { store });
+    await ready();
+    const send = await pair();
+    for (let i = 0; i < 20; i++) {
+      const { socket } = await wild(relay.live, `s${newCode()}`);
+      relay.asked.length = 0;
+      for (const size of [900_000, 900_000, 100, 100, 100]) socket.send(new TextEncoder().encode(newCode() + "x".repeat(size)));
+      await settle(20);
+      assert.ok(relay.asked.filter((name) => name === "tell").length <= 1, `${relay.asked}`);
+      socket.close();
+      await settle(5);
+    }
+    for (const server of relay.servers) await budgetOf(server).ask(relay.person());
+    assert.ok((await use(store, {}))["all bytes"] < 100_000);
+    assert.deepEqual(await send(ask("x")), { said: "x" });
+    assert.deepEqual(ended, []);
+  });
+
+  test("has a limit for all that passes on one server, and others go on", async (t) => {
+    const { relay, ready, pair } = await scene(t);
+    relay.isNear = true;
+    relay.agent = () => "greedy";
+    await ready();
+    const send = await pair();
+    assert.deepEqual(await send(ask("before")), { said: "before" });
+    here.add("greedy bytes", 3600, 200_000_000);
+    await assert.rejects(send(ask("bytes")), /Too many requests/);
+    relay.agent = () => "busy";
+    assert.deepEqual(await send(ask("between")), { said: "between" });
+    here.add("busy calls", 3600, 1_800);
+    await assert.rejects(send(ask("calls")), /Too many requests/);
+    relay.agent = () => "somebody else";
+    assert.deepEqual(await send(ask("after")), { said: "after" });
   });
 });
 
@@ -673,7 +747,8 @@ for (const kind of ["memory", "Redis"]) {
       while (!why && calls < 200) await send(ask(`${calls++}`)).catch((error: Error) => (why = error.message));
       assert.match(why, /limit of this site for today/);
       // The page is on another server, which hears it when it writes what it used.
-      for (let i = 0; i < 100 && !ended.length; i++) await (relay.cut(), settle(30));
+      await budgetOf(relay.servers[0]).ask("somebody");
+      await until(() => ended.length > 0);
       assert.deepEqual(ended, ["spent"]);
       await settle(100);
       relay.asked.length = 0;
@@ -727,7 +802,9 @@ for (const kind of ["memory", "Redis"]) {
       let why = "";
       for (let i = 0; !why && i < 200; i++) await sendMine(ask("x")).catch((error: Error) => (why = error.message));
       assert.match(why, /Agents from this network have reached their limit for today/);
-      for (let i = 0; i < 100 && !mine.ended.length; i++) await (mine.relay.cut(), settle(30));
+      // The page is on another server, which hears it when it writes what it used.
+      await budgetOf(mine.relay.servers[0]).ask("greedy");
+      await until(() => mine.ended.length > 0);
       assert.deepEqual(mine.ended, ["share"]);
       assert.equal((await enter(mine.relay.live)).why, "share");
       mine.relay.asked.length = 0;
@@ -754,7 +831,7 @@ for (const kind of ["memory", "Redis"]) {
       while (!why && calls < 100) await send(ask("x")).then(() => calls++, (error: Error) => (why = error.message));
       assert.match(why, /limit for today|No open page/);
       // Each goes into the store and out of it.
-      assert.ok(calls >= 15 && calls <= 26, `${calls} calls`);
+      assert.ok(calls >= 10 && calls <= 16, `${calls} calls`);
       const { "pictures bytes": bytes } = await use(store, {}, "pictures");
       assert.ok(bytes <= SHARE.bytes + 8_000_000, `${bytes} bytes`);
     });
@@ -785,6 +862,40 @@ for (const kind of ["memory", "Redis"]) {
         assert.deepEqual(await send(ask(`${i}`)), { said: `${i}` });
       }
       assert.equal(requests.length, 26);
+    });
+
+    test("a page that changes its connection on one server needs the store only for its place", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, pair, relay } = await scene(t, { store, limits: { renew: 100 } });
+      await ready();
+      const send = await pair();
+      await send(ask("x"));
+      await settle(50);
+      relay.asked.length = 0;
+      const connections = relay.connections();
+      await until(() => relay.connections() >= connections + 4);
+      await settle(50);
+      assert.deepEqual([...new Set(relay.asked.filter((name) => name !== "add"))], ["lease"]);
+      assert.deepEqual(await send(ask("y")), { said: "y" });
+    });
+
+    test("a long call goes on when the page changes its connection, and is done once", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, pair, relay, requests } = await scene(t, { store, limits: { renew: 300 }, respond: async () => (await settle(1500), { said: "x".repeat(300_000) }) });
+      await ready();
+      const send = await pair();
+      for (const isMoving of [false, true]) {
+        const connections = relay.connections();
+        const said = send(ask("x"), { patience: 500 });
+        await settle(100);
+        // The second time the next connection comes to another server.
+        relay.isMoving = isMoving;
+        assert.deepEqual(await said, { said: "x".repeat(300_000) });
+        assert.ok(relay.connections() > connections + 2);
+      }
+      assert.equal(requests.length, 2);
     });
 
     test("an answer finds its agent when the page changes its server in the middle of a call", async (t) => {

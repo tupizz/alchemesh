@@ -15,7 +15,7 @@ const TWO_DAYS = 2 * 86_400;
  * another, and the rest is one.
  */
 const COUNT = 4;
-const LEASE = 6;
+const LEASE = 7;
 const LEASE_AGAIN = 3;
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -96,7 +96,7 @@ export class Budget {
 
   #spend(who: string | null, use: Use): void {
     for (const one of who ? [ALL, who] : [ALL]) this.#unwritten.set(one, plus(this.#unwritten.get(one) ?? NOTHING, use));
-    if (reaches(this.#unwritten.get(ALL)!, WRITE_AT)) void this.#write(null).catch(report);
+    if (reaches(this.#unwritten.get(ALL)!, WRITE_AT)) void this.#write(who).catch(report);
     this.#look();
   }
 
@@ -121,8 +121,12 @@ export class Budget {
     const day = today();
     const mine = new Map(this.#unwritten);
     if (who && !mine.has(who)) mine.set(who, NOTHING);
-    const fields = 2 * new Set([ALL, ...mine.keys()]).size;
-    mine.set(ALL, plus(mine.get(ALL) ?? NOTHING, { commands: fields + 3, bytes: 0 }));
+    // To write costs something too. Each address pays for its own numbers, and whoever made it necessary for the rest.
+    const pay = (one: string, commands: number) => mine.set(one, plus(mine.get(one) ?? NOTHING, { commands, bytes: 0 }));
+    const addresses = [...mine.keys()].filter((one) => one !== ALL);
+    for (const one of addresses) pay(one, 2);
+    if (who) pay(who, 5);
+    pay(ALL, 2 * addresses.length + 5);
     this.#unwritten = new Map();
     const add = (to: Map<string, Use>) => mine.forEach((use, one) => to.set(one, plus(to.get(one) ?? NOTHING, use)));
     // Until the answer is here this server knows at least its own.
