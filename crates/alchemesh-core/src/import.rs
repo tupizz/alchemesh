@@ -2170,6 +2170,7 @@ fn read_gltf_document(
                         alpha_rule,
                         base_color_tex,
                         emissive_tex,
+                        pattern: None,
                     });
                     mat_map.insert(mi, (slot, uv_xf));
                     Some((slot, uv_xf))

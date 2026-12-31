@@ -10,6 +10,7 @@ import { Session } from "../../src/engine/session.ts";
 import { fields } from "../../src/language/change.ts";
 import { numbersOf } from "../../src/language/numbers.ts";
 import { describe, readRows } from "../../src/language/operations.ts";
+import { toShow } from "../../src/studio/materials.ts";
 
 const engine = (await loadAlchemesh(await readFile(new URL("../../../../wasm/alchemesh.wasm", import.meta.url)))) as never;
 const letters = new Map<string, Uint8Array>();
@@ -58,7 +59,7 @@ test("a material for many parts works as the text writes it, and the engine refu
   const shared = example(/def oak\(m\) = .*?mat\("oak"\)/);
   const use = example(/\| oak\(\)/);
   const { geometries } = run(`${shared}\nchair = box(3, 3, 1) | add(box(3, 1, 4)) ${use}\nstool = box(3, 3, 2) ${use}`);
-  assert.deepEqual(geometries.map(({ materials }) => materials.map(({ name }) => name)), [["oak"], ["oak"]]);
+  assert.deepEqual(geometries.map(({ materials }) => toShow(materials).map(({ name }) => name)), [["oak"], ["oak"]]);
   assert.ok(!session.run(`oak = ${oak}\nseat = box(3, 3, 1) | oak`).ok);
 });
 

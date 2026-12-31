@@ -371,6 +371,8 @@ export interface AlchemeshMeshMaterial {
   doubleSided: boolean;
   /** It multiplies `color`. */
   image: AlchemeshMeshImage | null;
+  /** The colour of a material whose image has it already, such as `brick`. Its `color` is white. */
+  tone?: [number, number, number];
   /** It multiplies `emissive`. */
   glow: AlchemeshMeshImage | null;
 }

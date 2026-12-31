@@ -31,6 +31,8 @@ pub mod made;
 #[doc(hidden)]
 pub mod op_cache;
 mod proofs;
+mod pattern;
+mod pattern_places;
 pub mod person;
 mod recording;
 pub mod render;
@@ -73,6 +75,7 @@ pub use mesh::{
     AlphaRule, DecalAnchor, Face, LineageId, Material, Pivot, PlanarTriangleJoin, PolyMesh, Tag, TangentMode,
     Texture,
 };
+pub use pattern_places::lay_pattern;
 pub use ops::{grid_on_faces, FaceGridOptions};
 #[doc(hidden)]
 pub use proofs::WORTH_A_PROOF;

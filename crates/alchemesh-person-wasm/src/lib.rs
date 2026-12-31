@@ -7,6 +7,13 @@ use std::cell::RefCell;
 
 use alchemesh_person::Body;
 
+#[cfg(target_arch = "wasm32")]
+mod memory;
+
+#[cfg(target_arch = "wasm32")]
+#[global_allocator]
+static MEMORY: memory::Memory = memory::Memory::new();
+
 #[derive(Default)]
 struct State {
     body: Option<Body>,

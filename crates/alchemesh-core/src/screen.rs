@@ -9,6 +9,7 @@
 use crate::export::{pack_glb_primitives, prim_has_translucent_vcolor, srgb_rgba_to_linear, srgb_to_linear};
 use crate::export_opts::{prepare_part, ExportSettings};
 use crate::instancing::Trs;
+use crate::look;
 use crate::mesh::{AlphaRule, FileBytes, Material, PolyMesh, Texture};
 use crate::op_cache::OpKeyBuilder;
 use crate::person::Skin;
@@ -116,16 +117,21 @@ pub struct ScreenMaterial {
     pub double_sided: bool,
     /// It multiplies the colour.
     pub image: Option<ScreenImage>,
+    /// The colour that a person gave it, when that is in the image and `color` is white
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tone: Option<[f32; 3]>,
     /// It multiplies `emissive`.
     pub glow: Option<ScreenImage>,
 }
 
 impl ScreenMaterial {
     fn new(material: &Material, images: &mut ImageIds) -> Self {
-        let [r, g, b, opacity] = srgb_rgba_to_linear(material.color);
+        let [r, g, b, opacity] = srgb_rgba_to_linear(material.tint());
+        let pattern = material.pattern.as_ref();
         let strength = if material.has_emissive() { material.emissive_strength.max(0.0) } else { 0.0 };
         Self {
-            name: material.name.clone(),
+            // The ends of a grain are of the same material to a person.
+            name: material.name.strip_suffix(look::END).filter(|_| pattern.is_some_and(|its| its.is_end)).unwrap_or(&material.name).to_owned(),
             color: [r, g, b],
             opacity,
             blends: material.is_alpha_blended(),
@@ -137,6 +143,7 @@ impl ScreenMaterial {
             ior: material.ior.clamp(1.0, 3.0),
             double_sided: material.double_sided,
             image: material.base_color_tex.as_ref().map(|texture| images.of(texture)),
+            tone: pattern.filter(|its| its.has_color).map(|_| [0, 1, 2].map(|channel| srgb_to_linear(material.color[channel]))),
             glow: material.emissive_tex.as_ref().map(|texture| images.of(texture)),
         }
     }
@@ -156,6 +163,7 @@ impl ScreenMaterial {
             ior: 1.5,
             double_sided: false,
             image: None,
+            tone: None,
             glow: None,
         }
     }
