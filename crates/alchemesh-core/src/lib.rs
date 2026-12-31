@@ -39,6 +39,7 @@ pub mod render;
 pub mod scene;
 pub mod screen;
 pub mod step_brep;
+mod step_facets;
 pub mod written;
 
 // The two crates below this one, under the names they have always had here.

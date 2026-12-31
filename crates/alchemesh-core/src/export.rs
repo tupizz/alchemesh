@@ -2686,6 +2686,11 @@ fn append_step_solids(
     Ok(solids)
 }
 
+/// Whether the STEP file of this part has a face that is not flat.
+pub(crate) fn has_curved_step_faces(mesh: &PolyMesh) -> bool {
+    write_step_bytes(mesh).is_ok_and(|step| step.windows(9).any(|word| word == b"_SURFACE("))
+}
+
 /// Emit ISO 10303-21 AP214 `COLOUR_RGB` / `STYLED_ITEM` /
 /// `MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION` for all solids carrying materials.
 fn emit_step_presentation_styles(
