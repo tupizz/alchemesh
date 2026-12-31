@@ -5,6 +5,7 @@ use super::{number, Place};
 use crate::operations;
 use crate::syntax::tree::{Arithmetic, Call, Expr, ExprKind, Script, Span, Term};
 use alchemesh_core::math::Vec3;
+use alchemesh_core::look::{has_pattern, known_material};
 
 const MOVE: &[&str] = &["move", "translate"];
 const ROT: &[&str] = &["rot", "rotate"];
@@ -403,9 +404,30 @@ impl<'a> Steps<'a> {
             // `(r, g, b, alpha)` keeps its alpha.
             (Some((ExprKind::List(items), _)), _) if items.len() >= 3 => each(&items[..3], &color),
             (Some((_, span)), _) => vec![Edit::replace(span, format!("({})", list(&color)))],
-            (None, Some(last)) => vec![Edit::insert(last.span.end, format!(", color=({})", list(&color)))],
+            (None, Some(last)) => vec![Edit::insert(last.span.end, format!(", color=({}){}", list(&color), self.given_by_name(step)))],
             (None, None) => vec![Edit::insert(step.span.end - 1, format!("color=({})", list(&color)))],
         }
+    }
+
+    /// What a known name gives a material that has more values but no colour. With a colour it is a label.
+    fn given_by_name(&self, step: &Call) -> String {
+        let mut given = String::new();
+        let [name, more @ ..] = step.arguments.as_slice() else { return given };
+        let ExprKind::Text(text) = &name.value.kind else { return given };
+        let has = |word: &str| more.iter().any(|argument| argument.name.as_deref() == Some(word));
+        let Some(known) = known_material(text) else { return given };
+        if more.is_empty() || has("texture") {
+            return given;
+        }
+        for (word, value) in [("metallic", known.metallic), ("roughness", known.roughness), ("transmission", known.transmission)] {
+            if value > 0.0 && !has(word) {
+                given += &format!(", {word}={value}");
+            }
+        }
+        if has_pattern(text) {
+            given += &format!(", texture={}", self.text(name.value.span.start, name.value.span.end));
+        }
+        given
     }
 }
 
