@@ -195,6 +195,15 @@ pub fn inspect(scene: &Scene) -> Observation {
 ///
 /// A reset keeps the rules of the host: which files the scene may read, and its cache.
 pub fn transaction(scene: &mut Scene, action: &str, tag: Option<&str>) -> Result<String, String> {
+    if let ("undo" | "reset", Some(tag)) = (action, tag) {
+        let names = scene.checkpoint_tags();
+        let saved = if names.is_empty() {
+            "no checkpoints saved".to_string()
+        } else {
+            format!("saved checkpoints: {}", names.join(", "))
+        };
+        return Err(format!("{action} takes no tag (got '{tag}'). Use rollback for a checkpoint ({saved})"));
+    }
     match action {
         "checkpoint" => {
             let tag = tag.unwrap_or("default");
@@ -214,15 +223,6 @@ pub fn transaction(scene: &mut Scene, action: &str, tag: Option<&str>) -> Result
             Ok(format!("OK rolled back to '{tag}'\n{}", scene.observe(0.0, None).text))
         }
         "undo" => {
-            if let Some(tag) = tag {
-                let names = scene.checkpoint_tags();
-                let saved = if names.is_empty() {
-                    "no checkpoints saved".to_string()
-                } else {
-                    format!("saved checkpoints: {}", names.join(", "))
-                };
-                return Err(format!("undo takes no tag (got '{tag}'). Use rollback for a checkpoint ({saved})"));
-            }
             let before = (!scene.joints().is_empty()).then(|| scene.part_states());
             scene.undo().map_err(|e| e.to_string())?;
             let left = scene.steps_after_forgetting().map(|left| format!(" ({left} left: older steps were forgotten to make room for large parts)"));
