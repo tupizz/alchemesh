@@ -763,7 +763,7 @@ export class Studio {
   disconnectMcp(): void {
     this.#unlink?.();
     this.#unlink = null;
-    if (this.#state.linked || this.#state.agentLine) this.#set({ linked: null, agentLine: null });
+    if (this.#state.linked || this.#state.agentLine) this.#set({ linked: null, agentLine: null, isAgentDue: false });
   }
 
   get canConnectMcp(): boolean {
@@ -819,7 +819,7 @@ export class Studio {
     return this.#project === project && project.state.id === id && !this.#disposed && !project.room && !this.#together && !this.#isInviting && !project.isDropped;
   }
 
-  /** Makes a code that lets one agent into this scene, and waits for that agent. */
+  /** Makes a code that lets one agent into this scene. The page waits for that agent when the person takes the code, and asks nothing of the server before. */
   async offerAgent(): Promise<void> {
     const project = this.#project;
     if (!project || !this.canPair) return;
@@ -839,8 +839,8 @@ export class Studio {
       if (this.#unlink !== unlink) return;
       const agent = this.#state.linked;
       this.disconnectMcp();
-      if (agent) this.#log({ kind: "notice", text: `${agent} is disconnected: ${whyEnded[why]}` });
-      else this.#set({ connectProblem: whyEnded[why] });
+      if (agent) this.#log({ kind: "notice", text: `${agent} is disconnected: ${whyEnded(why)}` });
+      else this.#set({ connectProblem: whyEnded(why) });
     };
     // Most visits never need it.
     const parts = await Promise.all([import("../pairing/page.ts"), import("../../../../lib/pairing.mjs")]).catch(() => null);
@@ -849,16 +849,16 @@ export class Studio {
     const [{ openDoor }, { newCode }] = parts;
     const code = newCode();
     addEventListener("pagehide", leave);
-    ({ stop } = openDoor({
+    this.#awaitAgent = () => ({ stop } = openDoor({
       address: `${location.origin.replace(/^http/, "ws")}/api/agent`,
       code,
       limits: PAIRING,
-      ready: () => live() && this.#set({ agentLine: askFor(location.origin, code) }),
+      ready: () => live() && this.#set({ isAgentDue: true }),
       met: () => {
         if (!live()) return;
         // The agent goes on from what is kept. Whoever only looked at the code left nothing.
         project.keepFiles(true);
-        this.#set({ linked: callerOf(null), agentLine: null, connecting: null, connectProblem: null });
+        this.#set({ linked: callerOf(null), agentLine: null, isAgentDue: false, connecting: null, connectProblem: null });
       },
       respond: (request) => {
         // It says its name with the first request.
@@ -868,6 +868,16 @@ export class Studio {
       },
       ended,
     }));
+    this.#set({ agentLine: askFor(location.origin, code) });
+  }
+
+  #awaitAgent: (() => void) | null = null;
+
+  /** The person has the code, or is about to. */
+  takeAgentLine(): void {
+    const start = this.#awaitAgent;
+    this.#awaitAgent = null;
+    if (this.#state.agentLine) start?.();
   }
 
   /** What the agent of this connection read and changed. */

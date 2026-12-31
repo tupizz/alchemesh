@@ -455,7 +455,8 @@ describe("a stranger who wants to use up the store", () => {
       await settle();
       assert.equal(answers.filter((status) => status === 404).length, 10);
       assert.equal(answers.filter((status) => status === 429).length, 40);
-      assert.ok(relay.asked.length <= 40, `${relay.asked.length} calls`);
+      // At most five for each that is not a miss too many: the server looks twice whether the page of a code is there.
+      assert.ok(relay.asked.length <= 10 * 5, `${relay.asked.length} calls`);
       relay.agent = () => "others";
       assert.equal(await ask(1), 404, "others go on");
     });
@@ -960,6 +961,46 @@ for (const kind of ["memory", "Redis"]) {
           });
       }
 
+    for (const isNear of [true, false])
+      test(`an agent that is faster than its page waits for it (${isNear ? "one server" : "two servers"})`, async (t) => {
+        const store = open(t);
+        if (!store) return;
+        const relay = await startRelay(store);
+        t.after(relay.stop);
+        relay.isNear = isNear;
+        const agent = crypto.randomUUID();
+        relay.agent = () => agent;
+        const code = newCode();
+        const paired = pairEditor(`${relay.home}/#${code}`);
+        await until(() => relay.asked.includes("tell"));
+        await settle(300);
+        const met: string[] = [];
+        t.after(openDoor({ address: relay.live, code, limits: LIMITS, respond: async ({ args }) => ({ said: args.code }), ready: () => {}, met: () => met.push("an agent"), ended: () => {} }).stop);
+        const send = await paired;
+        assert.deepEqual(await send(ask("x")), { said: "x" });
+        assert.deepEqual(met, ["an agent"]);
+        await assert.rejects(pairEditor(`${relay.home}/#${code}`), /Somebody used this code/);
+      });
+
+    test("an agent whose page never comes hears it after some seconds, and nothing goes on listening", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const relay = await startRelay(store);
+      t.after(relay.stop);
+      let listening = 0;
+      const listen = store.listen.bind(store);
+      store.listen = async (...args) => {
+        const stop = await listen(...args);
+        listening++;
+        return () => (listening--, stop());
+      };
+      const start = performance.now();
+      await assert.rejects(pairEditor(`${relay.home}/#${newCode()}`), /No open page has this pairing/);
+      const seconds = (performance.now() - start) / 1000;
+      assert.ok(seconds > 3 && seconds < 10, `${seconds} seconds`);
+      await until(() => listening === 0);
+    });
+
     test("after a limit the servers say it once for each pairing, and whoever asks again costs nothing", async (t) => {
       const store = open(t);
       if (!store) return;
@@ -1311,7 +1352,8 @@ test("what the pairings used is what Upstash bills, and to count it takes few co
   for (const server of relay.servers) await budgetOf(server).ask("somebody new");
   const { commands } = bill;
   t.diagnostic(`${commands} commands: ${JSON.stringify(bill.by)}`);
-  assert.ok(bill.by.hincrby <= commands / 5, `${bill.by.hincrby} counters`);
+  // Every connection here is another address, and each has its own numbers.
+  assert.ok(bill.by.hincrby <= commands / 4, `${bill.by.hincrby} counters`);
   const { "all commands": written } = await use(store, {});
   assert.ok(Math.abs(written - commands) <= commands / 50, `${written} written of ${commands}`);
 });

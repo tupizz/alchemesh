@@ -11,8 +11,8 @@ const WHY = {
   404: "No open page has this pairing. The person ended it, or closed or reloaded the page.",
   410: "Somebody used this code. If it was not you, tell the person to disconnect the agent in the editor now.",
   413: "This is too large to send.",
-  423: "Agents have reached the limit of this site for today. Try again tomorrow.",
-  424: "Agents from this network have reached their limit for today. Try again tomorrow.",
+  423: "Agents have reached the limit of this site for today. Try again after 00:00 UTC.",
+  424: "Agents from this network have reached their limit for today. Try again after 00:00 UTC.",
   429: "Too many requests from here. Wait five minutes.",
   0: "The page did not answer. Inspect the project before you try again.",
 };
