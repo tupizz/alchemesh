@@ -2,12 +2,14 @@
 //! It asks its host for the body, and `alchemesh-person` says how the answer is written.
 
 use crate::arguments::Given;
-use crate::operations::{args, call, Operation};
+use crate::operations::{args, call, no_effect, Operation, When};
 use crate::ops::Work;
-use crate::pipeline::Val;
-use alchemesh_core::math::Vec3;
+use crate::pipeline::{nothing_at, Val};
+use alchemesh_core::heights::Grid;
+use alchemesh_core::math::{Aabb, Vec3};
 use alchemesh_core::person::{deeds, mesh_of, missed, Verb};
 use alchemesh_core::PolyMesh;
+use std::sync::Arc;
 
 /// The numbers that say how a body is and what its face does. The host knows them by the same names.
 const SHARES: [&str; 2] = [": -1..1 = 0", ": 0..1 = 0"];
@@ -19,6 +21,13 @@ const COLOURS: [(&str, &str); 6] = [("skin", "skin"), ("top", "top"), ("trousers
 const ONE_HAND: f64 = 0.15;
 /// How far a hand opens around a thing
 const OPEN_HAND: f64 = 0.12;
+/// How long someone can move, in seconds, and the least that one walk takes. Nobody walks faster, in metres each
+/// second, and a point that is nearer than the last one, in metres, is where they already are. `alchemesh-person`
+/// has the exact times.
+const MOST_SECONDS: f64 = 120.0;
+const SHORTEST: f64 = 0.5;
+const FASTEST: f64 = 2.0;
+const NEAR: f64 = 0.02;
 /// Brows are darker than the hair by the first, and the second is the share of skin that shows between them.
 const BROWS: [f32; 2] = [0.65, 0.2];
 
@@ -64,6 +73,7 @@ const ARGUMENTS: &[&str] = &[
     "hips: points = ()",
     "head: points = ()",
     "moves: list = ()",
+    "ground: parts = ()",
     "turn: angle = 0",
     "rot rotate: point = (0, 0, 0)",
     "at center: points = (0, 0, 0)",
@@ -72,7 +82,8 @@ const ARGUMENTS: &[&str] = &[
 
 pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
     .topic("person")
-    .usage(r#"person(pose="stand", height=1.7, build=0, face=0, hair=(r,g,b), haircut="short", smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("sit", 1), ("wave", 2)], turn=0, at=)"#)
+    .usage(r#"person(pose="stand", height=1.7, build=0, face=0, hair=(r,g,b), haircut="short", smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("sit", 1), ("wave", 2)], turn=0, at=, ground=land)"#)
+    .ignores(&[no_effect(&["z0"], When::With(&["ground"]))])
     .parts(taken)
     .make(|work, given| {
         let mut asked = format!("person:height={};pose={}", given.get::<f64>("height"), given.get::<String>("pose"));
@@ -100,7 +111,9 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
                 _ => return Err(format!("{part}= takes one point, in metres from the place on the floor under the person")),
             }
         }
-        asked += &moves(given, work)?;
+        let ground = Ground::read(given)?;
+        let lifted = ground.as_ref().map_or(0.0, |ground| ground.start.z - given.get::<Vec<Vec3>>("at")[0].z);
+        asked += &moves(given, work, ground.as_ref())?;
         let answer = work.made(&asked)?;
         let Some(mut person) = mesh_of(&answer, work.origin()) else {
             // The reason comes instead of the body.
@@ -132,6 +145,7 @@ pub(super) const ROW: Operation = call(&["person"], args(2, ARGUMENTS))
         let size = work.metre();
         person.scale(Vec3::new(size, size, size));
         person.rotate_deg(0.0, 0.0, given.get("turn"));
+        person.translate(Vec3::new(0.0, 0.0, lifted));
         Ok(person)
     });
 
@@ -173,11 +187,13 @@ fn grip(work: &Work, name: &str) -> Result<(Vec3, f64, f64), String> {
 
 /// What the script writes as `moves=[("walk", (3, 0, 0)), ("wave", 2)]`, for the host. A point of the scene is
 /// for the host in metres and from the person, who looks along -y there.
-fn moves(given: &Given, work: &Work) -> Result<String, String> {
+fn moves(given: &Given, work: &Work, ground: Option<&Ground>) -> Result<String, String> {
     const HOW: &str = r#"moves is a list such as [("walk", (3, 0, 0)), ("turn", 90), ("sit", 2), ("stop", 0.5)]: a point of the scene for "walk", "look", "reach" and "put", the name of a part for "take", degrees to their left, or seconds for a pose, "stop", "wave", "talk" and "listen""#;
     let (metre, moves): (_, Vec<Val>) = (work.metre(), given.get("moves"));
     if moves.is_empty() {
-        return Ok(String::new());
+        // The points of a pose are counted from the floor under them, which the ground only lifts.
+        let has_points = POINTS.iter().any(|part| !given.get::<Vec<Vec3>>(part).is_empty());
+        return Ok(ground.filter(|_| !has_points).map_or_else(String::new, |ground| ground.around(&[], metre)));
     }
     if given.get::<String>("pose") != "stand" {
         return Err("a person starts to move from pose=\"stand\". Leave the pose out, or make it the first of the moves".to_string());
@@ -192,7 +208,10 @@ fn moves(given: &Given, work: &Work) -> Result<String, String> {
     let [start] = given.get::<Vec<Vec3>>("at")[..] else {
         return Err("each person who moves has a line of their own, with one place in at=".to_string());
     };
+    let start = ground.map_or(start, |ground| ground.start);
     let (sin, cos) = given.get::<f64>("turn").to_radians().sin_cos();
+    // The heights along a walk take memory, so a walk that is too long ends here, and not where the host counts.
+    let (mut walked, mut last, mut seconds) = (Vec::new(), [0.0, 0.0], 0.0);
     let mut words = Vec::with_capacity(moves.len());
     let near = |point: Vec3| {
         let way = point - start;
@@ -207,16 +226,30 @@ fn moves(given: &Given, work: &Work) -> Result<String, String> {
         let Val::List(step) = step else { return Err(HOW.to_string()) };
         let [Val::Str(name), value] = &step[..] else { return Err(HOW.to_string()) };
         words.push(match &**name {
-            "walk" | "look" | "reach" => {
-                let point = value.as_vec3(name)?;
-                let [x, y, z] = near(point);
-                match &**name {
-                    name @ ("look" | "reach") => format!("{name} {x} {y} {z}"),
-                    _ if (point.z - start.z).abs() > 1e-6 * metre => {
-                        return Err(format!("a person walks on the floor where they stand, and this point is at z = {} and not {}", point.z, start.z));
-                    }
-                    _ => format!("walk {x} {y}"),
+            "look" | "reach" => {
+                let [x, y, z] = near(value.as_vec3(name)?);
+                format!("{name} {x} {y} {z}")
+            }
+            "walk" => {
+                let point = match value {
+                    Val::List(sides) if sides.len() == 2 => Vec3::new(sides[0].as_num(name)?, sides[1].as_num(name)?, start.z),
+                    _ => value.as_vec3(name)?,
+                };
+                // The ground says how high its points are.
+                if ground.is_none() && (point.z - start.z).abs() > 1e-6 * metre {
+                    return Err(format!("a person walks on the floor where they stand, and this point is at z = {} and not {}. On a hill or stairs, name the part that they walk on, as in ground=land", point.z, start.z));
                 }
+                let [x, y, _] = near(point);
+                let far = (x - last[0]).hypot(y - last[1]);
+                if ground.is_some() && far >= NEAR {
+                    seconds += (far / FASTEST).max(SHORTEST);
+                    if seconds > MOST_SECONDS {
+                        return Err(format!("the moves of a person take at most {MOST_SECONDS} seconds together"));
+                    }
+                    last = [x, y];
+                    walked.push(last);
+                }
+                format!("walk {x} {y}")
             }
             "take" => {
                 let Val::Str(thing) = value else {
@@ -252,7 +285,104 @@ fn moves(given: &Given, work: &Work) -> Result<String, String> {
             },
         });
     }
-    Ok(format!(";moves={}", words.join(",")))
+    Ok(format!(";moves={}{}", words.join(","), ground.map_or_else(String::new, |ground| ground.around(&walked, metre))))
+}
+
+/// The parts that somebody stands and walks on.
+struct Ground {
+    parts: Vec<Arc<PolyMesh>>,
+    /// The place under them, on the ground
+    start: Vec3,
+    turn: f64,
+}
+
+impl Ground {
+    /// How far apart the heights are, in metres: along a walk and across it. An edge of a stair is between two of
+    /// them, and a foot stays off it.
+    const STEP: [f64; 2] = [0.025, 0.05];
+    /// How far they go before a walk, after it and to its sides. A foot of the tallest person stays inside.
+    const ROOM: [f64; 2] = [0.4, 0.35];
+
+    /// `None` for a floor.
+    fn read(given: &Given) -> Result<Option<Self>, String> {
+        let (parts, at) = (given.get::<Vec<Arc<PolyMesh>>>("ground"), given.get::<Vec<Vec3>>("at"));
+        if parts.is_empty() {
+            return Ok(None);
+        }
+        let [start] = at[..] else {
+            return Err("each person on some ground has a line of their own, with one place in at=".to_string());
+        };
+        let ground = Self { parts, start, turn: given.get::<f64>("turn").to_radians() };
+        let [Some(height)] = ground.tops(&Grid::point(start.x, start.y))[..] else {
+            let mut bounds = Aabb::empty();
+            for part in &ground.parts {
+                let own = part.aabb();
+                bounds.include(own.min);
+                bounds.include(own.max);
+            }
+            return Err(nothing_at("ground", bounds, start.x, start.y));
+        };
+        Ok(Some(Self { start: Vec3::new(start.x, start.y, height), ..ground }))
+    }
+
+    fn tops(&self, grid: &Grid) -> Vec<Option<f64>> {
+        let mut tops: Vec<Option<f64>> = vec![None; grid.count[0] * grid.count[1]];
+        for part in &self.parts {
+            for (top, own) in tops.iter_mut().zip(grid.tops(part)) {
+                *top = match (*top, own) {
+                    (Some(top), Some(own)) => Some(top.max(own)),
+                    (top, own) => top.or(own),
+                };
+            }
+        }
+        tops
+    }
+
+    /// The heights along each walk, or around somebody who does not walk. `alchemesh-person` says how they are
+    /// written: from the person, in metres and in millimetres.
+    fn around(&self, walked: &[[f64; 2]], metre: f64) -> String {
+        let (sin, cos) = self.turn.sin_cos();
+        let stays = [[0.0, 0.0]];
+        let ([along, across], [before, beside]) = (Self::STEP, Self::ROOM);
+        let columns = 2 * (beside / across).round() as usize + 1;
+        let mut from = [0.0, 0.0];
+        let strips = if walked.is_empty() { &stays[..] } else { walked }.iter().map(|&to| {
+            let [x, y] = [to[0] - from[0], to[1] - from[1]];
+            let far = x.hypot(y);
+            let [x, y] = if far > 0.0 { [x / far, y / far] } else { [0.0, -1.0] };
+            let step = [y * across, -x * across].map(rounded_more);
+            let row = [x * along, y * along].map(rounded_more);
+            let (back, side) = (before / along, 0.5 * (columns - 1) as f64);
+            let origin = [0, 1].map(|axis| rounded_more(from[axis] - back * row[axis] - side * step[axis]));
+            from = to;
+            let in_scene = |[x, y]: [f64; 2]| [(x * cos - y * sin) * metre, (x * sin + y * cos) * metre];
+            let first = in_scene(origin);
+            let grid = Grid {
+                origin: [first[0] + self.start.x, first[1] + self.start.y],
+                step: in_scene(step),
+                row: in_scene(row),
+                count: [columns, ((far + 2.0 * before) / along).ceil() as usize + 1],
+            };
+            let mut text = format!("{} {} {} {} {} {} {columns}", origin[0], origin[1], step[0], step[1], row[0], row[1]);
+            let mut last = 0;
+            for top in self.tops(&grid) {
+                let Some(top) = top else {
+                    text += " -";
+                    continue;
+                };
+                let height = ((top - self.start.z) / metre * 1000.0).round() as i64;
+                text += &format!(" {}", height - last);
+                last = height;
+            }
+            text
+        });
+        format!(";ground={}", strips.collect::<Vec<_>>().join("/"))
+    }
+}
+
+/// To a thousandth of a millimetre, for what is added up many times.
+fn rounded_more(number: f64) -> f64 {
+    (number * 1e6).round() / 1e6
 }
 
 /// To a tenth of a millimetre, so that a point that was calculated twice is the same question.

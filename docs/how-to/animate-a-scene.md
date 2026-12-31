@@ -215,6 +215,30 @@ One hand takes what is at most 0.15 m wide.
 A person does not walk or lean to a thing: when it is too far it stays where it is, and the answer says how far it was.
 A part moves in one way, so nobody takes one that has `animate` in its line, and two people do not take the same one.
 
+On a hill or on stairs, `ground=` names the part that they walk on, or a list of parts:
+
+```sh
+cat > hill.alchemesh <<'ALCHEMESH'
+units("m")
+slope = 0.2
+land = heightfield([[slope*0.5*i + 0.1*noise(0.4*i, 0.4*j) for i in range(25)] for j in range(13)], cell=0.5, base=-0.5) | color(0.36, 0.42, 0.2)
+lamp = cyl(0.04, 2.2, z0=0) | move(1, 1, height_at(land, 1, 1))
+ana = person(at=(-4.5, 0, 0), ground=land, moves=[("walk", (4, 0)), ("turn", -90), ("wave", 2)])
+ALCHEMESH
+
+alchemesh eval --scene --out hill.glb hill.alchemesh
+```
+
+Both feet follow the ground, and the steps get shorter where it goes up or down.
+Another `slope` changes the walk by itself.
+The ground says how high a person is, so the z of `at` and of each `"walk"` does not count. Points for `"look"`, `"reach"` and `"put"` keep theirs.
+A step goes up or down by 0.15 of the height of the person at most, which is 0.26 m for 1.70 m.
+They step over something low in their way, such as a log. For a wall, a hole or the end of the land, the answer says how far they get.
+Then end the walk before it, or go around it with one more point.
+Where two of the parts are one over the other, such as a bridge over a path, the highest one counts: for a walk under the bridge, leave it out of `ground`.
+Somebody with a point for a hand, a foot or the head, as in `left_hand=`, only stands at the height of the ground, and their feet stay level.
+`height_at(land, x, y)` is the height of the land there, for a lamp or a tree.
+
 `| move(...)` after the person carries all of it, for someone who walks on a ship.
 A cut or an `add` to the person makes another shape: they then stand still, and the answer says so.
 
