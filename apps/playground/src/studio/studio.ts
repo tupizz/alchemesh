@@ -30,7 +30,7 @@ import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import { hasSides } from "../engine/sides.ts";
-import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sight, Sized, Spot, Vec3, View } from "../engine/types.ts";
+import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sight, Sized, Spot, ToldFile, Vec3, View } from "../engine/types.ts";
 import { another, type Change, clipIn, type Field, fields, fieldsOfCopy, find, isYUp, makerOf, patternOf, readsOf, setOf, splice, steps, stepsOf as stagesOf, write } from "../language/change.ts";
 import { merge, place } from "../language/merge.ts";
 import { type Ended, isOffered, LIMITS as PAIRING } from "../pairing/limits.ts";
@@ -2625,9 +2625,19 @@ export class Studio {
 
   /** The file for a 3D printer. `isFlat` lays every part on its best side, beside the others. */
   async print(isFlat: boolean): Promise<boolean> {
+    return this.#saveTold((hidden) => this.#engine.print(hidden, isFlat), "3mf", isFlat ? "alchemesh-laid-flat" : undefined);
+  }
+
+  /** The file for a CAD program. */
+  async step(): Promise<boolean> {
+    return this.#saveTold((hidden) => this.#engine.step(hidden), "step");
+  }
+
+  /** Saves a file, and says what the person has to know about it. */
+  async #saveTold(make: (hidden: string[]) => Promise<ToldFile>, format: Format, name?: string): Promise<boolean> {
     const { hidden, parts } = this.#state;
-    const { bytes, warning } = await this.#engine.print([...hidden], isFlat);
-    save(new Blob([bytes]), "3mf", isFlat ? "alchemesh-laid-flat" : undefined);
+    const { bytes, warning } = await make([...hidden]);
+    save(new Blob([bytes]), format, name);
     // The scene can be another one by now.
     if (this.#state.parts === parts) this.#set({ aboutFile: warning });
     this.#noteStill();

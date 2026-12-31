@@ -1,6 +1,6 @@
 //! alchemesh: Unix-composable headless 3D modeling CLI for AI agents.
 
-use alchemesh_app::{editor_link, export_file, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection};
+use alchemesh_app::{editor_link, export_file, faceted_in_files, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection};
 use alchemesh_core::fs_roots::{parse_roots_from, root_env};
 use alchemesh_core::{Format, LintOptions, LintProfile, MeshInvariants, PreviewOptions, Scene, Unit};
 use alchemesh_lang::{
@@ -1054,13 +1054,15 @@ fn main() {
             }
             // The files and the pictures are of this scene. The answer and the link are about the script.
             let mut laid = laid_flat.then(|| scene.laid_flat());
-            if let Some(note) = laid.as_ref().and_then(|laid| alchemesh_app::larger_than_bed(laid, &[]).ok().flatten()) {
+            let too_large = laid.as_ref().and_then(|laid| alchemesh_app::larger_than_bed(laid, &[]).ok().flatten());
+            let shown = laid.as_mut().unwrap_or(&mut scene);
+            let what = if export_scene { Selection::Scene } else { Selection::Part(None) };
+            for note in [too_large, faceted_in_files(shown, what, &out_paths)].into_iter().flatten() {
                 eprintln!("NOTE: {note}");
                 if as_json {
                     obs.warnings.push(note);
                 }
             }
-            let shown = laid.as_mut().unwrap_or(&mut scene);
             let fail_output = |msg: String| -> ! {
                 if as_json {
                     let mut payload = serde_json::json!({ "ok": false, "error": msg });
@@ -1079,7 +1081,6 @@ fn main() {
                 process::exit(1);
             };
             // Reject an unsupported later format before replacing any earlier output.
-            let what = if export_scene { Selection::Scene } else { Selection::Part(None) };
             if out_paths.len() > 1 {
                 if let Some((out, err)) = unsupported_path(&out_paths, what) {
                     fail_output(format!("{}: {err}", out.display()));
