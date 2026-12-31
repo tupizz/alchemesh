@@ -327,6 +327,93 @@ test("a full day of people fits on any day of a month of full days", async () =>
   }
 });
 
+/** Messages of new people until somebody is refused, with answers that cost what a new scene does. */
+async function fillDay(services: ReturnType<typeof world>["services"], env = ON): Promise<{ messages: number; refusal: string }> {
+  for (let i = 0; ; i++) {
+    const answer = await talk(services, env, `198.51.${Math.floor(i / 200)}.${i % 200}`);
+    if (answer.status !== 200) return { messages: i, refusal: await typeOf(answer) };
+  }
+}
+/** 12,000 tokens at 0.50 dollars per million are the 0.6 cents that a new scene costs. */
+const A_SCENE = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 12_000 };
+
+test("two busy days have 5 dollars of messages more, from midnight to midnight in UTC", async () => {
+  at("2027-01-04T23:59:00Z");
+  const { services } = world({ usage: A_SCENE });
+  assert.deepEqual(await fillDay(services), { messages: 80, refusal: "trial_day_used_up" });
+
+  // The 80 of any day, and the 833 that 5 dollars pay.
+  for (const [now, messages] of [["2027-01-05T00:00:00Z", 913], ["2027-01-06T23:00:00Z", 913], ["2027-01-07T00:00:00Z", 80]] as const) {
+    at(now);
+    assert.deepEqual(await fillDay(services), { messages, refusal: "trial_day_used_up" }, now);
+  }
+});
+
+test("what the busy days have more does not come out of the other days, however expensive the answers are", async () => {
+  at("2027-01-05T10:00:00Z");
+  const { services, store } = world({ usage: null });
+  spend(store, "2027-01-04", 2.2);
+  // A day may take one and a half times its even share of what is left of 18, and one answer more at most.
+  const days: [string, number][] = [["05", 0.878 + 5], ["06", 0.861 + 5], ["07", 0.844]];
+  for (const [day, most] of days) {
+    at(`2027-01-${day}T10:00:00Z`);
+    const { dollars, refusal } = await spendDay(services);
+    assert.equal(refusal, "trial_day_used_up", day);
+    assert.ok(dollars > most - 0.05 && dollars < most + 0.05, `${day}: ${dollars}`);
+  }
+});
+
+test("a month with nothing left still has the 5 dollars of a busy day, and not one answer more", async () => {
+  at("2027-01-04T10:00:00Z");
+  const { services, store } = world({ usage: null });
+  spend(store, "2027-01-03", 17.99);
+  for (const [day, most] of [["04", 0], ["05", 5], ["06", 5], ["07", 0]] as const) {
+    at(`2027-01-${day}T10:00:00Z`);
+    const { dollars, refusal } = await spendDay(services);
+    assert.equal(refusal, "trial_month_used_up", day);
+    assert.ok(dollars <= most && dollars > most - 0.05, `${day}: ${dollars}`);
+  }
+});
+
+test("all of January costs at most 28 dollars, when every day takes all that it can get", async () => {
+  at("2027-01-01T10:00:00Z");
+  const { services } = world({ usage: null });
+  let sum = 0;
+  for (let day = 1; day <= 31; day++) {
+    at(`2027-01-${String(day).padStart(2, "0")}T10:00:00Z`);
+    sum += (await spendDay(services)).dollars;
+  }
+  assert.ok(sum <= 28 && sum > 27, String(sum));
+});
+
+test("many requests at the same moment of a busy day cannot pass its 5 dollars together", async () => {
+  at("2027-01-05T10:00:00Z");
+  const { services, store, asked } = world({ usage: null });
+  spend(store, "2027-01-04", 18);
+  await Promise.all(Array.from({ length: 300 }, (_, i) => talk(services, ON, `198.51.${Math.floor(i / 200)}.${i % 200}`)));
+  assert.ok(asked.length * mostExpensive.dollars <= 5, String(asked.length));
+});
+
+test("one address has 30 messages on a busy day, and 10 on any other", async () => {
+  at("2027-01-04T23:59:00Z");
+  // Without a price every answer counts as the most expensive one, so the dollars of the person have to reach as well.
+  const { services } = world({ usage: null });
+  for (const [now, messages] of [["2027-01-04T23:59:00Z", 10], ["2027-01-05T00:00:00Z", 30], ["2027-01-06T23:59:00Z", 30], ["2027-01-07T00:00:00Z", 10]] as const) {
+    at(now);
+    for (let i = 1; i <= messages; i++) assert.equal((await talk(services)).status, 200, `${now}: ${i}`);
+    assert.equal(await typeOf(await talk(services)), "trial_person_used_up", now);
+  }
+});
+
+test("a limit that is set holds on a busy day too, and a trial that is closed stays closed", async () => {
+  at("2027-01-05T10:00:00Z");
+  const { services } = world();
+  const env = { ...ON, FREE_TRIAL_PER_PERSON: "2" };
+  for (let i = 0; i < 2; i++) assert.equal((await talk(services, env)).status, 200);
+  assert.equal(await typeOf(await talk(services, env)), "trial_person_used_up");
+  for (const closed of [{ FREE_TRIAL_PER_PERSON: "0" }, { FREE_TRIAL_PER_PERSON: "" }, { FREE_TRIAL_PER_DAY: "0" }, { FREE_TRIAL_DOLLARS_PER_MONTH: "0" }]) assert.equal((await fillDay(services, { ...ON, ...closed })).messages, 0, JSON.stringify(closed));
+});
+
 test("many requests at the same moment cannot pass the ceiling together", async () => {
   const { services, asked } = world();
   const env = { ...ON, FREE_TRIAL_DOLLARS_PER_MONTH: String(mostExpensive.dollars * 2) };
