@@ -67,7 +67,7 @@ return 1`;
 /** One step, so that two who ask for the last place do not both get it. A place is "owner name". */
 const LEASE = `
 local places = KEYS[1]
-local name, owner, before, now, life, most, each = unpack(ARGV)
+local name, owner, before, now, life, most, each, isHeld = unpack(ARGV)
 redis.call("ZREMRANGEBYSCORE", places, "-inf", now)
 local all, mine, old = 0, 0, {}
 for _, place in ipairs(redis.call("ZRANGE", places, 0, -1)) do
@@ -78,6 +78,7 @@ for _, place in ipairs(redis.call("ZRANGE", places, 0, -1)) do
     if whose == owner then mine = mine + 1 end
   end
 end
+if isHeld == "1" and #old == 0 then return "none" end
 if all >= tonumber(most) then return "full" end
 if mine >= tonumber(each) then return "enough" end
 for _, place in ipairs(old) do redis.call("ZREM", places, place) end
@@ -176,14 +177,14 @@ export class RedisStore implements RoomStore {
     return this.#redis.publish(`${this.#prefix}:${room}`, buffer(message));
   }
 
-  async count(name: string, seconds: number): Promise<number> {
+  async count(name: string, seconds: number, by = 1): Promise<number> {
     const key = `${this.#prefix}:count:${name}`;
-    const [value] = await soon(all(this.#redis.multi().incr(key).expire(key, seconds, "NX")));
+    const [value] = await soon(all(this.#redis.multi().incrby(key, by).expire(key, seconds, "NX")));
     return value as number;
   }
 
-  async lease({ name, owner, seconds, most, each, before = "" }: Lease): Promise<Leased> {
-    return (await soon(this.#redis.eval(LEASE, 1, `${this.#prefix}:places`, name, owner, before, Date.now(), seconds * 1000, most, each))) as Leased;
+  async lease({ name, owner, seconds, most, each, before = "", isHeld = false }: Lease): Promise<Leased> {
+    return (await soon(this.#redis.eval(LEASE, 1, `${this.#prefix}:places`, name, owner, before, Date.now(), seconds * 1000, most, each, isHeld ? 1 : 0))) as Leased;
   }
 
   async release(name: string, owner: string): Promise<void> {
