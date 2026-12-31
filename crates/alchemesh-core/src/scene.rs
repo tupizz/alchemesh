@@ -3614,24 +3614,38 @@ impl Scene {
         self.revision += 1;
     }
 
-    /// Gives every copy of a set another place. When one has none, all stay where they are.
-    pub fn place_copies(&mut self, set: &str, place: impl Fn(&SceneInstance) -> Result<Trs, String>) -> Result<(), String> {
+    /// Gives every copy of a set another place, or `only` one of them, which goes from where it stands and not from
+    /// the middle of the world. When one has none, all stay where they are.
+    pub fn place_copies(&mut self, set: &str, only: Option<usize>, place: impl Fn(&Trs, &str) -> Result<Trs, String>) -> Result<(), String> {
         let copies = self.instances.get_mut(set).map_or(&mut [][..], |copies| Arc::make_mut(copies).as_mut_slice());
-        let places = copies.iter().map(place).collect::<Result<Vec<_>, _>>()?;
+        let copies = match only {
+            Some(only) => &mut copies[only..=only],
+            None => copies,
+        };
+        let places = copies.iter().map(|copy| {
+            if only.is_none() {
+                return place(&copy.trs, &copy.name);
+            }
+            let mut placed = place(&Trs { translation: [0.0; 3], ..copy.trs }, &copy.name)?;
+            placed.translation = [0, 1, 2].map(|side| placed.translation[side] + copy.trs.translation[side]);
+            Ok(placed)
+        });
+        let places = places.collect::<Result<Vec<_>, _>>()?;
         copies.iter_mut().zip(places).for_each(|(copy, place)| copy.trs = place);
         self.revision += 1;
         Ok(())
     }
 
-    /// Gives one copy of a set another place, or takes it out. The others keep their places and their names.
-    pub fn change_copy(&mut self, set: &str, index: usize, place: Option<Trs>) {
-        if let Some(copies) = self.instances.get_mut(set).map(Arc::make_mut) {
-            match place {
-                Some(place) => copies[index].trs = place,
-                None => drop(copies.remove(index)),
+    /// Takes one copy out of a set. The others keep their places and their names.
+    pub fn take_out_copy(&mut self, set: &str, only: Option<usize>) -> Result<(), String> {
+        if let (Some(only), Some(copies)) = (only, self.instances.get_mut(set)) {
+            if copies.len() == 1 {
+                return Err(format!("no copy of '{set}' would be left. Take its inst() out"));
             }
+            Arc::make_mut(copies).remove(only);
+            self.revision += 1;
         }
-        self.revision += 1;
+        Ok(())
     }
 
     /// Whether there is a set of instances called `name`.

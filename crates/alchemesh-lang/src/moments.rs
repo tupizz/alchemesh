@@ -106,7 +106,7 @@ pub(crate) struct Moments {
     lines: Vec<(String, usize)>,
     /// Which copy each `change(...)` and `without(...)` takes, by the place of the step and the name of the set. A
     /// copy that moves is only at the place of `was=` in the scene itself.
-    pub(crate) taken: Vec<(String, usize)>,
+    pub(crate) taken: Vec<(String, Option<usize>)>,
 }
 
 fn address(mesh: &Arc<PolyMesh>) -> u64 {
