@@ -60,14 +60,16 @@ export async function createRoom(request: Request, store: RoomStore | null, env 
   try {
     // Nobody could go into it today.
     if ((await hoursOf(store).begin(visitorToday(request.headers.get("x-real-ip"), env)).catch((error) => (report(error), "nothing"))) !== "nothing") return refuse(429, FULL_DAY);
-    const hour = new Date().toISOString().slice(0, 13);
+    // The hour can end while the store counts.
+    const now = Date.now();
+    const hour = new Date(now).toISOString().slice(0, 13);
     // The address of the store has its password, so only the server knows it.
     const person = visitor(request.headers.get("x-real-ip"), hour, addressOf(env) ?? "");
     const mine = await store.count(`${hour}:${person}`, HOUR);
     allowance?.pay(MAKE, 2 * body.data.script.length);
     const isMine = mine > NEW_ROOMS.perPerson;
     if (isMine || (await store.count(hour, HOUR)) > NEW_ROOMS.all) {
-      (isMine ? allowance : everyone)?.refuse("rooms", HOUR - ((Date.now() / 1000) % HOUR));
+      (isMine ? allowance : everyone)?.refuse("rooms", HOUR - ((now / 1000) % HOUR));
       return tooMany();
     }
     const key = newKey();
