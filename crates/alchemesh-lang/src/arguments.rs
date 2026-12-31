@@ -133,6 +133,13 @@ impl Given {
     }
 }
 
+/// A place or a size as somebody writes it: `2.7`, where a computer has 2.700000000000001. A value that is refused keeps
+/// all of its digits, because the last one can be the reason.
+pub(crate) fn short(number: f64) -> f64 {
+    // Without the sum, what is just under zero would read "-0".
+    (number * 1e6).round() / 1e6 + 0.0
+}
+
 /// Says which call was refused, before the reason. In one place, because every operation says it.
 #[inline(never)]
 pub(crate) fn refused(ctx: &str, why: impl std::fmt::Display) -> String {
