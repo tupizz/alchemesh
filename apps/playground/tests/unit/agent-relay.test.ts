@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { after, before, describe, test, type TestContext } from "node:test";
 import { pairEditor } from "../../../../bin/editor-pairing.mjs";
 import { newCode, nameOf } from "../../../../lib/pairing.mjs";
-import { Closed, type Ended, LARGEST_QUESTION, LIMITS, type Limits, PER_DAY, PLACES, PLACES_EACH, SHARE, type Use } from "../../src/pairing/limits.ts";
+import { Closed, type Ended, LARGEST_QUESTION, LIMITS, type Limits, perDay, PLACES, PLACES_EACH, SHARE, type Use } from "../../src/pairing/limits.ts";
 import { here } from "../../src/allowance.ts";
 import { openDoor } from "../../src/pairing/page.ts";
 import { budgetOf } from "../../src/pairing/budget.ts";
@@ -36,9 +36,11 @@ const enter = (address: string) =>
     pages.push({ stop });
   });
 
+const today = () => new Date().toISOString().slice(0, 10);
+const PER_DAY = perDay(today());
 /** Adds to what the servers wrote for everybody on this day, or for one address. */
 const use = (store: RoomStore, { commands = 0, bytes = 0, seconds = 0 }: Partial<Use>, who = "all") =>
-  store.add(`${new Date().toISOString().slice(0, 10)}:pairings`, 100, { [`${who} commands`]: commands, [`${who} bytes`]: bytes, [`${who} seconds`]: seconds });
+  store.add(`${today()}:pairings`, 100, { [`${who} commands`]: commands, [`${who} bytes`]: bytes, [`${who} seconds`]: seconds });
 
 /** To show that nothing comes, or to go at the pace of a person. What must come is an event, and `until` waits for it. */
 const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -801,6 +803,25 @@ for (const kind of ["memory", "Redis"]) {
       assert.deepEqual(relay.asked, []);
     });
 
+    test("a server that lets nobody new in ends all its pages when another one says that the day is over", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, pair, relay, ended } = await scene(t, { store });
+      await ready();
+      const send = await pair();
+      await send(ask("x"));
+      // Its agent asks for nothing.
+      const quiet: string[] = [];
+      await new Promise<void>((ready) => t.after(openDoor({ address: relay.live, code: newCode(), limits: LIMITS, respond: async () => ({}), ready, met: () => {}, ended: (why) => quiet.push(why) }).stop));
+      await use(store, PER_DAY.new);
+      await budgetOf(relay.servers[0]).ask("somebody new");
+      await use(store, PER_DAY.all);
+      await budgetOf(relay.servers[1]).ask("somebody new");
+      await assert.rejects(send(ask("x")), /limit of this site for today/);
+      await until(() => ended.length + quiet.length === 2);
+      assert.deepEqual([ended, quiet], [["spent"], ["spent"]]);
+    });
+
     test("when the count cannot be written nobody new gets in, and who is in goes on", async (t) => {
       const store = open(t);
       if (!store) return;
@@ -1068,6 +1089,23 @@ for (const kind of ["memory", "Redis"]) {
       await assert.rejects(sendLast(ask("x")), /limit of this site for today/);
     });
 
+    test("two days have room for many more hours, and the day after them does not", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      t.mock.timers.enable({ apis: ["Date"], now: 0 });
+      const relay = await startRelay(store);
+      t.after(relay.stop);
+      relay.person = () => crypto.randomUUID();
+      // As many as a usual day has, and what one of the two has.
+      for (const [day, hours, why] of [["2027-01-04", 47, "spent"], ["2027-01-05", 47, ""], ["2027-01-05", 188, "spent"], ["2027-01-06", 47, ""], ["2027-01-07", 47, "spent"]] as const) {
+        t.mock.timers.setTime(Date.parse(`${day}T12:00:00Z`));
+        await use(store, { seconds: hours * 3600 });
+        const { why: said, stop } = await enter(relay.live);
+        stop();
+        assert.equal(said, why, `${hours} hours on ${day}`);
+      }
+    });
+
     test("an address whose pages were connected for its hours stops, and three of them leave the day to the others", async (t) => {
       const store = open(t);
       if (!store) return;
@@ -1107,7 +1145,7 @@ for (const kind of ["memory", "Redis"]) {
       await send(ask("x"));
       await relay.rest();
       // A connection lasts four and a half minutes, and then the page has the next one.
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 8; i++) {
         pass(270);
         const connections = relay.connections();
         relay.cut();
@@ -1116,16 +1154,16 @@ for (const kind of ["memory", "Redis"]) {
       }
       // The servers wrote this without a question from anybody.
       const connected = await counted();
-      assert.ok(connected >= 5 * 270 && connected <= 6 * 280 + 2 * 25, `${connected} seconds`);
+      assert.ok(connected >= 7 * 270 && connected <= 8 * 280 + 2 * 25, `${connected} seconds`);
       // Eight hours of it are the working day.
-      assert.ok((connected / (6 * 270)) * 8 * 3600 < SHARE.seconds);
+      assert.ok((connected / (8 * 270)) * 8 * 3600 < SHARE.seconds);
       await send(ask("x"));
       relay.cut();
       await relay.rest();
       for (const server of relay.servers) await budgetOf(server).ask("somebody new");
       // The call for as long as it waited, and the connection that was open meanwhile.
       const all = await counted();
-      assert.ok(all >= 6 * 270 + 4 * 20 && all <= 6 * 280 + 4 * 25, `${all} seconds`);
+      assert.ok(all >= 8 * 270 + 4 * 20 && all <= 8 * 280 + 4 * 25, `${all} seconds`);
       assert.deepEqual(ended, []);
     });
 

@@ -6,7 +6,7 @@
  */
 import { report } from "../room/server/report.ts";
 import type { Lease, Listener, RoomStore } from "../room/server/store.ts";
-import { PER_DAY, SHARE, type Use } from "./limits.ts";
+import { perDay, SHARE, type Use } from "./limits.ts";
 
 const WRITE_AT: Use = { commands: 100, bytes: 4_000_000, seconds: 1_800 };
 const TWO_DAYS = 2 * 86_400;
@@ -38,6 +38,8 @@ export class Budget {
   /** The last try to write it did not work. */
   #isBlind = false;
   #writing: Promise<void> | null = null;
+  /** The day on which another server said that all is used up. */
+  #over = "";
   readonly #open = new Set<{ who: string | null; end: (why: "share" | "all") => void }>();
 
   constructor(store: RoomStore) {
@@ -77,15 +79,23 @@ export class Budget {
   stopped(who: string | null): Stopped {
     if (this.#known.day !== today()) return "nothing";
     const all = this.#sum(ALL);
-    if (reaches(all, PER_DAY.all)) return "all";
+    const lines = perDay(this.#known.day);
+    if (reaches(all, lines.all) || this.#over === this.#known.day) return "all";
     if (who && reaches(this.#sum(who), SHARE)) return "share";
-    return reaches(all, PER_DAY.new) || this.#isBlind ? "new" : "nothing";
+    return reaches(all, lines.new) || this.#isBlind ? "new" : "nothing";
   }
 
   /** The same with what the other servers wrote. Fails when the store cannot say it, and then nothing new starts. */
   async ask(who: string | null): Promise<Stopped> {
     if (this.stopped(who) === "nothing" || this.#isBlind) await this.#write(who);
     return this.stopped(who);
+  }
+
+  /** Another server said that all is used up. This one may know less, and believes it when the day is that far. */
+  async hear(who: string | null): Promise<void> {
+    if ((await this.ask(who)) !== "new" || this.#isBlind) return;
+    this.#over = this.#known.day;
+    this.#look();
   }
 
   /** What a server that is new today has to know before it does anything. */

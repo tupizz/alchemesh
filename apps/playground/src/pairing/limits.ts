@@ -1,5 +1,6 @@
 /** What the page and the server of a pairing agree on. */
 import { EDITOR } from "../addresses.ts";
+import { isBusy } from "../busy-days.ts";
 
 /**
  * Whether a public site offers it. An agent needs a package that knows how to pair, so this waits for its
@@ -26,17 +27,20 @@ export interface Use {
  * Hours that all of them together are open in a day. A server is awake, and paid for, as long as one is open on
  * it. Many can share a server, but nothing says how many do, so this holds when none does.
  */
-const HOURS = 47;
+const HOURS = { usual: 47, busy: 235 };
 /**
  * What all pairings together use in a day before no `new` one starts, and before `all` of them stop. The free
  * plan has 500,000 commands and 10 GB in a month for everything. The count of visits can take 190,000 commands
  * (`src/visits/visits.ts`) and the second line, reached every day, 198,400 and 5 GB. The rest is for the shared
  * scenes and the free messages.
  */
-export const PER_DAY: Record<"new" | "all", Use> = {
-  new: { commands: 3_500, bytes: 80_000_000, seconds: HOURS * 0.75 * 3600 },
-  all: { commands: 6_400, bytes: 160_000_000, seconds: HOURS * 3600 },
-};
+export function perDay(day: string): Record<"new" | "all", Use> {
+  const seconds = (isBusy(day) ? HOURS.busy : HOURS.usual) * 3600;
+  return {
+    new: { commands: 3_500, bytes: 80_000_000, seconds: seconds * 0.75 },
+    all: { commands: 6_400, bytes: 160_000_000, seconds },
+  };
+}
 /**
  * And what one address uses of that before only its own pairings stop. It takes four addresses to reach the first
  * line, and six to reach the second one. A day of one person, measured with a real Redis, on one server | on two |

@@ -153,7 +153,7 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
     if (isLimit(said)) {
       at.holder.end(ENDS[said]);
       // Then this server knows it too, and ends all that it has.
-      if (said === "all") budget.ask(who).catch(report);
+      if (said === "all") budget.hear(who).catch(report);
     } else if (said !== at.me) at.holder.end(Closed.Moved);
   };
   /** Nobody finds this place here any more. */
