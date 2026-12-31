@@ -28,14 +28,18 @@ On a phone the name stands beside the tabs, and the cross ends it.
   It keeps none and cannot read them.
 - The code proves once that the two belong together.
   The keys come from two fresh key pairs (`lib/pairing.mjs`), so the code opens nothing afterwards.
+- The page makes the code by itself, and connects when the person takes it: with the button, with a copy by hand, or when they leave the window to type it.
+  Whoever only looks asks nothing of the server. An agent that is faster than its page waits for it for five seconds.
 - Each request has the time of the last answer of the page, and the page does nothing for one that comes more than a minute late.
 - A code lasts 10 minutes, and a pairing ends after 30 minutes without a message, after 8 hours, or when the page is closed, reloaded or goes to another project.
 - When the page and its agent are on the same server, their messages do not go through Redis.
-- `src/pairing/budget.ts` adds up the commands and bytes that pairings ask of Redis in a day, for all of them and for each address.
+- `src/pairing/budget.ts` adds up the commands and bytes that pairings ask of Redis in a day and the hours that they are connected, for all of them and for each address.
   An address that used its share stops until the next day, and the others go on.
   The share is a little more than a day of one person takes, and it takes four addresses to stop new pairings for everybody.
   At the first line for all, no new pairing starts, and at the second one all of them end, so that shared scenes and free messages always have theirs.
+  A page or an agent that is away at that moment hears the reason when it is back: Redis keeps it for 30 minutes.
   Previews count in the same budget as the site.
+- A server is paid for as long as one connection is open on it, so `src/held.ts` writes in the log how many shared it. The line names nobody.
 - People behind one address, such as an office, share its limits: three pages, 60 connections, 1,800 calls and 200 MB in an hour, and the share of the day.
   Somebody there who asks for things that do not exist does not stop an agent that works.
   Somebody there who has the three pages, or opened all the connections, keeps the next page of the network out, but not one that works.
@@ -201,11 +205,11 @@ A model, a drawing or a font that somebody drops on the page becomes a line of t
 A drawing that says how large it is on paper has that size in an empty project.
 One that does not say it gets a size that a person can see, about half a metre, and so does a font.
 The engine reads the file in the page, and no server gets it.
-The page has it until it is closed or loaded again, and each project has its own.
-It stays on the disk while the script or an earlier version names it.
+Each project has its own, and the disk keeps it while the script or an earlier version names it.
 A copy of a project gets the files too.
-The projects that are not open keep up to 256 MB of files together.
-Over that, the ones that were open longest ago ask for their files again.
+The page also holds up to 256 MB of the files of projects that are not open in its memory.
+Over that, it lets go of the ones that were open longest ago, and reads them from the disk when somebody opens them again.
+In a browser that keeps no files, the page asks for them again.
 A link and a shared scene have only the script, so who opens them is asked for the file, by its name.
 Whoever gives a link its file has the scene in their projects from then on, so the page asks once.
 A shared scene still waits for the first change.
@@ -236,7 +240,7 @@ These variables of the server turn it on:
 | --- | --- |
 | `NEXT_PUBLIC_FREE_TRIAL` | `on` |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | An Upstash Redis, which counts |
-| `FREE_TRIAL_PER_PERSON` | Messages a day from one address, 10 if not set |
+| `FREE_TRIAL_PER_PERSON` | Messages a day from one address. If not set, 10, or 30 on the days of `src/busy-days.ts` |
 | `FREE_TRIAL_PER_DAY` | Messages a day from everyone, 80 if not set |
 | `FREE_TRIAL_DOLLARS_PER_MONTH` | 18 if not set |
 
@@ -253,7 +257,8 @@ That keeps the most expensive request at 2 cents.
 The messages of a person in a day may cost as much as that for each one.
 The day of everyone may take one and a half times its even share of what the month has left, which is 0.87 dollars on the first of 31 days.
 So a few expensive days do not take the free messages from the rest of the month.
-A new scene costs about 0.6 cents, so 31 full days of 80 messages take about 15 of the 18 dollars.
+On the days of `src/busy-days.ts` everyone together has more, from a purse of its own in `src/trial/meter.ts`, and the other days keep their shares.
+31 full days of 80 messages stay below what a month may cost.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 An answer whose price is not known keeps them, and so does one that the person stops.
 A request that got lost, or that the gateway did not wait for (504), keeps them too, because it may have been charged.
@@ -286,9 +291,11 @@ Without either, the page has no "Invite".
 - **One internet address**, in `src/allowance.ts`: 120 connections in a minute and 1,500 in an hour, and in the store 15,000 commands and 150 MB in an hour, 30,000 commands and 400 MB in a day.
   Its new scenes and changes may add 20 MB to the store in a day.
   Of the count of visits it gets 150 in a day.
-  A school or an office can be one address, and does not reach that in a day of work.
+  A school or an office can be one address.
   Each server counts in its own memory, together for the shared scenes and the free trial, so a refusal costs the store nothing.
   A page that is turned away says so, keeps what is written and tries again every minute.
+- **Time**, in `src/room/server/hours.ts`: a server is paid for as long as one connection is open on it, so a day has so many hours for all shared scenes, and fewer for one address.
+  Near the end nobody new gets in. At the end every connection still lasts until it ends by itself, and then the page keeps what is written and comes back after midnight in UTC.
 - **Space**, in `src/room/server/store.ts`: all rooms together take at most 200 MB of the store, which also counts the free trial.
   From 100 MB on, using a room that nobody changed only keeps it for a day from then, and never takes away days that it already has.
   From 160 MB on nobody makes another room, and the ones that are there go on.

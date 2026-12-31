@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { MOST_SAID } from "../../src/agent/prompt.ts";
-import { EDITOR, HOME } from "../../src/addresses.ts";
+import { EDITOR, HOME, SERVICE } from "../../src/addresses.ts";
 import { MOST_BYTES, MOST_VERSIONS } from "../../src/projects/versions.ts";
 import { LIMITS } from "../../src/room/protocol.ts";
 import { KEPT_DAYS } from "../../src/visits/visits.ts";
@@ -15,10 +15,10 @@ export default function Privacy() {
       <article>
         <h1>Privacy</h1>
         <p>
-          This is about {new URL(HOME).hostname} and {new URL(EDITOR).hostname}. A copy that someone else runs may work differently.
+          This is about {new URL(HOME).hostname}, {new URL(EDITOR).hostname} and {new URL(SERVICE).hostname}. A copy that someone else runs may work differently.
         </p>
         <p>
-          There are no accounts, cookies or ads. Visits are counted without anything about you. Your browser builds the scene, and the server only gets it when you send a free message or invite someone.
+          There are no accounts, cookies or ads. Visits are counted without anything about you. Your browser builds the scene, and a server only gets it when you send a free message, invite someone, or use an assistant that builds the scene at {new URL(SERVICE).hostname}.
         </p>
 
         <h2>What you ask a model</h2>
@@ -26,7 +26,7 @@ export default function Privacy() {
         <p>A picture that you add to a message goes to the same company as the message, and again with the next ones. Before that your browser draws it anew and smaller, so what the camera wrote into the file, such as the place, stays with you. The picture is in this tab until you close it, and is never kept with the project.</p>
         <ul>
           <li>
-            <b>Free messages</b> go through the server of this site to the AI Gateway of Vercel. The gateway gives them to a company that runs Claude: Anthropic, Amazon or Google. The server does not store or log what you wrote. Vercel says that its gateway{" "}
+            <b>Free messages</b> go through the server of this site to the AI Gateway of Vercel. The gateway gives them to a company that runs Claude: Anthropic, Amazon or Google. That company has rules of its own. The server does not store or log what you wrote. Vercel says that its gateway{" "}
             <Out to="https://vercel.com/docs/ai-gateway/security-and-compliance/zdr">does not keep it either</Out>.
           </li>
           <li>
@@ -54,7 +54,7 @@ export default function Privacy() {
         </p>
         <p>A scene that you only looked at leaves nothing behind, unless the server cannot save it: then this browser keeps a copy under “Projects”. When you open the script, or all the numbers of a part, this browser keeps that they are open, and nothing else about them.</p>
 
-        <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. The file is kept in this browser with your project. It goes when you delete the project, or some time after neither the script nor an earlier version names the file any more.</p>
+        <p>A file that you drop on the page is read there and sent to nobody, unless an agent that you connected asks for the model. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. The file is kept in this browser with your project. It goes when you delete the project, or some time after neither the script nor an earlier version names the file any more.</p>
 
         <h2>Your key</h2>
         <p>
@@ -72,7 +72,12 @@ export default function Privacy() {
 
         <h2>Your own agent</h2>
         <p>
-          When you connect an agent on your computer to a scene, their messages go through the server of this site encrypted between your browser and the agent. The server passes them on encrypted and keeps none. As with everything on this page, you trust the code that this site sends. The agent gets no other project, no key and no conversation. What the agent reads, which is the script, the parts and pictures of the scene, goes on to the service that runs that agent.
+          When you connect an agent on your computer to a scene, their messages go through the server of this site encrypted between your browser and the agent. The server passes them on encrypted and keeps none. As with everything on this page, you trust the code that this site sends. The agent gets no other project, no key and no conversation. It can read the script, the parts, which one you selected, what is wrong in the scene and pictures of it. It can also save the model as a file, with the shapes and pictures from your own files in it. What the agent reads goes on to the service that runs that agent.
+        </p>
+
+        <h2>An assistant in another app</h2>
+        <p>
+          An assistant that you connect to {new URL(SERVICE).hostname} sends the script of each scene to that server. The server builds the scene in its memory and answers with the sizes, what looks wrong and a link that has the whole script in it. It keeps none of them. Its log has the time of each request, how long it took, the size of the script and how it ended, and never the script or the link. The company of the assistant sees the script and the answer in your conversation, and has rules of its own.
         </p>
 
         <h2>What is counted</h2>
@@ -83,7 +88,7 @@ export default function Privacy() {
           Your browser sends the name of what happened, such as “moved”, once for each visit. The page adds nothing to it. As with every request, the server sees your address and browser, and these numbers do not keep them. The server adds one to a number of that day. It does not store the time of day, a code for you, or anything that you wrote, and it has no numbers for each visitor. If your browser asks sites not to track you, with “Do Not Track” or Global Privacy Control, nothing is counted.
         </p>
         <p>
-          Free messages, new shared scenes and connections of agents have limits, so the server counts them, and what the messages cost, for each internet address. It stores a code in place of the address. For messages and agents the code changes every day and is deleted after two days. For shared scenes it changes every hour and is deleted after one. So that one address cannot use up what everybody shares, the server also counts connections, visits and use for each address, in its memory only and for at most a day.
+          Free messages, shared scenes and connections of agents have limits, so the server counts them, what the messages cost, how much the agents use and how long shared scenes are open, for each internet address. It stores a code in place of the address. The code changes every day and is deleted after two days. For the number of new shared scenes it changes every hour and is deleted after one. So that one address cannot use up what everybody shares, the server also counts connections, visits and use for each address, in its memory only and for at most a day.
         </p>
         <p>The stored numbers and the shared scenes are in a database at Upstash.</p>
 

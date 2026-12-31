@@ -5,12 +5,12 @@
  * A pairing starts at a door (`d`), which takes one message ever, and goes on under a name (`s`) that only
  * the two know.
  */
-import { here } from "../allowance.ts";
+import { Counters, here } from "../allowance.ts";
 import { report } from "../room/server/report.ts";
 import { budgetOf } from "./budget.ts";
 import type { RoomStore } from "../room/server/store.ts";
 import type { Socket } from "../room/server/connection.ts";
-import { Closed, LARGEST_QUESTION, NAME, PLACES, PLACES_EACH } from "./limits.ts";
+import { Closed, LARGEST_QUESTION, LIMITS, NAME, PLACES, PLACES_EACH } from "./limits.ts";
 
 const PLACE = /^[ds][\w-]{22}$/;
 /** A place lasts a little longer than a connection can. */
@@ -22,10 +22,15 @@ const PLACELESS_MS = 10_000;
 /** And quicker when its address opened too many. */
 const HURRY_MS = 2_000;
 const ANSWER_MS = 55_000;
+/** A page connects when the person takes its code, and a fast agent can be here before it. */
+const COMES_MS = 5_000;
 /** What a socket says of a connection that ended without a word. */
 const BROKEN = 1006;
 const OVERLAP_MS = 2_000;
 const HOUR = 3600;
+const DAY = 86_400;
+/** A page that is away for longer ends its pairing by itself. */
+const OVER_SECONDS = LIMITS.idle / 1000;
 /** A page connects about 13 times in an hour. This is for an address, and for each name of a place. */
 const CONNECTIONS_PER_HOUR = 60;
 const ASKS = { minute: 60, hour: 600 };
@@ -55,6 +60,7 @@ const join = (head: string, body: Uint8Array) => {
 const newId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
 const answerTo = (id: string) => `answer:${id}`;
 const pageAt = (place: string) => `page:${place}`;
+const overAt = (place: string) => `over:${place}`;
 
 interface Asking {
   heard: (said: Uint8Array | null) => void;
@@ -81,10 +87,12 @@ interface Holder {
 interface Near {
   pages: Map<string, Seat>;
   asking: Map<string, Asking>;
+  /** The places whose pairing a limit ended, and how many of them this server never saw at work. */
+  over: Counters;
 }
 const servers = new WeakMap<RoomStore, Near>();
 function nearOf(store: RoomStore): Near {
-  const near = servers.get(store) ?? { pages: new Map(), asking: new Map() };
+  const near = servers.get(store) ?? { pages: new Map(), asking: new Map(), over: new Counters() };
   servers.set(store, near);
   return near;
 }
@@ -107,6 +115,7 @@ const isWorking = (place: string): boolean => {
 export function hold(socket: Socket, kept: RoomStore, who: string | null): Promise<void> {
   const budget = budgetOf(kept);
   const store = budget.for(who);
+  const closes = budget.opens(who);
   const { pages, asking } = nearOf(kept);
   const owner = who ?? "unknown";
   const done = Promise.withResolvers<void>();
@@ -114,6 +123,8 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
   let seat: Seat | null = null;
   let isOver = false;
   let isMoved = false;
+  /** Resolves when an agent that asks another server hears why a limit ended this. */
+  let noted: Promise<unknown> = Promise.resolve();
   let saidGoodbye = false;
   let names = 0;
   /** Until when it may bring one small answer to a question that came to another server. */
@@ -144,7 +155,7 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
     if (isLimit(said)) {
       at.holder.end(ENDS[said]);
       // Then this server knows it too, and ends all that it has.
-      if (said === "all") budget.ask(who).catch(report);
+      if (said === "all") budget.hear(who).catch(report);
     } else if (said !== at.me) at.holder.end(Closed.Moved);
   };
   /** Nobody finds this place here any more. */
@@ -165,6 +176,7 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
     const isMine = () => seat?.holder === me;
     if (isMine()) void close(seat!, place!, isMoved);
     const tidy = async () => {
+      await noted;
       if (!isMine()) return;
       const { waiting, listening } = seat!;
       await close(seat!, place!, isMoved);
@@ -179,7 +191,7 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
       // A page that did not say goodbye is mostly back in a moment, and its place ends by itself.
       if (saidGoodbye) await store.release(place!, owner);
     };
-    done.resolve(work.then(tidy).catch(report));
+    done.resolve(work.then(tidy).catch(report).then(closes));
   };
   const end = (why: number) => {
     if (isOver) return;
@@ -187,19 +199,28 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
     socket.close(why);
     leave();
   };
+  /** A limit ends the pairing, and its agent hears the same when it asks. */
+  const endFor = (why: Limit, at = place) => {
+    if (isOver) return;
+    end(ENDS[why]);
+    if (at) noted = note(kept, at, why, who);
+  };
   const me: Holder = { send: (message) => socket.send(message), end };
 
-  const forget = budget.whenStopped(who, (why) => end(why === "all" ? Closed.Spent : Closed.Share));
+  const forget = budget.whenStopped(who, (why) => endFor(why));
 
   const sit = async (wanted: string) => {
     if (wanted === place) return socket.send(READY);
+    const over = overOf(kept, wanted);
+    if (over) return end(ENDS[over]);
     // A pairing that works goes on: it has a place, or the door that it came through.
     const stopped = place ? budget.stopped(who) : wanted[0] === "d" ? await budget.ask(who) : await budget.begin(who);
     const isSpent = !place && stopped === "new";
-    if (stopped === "share") return end(Closed.Share);
-    if (stopped === "all" || (isSpent && wanted[0] === "d")) return end(Closed.Spent);
+    if (isLimit(stopped)) return endFor(stopped, wanted);
+    if (isSpent && wanted[0] === "d") return end(Closed.Spent);
     const leased = await store.lease({ name: wanted, owner, seconds: LEASE_SECONDS, most: PLACES, each: PLACES_EACH, before: place ?? undefined, isHeld: isSpent });
-    if (leased !== "kept" && leased !== "again") return end({ full: Closed.Full, enough: Closed.Enough, none: Closed.Spent }[leased]);
+    if (leased === "none") return endFor("all", wanted);
+    if (leased !== "kept" && leased !== "again") return end({ full: Closed.Full, enough: Closed.Enough }[leased]);
     if (isOver) return void (saidGoodbye && !pages.has(wanted) && (await store.release(wanted, owner)));
     const [before, wasAt] = [seat, place];
     const mine = pages.get(wanted);
@@ -222,7 +243,10 @@ export function hold(socket: Socket, kept: RoomStore, who: string | null): Promi
     }
     await at.listening;
     // A name has one connection, so nobody gets more places than were counted.
-    if (!mine && !isOver) await store.tell(pageAt(wanted), join(MOVED, encoder.encode(at.me)));
+    const others = mine || isOver ? 1 : (await store.tell(pageAt(wanted), join(MOVED, encoder.encode(at.me)))) - 1;
+    // Nobody had this name a moment ago, so the page was away, and a limit may have ended its pairing meanwhile.
+    const missed = before || others > 0 ? overOf(kept, wanted) : await askOver(kept, wanted, who);
+    if (missed) return end(ENDS[missed]);
     if (!isOver) socket.send(READY);
   };
 
@@ -296,16 +320,39 @@ const ENDS = { all: Closed.Spent, share: Closed.Share };
 type Limit = keyof typeof SPENT;
 const isLimit = (word: string): word is Limit => word === "all" || word === "share";
 
+/** The limit that ended the pairing at this place, as far as this server knows. */
+const overOf = (kept: RoomStore, place: string): Limit | null => (Object.keys(SPENT) as Limit[]).find((why) => nearOf(kept).over.get(`${place} ${why}`)) ?? null;
+
+/** The same with what the other servers noted. */
+async function askOver(kept: RoomStore, place: string, who: string | null): Promise<Limit | null> {
+  const known = overOf(kept, place);
+  if (known || place[0] !== "s") return known;
+  const word = await budgetOf(kept).for(who).noted(overAt(place));
+  if (!word || !isLimit(word)) return null;
+  nearOf(kept).over.add(`${place} ${word}`, OVER_SECONDS);
+  return word;
+}
+
 /**
- * The page of this agent may be on a server that does not know of the limit yet. It hears it once, and only
- * when the pairing worked lately: other names cost nothing after a limit.
+ * Remembers that a limit ended the pairing at this place, for the page or the agent that comes later, maybe to
+ * another server. False when that is known, or when it may be a name that nobody has: this server never saw it
+ * at work, and there were too many of those today.
  */
-function stopFor(kept: RoomStore, place: string, why: Limit, who: string | null): Response {
-  if (isWorking(place)) {
-    working.delete(place);
+async function note(kept: RoomStore, place: string, why: Limit, who: string | null): Promise<boolean> {
+  const { over } = nearOf(kept);
+  if (place[0] !== "s" || overOf(kept, place)) return false;
+  if (!isWorking(place) && (!who || over.add(who, DAY) > PLACES_EACH || over.add("everybody", DAY) > PLACES)) return false;
+  over.add(`${place} ${why}`, OVER_SECONDS);
+  await budgetOf(kept).for(who).note(overAt(place), why, OVER_SECONDS).catch(report);
+  return true;
+}
+
+/** The page of this agent may be on a server that does not know of the limit yet, or away. It hears it once. */
+async function stopFor(kept: RoomStore, place: string, why: Limit, who: string | null): Promise<Response> {
+  if (await note(kept, place, why, who)) {
     const page = nearOf(kept).pages.get(place);
     if (page) page.holder.end(ENDS[why]);
-    else budgetOf(kept).for(who).tell(pageAt(place), join(MOVED, encoder.encode(why))).catch(report);
+    else await budgetOf(kept).for(who).tell(pageAt(place), join(MOVED, encoder.encode(why))).catch(report);
   }
   return refuse(SPENT[why]);
 }
@@ -320,6 +367,8 @@ export async function pass(request: Request, store: RoomStore, who: string | nul
   if (!body) return refuse(413);
   const place = text(body.subarray(0, NAME + 1));
   if (!PLACE.test(place) || body.length === NAME + 1) return refuse(400);
+  const over = overOf(store, place);
+  if (over) return refuse(SPENT[over]);
   // One that works is counted by its own name, so a stranger at the same address cannot stop it.
   const works = isWorking(place) || nearOf(store).pages.has(place);
   const counted = works ? place : who;
@@ -342,6 +391,7 @@ export async function pass(request: Request, store: RoomStore, who: string | nul
 async function ask(kept: RoomStore, place: string, body: Uint8Array, who: string | null): Promise<Response> {
   const budget = budgetOf(kept);
   const store = budget.for(who);
+  const closes = budget.opens(who);
   const { pages, asking } = nearOf(kept);
   const id = newId();
   const answer = Promise.withResolvers<Uint8Array | null>();
@@ -355,13 +405,32 @@ async function ask(kept: RoomStore, place: string, body: Uint8Array, who: string
     const listen = async () => void (stop ??= await store.listen(answerTo(id), { heard: answer.resolve, missed: () => answer.resolve(null) }));
     asking.set(id, { heard: answer.resolve, listen });
     const question = join(id, body.subarray(NAME + 1));
-    const page = pages.get(place);
-    if (page) {
+    /** Whether the page got it. */
+    const give = async () => {
+      const page = pages.get(place);
+      if (!page) return await listen(), (await store.tell(pageAt(place), question)) > 0;
       page.waiting.add(id);
       page.holder.send(question);
-    }
-    else await listen();
-    if (!page && !(await store.tell(pageAt(place), question))) {
+      return true;
+    };
+    /** The same for a page that comes in a moment: it says so to everybody who listens to its place. */
+    const giveLate = async () => {
+      const came = Promise.withResolvers<boolean>();
+      const wait = setTimeout(() => came.resolve(false), COMES_MS);
+      const stopWaiting = await store.listen(pageAt(place), { heard: (message) => text(message.subarray(0, NAME)) === MOVED && came.resolve(true), missed: () => came.resolve(false) });
+      try {
+        // It may have come just before this listened, and then it answers.
+        await give();
+        const isHere = await Promise.race([came.promise, answer.promise.then(() => null)]);
+        return isHere ? await give() : isHere === null;
+      } finally {
+        clearTimeout(wait);
+        void stopWaiting().catch(report);
+      }
+    };
+    if (!(await give()) && !(place[0] === "d" && (await giveLate()))) {
+      const over = await askOver(kept, place, who);
+      if (over) return refuse(SPENT[over]);
       // Its page may be back in a moment, and until then this is no miss.
       const until = working.get(place);
       if (until) working.set(place, Math.min(until, Date.now() + BACK_MS));
@@ -377,6 +446,7 @@ async function ask(kept: RoomStore, place: string, body: Uint8Array, who: string
     clearTimeout(timer);
     asking.delete(id);
     void stop?.().catch(report);
+    closes();
   }
 }
 

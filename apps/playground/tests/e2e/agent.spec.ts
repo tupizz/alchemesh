@@ -10,11 +10,19 @@ import { expect, Playground, test } from "./playground.ts";
 
 const ring = (radius: number) => mug.split("\n")[2].replace("torus(24,", `torus(${radius},`);
 
-/** Asks for a code and returns what the person would paste, with the code in it. */
-async function offer(page: Page): Promise<{ line: string; editor: string }> {
+/** Opens the panel, which has a new code each time. */
+async function look(page: Page) {
   await page.getByRole("button", { name: "Connect Claude or GPT" }).click();
   await page.getByRole("button", { name: "Claude Code, Codex or another agent" }).click();
   const dialog = page.getByRole("dialog", { name: "Connect your agent" });
+  await expect(dialog.getByRole("button", { name: "Copy", exact: true })).toBeEnabled();
+  return dialog;
+}
+
+/** Takes a code and returns what the person would paste, with the code in it. */
+async function offer(page: Page): Promise<{ line: string; editor: string }> {
+  const dialog = await look(page);
+  await dialog.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(dialog.getByRole("status")).toHaveText("Waiting for your agent");
   const line = await dialog.getByRole("textbox", { name: "Message for your agent" }).inputValue();
   return { line, editor: JSON.parse(/\{.*?\}/.exec(line)![0]).editor };
@@ -144,6 +152,46 @@ test("a scene that nobody kept is kept when the agent comes, and a long name lea
   } finally {
     await agent.close();
   }
+});
+
+test("whoever only looks at the code asks nothing of the server, and it begins when they take it", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const asked: string[] = [];
+  page.on("websocket", (socket) => asked.push(socket.url()));
+  page.on("request", (request) => request.url().includes("/api/agent") && asked.push(request.url()));
+  await new Playground(page).open();
+  const dialog = await look(page);
+  const field = dialog.getByRole("textbox", { name: "Message for your agent" });
+  await field.focus();
+  await page.waitForTimeout(2000);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  expect(asked).toEqual([]);
+
+  // By hand, without the button.
+  await look(page);
+  await field.focus();
+  await page.keyboard.press("ControlOrMeta+c");
+  await expect(dialog.getByRole("status")).toHaveText("Waiting for your agent");
+  expect(asked.length).toBe(1);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await field.inputValue());
+  // The button after that takes the same code, and the page connects once.
+  await dialog.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(asked.length).toBe(1);
+  await page.keyboard.press("Escape");
+
+  // Whoever types the line somewhere else leaves this window for that.
+  const leave = () => page.evaluate(() => void dispatchEvent(new Event("blur")));
+  await leave();
+  await look(page);
+  expect(asked.length).toBe(1);
+  await leave();
+  await expect(dialog.getByRole("status")).toHaveText("Waiting for your agent");
+  await leave();
+  await page.waitForTimeout(500);
+  expect(asked.length).toBe(2);
 });
 
 test("another site gets no connection to the pairings", async ({ baseURL }) => {

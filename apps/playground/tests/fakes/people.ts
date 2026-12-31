@@ -24,6 +24,8 @@ export class Visitor {
   readonly secret: string;
   /** Why the server ended the connection. */
   closed: number | null = null;
+  /** What it said about that. */
+  reason = "";
   /** How many messages the server sent. */
   heard = 0;
   /** What the server last said about the store. */
@@ -40,14 +42,15 @@ export class Visitor {
     const socket: Socket = {
       on: (event: string, listener: Listener) => this.#listeners.set(event, listener),
       send: (data) => this.#hear(data),
-      close: (code) => {
+      close: (code, reason = "") => {
+        if (this.closed === null) this.reason = reason;
         this.closed ??= code;
         this.#joined.resolve();
       },
     };
     everyone.add(this);
-    this.#done = connect(socket, hub, address);
-    this.#emit("message", new TextEncoder().encode(JSON.stringify({ ...key, person: this.doc.clientID, secret: this.secret, ...(keeps && { keeps }) })), false);
+    this.#done = connect(socket, hub, address, address);
+    this.#emit("message", new TextEncoder().encode(JSON.stringify({ ...key, person: this.doc.clientID, secret: this.secret, ...(keeps && { keeps, was: !!before }) })), false);
   }
 
   static async enter(hub: Hub, key: Key, before?: Visitor, address: string | null = null, keeps = true): Promise<Visitor> {

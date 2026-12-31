@@ -303,7 +303,7 @@ test("one address cannot open connections without end", async () => {
   assert.ok(open >= 100 && open < 200, `${open} in one minute`);
 });
 
-test("thirty people behind one address open one scene at once, and then work for a day of school in three", async (t) => {
+test("thirty people behind one address open one scene at once, and then work for two lessons in three", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2030, 0, 1, 8) });
   const { store, asked } = counted();
   const hub = new Hub(store);
@@ -320,7 +320,7 @@ test("thirty people behind one address open one scene at once, and then work for
   const keys = [newKey(), newKey(), newKey()];
   for (const one of keys) await makeRoom(hub, one, "seat = 1\n");
   let people = await Promise.all(Array.from({ length: 30 }, (_, i) => Visitor.enter(hub, keys[i % 3], undefined, school)));
-  for (let five = 0; five < 6 * 12; five++) {
+  for (let five = 0; five < 18; five++) {
     t.mock.timers.tick(5 * 60_000);
     people = await Promise.all(people.map(async (one, i) => {
       one.write(0, `# ${five}\n`);

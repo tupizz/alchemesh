@@ -6,7 +6,8 @@
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector, mergeUpdates } from "yjs";
 import type { Key } from "../key.ts";
-import { Closed, type Join, Kind, LEFT, pack, unpack, unpackKept } from "../protocol.ts";
+import { untilNextDay } from "../../next-day.ts";
+import { Closed, DAY, type Join, Kind, LEFT, pack, unpack, unpackKept } from "../protocol.ts";
 import { type Presence, toPresence } from "../person.ts";
 import { missingFrom, scriptOf } from "../script.ts";
 
@@ -23,8 +24,8 @@ export interface RoomEvents {
   people: () => void;
   /** The connection is down, or back. */
   live: (isLive: boolean) => void;
-  /** The server wants fewer connections from here. The page goes on and tries again later. */
-  busy: () => void;
+  /** The server wants fewer connections from here, or from everybody on this day. The page goes on and tries again later. */
+  busy: (isDay: boolean) => void;
   /** The store took the last change of the scene, or did not. */
   kept: (takesMore: boolean) => void;
   /** What the store does not have for sure, whoever wrote it. `isMine` says that this page wrote something in this room. */
@@ -43,6 +44,10 @@ const FIRST_RETRY_MS = 250;
 const LONGEST_RETRY_MS = 10_000;
 const HIDDEN_MS = 20_000;
 const BUSY_MS = 60_000;
+/** After the end of a day all pages come back, and not all in the same second. */
+const SPREAD_MS = 120_000;
+/** A clock that is ahead believes for this long that the new day has begun. */
+const AHEAD_MS = 600_000;
 const REST_MS = 300;
 
 const SERVER = Symbol("server");
@@ -63,6 +68,8 @@ export class RoomConnection {
   #isOver = false;
   #changes: Uint8Array[] = [];
   #retry = FIRST_RETRY_MS;
+  /** Nobody gets in before this time. */
+  #notBefore = 0;
   #timers = new Map<string, ReturnType<typeof setTimeout>>();
   /** What the store has for sure. */
   #stored: Uint8Array | null = null;
@@ -180,18 +187,20 @@ export class RoomConnection {
   }
 
   #open = (): void => {
-    if (this.#socket || this.#isOver || (document.hidden && !this.#isBusy())) return;
+    if (this.#socket || this.#isOver || Date.now() < this.#notBefore || (document.hidden && !this.#isBusy())) return;
     this.#cancel("retry");
     const socket = (this.#socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/rooms/live`));
     socket.binaryType = "arraybuffer";
-    socket.onopen = () => socket.send(JSON.stringify(this.#join));
+    socket.onopen = () => socket.send(JSON.stringify({ ...this.#join, was: this.#hasJoined }));
     socket.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => this.#hear(new Uint8Array(data));
-    socket.onclose = ({ code }) => {
+    socket.onclose = ({ code, reason }) => {
       const why = Object.values(Closed).find((closed) => closed === code);
       if (why === Closed.Busy) {
         this.#retry = BUSY_MS;
-        this.#drop();
-        this.#events.busy();
+        const isDay = reason === DAY;
+        if (isDay && untilNextDay() < 86_400_000 - AHEAD_MS) this.#wait(untilNextDay() + Math.random() * SPREAD_MS);
+        else this.#drop();
+        this.#events.busy(isDay);
       } else if (why === Closed.Garbled && this.#hasJoined && !this.#isLive && !this.#isTaken) {
         this.#isTaken = true;
         this.#retry = FIRST_RETRY_MS;
@@ -216,6 +225,14 @@ export class RoomConnection {
     // Not all at the same moment, when a server ends many connections.
     this.#later("retry", this.#retry * (0.5 + Math.random() / 2), this.#open);
     this.#retry = Math.min(this.#retry * 2, LONGEST_RETRY_MS);
+  }
+
+  /** Asks for nothing until then, whatever the person does. */
+  #wait(ms: number): void {
+    this.#disconnect();
+    this.#notBefore = Date.now() + ms;
+    // A timer can be a little early.
+    this.#later("retry", ms + 1000, this.#open);
   }
 
   #disconnect(code?: number): void {

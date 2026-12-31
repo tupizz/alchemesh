@@ -1,5 +1,7 @@
 /** What the page and the server of a pairing agree on. */
 import { EDITOR } from "../addresses.ts";
+import type { Use } from "../budget.ts";
+import { isBusy } from "../busy-days.ts";
 
 /** Whether the public editor offers it. Off, it works only on the computer that serves the page. */
 export const IS_PUBLIC = true;
@@ -13,26 +15,32 @@ export const isOffered = (host: string): boolean => (IS_PUBLIC && host === new U
 export const PLACES = 100;
 /** And from one address. */
 export const PLACES_EACH = 3;
-/** Commands of Redis, and bytes in and out of it. */
-export interface Use {
-  commands: number;
-  bytes: number;
-}
+/**
+ * Hours that all of them together are open in a day. A server is awake, and paid for, as long as one is open on
+ * it. Many can share a server, but nothing says how many do, so this holds when none does.
+ */
+const HOURS = { usual: 47, busy: 235 };
 /**
  * What all pairings together use in a day before no `new` one starts, and before `all` of them stop. The free
  * plan has 500,000 commands and 10 GB in a month for everything. The count of visits can take 190,000 commands
  * (`src/visits/visits.ts`) and the second line, reached every day, 198,400 and 5 GB. The rest is for the shared
  * scenes and the free messages.
  */
-export const PER_DAY: Record<"new" | "all", Use> = { new: { commands: 3_200, bytes: 80_000_000 }, all: { commands: 6_400, bytes: 160_000_000 } };
+export function perDay(day: string): Record<"new" | "all", Use> {
+  const seconds = (isBusy(day) ? HOURS.busy : HOURS.usual) * 3600;
+  return {
+    new: { commands: 3_500, bytes: 80_000_000, seconds: seconds * 0.75 },
+    all: { commands: 6_400, bytes: 160_000_000, seconds },
+  };
+}
 /**
  * And what one address uses of that before only its own pairings stop. It takes four addresses to reach the first
- * line, and seven to reach the second one. A day of one person, measured with a real Redis, on one server | on two |
+ * line, and six to reach the second one. A day of one person, measured with a real Redis, on one server | on two |
  * on two when the page also changes its server each time:
- * 8 hours with 60 calls: 458 | 704 | 1,004 commands. 3 hours with 150 calls: 221 | 917 | 993, and 17 MB.
- * Every sixth call had a picture of 300 KB.
+ * 8 hours with 60 calls: 511 | 776 | 1,097 commands. 3 hours with 150 calls: 222 | 888 | 992, and 17 MB.
+ * Every sixth call had a picture of 300 KB. The hours are a day of 8, and some time for the calls.
  */
-export const SHARE: Use = { commands: 1_050, bytes: 25_000_000 };
+export const SHARE: Use = { commands: 1_150, bytes: 25_000_000, seconds: 9 * 3600 };
 /** Bytes of one message. An answer can have a picture or a file in it. */
 export const LARGEST = 1_000_000;
 /** A question is at most a whole script. */
