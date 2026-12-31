@@ -25,6 +25,12 @@ const STORE = [
   { seconds: HOUR, commands: 15_000, bytes: 150_000_000 },
   { seconds: DAY, commands: 30_000, bytes: 400_000_000 },
 ];
+/**
+ * Bytes that stay in the store, for new scenes and changes in a day. All scenes together have 200 MB. A class
+ * of 30 adds about 1.4 MB, with three scenes and 1,000 changes each.
+ */
+const CONTENT = 20_000_000;
+
 /** Visits in a day, and as many of each thing that happens in them. 30 people can come five times. */
 const VISITS = 150;
 
@@ -93,8 +99,18 @@ export class Allowance {
     return !this.isUsedUp;
   }
 
+  /** Counts what the store keeps for this address. */
+  keep(bytes: number): void {
+    this.#here.add(`${this.#who} content`, DAY, bytes);
+  }
+
+  /** The store has as much from this address as it takes in a day. */
+  get isFull(): boolean {
+    return this.#here.get(`${this.#who} content`) >= CONTENT;
+  }
+
   get isUsedUp(): boolean {
-    return STORE.some(({ seconds, commands, bytes }) => this.#here.get(`${this.#who} commands ${seconds}`) >= commands || this.#here.get(`${this.#who} bytes ${seconds}`) >= bytes);
+    return this.isFull || STORE.some(({ seconds, commands, bytes }) => this.#here.get(`${this.#who} commands ${seconds}`) >= commands || this.#here.get(`${this.#who} bytes ${seconds}`) >= bytes);
   }
 
   /** The store said no to this for the next seconds, and nobody has to ask it again. */

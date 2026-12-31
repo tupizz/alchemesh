@@ -41,7 +41,7 @@ function counted(inner: RoomStore = new MemoryStore()) {
   return { store, asked };
 }
 
-const newScene = (address: string) => new Request("https://x.test/api/rooms", { method: "POST", headers: { "sec-fetch-site": "same-origin", "x-real-ip": address }, body: JSON.stringify({ script: "seat = 1" }) });
+const newScene = (address: string, script = "seat = 1") => new Request("https://x.test/api/rooms", { method: "POST", headers: { "sec-fetch-site": "same-origin", "x-real-ip": address }, body: JSON.stringify({ script }) });
 
 test("who made too many scenes in an hour is refused without the store, and somebody else is not", async () => {
   const { store, asked } = counted();
@@ -53,6 +53,62 @@ test("who made too many scenes in an hour is refused without the store, and some
   for (let i = 0; i < 100; i++) assert.equal((await createRoom(newScene(me), store, {})).status, 429);
   assert.deepEqual(asked, []);
   assert.equal((await createRoom(newScene(nobody()), store, {})).status, 200);
+});
+
+const HOUR_MS = 3_600_000;
+
+test("one address cannot fill the space of all scenes with new ones, and hears that the next day is another one", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2030, 0, 1) });
+  const { store, asked } = counted();
+  const me = nobody();
+  let made = 0;
+  let answer = new Response();
+  for (let hour = 0; hour < 23; hour++) {
+    for (let i = 0; i < 30; i++) {
+      answer = await createRoom(newScene(me, "x".repeat(LIMITS.script)), store, {});
+      if (answer.status === 200) made++;
+    }
+    t.mock.timers.tick(HOUR_MS);
+  }
+  t.diagnostic(`${made} scenes of 100 KB`);
+  assert.ok(made >= 190 && made <= 201, `${made}`);
+  assert.deepEqual([answer.status, (await answer.json()).message], [429, "Too many new scenes today. Try again tomorrow."]);
+  asked.length = 0;
+  assert.equal((await createRoom(newScene(me), store, {})).status, 429);
+  assert.deepEqual(asked, []);
+  assert.equal((await createRoom(newScene(nobody()), store, {})).status, 200);
+  t.mock.timers.tick(HOUR_MS + 1);
+  assert.equal((await createRoom(newScene(me), store, {})).status, 200);
+});
+
+test("one address cannot fill the space of all scenes with changes, and a class of thirty is far from it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2030, 0, 1) });
+  const hub = new Hub(new MemoryStore());
+  /** Each of these people writes in a scene of their own, and starts a new one when the text is full. */
+  const work = async (address: string, people: number, words: number, saves: number) => {
+    let bytes = 0;
+    let visitors: Visitor[] = [];
+    for (let save = 0; save < saves; save++) {
+      if (save % Math.floor(90_000 / words) === 0) {
+        visitors = [];
+        for (let i = 0; i < people; i++) {
+          const key = newKey();
+          await makeRoom(hub, key, "seat = 1\n");
+          visitors.push(await Visitor.enter(hub, key, undefined, address));
+        }
+      }
+      if (visitors.some(({ closed }) => closed === Closed.Busy)) return { bytes, isStopped: true };
+      for (const one of visitors) one.write(0, "x".repeat(words));
+      bytes += people * words;
+      t.mock.timers.tick(3000);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+    }
+    return { bytes, isStopped: false };
+  };
+  const stranger = await work(nobody(), 5, 45_000, 300);
+  t.diagnostic(`${stranger.bytes / 1e6} MB`);
+  assert.ok(stranger.isStopped && stranger.bytes >= 20e6 && stranger.bytes < 21e6, JSON.stringify(stranger));
+  assert.deepEqual(await work(nobody(), 30, 1000, 45), { bytes: 1_350_000, isStopped: false });
 });
 
 test("who has no free message left is refused without the store until the next day", async (t) => {
