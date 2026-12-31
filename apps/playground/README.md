@@ -251,7 +251,9 @@ The page says in a header that a request goes on with a message. Anyone can say 
 A conversation has at most 55 KB of text, 5 images and 180 KB in total.
 Before it gets there, the page starts a shorter one with what was said, the script as it is and the last picture.
 That keeps the most expensive request at 2 cents.
-The messages of a person in a day may cost as much as that for each one, and so may the messages of everyone, so a day cannot cost more than 1.65 dollars.
+The messages of a person in a day may cost as much as that for each one.
+The day of everyone may take one and a half times its even share of what the month has left, which is 0.87 dollars on the first of 31 days.
+So a few expensive days do not take the free messages from the rest of the month.
 A new scene costs about 0.6 cents, so 31 full days of 80 messages take about 15 of the 18 dollars.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 An answer whose price is not known keeps them, and so does one that the person stops.
