@@ -77,6 +77,8 @@ export type CoatOn = "part" | "side" | "facing";
 /** The colour of the parts that are chosen, or of the side that is. */
 export interface CoatState {
   color: Vec3;
+  /** What the list of materials calls it. `null` for one that is not there. */
+  material: string | null;
   on: CoatOn;
   /** What it can be about. Empty when that is no question. */
   choices: { on: CoatOn; name: string }[];

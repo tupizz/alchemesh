@@ -3003,7 +3003,9 @@ dl div:has(.refused) {
 .look select {
   width: 100%;
   min-width: 0;
-  height: 24px;
+  height: 20px;
+  padding: 0 4px;
+  background: var(--widget);
 }
 
 .look .point {
@@ -3706,8 +3708,41 @@ kbd {
   }
 
   .look .number,
+  .look select,
   .look input[type="color"] {
     height: 44px;
+  }
+
+  .look select {
+    font-size: 16px;
+  }
+
+  /* The colour is beside the material, so that every measure is in sight. */
+  .look {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 8px;
+  }
+
+  .look > div {
+    flex: 0 0 100%;
+  }
+
+  .look > div:has(+ div > .coat:last-child) {
+    flex: 1;
+  }
+
+  .look > div:has(> .coat:last-child) {
+    flex: none;
+    grid-template-columns: auto;
+
+    dt {
+      display: none;
+    }
+
+    input {
+      width: 44px;
+    }
   }
 
   .look .point dd {
