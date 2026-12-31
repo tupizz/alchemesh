@@ -3,6 +3,7 @@ import * as decoding from "lib0/decoding";
 import { z } from "zod";
 import { roomOf } from "../key.ts";
 import { Closed, type Join, Kind, LEFT, LIMITS, pack, unpack } from "../protocol.ts";
+import { allowanceOf } from "../../allowance.ts";
 import type { Hub } from "./hub.ts";
 import { report } from "./report.ts";
 import type { Member, Room } from "./room.ts";
@@ -31,7 +32,8 @@ const BLINK_MS = 5_000;
 const LARGEST_PRESENCE = 2_000;
 
 /** Resolves when the person is gone and what they wrote is safe. Until then the server has to stay awake. */
-export function connect(socket: Socket, hub: Hub): Promise<void> {
+export function connect(socket: Socket, hub: Hub, address: string | null): Promise<void> {
+  const allowance = allowanceOf(address);
   const done = Promise.withResolvers<void>();
   let room: Room | null = null;
   let isOver = false;
@@ -44,12 +46,12 @@ export function connect(socket: Socket, hub: Hub): Promise<void> {
     socket.close(why);
     leave(false);
   };
-  const member: Member = { person: -1, secret: "", canEdit: false, hear: (message) => isOver || socket.send(message), end };
+  const member: Member = { person: -1, secret: "", canEdit: false, hear: (message) => isOver || socket.send(message), pay: (commands, bytes) => allowance?.pay(commands, bytes) ?? true, end };
 
   const enter = async (message: Uint8Array) => {
     const wanted = join.parse(JSON.parse(new TextDecoder().decode(message)));
     Object.assign(member, { person: wanted.person, secret: wanted.secret, canEdit: wanted.access === "edit" });
-    const opened = await hub.open(await roomOf(wanted));
+    const opened = await hub.open(await roomOf(wanted), member);
     if (!opened) return end(Closed.Missing);
     if (isOver) return hub.release(opened);
     const refused = opened.enter(member);
@@ -74,6 +76,9 @@ export function connect(socket: Socket, hub: Hub): Promise<void> {
     else forget();
     return hub.release(room);
   };
+
+  // Counted before the page says anything, and refused before anybody asks the store.
+  if (allowance && (!allowance.connects() || allowance.isUsedUp)) end(Closed.Busy);
 
   const say = (message: Uint8Array): Closed | null => {
     const { kind, body } = unpack(message);

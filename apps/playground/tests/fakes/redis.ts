@@ -33,14 +33,19 @@ const FREE = ["auth", "hello", "reset", "ping", "select", "quit", "info", "confi
 /**
  * Every command that a Redis gets from now on, by the rule of the bill of Upstash: a script is one and each call
  * inside it another, and a transaction is its commands and two more. MONITOR shows all of these as lines.
+ *
+ * Only what goes through the `url` of the bill counts. That is a part of this Redis for this bill alone, because
+ * on GitHub the other test files use the same Redis at the same time.
  */
-export async function startBill(url: string) {
-  const ears = new Redis(url);
+export async function startBill(redis: string) {
+  const ears = new Redis(redis);
+  // Redis has 16 of these, and the first one is for whoever counts nothing.
+  const part = String(1 + ((await ears.incr("bills")) % 15));
   const monitor = await ears.monitor();
-  const bill = { commands: 0, by: {} as Record<string, number>, stop: () => (monitor.disconnect(), ears.disconnect()) };
-  monitor.on("monitor", (_time: string, [word]: string[]) => {
+  const bill = { url: Object.assign(new URL(redis), { pathname: part }).href, commands: 0, by: {} as Record<string, number>, stop: () => (monitor.disconnect(), ears.disconnect()) };
+  monitor.on("monitor", (_time: string, [word]: string[], _source: string, database: string) => {
     const name = word.toLowerCase();
-    if (FREE.includes(name)) return;
+    if (database !== part || FREE.includes(name)) return;
     bill.commands++;
     bill.by[name] = (bill.by[name] ?? 0) + 1;
   });

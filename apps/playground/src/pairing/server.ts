@@ -5,9 +5,10 @@
  * A pairing starts at a door (`d`), which takes one message ever, and goes on under a name (`s`) that only
  * the two know.
  */
+import { here } from "../allowance.ts";
 import { report } from "../room/server/report.ts";
 import { budgetOf } from "./budget.ts";
-import { MemoryStore, type RoomStore } from "../room/server/store.ts";
+import type { RoomStore } from "../room/server/store.ts";
 import type { Socket } from "../room/server/connection.ts";
 import { visitor } from "../visitor.ts";
 import { Closed, LARGEST, NAME, PLACES, PLACES_EACH } from "./limits.ts";
@@ -48,9 +49,6 @@ const join = (head: string, body: Uint8Array) => {
 const newId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
 const answerTo = (id: string) => `answer:${id}`;
 const pageAt = (place: string) => `page:${place}`;
-
-/** What only this server counts, so that somebody who asks without end does not reach the store. */
-const here = new MemoryStore();
 
 export interface Who {
   /** A code for the address, for one hour. */
@@ -105,7 +103,7 @@ export function hold(socket: Socket, kept: RoomStore, { person, owner }: Who): P
   const forget = budget.whenAllStop(() => end(Closed.Spent));
 
   const sit = async (wanted: string) => {
-    if (!place && (await here.count(person, HOUR)) > CONNECTIONS_PER_HOUR) return end(Closed.Full);
+    if (!place && here.add(`pairing ${person}`, HOUR) > CONNECTIONS_PER_HOUR) return end(Closed.Full);
     // A pairing that works goes on: it has a place, or the door that it came through.
     const stopped = place ? budget.stopped : wanted[0] === "d" ? await budget.ask() : await budget.begin();
     const isSpent = !place && stopped === "new";
@@ -209,7 +207,7 @@ export async function pass(request: Request, store: RoomStore): Promise<Response
   if (request.headers.has("origin") || request.headers.has("sec-fetch-site")) return refuse(403);
   const address = request.headers.get("x-real-ip");
   const who = address && visitor(address, "", "");
-  if (who && ((await here.count(`${who} minute`, 60)) > ASKS.minute || (await here.count(`${who} hour`, HOUR)) > ASKS.hour)) return refuse(429);
+  if (who && (here.add(`${who} asks 60`, 60) > ASKS.minute || here.add(`${who} asks 3600`, HOUR) > ASKS.hour)) return refuse(429);
   const body = await read(request);
   if (!body) return refuse(413);
   const place = text(body.subarray(0, NAME + 1));

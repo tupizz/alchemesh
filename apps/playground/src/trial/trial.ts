@@ -11,6 +11,7 @@ import { GOES_ON, LIMITS } from "./limits.ts";
 import { type Admission, type Limits, Meter, type Refusal } from "./meter.ts";
 import { TRIAL_MODEL } from "./model.ts";
 import { report } from "./report.ts";
+import { allowanceOf, type Counters } from "../allowance.ts";
 import { SENTENCES, type TrialError } from "./sentences.ts";
 import { metered } from "./usage.ts";
 
@@ -36,6 +37,8 @@ export interface Services {
   /** Keeps the server awake for work that goes on after the answer. */
   after: (work: Promise<unknown>) => void;
   fetch?: typeof globalThis.fetch;
+  /** What this server remembers of each address. */
+  counters?: Counters;
 }
 
 const GATEWAY = "https://ai-gateway.vercel.sh";
@@ -64,7 +67,7 @@ export const instructions = (reference: string): string => `${systemPrompt(refer
 
 The person is trying the playground for free. Only help with 3D modeling in this playground. To anything else, answer in one sentence that you only build 3D models here.`;
 
-export async function trial(request: Request, env: TrialEnv, { token, reference, after, fetch = globalThis.fetch }: Services): Promise<Response> {
+export async function trial(request: Request, env: TrialEnv, { token, reference, after, fetch = globalThis.fetch, counters }: Services): Promise<Response> {
   if (env.NEXT_PUBLIC_FREE_TRIAL !== "on") return refuse(404, "trial_closed", "There is no free trial.");
   if (request.headers.get("sec-fetch-site") !== "same-origin") return refuse(403, "permission_error", "This only answers its own page.");
   const { KV_REST_API_URL: url, KV_REST_API_TOKEN: secret, VERCEL_ENV: environment = "local" } = env;
@@ -106,7 +109,8 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
     let admission: Admission | Refusal;
     try {
       const meter = new Meter(store, limits(env), fetch, after);
-      admission = await meter.admit(request.headers.get("x-real-ip"), mostExpensive.dollars, request.headers.has(GOES_ON));
+      const address = request.headers.get("x-real-ip");
+      admission = await meter.admit(address, allowanceOf(address, counters), mostExpensive.dollars, request.headers.has(GOES_ON));
     } catch (error) {
       report("counter", error);
       return "unavailable";
@@ -151,6 +155,7 @@ const trialError = (status: number, type: TrialError, headers?: Record<string, s
 const untilTomorrow = () => ({ "retry-after": String(Math.ceil(DAY_SECONDS - ((Date.now() / 1000) % DAY_SECONDS))) });
 const REFUSALS: Record<Refusal | "closed" | "unavailable" | "refused", () => Response> = {
   busy: () => trialError(429, "trial_busy"),
+  network: () => trialError(429, "trial_too_many"),
   person: () => trialError(429, "trial_person_used_up", untilTomorrow()),
   day: () => trialError(429, "trial_day_used_up", untilTomorrow()),
   month: () => trialError(429, "trial_month_used_up"),
