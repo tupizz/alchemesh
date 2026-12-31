@@ -59,6 +59,40 @@ test("a forest goes with the mouse, and a reload has it there", async ({ playgro
   await expect(playground.scriptError).toHaveCount(0);
 });
 
+for (const { what, script, lowest } of [
+  { what: "a forest stays on its land", script: FOREST, lowest: 0 },
+  // Each tree at a height of its own, from 2 up, on land that nobody can shrink with them.
+  { what: "a forest on a hill stays on its lowest foot", script: FOREST.replace("- 3, 0) for", "- 3, 2 + 0.3 * (i // 10)) for"), lowest: 2 },
+  // A box has its middle at the place that the script writes, so the books of the lowest shelf stand at 1.
+  { what: "books stay on the lowest shelf", script: 'units("m")\nland = box(1, 1, 1)\n_book = box(0.2, 0.5, 1)\nforest = inst(_book, at=[(0.3 * (i % 10), 0, 1.5 + 2 * (i // 10)) for i in range(60)], name="forest")\n', lowest: 1 },
+]) {
+  test(`${what}, smaller and larger`, async ({ playground, page }) => {
+    await playground.work(script, "forest copies ×60");
+    for (const [keys, size] of [["0.8", 0.8], ["2", 1.6]] as const) {
+      await press(page, "s", ...keys, "Enter");
+      await expect(playground.script).toContainText(`| scale(${size}, ${size}, ${size})`);
+      // The engine scales from the ground of the world, and the move after it puts the set back.
+      const up = Number(/scale\([^)]*\)(?: \| move\([^,]+, [^,]+, ([-\d.]+)\))?\s*$/.exec(await textOf(page))?.[1] ?? 0);
+      expect(lowest * size + up, `the lowest foot at size ${size}`).toBeCloseTo(lowest, 5);
+    }
+    await expect(playground.scriptError).toHaveCount(0);
+  });
+}
+
+test("two chosen trees grow and stay on the land", async ({ playground, page }) => {
+  await playground.work(FOREST, "forest copies ×60");
+  await press(page, "n");
+  const { x, y } = await playground.middle();
+  await page.keyboard.down("Shift");
+  await page.mouse.click(x, y);
+  await page.keyboard.up("Shift");
+  await expect(playground.partNames).toHaveText(["forest copies", "forest_0", /^forest_\d+$/, "land"]);
+  await press(page, "s", "1", ".", "5", "Enter");
+  // Each one goes away from the other, and neither goes up or down.
+  await expect(playground.script).toContainText(/(\| change\(\d+, move=\([-\d.]+, [-\d.]+, 0\), scale=1\.5, was=\([^)]+\)\)\s*){2}$/);
+  await expect(playground.scriptError).toHaveCount(0);
+});
+
 test("a forest is copied and renamed like any part", async ({ playground, page }) => {
   await playground.work(FOREST, "forest copies ×60");
   await page.getByRole("button", { name: "Duplicate" }).click();
