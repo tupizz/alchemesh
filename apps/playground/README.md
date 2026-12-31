@@ -40,6 +40,9 @@ The server removes it on pairing and accepts it only once.
 
 - Call `inspect` for the script, its revision, the parts with their sizes, and the selection.
   `inspect` with `part` gives the statements of one part, or of one number such as `slope`.
+- Call `inspect` with `view` for a picture.
+  `screen` is what the person sees, from their camera and without the handles, and `front`, `iso` or `quad` are views of the whole scene.
+  With `part` too, a named view shows that part from near.
 - Call `eval` with statements in `code` and the revision that you read.
   `slope = 0.05` takes the place of the statement with that name, a new name is a new part, and `del("stone")` takes one away.
   For a line without a name, such as a `light(...)`, put its exact text in `replace`.

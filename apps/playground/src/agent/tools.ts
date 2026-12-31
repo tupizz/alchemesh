@@ -1,7 +1,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 
-const VIEWS = ["quad", "iso", "front", "back", "left", "right", "top"] as const;
+export const VIEWS = ["quad", "iso", "front", "back", "left", "right", "top"] as const;
 
 /** One entry per tool: what Claude reads, and the schema that its input must match before it runs. */
 export const TOOLS = {

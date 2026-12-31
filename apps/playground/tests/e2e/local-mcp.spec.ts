@@ -43,6 +43,13 @@ function client(root: string, port?: string, log?: string) {
       expect(result.isError, text).toBe(refused);
       return text;
     },
+    /** The picture of a view, as an address that a page can show. */
+    async see(args: object): Promise<string> {
+      const { content } = await rpc("tools/call", { name: "inspect", arguments: args });
+      const image = content.find(({ type }: { type: string }) => type === "image");
+      expect(image, content[0].text).toBeDefined();
+      return `data:${image.mimeType};base64,${image.data}`;
+    },
     async close() {
       child.stdin.end();
       await ended;
@@ -292,6 +299,48 @@ land = heightfield([[h(i - 6, j - 4) for i in range(13)] for j in range(9)], cel
 stump = cyl(0.3, 0.5, z0=1) | color(0.5, 0.3, 0.2)
 light("point", at=(0, 0, 6), intensity=200)
 `;
+
+test("an agent sees the scene as the person has it on the screen, and from a side that it names", async ({ page, baseURL }, info) => {
+  const root = info.outputPath("views");
+  const mcp = client(root, new URL(baseURL!).port);
+  const playground = new Playground(page);
+  page.setDefaultTimeout(8000);
+  /** What is in the middle of a picture: the strongest of its three colours. */
+  const middle = (address: string) =>
+    page.evaluate(async (address) => {
+      const image = new Image();
+      image.src = address;
+      await image.decode();
+      const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      canvas.drawImage(image, 0, 0);
+      const [red, green, blue] = canvas.getImageData(image.width / 2, image.height / 2, 1, 1).data;
+      return { color: red > 1.5 * Math.max(green, blue) ? "red" : blue > 1.5 * Math.max(red, green) ? "blue" : "none", width: image.width };
+    }, address);
+  try {
+    await mcp.start();
+    await playground.open();
+    // The red wall stands in front of the blue one, so each side of the scene has one colour.
+    await playground.work('red = box(4, 0.2, 4, at=(0, -1, 0)) | color(0.8, 0.05, 0.05)\nblue = box(4, 0.2, 4, at=(0, 1, 0)) | color(0.05, 0.05, 0.8)\n', "red");
+    await page.getByRole("button", { name: "Connect Claude or GPT" }).click();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Connect project to MCP" }).click()]);
+    await chooser.setFiles(join(root, readdirSync(root).find((name) => name.endsWith(".alchemesh-link"))!));
+    await page.getByRole("button", { name: "Disconnect MCP" }).waitFor();
+    expect((await middle(await mcp.see({ view: "front" }))).color).toBe("red");
+    expect((await middle(await mcp.see({ view: "back" }))).color).toBe("blue");
+    const { x, y } = await playground.middle();
+    await page.mouse.move(x, y);
+    await playground.fit("1");
+    const seen = await middle(await mcp.see({ view: "screen" }));
+    expect(seen.color).toBe("red");
+    expect(seen.width).toBeLessThanOrEqual(1280);
+    // The person hides the red wall, and the agent sees what they see.
+    await playground.parts.filter({ hasText: "red" }).getByRole("button", { name: /hide/i }).click();
+    expect((await middle(await mcp.see({ view: "screen" }))).color).toBe("blue");
+    expect(await mcp.call("inspect", { view: "front", part: "nothing" }, true)).toContain("blue, red");
+  } finally {
+    await mcp.close();
+  }
+});
 
 test("an agent works in the open scene: what the person did stays, and undo takes back one change of the agent", async ({ page, baseURL }, info) => {
   const root = info.outputPath("forest");
