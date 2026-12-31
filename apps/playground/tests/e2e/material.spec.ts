@@ -36,6 +36,26 @@ test("oak, marble, another color and none: the script says each, and each is one
   await is([async () => {}, "", "", plain]);
 });
 
+test("smooth steel stays metal in another color, also while a person drags it, and one undo takes all of it back", async ({ playground, page }) => {
+  const steel = ' | mat("steel", roughness=0.2)';
+  await playground.work(`${TOP}${steel}\n`, "top");
+  await color(playground).evaluate((field: HTMLInputElement) => {
+    for (const value of ["#ff0000", "#00ff00", "#336699"]) {
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await wanted(playground, ' | mat("steel", roughness=0.2, color=(0.2, 0.4, 0.6), metallic=1)');
+  await expect(material(playground)).toHaveValue("Steel");
+  await color(playground).fill("#ff0000");
+  await wanted(playground, ' | mat("steel", roughness=0.2, color=(1, 0, 0), metallic=1)');
+  for (const step of [' | mat("steel", roughness=0.2, color=(0.2, 0.4, 0.6), metallic=1)', steel]) {
+    await page.getByRole("button", { name: "Undo" }).click();
+    await wanted(playground, step);
+  }
+});
+
 test("the keyboard alone chooses a material", async ({ playground, page }) => {
   await playground.work(`${TOP}\n`, "top");
   await color(playground).focus();

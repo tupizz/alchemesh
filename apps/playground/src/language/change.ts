@@ -7,6 +7,7 @@ import { sized } from "./sized.ts";
 import { coat, isAnywhere, paintsSome } from "./coat.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import { widen } from "./image.ts";
+import { givenBy } from "./material.ts";
 import type { Operations } from "./operations.ts";
 import { release, wear, type Worn } from "./person.ts";
 import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
@@ -318,7 +319,8 @@ function recolor(script: string, last: Step, color: Vec3): string {
   }
   const old = last.args.find(({ name }) => name === "color") ?? last.args.filter(({ name }) => name === null)[1];
   if (old) return splice(script, old, `(${list(color)})`);
-  return splice(script, { from: last.to - 1, to: last.to - 1 }, `${last.args.length ? ", " : ""}color=(${list(color)})`);
+  const given = [`color=(${list(color)})`, ...givenBy(last.args)].join(", ");
+  return splice(script, { from: last.to - 1, to: last.to - 1 }, `${last.args.length ? ", " : ""}${given}`);
 }
 
 function stand(script: string, [load]: Step[], isY: boolean): string {

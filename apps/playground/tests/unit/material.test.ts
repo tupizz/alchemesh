@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import type { AlchemeshEngine } from "../../../../lib/index";
+import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { Session } from "../../src/engine/session.ts";
 import type { Vec3 } from "../../src/engine/types.ts";
 import { edit } from "../../src/language/change.ts";
 import { KINDS, materialNamed } from "../../src/language/material.ts";
@@ -42,4 +45,37 @@ test("a side gets a material as it gets a color, and the rest keeps its own", ()
   assert.equal(choose(script, "marble", GRAY, { faces: "top", step: 2 }), 'a = box(1, 1, 1) | mat("oak") | mat("marble", faces=top)');
   assert.equal(choose('a = box(1, 1, 1) | mat("oak")', null, GRAY, { faces: "top" }), 'a = box(1, 1, 1) | mat("oak") | color(0.5, 0.5, 0.5, faces=top)');
   assert.equal(choose('a = box(1, 1, 1) | color(1, 0, 0, tag="lid")', "oak", GRAY, { faces: '"lid"', step: 1 }), 'a = box(1, 1, 1) | mat("oak", tag="lid")');
+});
+
+const engine = (await loadAlchemesh()) as unknown as AlchemeshEngine;
+/** The box of this script on the screen, with its materials but not their colours. The image of a brick has the colour in it. */
+function looks(script: string) {
+  const scene = new Session(engine).run(script);
+  assert.ok(scene.ok, script);
+  const [{ materials, uvs, groups }] = scene.geometries;
+  return { uvs, groups, materials: materials.map(({ color: _color, tone, image, ...rest }) => ({ ...rest, hasTone: !!tone, image: image && { ...image, id: tone ? "" : image.id } })) };
+}
+
+test("another color changes nothing else of a material that has more values in the script", () => {
+  for (const [name] of Object.values(KINDS).flat())
+    for (const more of ["", ", roughness=0.2", ", metallic=0.4", ", alpha=0.5", ", emissive=(0.1, 0, 0)", ", transmission=0.3", ", double_sided=true", ", r=0.7, m=0.1"]) {
+      const before = `a = box(2, 1, 0.3) | mat("${name.toLowerCase()}"${more})`;
+      const after = edit(before, "a", { kind: "color", color: [0.2, 0.4, 0.6] })!;
+      assert.match(after, /color=\(0\.2, 0\.4, 0\.6\)/);
+      assert.deepEqual(looks(after), looks(before), after);
+      // The next color has only its numbers to change.
+      assert.equal(edit(after, "a", { kind: "color", color: [0.3, 0.4, 0.6] }), after.replace("(0.2,", "(0.3,"));
+    }
+});
+
+test("only what the name gave is written, and a label gets nothing", () => {
+  const paint = (step: string) => edit(`a = box(1, 1, 1) | ${step}`, "a", { kind: "color", color: [0.2, 0.4, 0.6] })!.split(" | ")[1];
+  assert.equal(paint('mat("steel")'), 'mat("steel", color=(0.2, 0.4, 0.6))');
+  assert.equal(paint('mat("steel", roughness=0.2)'), 'mat("steel", roughness=0.2, color=(0.2, 0.4, 0.6), metallic=1)');
+  assert.equal(paint('mat("glass", roughness=0.2)'), 'mat("glass", roughness=0.2, color=(0.2, 0.4, 0.6), transmission=0.9)');
+  assert.equal(paint('mat("oak", alpha=0.5)'), 'mat("oak", alpha=0.5, color=(0.2, 0.4, 0.6), roughness=0.6, texture="oak")');
+  assert.equal(paint('mat("wood", roughness=0.2)'), 'mat("wood", roughness=0.2, color=(0.2, 0.4, 0.6), texture="oak")');
+  assert.equal(paint('mat("seat", roughness=0.2)'), 'mat("seat", roughness=0.2, color=(0.2, 0.4, 0.6))');
+  assert.equal(paint('mat("brick", roughness=0.2, texture="wall.png")'), 'mat("brick", roughness=0.2, texture="wall.png", color=(0.2, 0.4, 0.6))');
+  assert.equal(paint('mat("steel", (1, 0, 0), roughness=0.2)'), 'mat("steel", (0.2, 0.4, 0.6), roughness=0.2)');
 });
