@@ -119,3 +119,45 @@ fn a_letter_that_the_built_in_ones_do_not_have_says_what_each_font_does_with_acc
     assert!(error.contains("leave accents out"), "{error}");
     assert!(error.contains("font=\"round\" and font=\"plain\" have small letters and accents"), "{error}");
 }
+
+#[test]
+fn a_line_break_puts_the_second_word_below_the_first_without_adding_ink() {
+    for font in [r#",font="plain""#, r#",font="round""#, ""] {
+        let script = format!(r#"
+def label3(words) = text3d(words,10,2{font})
+a = label3("HH")
+b = label3("I")
+words = "HH\nI"
+both = label3(words)
+spaced = label3("HH\n\nI")
+"#);
+        let scene = run(&script).expect(&script);
+        let part = |name| scene.get_invariants(name).expect("label");
+        let (a, b, both) = (part("a"), part("b"), part("both"));
+        near(both.volume, a.volume + b.volume, font);
+        near(both.size[0], a.size[0], font);
+        near(both.size[2], 2.0, font);
+        assert!(both.watertight && both.size[1] > a.size[1] + b.size[1]);
+        assert!(part("spaced").size[1] > both.size[1] + 10.0);
+        assert!(scene.eval_warnings.is_empty(), "{font}: {:?}", scene.eval_warnings);
+        let mesh = scene.get_part("both").expect("two rows");
+        let row_width = |above| {
+            let mut x = 0.0_f64;
+            for p in &mesh.verts {
+                if (p.y > 0.0) == above {
+                    x = x.max(p.x.abs());
+                }
+            }
+            2.0 * x
+        };
+        near(row_width(true), a.size[0], font);
+        near(row_width(false), b.size[0], font);
+    }
+}
+
+#[test]
+fn a_new_line_does_not_reset_the_builtin_character_limit() {
+    let text = "H".repeat(33);
+    let error = run(&format!(r#"p = text3d("{text}\n{text}",10,1)"#)).expect_err("66 letters");
+    assert!(error.contains("64"), "{error}");
+}
