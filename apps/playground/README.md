@@ -279,6 +279,9 @@ Without either, the page has no "Invite".
   From 100 MB on, using a room that nobody changed only keeps it for a day from then, and never takes away days that it already has.
   From 160 MB on nobody makes another room, and the ones that are there go on.
   Redis does not say how much the rooms take, so a ledger in it does, and a room asks there before it grows.
+- **When Redis refuses**, people go on together, and each page says "Not saved" and why.
+  The server tells the pages what the store has for sure, and each one keeps the rest in its project.
+  Whoever opens the link again gives it back to the scene, so nothing is lost as long as one of them does.
 - **A tab out of sight** leaves the room after 20 seconds and comes back by itself.
 - **Cost.** One server writes to Redis once every 3 seconds while someone types, and never otherwise.
   The first time after a room opens costs about 18 commands more, to make the room small and to ask for its space.

@@ -65,6 +65,8 @@ export class OpenProject {
   readonly #late = new Set<string>();
   /** Hears when the name changed, or whether the last change is on the disk. */
   said: () => void = () => {};
+  /** The page goes away, and this is the last moment to note something. */
+  leaving: () => void = () => {};
   /** Hears the new name when another page took this project, and the work of this one goes on in a copy. */
   parted: (name: string) => void = () => {};
   /** Hears which file the disk did not take, or does not have after a while. */
@@ -149,6 +151,11 @@ export class OpenProject {
     return room === null ? null : { access: "edit", code: room };
   }
 
+  /** What that scene may not have. */
+  get rest(): string | null {
+    return this.#project.rest ?? null;
+  }
+
   get state(): ProjectState {
     const { id, name, conversation } = this.#project;
     return { id, name, remembers: !!conversation };
@@ -164,7 +171,7 @@ export class OpenProject {
   }
 
   /** The person or the model changed something. */
-  keep(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room" | "conversation" | "demo">>): void {
+  keep(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room" | "rest" | "conversation" | "demo">>): void {
     if (!this.#set(change) && !this.#notKept) return;
     // What comes late does not bring it back.
     if (this.#isDropped) return;
@@ -174,11 +181,16 @@ export class OpenProject {
 
   /** There is a new file. One of a scene that nobody changed yet waits for the first change, unless it `completes` the scene. */
   keepFiles(completes: boolean): void {
-    if (completes && !this.#isKept && !this.#isDropped) {
-      this.#unsaved = { script: this.#project.script, ...this.#unsaved };
-      this.#begin();
-    }
+    if (completes) this.secure();
     if (this.#isKept) this.#save();
+  }
+
+  /** Keeps it although nobody here changed it, because the other places of it may lose it. */
+  secure(): void {
+    if (this.#isKept || this.#isDropped) return;
+    this.#unsaved = { script: this.#project.script, ...this.#unsaved };
+    this.#begin();
+    this.#save();
   }
 
   /** From now on it is on the shelf, and a reload of this tab comes back to it. */
@@ -203,7 +215,7 @@ export class OpenProject {
   }
 
   /** The page learned something about it, which is no reason to keep it. */
-  note(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room" | "conversation">>): void {
+  note(change: Partial<Pick<Project, "script" | "name" | "isNamed" | "room" | "rest" | "conversation">>): void {
     if (this.#set(change) && this.#isKept) this.#save();
   }
 
@@ -300,6 +312,7 @@ export class OpenProject {
 
   /** What the disk does not have when this page goes away waits beside it. */
   #leaveRest = (): void => {
+    this.leaving();
     if (this.#isKept && Object.keys(this.#unsaved).length) this.#shelf.leave({ project: this.#project, change: this.#unsaved });
   };
 

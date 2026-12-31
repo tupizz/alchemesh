@@ -3,7 +3,7 @@ import * as encoding from "lib0/encoding";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import { applyUpdate, Doc, encodeStateAsUpdate, encodeStateVector } from "yjs";
 import { type Key, roomOf } from "../../src/room/key.ts";
-import { Kind, LEFT, pack, unpack } from "../../src/room/protocol.ts";
+import { Kind, LEFT, pack, unpack, unpackKept } from "../../src/room/protocol.ts";
 import { firstState, scriptOf } from "../../src/room/script.ts";
 import { connect, type Socket } from "../../src/room/server/connection.ts";
 import type { Hub } from "../../src/room/server/hub.ts";
@@ -26,12 +26,14 @@ export class Visitor {
   closed: number | null = null;
   /** How many messages the server sent. */
   heard = 0;
+  /** What the server last said about the store. */
+  kept: ReturnType<typeof unpackKept> | null = null;
   #listeners = new Map<string, Listener>();
   readonly #done: Promise<void>;
   #joined = Promise.withResolvers<void>();
 
   /** Coming back with the doc of before is what the page does after it loses the connection. */
-  constructor(hub: Hub, key: Key, before?: Visitor, address: string | null = null) {
+  constructor(hub: Hub, key: Key, before?: Visitor, address: string | null = null, keeps = true) {
     this.doc = before?.doc ?? new Doc();
     this.presence = before?.presence ?? new Awareness(this.doc);
     this.secret = before?.secret ?? crypto.randomUUID();
@@ -45,11 +47,11 @@ export class Visitor {
     };
     everyone.add(this);
     this.#done = connect(socket, hub, address);
-    this.#emit("message", new TextEncoder().encode(JSON.stringify({ ...key, person: this.doc.clientID, secret: this.secret })), false);
+    this.#emit("message", new TextEncoder().encode(JSON.stringify({ ...key, person: this.doc.clientID, secret: this.secret, ...(keeps && { keeps }) })), false);
   }
 
-  static async enter(hub: Hub, key: Key, before?: Visitor, address: string | null = null): Promise<Visitor> {
-    const visitor = new Visitor(hub, key, before, address);
+  static async enter(hub: Hub, key: Key, before?: Visitor, address: string | null = null, keeps = true): Promise<Visitor> {
+    const visitor = new Visitor(hub, key, before, address, keeps);
     await visitor.#joined.promise;
     return visitor;
   }
@@ -107,6 +109,8 @@ export class Visitor {
     const { kind, body } = unpack(message);
     if (kind === Kind.Change) applyUpdate(this.doc, body);
     else if (kind === Kind.Presence) applyAwarenessUpdate(this.presence, body, "server");
+    else if (kind === Kind.Kept) this.kept = unpackKept(body);
+    else if (kind !== Kind.Ask) throw new Error(`Nobody asked for a message of kind ${kind}.`);
     else queueMicrotask(() => this.say(Kind.Change, encodeStateAsUpdate(this.doc, body)));
     this.#joined.resolve();
   }

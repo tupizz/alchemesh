@@ -3406,6 +3406,15 @@ kbd {
   padding: 0 16px;
 }
 
+/* Something to say to somebody who only looks. */
+.looks:has(.log) {
+  display: flex;
+}
+
+.looks:has(.log) .way {
+  margin: 8px auto 12px;
+}
+
 .caret {
   position: relative;
   border-left: 2px solid var(--person);
