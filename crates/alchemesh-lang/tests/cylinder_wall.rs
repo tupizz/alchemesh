@@ -37,3 +37,15 @@ fn a_wall_cannot_move_through_its_axis() {
     let error = eval_script(&mut scene, Dialect::Pipe, "p = cyl(2,3) | extrude(sides,-2)").expect_err("no radius left");
     assert!(error.contains("radius"), "{error}");
 }
+
+#[test]
+fn a_rounded_rim_does_not_turn_a_radial_pull_into_a_cup() {
+    for rim in ["top_rim", "bottom_rim"] {
+        let mut scene = Scene::new();
+        let input = format!("p=cyl(2,3,32) | bevel({rim},0.2,3)");
+        let before = eval_script(&mut scene, Dialect::Pipe, &input).expect(&input);
+        let err = eval_script(&mut scene, Dialect::Pipe, "p=p|extrude(sides,0.4)").expect_err("ambiguous wall");
+        assert!(err.contains("radius") && err.contains("flat face"), "{err}");
+        assert_eq!(scene.get_invariants("p").unwrap().volume, before.parts["p"].volume);
+    }
+}
