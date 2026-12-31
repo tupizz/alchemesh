@@ -12,6 +12,9 @@ export function copyIn(name: string): { set: string; number: number } | null {
   return base === undefined ? null : { set: base + COPIES, number: Number(number) };
 }
 
+/** Also the ones that somebody has chosen, which are parts of their own for as long. */
+export const countOf = ({ matrices, apart }: Pick<Part, "matrices" | "apart">): number => matrices.length + (apart ?? 0);
+
 /** The numbers of the copies stay when one goes, so they say more than the places in the list. */
 export const numberAt = ({ numbers }: Pick<Part, "numbers">, index: number): number => numbers?.[index] ?? index;
 export const indexOf = ({ numbers, matrices }: Pick<Part, "numbers" | "matrices">, number: number): number => (numbers ? numbers.indexOf(number) : number < matrices.length ? number : -1);

@@ -1,4 +1,5 @@
 import { Mark } from "../brand/Mark.tsx";
+import { wholeOf } from "../engine/chosen.ts";
 import type { Format } from "../engine/types.ts";
 import { CommandButton } from "./CommandButton.tsx";
 import { type CommandId, COMMANDS } from "./commands.ts";
@@ -16,7 +17,8 @@ const purpose = (id: keyof typeof FILES) => COMMANDS[id].name.replace("Download 
 const DOWNLOAD = { waiting: "Download", done: "Saved", failed: "Failed" };
 
 /** What a file does not get, while a part is hidden. */
-function leftOut({ parts, hidden }: State): string | null {
+function leftOut({ parts: shown, hidden }: State): string | null {
+  const parts = wholeOf(shown);
   const out = parts.filter(({ name }) => hidden.has(name)).length;
   if (out === 0) return null;
   if (out === parts.length) return "Every part is hidden";

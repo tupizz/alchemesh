@@ -59,6 +59,13 @@ export function stepOf(script: string, steps: Step[], number: number, place: Vec
   return -1;
 }
 
+/** Where the script says that a copy is, after the last hand on it. */
+export function placeIn(script: string, steps: Step[], number: number): Vec3 | undefined {
+  const given = steps.findLast((step) => step.name === "change" && read(script, step)?.number === number);
+  const { was, move } = (given && read(script, given)) ?? {};
+  return was && move ? sum(was, move) : undefined;
+}
+
 const wasOf = (was: Vec3 | null) => (was ? [`was=(${list(was)})`] : []);
 const isNear = (a: Vec3, b: Vec3) => a.every((value, i) => write(value - b[i]) === "0" || Math.abs(value - b[i]) < 1e-6);
 const put = (script: string, steps: Step[], at: number, text: string) => (at < 0 ? insert(script, steps, steps.length, text) : splice(script, steps[at], text));

@@ -1,4 +1,5 @@
 import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { wholeOf } from "../engine/chosen.ts";
 import { DIVIDES } from "../engine/engine.ts";
 import type { ViewName } from "../viewer/viewer.ts";
 import { CommandButton } from "./CommandButton.tsx";
@@ -41,6 +42,7 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
 
   const isPosing = state.canPose && state.tool === "pose";
   const isFilmed = state.video?.done === null;
+  const parts = wholeOf(state.parts).length;
   const triangles = state.parts.reduce((sum, { triangles }) => sum + triangles, 0);
   return (
     <section className="viewport area" aria-label="3D view" tabIndex={0} data-films={isFilmed} data-poses={isPosing}>
@@ -61,7 +63,7 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
             "Scene before this change"
           ) : (
             <>
-              {state.parts.length} {state.parts.length === 1 ? "part" : "parts"}
+              {parts} {parts === 1 ? "part" : "parts"}
               <span>{triangles.toLocaleString("en")} triangles</span>
             </>
           )}

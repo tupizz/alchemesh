@@ -9,7 +9,7 @@ import { baseOf, copyIn, isSet, placesCopies, setNameIn } from "./copies.ts";
 import { Follower, OUTSIDE, type Scope, type Tables, type Written } from "./follow.ts";
 import { widen } from "./image.ts";
 import { givenBy } from "./material.ts";
-import { changeCopy } from "./one-copy.ts";
+import { changeCopy, stepOf } from "./one-copy.ts";
 import type { Operations } from "./operations.ts";
 import { release, wear, type Worn } from "./person.ts";
 import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
@@ -226,6 +226,13 @@ export function fields(script: string, part: string, operations: Operations, wit
   const own = within === undefined ? ownSteps(script, part) : [stepsOf(script, makerOf(script, part))?.[within] ?? []].flat();
   own.forEach((step, i) => read(step, { scope: OUTSIDE, isInside: false, depth: 0 }, i > 0 || !!within));
   return found;
+}
+
+/** The numbers of the step for one copy of a set. The rest of the line is about all of them. */
+export function fieldsOfCopy(script: string, part: string, place: Vec3 | undefined, operations: Operations): Field[] {
+  const [steps, number] = [stepsOf(script, makerOf(script, part)), numberOf(script, part)];
+  const at = steps && number !== null && place ? stepOf(script, steps, number, place) : -1;
+  return at < 0 ? [] : fields(script, part, operations, at).filter(({ label }) => /^(?:move|rot|scale)\b/.test(label));
 }
 
 /** From where a step is read: the part itself, or a function that it calls. */

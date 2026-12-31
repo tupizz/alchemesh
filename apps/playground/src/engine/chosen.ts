@@ -16,6 +16,9 @@ export function copyAt(parts: readonly Part[], name: string): { set: Part; index
   return set && index >= 0 && set.matrices.length > 1 ? { set, index } : null;
 }
 
+/** The parts of the scene, without the chosen copies, which their set counts. */
+export const wholeOf = (parts: readonly Part[]): Part[] => parts.filter(({ copyOf }) => !copyOf);
+
 /** The set stands for its copies when all of them are there. */
 export function gather(parts: readonly Part[], names: readonly string[]): string[] {
   const chosen = Map.groupBy(names, (name) => copyAt(parts, name)?.set);

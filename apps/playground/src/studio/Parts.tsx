@@ -4,6 +4,7 @@ import { CommandButton } from "./CommandButton.tsx";
 import { COMMANDS } from "./commands.ts";
 import type { Material, Part, Rounding, Side } from "../engine/types.ts";
 import type { Field } from "../language/change.ts";
+import { countOf } from "../language/copies.ts";
 import type { SceneNumber } from "../language/numbers.ts";
 import { paintedSides } from "../language/coat.ts";
 import { KINDS } from "../language/material.ts";
@@ -132,19 +133,19 @@ const Names = memo(function Names({ studio, parts, selection, selected, hidden, 
         const isHidden = hidden.has(part.name);
         const color = (dyed.get(part.name) ?? materials.get(part.geometry))?.[0];
         return (
-          <li key={part.name} aria-selected={chosen.has(part.name)} data-last={part.name === selected} data-hidden={isHidden}>
+          <li key={part.name} aria-selected={chosen.has(part.name)} data-last={part.name === selected} data-hidden={isHidden} data-copy={part.copyOf !== undefined}>
             {studio && part.name === renaming ? (
               <NameField name={part.name} studio={studio} color={color} />
             ) : (
               <button type="button" className="part" onClick={(event) => choose(event, part.name)} onDoubleClick={() => studio?.perform("rename")}>
                 <span className="swatch" style={color && { background: css(color) }} />
                 <span className="name">{part.name}</span>
-                {part.matrices.length > 1 && <span className="count">{part.matrices.length}</span>}
+                {countOf(part) > 1 && <span className="count">{countOf(part)}</span>}
               </button>
             )}
-            <button type="button" className="eye" data-tip data-keys={selected === part.name && chosen.size === 1 ? COMMANDS.hide.keys : undefined} aria-label={isHidden ? `Show ${part.name}` : `Hide ${part.name}`} aria-pressed={isHidden} onClick={() => studio?.toggleHidden([part.name])}>
+            {!part.copyOf && <button type="button" className="eye" data-tip data-keys={selected === part.name && chosen.size === 1 ? COMMANDS.hide.keys : undefined} aria-label={isHidden ? `Show ${part.name}` : `Hide ${part.name}`} aria-pressed={isHidden} onClick={() => studio?.toggleHidden([part.name])}>
               {isHidden ? <EyeOff /> : <Eye />}
-            </button>
+            </button>}
           </li>
         );
       })}

@@ -489,6 +489,24 @@ test("two people move the same set of copies, and both see it where both moves p
   await ana.leave();
 });
 
+test("two people each take a copy of one set, and one keeps the copy in the hand while the other changes the set", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.replaceScript("_leg = cyl(2, 20)\nlegs = inst(_leg, at=[(30 * i, 0, 0) for i in range(4)], name=\"legs\")\n");
+  for (const guest of [ana, bo]) await guest.parts.getByRole("button", { name: "legs copies ×4" }).click();
+  for (const key of ["n", "n", "g", "x", "9"]) await ana.page.keyboard.press(key);
+  for (const key of ["n", "n", "n", "x"]) await bo.page.keyboard.press(key);
+  await expect(bo.script).toContainText("| without(2, was=(60, 0, 0))");
+  await expect(ana.script).toContainText("| without(2, was=(60, 0, 0))");
+  await ana.page.keyboard.press("Enter");
+  await expect(bo.script).toContainText("change(1, move=(9, 0, 0), was=(30, 0, 0))");
+  await expect(bo.script).toContainText("without(2, was=(60, 0, 0))");
+  await expect(ana.properties.getByRole("heading")).toHaveText("legs_1");
+  await same(ana, bo);
+  await bo.leave();
+  await ana.leave();
+});
+
 test("what a friend writes stays when a gesture is taken back", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);
