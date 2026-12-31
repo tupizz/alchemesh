@@ -1,5 +1,6 @@
 // People in a scene of the npm package: the engine asks for a body, and the small module makes it.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { crc32 } from "node:zlib";
 import { loadAlchemesh } from "alchemesh";
 import { openPerson } from "alchemesh/motion";
@@ -102,6 +103,25 @@ for (const [asked, size, sum] of [
   const top = (second) => (person.at(second), person.positions.reduce((most, value, i) => (i % 3 === 2 ? Math.max(most, value) : most), 0));
   const still = run('ana = person(pose="sit")').parts.ana;
   assert.ok(Math.abs(top(0) - 1.7) < 0.02 && Math.abs(top(motion.seconds) - still.bbox_max[2]) < 0.002, `${top(0)} ${top(motion.seconds)}`);
+}
+
+// The module has a memory of its own making. After many people of all sizes it is as small as after a few, and
+// the first one is the same to the last bit.
+{
+  const files = ["../wasm/alchemesh-person.wasm", "../assets/person/person.bin"].map((file) => readFile(new URL(file, import.meta.url)));
+  const [module, pack] = await Promise.all(files);
+  const { person_question, person_make, person_answer, person_answer_len, person_open, memory } = (await WebAssembly.instantiate(module)).instance.exports;
+  const send = (bytes) => {
+    const start = person_question(bytes.length);
+    new Uint8Array(memory.buffer, start, bytes.length).set(bytes);
+  };
+  const make = (asked) => (send(Buffer.from(asked)), person_make(), crc32(new Uint8Array(memory.buffer, person_answer(), person_answer_len())));
+  send(pack);
+  assert.equal(person_open(), 1);
+  const first = make("height=1.7;pose=stand");
+  for (let i = 0; i < 40; i++) make(`height=${1.45 + (i % 9) * 0.06};pose=stand${i % 3 ? `;moves=walk ${1 + (i % 7)} -1,turn 1.2,wave 2` : ""}`);
+  assert.equal(make("height=1.7;pose=stand"), first);
+  assert.ok(memory.buffer.byteLength < 32 * 2 ** 20, `${memory.buffer.byteLength} bytes`);
 }
 
 // A mistake is an error of the script, with its line.
