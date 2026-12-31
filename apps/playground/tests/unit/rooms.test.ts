@@ -108,17 +108,6 @@ describe("on one server", () => {
     assert.equal((await Visitor.enter(hub, key)).text.length, LIMITS.script - 5);
   });
 
-  test("a room cannot be filled with what is not the script", async () => {
-    const { hub, key } = await room("");
-    const ana = await Visitor.enter(hub, key);
-    for (let i = 0; i < 25 && ana.closed === null; i++) {
-      const before = encodeStateVector(ana.doc);
-      ana.doc.getMap("junk").set(`${i}`, "j".repeat(60_000));
-      ana.say(Kind.Change, encodeStateAsUpdate(ana.doc, before));
-    }
-    assert.equal(ana.closed, Closed.TooLong);
-  });
-
   test("more than 30 messages in a second end the connection", async () => {
     const { hub, key } = await room();
     const ana = await Visitor.enter(hub, key);

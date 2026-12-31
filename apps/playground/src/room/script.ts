@@ -1,7 +1,19 @@
-import { decodeSnapshot, Doc, encodeStateAsUpdate, equalSnapshots, snapshot, type Text } from "yjs";
+import { decodeSnapshot, Doc, encodeStateAsUpdate, equalSnapshots, snapshot, type Map as YMap, type Text } from "yjs";
 
 /** The script of a shared scene. */
 export const scriptOf = (doc: Doc): Text => doc.getText("script");
+
+/** From which of their letters on somebody has which turn. */
+export type Turn = [from: number, turn: number];
+/** Only values that come at the same moment are compared. */
+export const MOST_TURNS = 20;
+export const isTurn = (value: unknown): value is Turn => Array.isArray(value) && value.length === 2 && value.every((one) => Number.isSafeInteger(one) && one >= 0);
+
+/** Whether a page writes this for the person with this number. */
+export const isTurnsOf = (person: string, value: unknown): boolean => /^\d{1,10}$/.test(person) && Array.isArray(value) && value.length <= MOST_TURNS && value.every(isTurn);
+
+/** The turns of each person, by their number. Whoever can edit can write anything here. */
+export const turnsOf = (doc: Doc): YMap<unknown> => doc.getMap("turns");
 
 /** A new room starts with this. */
 export function firstState(script: string): Uint8Array {

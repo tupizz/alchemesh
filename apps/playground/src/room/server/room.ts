@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
-import { applyUpdate, Doc, encodeSnapshot, encodeStateAsUpdate, encodeStateVector, getState, mergeUpdates, parseUpdateMeta, snapshot } from "yjs";
+import { applyUpdate, ContentFormat, decodeUpdate, Doc, encodeSnapshot, encodeStateAsUpdate, encodeStateVector, getState, type ID, Item, mergeUpdates, parseUpdateMeta, snapshot, type Transaction } from "yjs";
 import { Closed, Kind, LIMITS, pack, packKept } from "../protocol.ts";
-import { scriptOf } from "../script.ts";
+import { isTurnsOf, scriptOf, turnsOf } from "../script.ts";
 import { report } from "./report.ts";
 import type { RoomStore } from "./store.ts";
 
@@ -34,7 +34,7 @@ const MEASURE = 19;
 const GROWTH = 16_000;
 
 /** What it takes to keep a deleted text, so that people who were away can still catch up. */
-const MOST_STATE = 1_000_000;
+const MOST_STATE = 500_000;
 const MEASURE_EVERY = 64_000;
 /** The pages still have what was not saved, and send it again when they come back. */
 const SAVE_MS = 3000;
@@ -55,6 +55,9 @@ const Hello = 3;
 const Gone = 5;
 /** Bytes of a change that changes nothing. */
 const NOTHING = 2;
+/** The bytes that each person sent. They share what that costs. */
+type Shares = Map<Payer, number>;
+
 /** Marks what came from the store or from another server, and must not go back there. */
 const FAR = Symbol("far");
 
@@ -74,14 +77,16 @@ export class Room {
   #isCutOff = false;
   #store: RoomStore;
   #server: string;
-  /** Who did something last, and at first who opened it. */
-  #payer: Payer;
+  /** Who opened the room. */
+  #opener: Payer;
+  /** Of what the store does not have yet. */
+  #writers: Shares = new Map();
   /** About what the store has of this room, and what came since it was measured. */
   #kept = 0;
   #grown = GROWTH;
   #stopListening: (() => Promise<void>) | null = null;
   #unsaved: Uint8Array[] = [];
-  #untold: { changes: Uint8Array[]; moved: Set<number> } = { changes: [], moved: new Set() };
+  #untold = { changes: [] as Uint8Array[], moved: new Set<number>(), by: new Map() as Shares };
   #saveTimer: ReturnType<typeof setTimeout> | null = null;
   #tellTimer: ReturnType<typeof setTimeout> | null = null;
   #tells = { left: MOST_TELLS, at: performance.now() };
@@ -103,20 +108,24 @@ export class Room {
     this.name = name;
     this.#store = store;
     this.#server = server;
-    this.#payer = payer;
+    this.#opener = payer;
     this.presence.setLocalState(null);
     this.doc.on("update", (change: Uint8Array, from: unknown) => {
       this.#spread(pack(Kind.Change, change), from);
       if (from === FAR) return;
       this.#unsaved.push(change);
+      this.#owes(this.#writers, from, change.length);
+      this.#owes(this.#untold.by, from, change.length);
       this.#saveTimer ??= setTimeout(() => void this.save(), SAVE_MS);
       this.#untold.changes.push(change);
       this.#tellSoon();
     });
     this.presence.on("update", ({ added, updated, removed }: Record<string, number[]>, from: unknown) => {
       const moved = [...added, ...updated, ...removed];
-      this.#spread(pack(Kind.Presence, encodeAwarenessUpdate(this.presence, moved)), from);
+      const update = encodeAwarenessUpdate(this.presence, moved);
+      this.#spread(pack(Kind.Presence, update), from);
       if (from === FAR) return;
+      this.#owes(this.#untold.by, from, update.length);
       for (const id of moved) this.#untold.moved.add(id);
       this.#tellSoon();
     });
@@ -156,7 +165,7 @@ export class Room {
     // The server may not know yet that the old connection is dead.
     if (isHere) before.end(Closed.Lost);
     this.#members.add(member);
-    this.#sayCount();
+    this.#sayCount(member);
     member.hear(pack(Kind.Change, encodeStateAsUpdate(this.doc)));
     member.hear(pack(Kind.Presence, encodeAwarenessUpdate(this.presence, [...this.presence.states.keys()])));
     // Someone who comes back may have written in the meantime.
@@ -166,7 +175,7 @@ export class Room {
   }
 
   exit(member: Member): void {
-    if (this.#members.delete(member)) this.#sayCount();
+    if (this.#members.delete(member)) this.#sayCount(member);
   }
 
   /** What `vector` does not have yet. */
@@ -181,7 +190,7 @@ export class Room {
       // An honest page can be faster than the person it heard this from, and comes back a moment later.
       if (this.#speaksForAnother(member, change)) return Closed.Lost;
       const waited = waiting(this.#draft);
-      applyUpdate(this.#draft, change);
+      if (!this.#takes(change)) return this.#discard(Closed.Garbled);
       // It would come in with a change of somebody else, who would then answer for it.
       if (waiting(this.#draft) > waited) return this.#discard(Closed.Lost);
     } catch {
@@ -195,11 +204,26 @@ export class Room {
     this.#unmeasured += change.length;
     if (this.#unmeasured > MEASURE_EVERY) {
       this.#unmeasured = 0;
-      if (encodeStateAsUpdate(this.#draft).length > MOST_STATE) return this.#discard(Closed.TooLong);
+      if (encodeStateAsUpdate(this.#draft).length > MOST_STATE) return this.#discard(Closed.NoSpace);
     }
-    this.#payer = member;
     applyUpdate(this.doc, change, member);
     return null;
+  }
+
+  /** Changes the draft. Returns false when the change brings more than letters and turns, which no page sends. */
+  #takes(change: Uint8Array): boolean {
+    const [script, turns] = [scriptOf(this.#draft), turnsOf(this.#draft)];
+    const isNew = ({ id, length }: { id: ID; length: number }) => id.clock + length > getState(this.#draft.store, id.client);
+    let isClean = !decodeUpdate(change).structs.some((struct) => struct instanceof Item && struct.content instanceof ContentFormat && isNew(struct));
+    this.#draft.once("afterTransaction", ({ changed }: Transaction) => {
+      for (const [type, names] of changed as Map<unknown, Set<string | null>>) {
+        // The letters of the script have no name.
+        if (type === script) isClean &&= [...names].every((name) => name === null);
+        else isClean &&= type === turns && [...names].every((name) => name !== null && isTurnsOf(name, turns.get(name)));
+      }
+    });
+    applyUpdate(this.#draft, change);
+    return isClean;
   }
 
   /** Yjs takes the first letters that come under a number, and drops the ones that their owner wrote. */
@@ -210,7 +234,6 @@ export class Room {
   }
 
   move(member: Member, update: Uint8Array): void {
-    this.#payer = member;
     applyAwarenessUpdate(this.presence, update, member);
   }
 
@@ -226,13 +249,14 @@ export class Room {
     if (this.#saveTimer) clearTimeout(this.#saveTimer);
     this.#saveTimer = null;
     return (this.#saving = this.#saving.then(async () => {
-      const changes = this.#unsaved;
+      const [changes, writers] = [this.#unsaved, this.#writers];
       if (!changes.length) return;
       this.#unsaved = [];
+      this.#writers = new Map();
       try {
         const change = mergeUpdates(changes);
         const kept = await this.#store.append(this.name, change);
-        this.#paySaved(change.length);
+        this.#paySaved(writers, change.length);
         if (kept === "kept") {
           applyUpdate(this.#stored, change);
           this.#takesMore = true;
@@ -243,6 +267,7 @@ export class Room {
         this.#end(kept === "full" ? Closed.NoSpace : Closed.Missing);
       } catch (error) {
         this.#unsaved = [...changes, ...this.#unsaved];
+        for (const [writer, bytes] of writers) this.#owes(this.#writers, writer, bytes);
         if (this.#takesMore) {
           this.#takesMore = false;
           this.#sayKept(this.#members);
@@ -259,17 +284,23 @@ export class Room {
     for (const member of members) if (member.keeps) member.hear(message);
   }
 
-  /** The payer goes when nothing is left, and the others in the room go on. */
-  #pay(commands: number, bytes: number): void {
-    if (!this.#payer.pay(commands, bytes)) this.#payer.end(Closed.Busy);
+  /** What comes from the store or from another server is nobody's here. */
+  #owes(shares: Shares, from: unknown, bytes: number): void {
+    if (from && typeof from === "object") shares.set(from as Payer, (shares.get(from as Payer) ?? 0) + bytes);
   }
 
-  #paySaved(bytes: number): void {
+  /** Whoever has nothing left goes, and the others in the room go on. */
+  #pay(shares: Shares, commands: number, bytes: number): void {
+    const all = [...shares.values()].reduce((sum, part) => sum + part, 0);
+    for (const [payer, part] of shares) if (!payer.pay((commands * part) / all, (bytes * part) / all)) payer.end(Closed.Busy);
+  }
+
+  #paySaved(writers: Shares, bytes: number): void {
     this.#kept += bytes;
     this.#grown += bytes;
-    if (this.#grown < GROWTH) return this.#pay(1, bytes);
+    if (this.#grown < GROWTH) return this.#pay(writers, 1, bytes);
     this.#grown = 0;
-    this.#pay(1 + MEASURE, bytes + 2 * this.#kept);
+    this.#pay(writers, 1 + MEASURE, bytes + 2 * this.#kept);
   }
 
   /** Deletes it for everyone, however long that takes. When it fails the room goes on. */
@@ -282,7 +313,7 @@ export class Room {
         if (await this.#store.load(this.name)) throw error;
       }
       this.#end(Closed.Deleted);
-      await this.#send((encoder) => encoding.writeVarUint(encoder, Gone));
+      await this.#send(new Map(), (encoder) => encoding.writeVarUint(encoder, Gone));
     });
     // Nothing is saved meanwhile, and a room that everyone left stays until this is done.
     this.#saving = deleted.catch(() => {});
@@ -359,7 +390,7 @@ export class Room {
   async #catchUp(): Promise<boolean> {
     const changes = await this.#store.load(this.name);
     this.#kept = changes?.reduce((sum, { length }) => sum + length, 0) ?? 0;
-    this.#pay(changes ? OPEN : LOOK, this.#kept);
+    this.#pay(alone(this.#opener), changes ? OPEN : LOOK, this.#kept);
     if (!changes) return false;
     const stored = mergeUpdates(changes);
     applyUpdate(this.#stored, stored);
@@ -377,9 +408,9 @@ export class Room {
     applyUpdate(this.doc, change, FAR);
   }
 
-  /** Says who is here and what this server has. */
-  #hello(wantsAnswer: boolean): Promise<number> {
-    return this.#send((encoder) => {
+  /** Says who is here and what this server has. An answer is paid by nobody: whoever asked has paid to open the room there. */
+  #hello(wantsAnswer: boolean, by: Shares = new Map()): Promise<number> {
+    return this.#send(by, (encoder) => {
       encoding.writeVarUint(encoder, Hello);
       encoding.writeVarUint(encoder, this.#members.size);
       encoding.writeUint8(encoder, wantsAnswer ? 1 : 0);
@@ -392,13 +423,13 @@ export class Room {
     });
   }
 
-  #sayCount(): void {
-    if (this.#others.size) void this.#hello(false).catch(report);
+  #sayCount(member: Member): void {
+    if (this.#others.size) void this.#hello(false, alone(member)).catch(report);
   }
 
   #tellSoon(): void {
     if (this.#others.size) this.#tellTimer ??= setTimeout(() => void this.#tell().catch(report), this.#pace());
-    else this.#untold = { changes: [], moved: new Set() };
+    else this.#untold = { changes: [], moved: new Set(), by: new Map() };
   }
 
   /** How long to wait before the next message to the other servers. */
@@ -412,10 +443,10 @@ export class Room {
   async #tell(): Promise<void> {
     if (this.#tellTimer) clearTimeout(this.#tellTimer);
     this.#tellTimer = null;
-    const { changes, moved } = this.#untold;
-    this.#untold = { changes: [], moved: new Set() };
+    const { changes, moved, by } = this.#untold;
+    this.#untold = { changes: [], moved: new Set(), by: new Map() };
     if (!changes.length && !moved.size) return;
-    const listeners = await this.#send((encoder) => {
+    const listeners = await this.#send(by, (encoder) => {
       encoding.writeVarUint(encoder, Kind.Change);
       encoding.writeVarUint8Array(encoder, changes.length ? mergeUpdates(changes) : new Uint8Array());
       encoding.writeVarUint8Array(encoder, encodeAwarenessUpdate(this.presence, [...moved]));
@@ -424,13 +455,13 @@ export class Room {
     if (listeners <= 1) this.#others.clear();
   }
 
-  async #send(write: (encoder: encoding.Encoder) => void): Promise<number> {
+  async #send(by: Shares, write: (encoder: encoding.Encoder) => void): Promise<number> {
     const message = encoding.encode((encoder) => {
       encoding.writeVarString(encoder, this.#server);
       write(encoder);
     });
     // In once, and out to each server.
-    this.#pay(1, message.length * (2 + this.#others.size));
+    this.#pay(by, 1, message.length * (2 + this.#others.size));
     try {
       const listeners = await this.#store.tell(this.name, message);
       this.#isCutOff = false;
@@ -473,6 +504,8 @@ export class Room {
       .catch(report);
   }
 }
+
+const alone = (payer: Payer): Shares => new Map([[payer, 1]]);
 
 /** Tells the other servers who somebody is, without the secret itself. */
 const markOf = ({ secret }: Member) => createHash("sha256").update(secret).digest("base64url").slice(0, 22);

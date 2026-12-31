@@ -219,12 +219,15 @@ async function together(browser: Browser): Promise<{ ana: Guest; bo: Guest; link
 /** A guest with the link to edit and a program of their own instead of the page. */
 class Stranger {
   readonly doc = new Doc();
+  /** Why the server ended the connection. */
+  closed: number | null = null;
   readonly #socket: WebSocket;
 
   constructor(baseURL: string, key: Key, person = 0) {
     if (person) this.doc.clientID = person;
     this.#socket = new WebSocket(`${baseURL.replace("http", "ws")}/api/rooms/live`, { origin: baseURL });
     this.#socket.on("open", () => this.#socket.send(JSON.stringify({ ...key, person: this.doc.clientID, secret: crypto.randomUUID() })));
+    this.#socket.on("close", (code) => (this.closed = code));
     this.#socket.on("message", (data: Buffer) => {
       const { kind, body } = unpack(new Uint8Array(data));
       if (kind === Kind.Change) applyUpdate(this.doc, body);
@@ -2163,8 +2166,7 @@ test("a guest who writes nonsense beside the script does not stop what a person 
   await ana.writeAtEndOf("leg", " # hello");
   const number = await stranger.writerOf("# hello");
   stranger.change(stranger.doc.clientID, (doc) => doc.getMap("turns").set(String(number), 5));
-  stranger.change(stranger.doc.clientID, (doc) => scriptOf(doc).insert(0, "# sent\n"));
-  await expect.poll(() => ana.text).toContain("# sent");
+  await expect.poll(() => stranger.closed).toBe(Closed.Garbled);
   await ana.writeAtEndOf("leg", " and work");
   await expect.poll(() => bo.text).toContain("# hello and work");
   await ana.page.reload();
