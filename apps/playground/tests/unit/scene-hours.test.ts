@@ -99,14 +99,25 @@ test("every second of a connection counts, and twelve people behind one address 
   assert.equal((await Visitor.enter(hub, key, undefined, office)).closed, null, "the next day");
 });
 
-test("when the hours cannot be counted people still get in", async () => {
-  const store = new MemoryStore();
-  store.add = () => Promise.reject(Error("out of memory"));
-  const [hub] = serversOf(store);
-  const key = newKey();
-  await makeRoom(hub, key, "seat = 1\n");
-  for (let i = 0; i < 2; i++) assert.equal((await Visitor.enter(hub, key, undefined, nobody())).closed, null);
-});
+for (const when of ["from the start", "later"])
+  test(`when the hours cannot be counted ${when} people still get in`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2030, 0, 1, 8) });
+    const store = new MemoryStore();
+    const add = store.add.bind(store);
+    let isBroken = when !== "later";
+    let failed = 0;
+    store.add = (...args) => (isBroken ? (failed++, Promise.reject(Error("out of memory"))) : add(...args));
+    const [hub] = serversOf(store);
+    const key = newKey();
+    await makeRoom(hub, key, "seat = 1\n");
+    const first = await Visitor.enter(hub, key, undefined, nobody());
+    isBroken = true;
+    // After this long the server writes what it counted.
+    t.mock.timers.tick(HOUR * 1000);
+    await first.drop();
+    await until(() => failed > 0, "the store to refuse");
+    for (let i = 0; i < 2; i++) assert.equal((await Visitor.enter(hub, key, undefined, nobody())).closed, null);
+  });
 
 test("a page from before this change that comes back near the end is told in the way that it knows", async () => {
   const store = new MemoryStore();
