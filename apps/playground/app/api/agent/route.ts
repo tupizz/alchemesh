@@ -1,5 +1,6 @@
 import { upgradeWebSocket } from "@vercel/functions";
 import { after } from "next/server";
+import { held } from "../../../src/held.ts";
 import { isOffered, LARGEST } from "../../../src/pairing/limits.ts";
 import { hold, pass } from "../../../src/pairing/server.ts";
 import type { Socket } from "../../../src/room/server/connection.ts";
@@ -25,7 +26,7 @@ export function GET(request: Request): Response | Promise<Response> {
   // Any site can open a socket to any other one, so the server has to look.
   const origin = request.headers.get("origin");
   if (!origin || !URL.canParse(origin) || new URL(origin).host !== request.headers.get("host")) return new Response(null, { status: 403 });
-  return upgradeWebSocket((socket) => after(hold(socket as unknown as Socket, store, whoOf(request))), { maxPayload: LARGEST + 100 });
+  return upgradeWebSocket((socket) => after(held("pairing", hold(socket as unknown as Socket, store, whoOf(request)))), { maxPayload: LARGEST + 100 });
 }
 
 export function POST(request: Request): Response | Promise<Response> {
