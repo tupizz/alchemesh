@@ -113,6 +113,7 @@ Written before the code. Each line names the test that covers it.
 | A hand gives a set with a turned copy a size on one side only, or a mirror, and the script stops | Every side gets the same size | `unit/copies` |
 | A person wants one tree of a forest somewhere else, or gone, and can only change all of them | A second click takes the tree under the pointer, `N` the next one, and the script gets one step for it. The others keep their places and their names | `unit/one-copy`, `e2e/copies`, `e2e/rooms` |
 | The script gets more trees or another land, and the change of one tree goes to another tree, or is lost, and nobody says so | The step has the place where the tree stood. The tree there keeps the change, and without a tree there the page and the engine say that it does nothing | `unit/plain`, `e2e/copies`, the engine test `one_copy` |
+| In a shared scene somebody chooses one tree of a forest, and the line that showed a friend their choice goes away | The friend sees a line around that tree alone, also with another tree of the same forest in the hand | `e2e/rooms` |
 | Someone deletes a set whose name another line counts with | The name is 0 there, and that line still works | `unit/copies` |
 | A person copies a part and presses `X` for the axis before the copy is in the hand, and that deletes the part | The keys wait for the copy | `e2e/parts` |
 | A person chooses many parts and one of them cannot be changed by hand | Nothing changes, and the button and the search name that part | `unit/commands`, `e2e/parts` |

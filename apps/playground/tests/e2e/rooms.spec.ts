@@ -507,6 +507,53 @@ test("two people each take a copy of one set, and one keeps the copy in the hand
   await ana.leave();
 });
 
+test("a friend sees which copy of a set somebody has chosen, also with another copy of the same set in the hand", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.replaceScript("_leg = cyl(2, 20)\nlegs = inst(_leg, at=[(30 * i, 0, 0) for i in range(4)], name=\"legs\")\n");
+  const row = "legs copies ×4";
+  await expect(bo.parts.getByRole("button", { name: row })).toBeVisible();
+  // From the front the four stand beside each other. No mouse is over a scene, so no arrow of a friend is in it.
+  await bo.page.keyboard.press("1");
+  await bo.cameraStops();
+  let quiet = await Picture.take(bo.page);
+  const lines = async () => {
+    const columns = [...new Set((await Picture.take(bo.page)).unlike(quiet).map(([column]) => column))].sort((a, b) => a - b);
+    return columns.filter((column, i) => i === 0 || column - columns[i - 1] > 40);
+  };
+
+  await ana.parts.getByRole("button", { name: row }).click();
+  await expect.poll(async () => (await lines()).length, "one line around each copy of the set").toBe(4);
+  const each = await lines();
+  const near = async () => (await lines()).map((column) => each.findIndex((other) => Math.abs(other - column) < 20));
+  for (const number of [0, 1]) {
+    await ana.page.keyboard.press("n");
+    await expect(ana.properties.getByRole("heading")).toHaveText(`legs_${number}`);
+    await expect.poll(near, `a line around copy ${number} alone`).toEqual([number]);
+  }
+  await ana.page.keyboard.press("Escape");
+  await expect.poll(near, "the whole set again").toEqual([0, 1, 2, 3]);
+  await ana.page.keyboard.press("Escape");
+  await expect.poll(near, "no line when nothing is chosen").toEqual([]);
+
+  // Copy 2 is a part of its own on the page of bo for as long as it is chosen there.
+  await bo.parts.getByRole("button", { name: row }).click();
+  for (const key of ["n", "n", "n"]) await bo.page.keyboard.press(key);
+  await expect(bo.properties.getByRole("heading")).toHaveText("legs_2");
+  await bo.cameraStops();
+  quiet = await Picture.take(bo.page);
+  await ana.parts.getByRole("button", { name: row }).click();
+  for (const number of [0, 1]) {
+    await ana.page.keyboard.press("n");
+    await expect.poll(near, `a line around copy ${number}, beside the one of bo`).toEqual([number]);
+  }
+  await ana.page.keyboard.press("n");
+  await ana.page.keyboard.press("n");
+  await expect.poll(near, "the copy after the one that bo has").toEqual([3]);
+  await bo.leave();
+  await ana.leave();
+});
+
 test("what a friend writes stays when a gesture is taken back", async ({ browser, claude }) => {
   claude.willAnswer();
   const { ana, bo } = await together(browser);
