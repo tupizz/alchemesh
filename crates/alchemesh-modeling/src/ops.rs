@@ -264,8 +264,7 @@ pub fn inset_faces(
     // triangulated and bisected caps inset as one uniform surface instead of per-triangle pockets (#799).
     let bb = mesh.aabb();
     let plane_eps = 1e-5 * bb.size().len().max(1e-6);
-    let mut he_to_faces: std::collections::BTreeMap<(usize, usize), SmallVec<[usize; 2]>> =
-        std::collections::BTreeMap::new();
+    let mut he_to_faces: FastMap<(usize, usize), SmallVec<[usize; 2]>> = FastMap::default();
     for &fi in &selected {
         let fv = &mesh.faces[fi].verts;
         let k = fv.len();

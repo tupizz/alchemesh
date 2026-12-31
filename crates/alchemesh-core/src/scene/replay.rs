@@ -152,7 +152,7 @@ impl Scene {
             seams: self.subsurf_seam_warnings.len(),
             sections: self.meta.section_reports.len(),
             nodes: self.meta.cameras.len() + self.meta.lights.len(),
-            checkpoint: self.history.snapshots.values().map(|snapshot| snapshot.saved_seq).max().unwrap_or(0),
+            checkpoint: self.history.saves,
             attached: read(|reads| &reads.attached),
             disk: read(|reads| &reads.disk),
         }

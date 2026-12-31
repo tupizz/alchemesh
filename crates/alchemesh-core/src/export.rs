@@ -1300,7 +1300,7 @@ pub(crate) fn write_grouped_scene_glb(
     nodes: &[crate::instancing::SceneExportNode<'_>],
     unit: Unit,
     opts: crate::instancing::GlbSceneOptions,
-    frames: &std::collections::BTreeMap<&str, crate::instancing::Trs>,
+    frames: &std::collections::HashMap<&str, crate::instancing::Trs>,
 ) -> Result<Vec<u8>, String> {
     use crate::instancing::{
         choose_scene_pack_strategy, deduplicate_scene_nodes, partition_spatial_cells,
