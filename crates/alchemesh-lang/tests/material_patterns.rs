@@ -1,4 +1,4 @@
-//! Wood and brick, as a file and a screen show them. The sizes are the ones of real bricks: 21 x 6.5 cm, with joints of 1 cm.
+//! Wood, brick, stone and the other patterns, as a file and a screen show them. The sizes are the ones of real bricks: 21 x 6.5 cm, with joints of 1 cm.
 
 use alchemesh_core::math::Vec3;
 use alchemesh_core::{PolyMesh, Scene};
@@ -265,4 +265,63 @@ fn a_file_has_each_image_once() {
     let wall = |material: &str| format!("a = box(9, 0.2, 3) | mat({material})\nb = box(0.2, 9, 3, at=(5, 5, 0)) | mat({material})");
     let extra = size(&wall("\"brick\"")) - size(&wall("\"brick\", color=(0.6, 0.3, 0.2), roughness=0.9"));
     assert!((10_000..25_000).contains(&extra), "{extra} bytes more");
+}
+
+/// The light of each pixel of the image of a material, from 0 to 1, row after row. The image has a list of 16 colours.
+fn lights(name: &str) -> (usize, Vec<f64>) {
+    let mesh = part(&format!("p = box(1, 1, 1) | mat(\"{name}\", color=(1, 1, 1))"));
+    let file = &mesh.materials[0].base_color_tex.as_ref().unwrap_or_else(|| panic!("{name} has a pattern")).data;
+    let number = |at: usize| u32::from_be_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]) as usize;
+    let wide = number(16);
+    // The parts of the file come after 8 bytes, and each has its length, its name, what is in it, and 4 bytes more.
+    let (mut at, mut list, mut packed) = (8, 0, 0);
+    while at < file.len() {
+        match &file[at + 4..at + 8] {
+            b"PLTE" => list = at + 8,
+            b"IDAT" => packed = at + 8,
+            _ => {}
+        }
+        at += number(at) + 12;
+    }
+    let mut all = Vec::new();
+    // Two bytes start the packed rows and five the one block in them, which is not compressed.
+    for row in file[packed + 7..].chunks(wide / 2 + 1).take(number(20)) {
+        for two in &row[1..] {
+            all.extend([two >> 4, two & 15].map(|which| f64::from(file[list + 3 * usize::from(which)]) / 255.0));
+        }
+    }
+    (wide, all)
+}
+
+#[test]
+fn stone_cloth_and_the_others_show_what_they_are() {
+    let mut seen = Vec::new();
+    for name in ["concrete", "stone", "marble", "granite", "tile", "fabric", "leather", "brushed steel"] {
+        let (wide, lights) = lights(name);
+        let mean = lights.iter().sum::<f64>() / lights.len() as f64;
+        assert!((0.75..1.0).contains(&mean), "{name}: a white one stays light: {mean}");
+        let spread = (lights.iter().map(|light| (light - mean).powi(2)).sum::<f64>() / lights.len() as f64).sqrt();
+        assert!((0.02..0.25).contains(&spread), "{name}: a person sees it, and it is no noise: {spread}");
+        // Where the image starts again, two pixels differ as much as any two beside each other.
+        let high = lights.len() / wide;
+        let step = |a: usize, b: usize| (lights[a] - lights[b]).abs();
+        let across = |x: usize| (0..high).map(|y| step(y * wide + x, y * wide + (x + 1) % wide)).sum::<f64>() / high as f64;
+        let up = |y: usize| (0..wide).map(|x| step(y * wide + x, (y + 1) % high * wide + x)).sum::<f64>() / wide as f64;
+        let most = |lines: usize, of: &dyn Fn(usize) -> f64| (0..lines - 1).map(of).fold(0.0, f64::max);
+        assert!(across(wide - 1) <= 1.05 * most(wide, &across) && up(high - 1) <= 1.05 * most(high, &up), "{name} has a line where it repeats");
+        assert!(!seen.contains(&lights), "{name} looks like another one");
+        seen.push(lights);
+    }
+}
+
+/// A tile is 20 cm.
+#[test]
+fn a_tile_has_its_real_size() {
+    for (at, uv, _) in drawn("units(\"cm\")\np = box(120, 80, 60) | mat(\"tile\")") {
+        let n = (at[1] - at[0]).cross(at[2] - at[0]).normalized();
+        let way = if n.z.abs() > 0.5 { Vec3::X } else { Vec3::Z };
+        let [across, up] = steps(&at, &uv, way);
+        // The image shows two of them in each direction.
+        assert!(close(across.hypot(up) * 40.0, 1.0), "{} cm", 0.5 / across.hypot(up));
+    }
 }
