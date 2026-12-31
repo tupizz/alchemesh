@@ -763,7 +763,13 @@ fn a_set_has_the_numbers_of_its_line() {
 fn what_is_not_a_whole_set_says_so() {
     let error = |script: &str, part: &str| edit(script, part, &by(1.0, 0.0, 0.0)).expect_err("not one set");
     let one = error("_leg = box(1, 1, 1)\ninst(_leg, at=[(3, 0, 0), (6, 0, 0)])", "leg_1");
-    assert_eq!(one, "'leg_1' is one of the copies in 'leg' of line 2, and they change together. Change 'leg'");
+    assert!(one.contains("'leg_1' is one of the copies in 'leg' of line 2") && one.contains("Change 'leg'"), "{one}");
+    // Whoever writes the step that it gives changes that copy alone.
+    let step = &one[one.find("| change(").expect("a step")..=one.rfind(')').expect("the end of the step")];
+    let mut scene = Scene::new();
+    eval_script(&mut scene, Dialect::Pipe, &format!("_leg = box(1, 1, 1)\ninst(_leg, at=[(3, 0, 0), (6, 0, 0)]) {step}")).expect("the step runs");
+    assert_eq!(scene.copies("leg")[0].trs.translation, [3.0, 0.0, 0.0]);
+    assert_ne!(scene.copies("leg")[1].trs.translation, [6.0, 0.0, 0.0]);
     let rows = error("_leg = box(1, 1, 1)\nrows = [inst(_leg, at=[(3, y, 0), (6, y, 0)], name=\"row_\" + y) for y in range(2)]", "row_1");
     assert!(rows.contains("line 2 makes 2 sets of copies"), "{rows}");
     // The line that includes a file makes none of the copies in it.
