@@ -2,6 +2,7 @@
  * Counts how many visits a day has and what happens in them, and nothing else. No address, no code
  * for a person and no time of day is kept.
  */
+import { allowanceOf, type Counters } from "../allowance.ts";
 import { NAMES, type Name } from "./names.ts";
 import { dayOf, keyOf, run } from "./store.ts";
 
@@ -45,11 +46,13 @@ interface Today {
 export class Visits {
   #env: VisitsEnv;
   #fetch: typeof globalThis.fetch;
+  #counters?: Counters;
   #today: Today = { day: "", counts: new Map(), hasEnd: false };
 
-  constructor(env: VisitsEnv, fetch = globalThis.fetch) {
+  constructor(env: VisitsEnv, fetch = globalThis.fetch, counters?: Counters) {
     this.#env = env;
     this.#fetch = fetch;
+    this.#counters = counters;
   }
 
   /** The page never hears whether it was counted. */
@@ -69,11 +72,14 @@ export class Visits {
     // Counted before the call, so the limit also holds while the answers are on their way.
     const mine = (today.counts.get(name) ?? 0) + 1;
     if (mine > MOST_PER_DAY) return answer(204);
+    const allowance = allowanceOf(headers.get("x-real-ip"), this.#counters);
+    if (allowance && !allowance.visits(name)) return answer(204);
     today.counts.set(name, mine);
 
     const key = keyOf(environment, day);
     const end = today.hasEnd ? [] : [["EXPIREAT", key, endOf(day)]];
     today.hasEnd = true;
+    allowance?.pay(1 + end.length);
     try {
       const [total] = await run({ url, token }, [["HINCRBY", key, name, 1], ...end], this.#fetch);
       today.counts.set(name, Math.max(today.counts.get(name)!, Number(total)));

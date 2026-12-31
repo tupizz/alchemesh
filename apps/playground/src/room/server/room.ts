@@ -13,6 +13,8 @@ import type { RoomStore } from "./store.ts";
 export interface Payer {
   /** False when nothing is left. */
   pay(commands: number, bytes: number): boolean;
+  /** Counts what the store keeps, before that is paid. */
+  keep(bytes: number): void;
   end(why: Closed): void;
 }
 
@@ -308,6 +310,8 @@ export class Room {
   }
 
   #paySaved(writers: Shares, bytes: number): void {
+    const all = [...writers.values()].reduce((sum, part) => sum + part, 0);
+    for (const [writer, part] of writers) writer.keep((bytes * part) / all);
     this.#kept += bytes;
     this.#grown += bytes;
     if (this.#grown < GROWTH) return this.#pay(writers, 1, bytes);

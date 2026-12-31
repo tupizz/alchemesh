@@ -23,6 +23,8 @@ export interface Admission {
   settle: (dollars: number, isAnswered: boolean) => Promise<void>;
 }
 
+/** A day may take so many times its even share of what the month has left, so that no day takes it from the others. */
+const SHARES = 1.5;
 /** Longer than an answer can take, so a lock never outlives a request by much. */
 const BUSY_SECONDS = 320;
 /** The counter answers in a few milliseconds, or something is wrong. */
@@ -116,8 +118,10 @@ export class Meter {
       ];
       const add = (dollars: number) => purses.map(({ key }): Command => ["INCRBY", key, dollars]);
       const spent = await this.#run([...add(micro(reserve)), ...purses.map(({ key, seconds }): Command => ["EXPIRE", key, seconds])]);
-      const empty = purses.find(({ most }, i) => toNumber(spent[i]) > most);
-      if (empty) return await refuse(empty.refusal, add(-micro(reserve)));
+      const [, day, month] = purses.map((_, i) => toNumber(spent[i]));
+      const share = (SHARES * (micro(this.#limits.dollarsPerMonth) - (month - day))) / daysLeft(today);
+      const empty = purses.find(({ most }, i) => toNumber(spent[i]) > most)?.refusal ?? (day > share + micro(reserve) ? "day" : null);
+      if (empty) return await refuse(empty, add(-micro(reserve)));
       return {
         settle: (real, isAnswered) => {
           const pay = add(micro(real) - micro(reserve));
@@ -161,6 +165,12 @@ export class Meter {
     if (answers.some(({ error }) => error)) throw new Refused("with an error");
     return answers.map(({ result }) => result);
   }
+}
+
+/** In its month, with this one. */
+function daysLeft(day: string): number {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month, 0)).getUTCDate() - date + 1;
 }
 
 function toNumber(count: unknown): number {

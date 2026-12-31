@@ -251,7 +251,9 @@ The page says in a header that a request goes on with a message. Anyone can say 
 A conversation has at most 55 KB of text, 5 images and 180 KB in total.
 Before it gets there, the page starts a shorter one with what was said, the script as it is and the last picture.
 That keeps the most expensive request at 2 cents.
-The messages of a person in a day may cost as much as that for each one, and so may the messages of everyone, so a day cannot cost more than 1.65 dollars.
+The messages of a person in a day may cost as much as that for each one.
+The day of everyone may take one and a half times its even share of what the month has left, which is 0.87 dollars on the first of 31 days.
+So a few expensive days do not take the free messages from the rest of the month.
 A new scene costs about 0.6 cents, so 31 full days of 80 messages take about 15 of the 18 dollars.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 An answer whose price is not known keeps them, and so does one that the person stops.
@@ -283,6 +285,8 @@ Without either, the page has no "Invite".
 - **Limits**, in `src/room/protocol.ts`: 12 people in a room, where whoever only looks never takes the place of somebody who can edit, 100 KB of script, 30 messages a second from one person.
   A room goes away 30 days after its last use, and at once when someone who can edit deletes it.
 - **One internet address**, in `src/allowance.ts`: 120 connections in a minute and 1,500 in an hour, and in the store 15,000 commands and 150 MB in an hour, 30,000 commands and 400 MB in a day.
+  Its new scenes and changes may add 20 MB to the store in a day.
+  Of the count of visits it gets 150 in a day.
   A school or an office can be one address, and does not reach that in a day of work.
   Each server counts in its own memory, together for the shared scenes and the free trial, so a refusal costs the store nothing.
   A page that is turned away says so, keeps what is written and tries again every minute.

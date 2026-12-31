@@ -260,6 +260,68 @@ test("the month adds what each answer really cost, and closes at its ceiling", a
   assert.deepEqual(locks(), []);
 });
 
+/** The dollars that are counted in a month and in one day of it, from before. */
+const spend = (store: FakeStore, day: string, month: number, today = 0) => {
+  store.values.set(`local:trial:dollars:${day.slice(0, 7)}`, String(Math.round((month + today) * 1e6)));
+  store.values.set(`local:trial:${day}:dollars`, String(Math.round(today * 1e6)));
+};
+/** Asks as somebody new each time, for the most expensive answer, until somebody is refused. */
+async function spendDay(services: ReturnType<typeof world>["services"]): Promise<{ dollars: number; refusal: string }> {
+  for (let i = 0; ; i++) {
+    const answer = await talk(services, ON, `198.51.${Math.floor(i / 200)}.${i % 200}`);
+    if (answer.status !== 200) return { dollars: i * mostExpensive.dollars, refusal: await typeOf(answer) };
+  }
+}
+
+test("a day of the most expensive answers leaves the rest of the month to the others", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-03-01T10:00:00Z") });
+  // Nobody says what these cost, so each counts as the most expensive one.
+  const { services, spent } = world({ usage: null });
+  const days: number[] = [];
+  for (let day = 1; day <= 10; day++) {
+    t.mock.timers.setTime(Date.parse(`2027-03-${String(day).padStart(2, "0")}T10:00:00Z`));
+    const { dollars, refusal } = await spendDay(services);
+    assert.equal(refusal, "trial_day_used_up");
+    days.push(dollars);
+  }
+  t.diagnostic(days.map((dollars) => dollars.toFixed(2)).join(" "));
+  // One and a half times 18 / 31, and one answer more at most.
+  assert.ok(days[0] >= 0.85 && days[0] <= 0.9, String(days[0]));
+  assert.ok(spent() < 9, String(spent()));
+  // On the day after those, everybody has a day as people have them.
+  t.mock.timers.setTime(Date.parse("2027-03-11T10:00:00Z"));
+  const { dollars } = await spendDay(services);
+  assert.ok(dollars >= 80 * SCENE, String(dollars));
+});
+
+test("the last day of a month may take all that is left, and not more", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-02-28T10:00:00Z") });
+  const { services, store } = world({ usage: null });
+  spend(store, "2027-02-28", 17.5);
+  const { dollars, refusal } = await spendDay(services);
+  assert.equal(refusal, "trial_month_used_up");
+  assert.ok(dollars > 0.47 && dollars <= 0.5, String(dollars));
+});
+
+test("a month with nothing left says so, and not that tomorrow is another day", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-03-20T10:00:00Z") });
+  const { services, store, asked } = world();
+  spend(store, "2027-03-20", 17.99);
+  assert.deepEqual(await spendDay(services), { dollars: 0, refusal: "trial_month_used_up" });
+  assert.equal(asked.length, 0);
+});
+
+test("a full day of people fits on any day of a month of full days", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-03-01T10:00:00Z") });
+  for (const day of [1, 15, 31]) {
+    const { services, store } = world();
+    const today = `2027-03-${String(day).padStart(2, "0")}`;
+    t.mock.timers.setTime(Date.parse(`${today}T10:00:00Z`));
+    spend(store, today, (day - 1) * 80 * SCENE);
+    for (let i = 0; i < 80; i++) assert.equal((await talk(services, ON, `198.51.100.${i}`)).status, 200, `${today}, message ${i}`);
+  }
+});
+
 test("many requests at the same moment cannot pass the ceiling together", async () => {
   const { services, asked } = world();
   const env = { ...ON, FREE_TRIAL_DOLLARS_PER_MONTH: String(mostExpensive.dollars * 2) };
@@ -543,7 +605,8 @@ test("at the end of the year the day, the month and the person start again, and 
   assert.equal(await typeOf(await talk(services, { ...month, FREE_TRIAL_PER_DAY: "80" }, "203.0.113.3")), "trial_month_used_up");
 
   t.mock.timers.setTime(Date.parse("2027-01-01T00:00:00Z"));
-  for (const person of ["203.0.113.1", "203.0.113.2"]) assert.equal((await talk(services, month, person)).status, 200, person);
+  // This month is so small that its first day has room for one message.
+  for (const [limits, person] of [[month, "203.0.113.1"], [env, "203.0.113.2"]] as const) assert.equal((await talk(services, limits, person)).status, 200, person);
   await late.text();
   assert.deepEqual(locks(), []);
   const dollars = (month: string) => Number(store.values.get(`local:trial:dollars:${month}`)) / 1e6;

@@ -47,7 +47,7 @@ export function connect(socket: Socket, hub: Hub, address: string | null): Promi
     socket.close(why);
     leave(false);
   };
-  const member: Member = { person: -1, secret: "", canEdit: false, keeps: false, hear: (message) => isOver || socket.send(message), pay: (commands, bytes) => allowance?.pay(commands, bytes) ?? true, end };
+  const member: Member = { person: -1, secret: "", canEdit: false, keeps: false, hear: (message) => isOver || socket.send(message), pay: (commands, bytes) => allowance?.pay(commands, bytes) ?? true, keep: (bytes) => allowance?.keep(bytes), end };
 
   const enter = async (message: Uint8Array) => {
     const wanted = join.parse(JSON.parse(new TextDecoder().decode(message)));

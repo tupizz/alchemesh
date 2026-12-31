@@ -52,7 +52,7 @@ export default function Privacy() {
         <p>
           The editor used to be at {new URL(HOME).hostname}. The first time that you open it at {new URL(EDITOR).hostname}, it copies the projects that this browser has there, with their files, pictures and conversations, and keeps a note that this is done. They go from one page to the other inside your browser, and to no server. The first ones stay where they are. Your key does not go along.
         </p>
-        <p>A scene that you only looked at leaves nothing behind. When you open the script, or all the numbers of a part, this browser keeps that they are open, and nothing else about them.</p>
+        <p>A scene that you only looked at leaves nothing behind, unless the server cannot save it: then this browser keeps a copy under “Projects”. When you open the script, or all the numbers of a part, this browser keeps that they are open, and nothing else about them.</p>
 
         <p>A file that you drop on the page is read there and sent to nobody. Your script then has its name. A model that you ask gets that name, pictures of the scene with its shape, and its measures. The file is kept in this browser with your project. It goes when you delete the project, or some time after neither the script nor an earlier version names the file any more.</p>
 
@@ -83,9 +83,9 @@ export default function Privacy() {
           Your browser sends the name of what happened, such as “moved”, once for each visit. The page adds nothing to it. As with every request, the server sees your address and browser, and these numbers do not keep them. The server adds one to a number of that day. It does not store the time of day, a code for you, or anything that you wrote, and it has no numbers for each visitor. If your browser asks sites not to track you, with “Do Not Track” or Global Privacy Control, nothing is counted.
         </p>
         <p>
-          Free messages, new shared scenes and connections of agents have limits, so the server counts them, and what the messages cost, for each internet address. It stores a code in place of the address. For messages and agents the code changes every day and is deleted after two days. For shared scenes it changes every hour and is deleted after one. So that one address cannot use up what everybody shares, the server also counts connections and use for each address, in its memory only and for at most a day.
+          Free messages, new shared scenes and connections of agents have limits, so the server counts them, and what the messages cost, for each internet address. It stores a code in place of the address. For messages and agents the code changes every day and is deleted after two days. For shared scenes it changes every hour and is deleted after one. So that one address cannot use up what everybody shares, the server also counts connections, visits and use for each address, in its memory only and for at most a day.
         </p>
-        <p>All these numbers and the shared scenes are in a database at Upstash.</p>
+        <p>The stored numbers and the shared scenes are in a database at Upstash.</p>
 
         <h2>The site</h2>
         <p>

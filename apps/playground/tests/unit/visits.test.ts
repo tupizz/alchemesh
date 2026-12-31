@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { Counters } from "../../src/allowance.ts";
 import { NAMES } from "../../src/visits/names.ts";
 import { table } from "../../src/visits/table.ts";
 import { MOST_PER_DAY, Visits, type VisitsEnv } from "../../src/visits/visits.ts";
@@ -36,16 +37,20 @@ function site(t: TestContext, env: VisitsEnv = ENV) {
     await new Promise(setImmediate);
     return Response.json(store.pipeline(String(init!.body)));
   };
-  let visits = new Visits(env, reach);
+  const start = () => new Visits(env, reach, new Counters());
+  let visits = start();
+  let sent = 0;
+  /** Every hundred come from another address. */
+  const address = () => `203.0.113.${Math.floor(sent++ / 100)}`;
   const send = (body: string | ReadableStream, headers: Record<string, string> = {}) =>
-    visits.count(new Request("https://alchemesh.test/api/visits", { method: "POST", body, duplex: "half", headers: { "sec-fetch-site": "same-origin", "x-real-ip": "203.0.113.7", "user-agent": "A browser", ...headers } } as RequestInit));
+    visits.count(new Request("https://alchemesh.test/api/visits", { method: "POST", body, duplex: "half", headers: { "sec-fetch-site": "same-origin", "x-real-ip": address(), "user-agent": "A browser", ...headers } } as RequestInit));
   return {
     store,
     state,
     send,
     later: (ms: number) => void (now += ms),
     /** Another server of the same site, which knows nothing of the day. */
-    newServer: () => void (visits = new Visits(env, reach)),
+    newServer: () => void (visits = start()),
     words: () => said.flatMap(({ mock }) => mock.calls),
   };
 }
@@ -130,6 +135,24 @@ test("a script that never stops costs the store one command for each that counts
   later(A_DAY);
   await send("shared");
   assert.equal(store.values.get("production:visits:2027-03-02"), JSON.stringify({ shared: 1 }));
+});
+
+test("one address does not use up the day of everybody, and a school of thirty counts in full", async (t) => {
+  const { store, send, later } = site(t);
+  const counts = () => JSON.parse(store.values.get(`production:visits:${new Date(Date.now()).toISOString().slice(0, 10)}`)!);
+  const school = { "x-real-ip": "198.51.100.1" };
+  for (let i = 0; i < 30 * 4; i++) await send("visit", school);
+  assert.deepEqual(counts(), { visit: 120 });
+  const script = { "x-real-ip": "198.51.100.2" };
+  for (const _ of MANY) assert.equal((await send("visit", script)).status, 204);
+  const { visit } = counts();
+  assert.ok(visit < MOST_PER_DAY / 4, String(visit));
+  await send("visit", { "x-real-ip": "198.51.100.3" });
+  await send("moved", script);
+  assert.deepEqual(counts(), { visit: visit + 1, moved: 1 });
+  later(A_DAY);
+  await send("visit", script);
+  assert.deepEqual(counts(), { visit: 1 });
 });
 
 test("the limit holds for requests that come together, and for a store that is too slow to answer", async (t) => {
