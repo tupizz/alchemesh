@@ -28,6 +28,8 @@ On a phone the name stands beside the tabs, and the cross ends it.
   It keeps none and cannot read them.
 - The code proves once that the two belong together.
   The keys come from two fresh key pairs (`lib/pairing.mjs`), so the code opens nothing afterwards.
+- The page makes the code by itself, and connects when the person takes it: with the button, with a copy by hand, or when they leave the window to type it.
+  Whoever only looks asks nothing of the server. An agent that is faster than its page waits for it for five seconds.
 - Each request has the time of the last answer of the page, and the page does nothing for one that comes more than a minute late.
 - A code lasts 10 minutes, and a pairing ends after 30 minutes without a message, after 8 hours, or when the page is closed, reloaded or goes to another project.
 - When the page and its agent are on the same server, their messages do not go through Redis.

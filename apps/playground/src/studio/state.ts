@@ -206,6 +206,8 @@ export interface State {
   connecting: "ways" | "key" | "agent" | null;
   /** What the person gives to their agent, once the code in it works. */
   agentLine: string | null;
+  /** The person took it, and an agent can come with it. */
+  isAgentDue: boolean;
   connectProblem: string | null;
   /** Where the person signs in to OpenRouter, when it is ready. */
   openRouter: string | null;
@@ -318,6 +320,7 @@ export const INITIAL: State = {
   linked: null,
   connecting: null,
   agentLine: null,
+  isAgentDue: false,
   connectProblem: null,
   openRouter: null,
   canInvite: false,
