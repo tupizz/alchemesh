@@ -2,6 +2,7 @@
  * The 3D view. It takes the parts of a scene and knows nothing about scripts, panels or React.
  */
 import {
+  Box2,
   Box3,
   BufferAttribute,
   BufferGeometry,
@@ -152,13 +153,15 @@ const MOST_IN_VIEW = 20_000;
 const HEAVY = 20_000;
 /** What is far away may be this much beside its place, in metres. */
 const FAR_ERROR = 0.001;
+/** A scene that fills less than this part of the view, from side to side and from top to bottom, is hard to find. */
+const SPECK = 1 / 6;
 /** No camera draws this layer. */
 const UNSEEN = 2;
 
 /**
  * What the camera goes after by itself: a scene while it is being built, only the changes that end
- * out of sight, a scene that was whole in the view and would not be any more, the next scene when most
- * of what was in the view would be gone, or nothing, because a person is working on what they see.
+ * out of sight, a scene that was whole in the view and would not be any more, the next scene when little
+ * of it would be in the view, or nothing, because a person is working on what they see.
  */
 export type Following = "scene" | "changes" | "whole" | "most" | "nothing";
 
@@ -440,7 +443,7 @@ export class Viewer {
     const before = this.#shown;
     // A part that is new, or was in sight, must not end up out of sight.
     const away = new Set([...before.keys()].filter((name) => !this.#sees(name)));
-    const share = this.#following === "most" ? this.#share() : 0;
+    const [share, span] = this.#following === "most" ? [this.#share(), this.#span()] : [0, 0];
     this.#shown = new Map();
     for (const part of parts) {
       const old = before.get(part.name);
@@ -480,7 +483,9 @@ export class Viewer {
     else if (this.#following === "changes" && parts.some(({ name }) => !away.has(name) && !this.#sees(name))) this.#fit(false);
     else if (this.#following === "whole" && !away.size && parts.some(({ name }) => !this.#sees(name))) this.#fit(false);
     else if (this.#following === "most") {
-      if (this.#share() < share / 2) this.#fit(false);
+      // Whoever looks at a detail has little of the scene in the view, and keeps it as long as the scene is there.
+      const isLost = share > 0.5 && this.#share() < share / 2;
+      if (isLost || this.#span() < Math.min(SPECK, span / 2)) this.#fit(false);
       this.#following = "nothing";
     }
   }
@@ -1680,6 +1685,30 @@ export class Viewer {
     const point = new Vector3();
     const isSeen = (x: number, y: number, z: number) => view.containsPoint(point.set(x, y, z).multiply(max.clone().sub(min)).add(min));
     return steps.flatMap((x) => steps.flatMap((y) => steps.filter((z) => isSeen(x, y, z)))).length / steps.length ** 3;
+  }
+
+  /** How much of the view the box around the scene takes, from side to side or from top to bottom, from 0 to 1. An empty one is not too small. */
+  #span(): number {
+    const box = this.#bounds();
+    if (box.isEmpty()) return 1;
+    const { min, max } = box;
+    const { projectionMatrix, matrixWorldInverse } = this.#camera.active;
+    const seen = new Box2();
+    const corner = new Vector3();
+    let behind = 0;
+    for (let i = 0; i < 8; i++) {
+      corner.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(matrixWorldInverse);
+      if (corner.z >= 0) {
+        behind++;
+        continue;
+      }
+      corner.applyMatrix4(projectionMatrix).clampScalar(-1, 1);
+      seen.expandByPoint(new Vector2(corner.x, corner.y));
+    }
+    // The camera is in the middle of it.
+    if (behind) return behind < 8 ? 1 : 0;
+    const { x, y } = seen.getSize(new Vector2());
+    return Math.min(x, y) > 0 ? Math.max(x, y) / 2 : 0;
   }
 
   #followScene(): void {
