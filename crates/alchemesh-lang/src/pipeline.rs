@@ -4153,7 +4153,9 @@ impl Evaluator<'_> {
                 };
                 let base_color_tex = if let Some(tv) = texture {
                     let tp = tv.as_str(&ctx)?;
-                    Some(load_texture_asset(self.scene, tp, &ctx)?)
+                    let mut image = load_texture_asset(self.scene, tp, &ctx)?;
+                    look::paint_label(&mut image, &mesh, &painted, color.is_some());
+                    Some(image)
                 } else {
                     None
                 };

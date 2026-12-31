@@ -25,7 +25,7 @@ mod triangle;
 #[cfg(not(target_arch = "wasm32"))]
 pub use deflate::deflate_raw;
 pub use framebuffer::Framebuffer;
-pub use image::{to_linear, Image, Wrap};
+pub use image::{png_over, to_linear, Image, Wrap};
 pub use inflate::{inflate_raw, inflate_zlib};
 pub use look::{Eye, Studio, Surface};
 pub use patch::Patch;

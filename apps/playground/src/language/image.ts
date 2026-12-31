@@ -9,6 +9,8 @@ export interface Image {
   size: readonly [number, number];
   /** Only these faces, and each time the whole image on them. */
   faces?: string;
+  /** A clear background leaves the colour of the part visible. */
+  label?: boolean;
 }
 
 const TEXTURE = new Set(["texture", "map", "base_color_texture"]);
@@ -29,7 +31,8 @@ export function paintImage(script: string, part: string, image: Image): string |
   if (image.faces) return paintFaces(script, steps, image, image.faces);
   const last = steps.findLastIndex(paintsAll);
   // Before the images that some of the faces have.
-  const text = last < 0 ? insert(script, steps, topOf(steps), material(image)) : give(script, steps[last], image);
+  const keep = last < 0 || (image.label && !textureOf(steps[last]));
+  const text = keep ? insert(script, steps, topOf(steps), material(image)) : give(script, steps[last], image);
   return measureOut(text, read(text)!, image.size);
 }
 

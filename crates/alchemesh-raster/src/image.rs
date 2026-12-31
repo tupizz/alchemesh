@@ -172,3 +172,39 @@ impl Wrap {
         }) as usize
     }
 }
+
+/// A PNG label on a solid colour, before filtering or shrinking can mix in the hidden RGB.
+/// Keep the original bytes when every pixel is opaque or the image cannot be read.
+pub fn png_over(file: &[u8], paint: impl FnOnce() -> [f32; 3]) -> Option<Vec<u8>> {
+    if !matches!(file.get(25), Some(4 | 6)) {
+        // Other PNGs can mark a colour or palette entries transparent before the first IDAT.
+        let mut chunks = file.get(8..)?;
+        loop {
+            match chunks.get(4..8)? {
+                b"tRNS" => break,
+                b"IDAT" => return None,
+                _ => {
+                    let len = u32::from_be_bytes(chunks[..4].try_into().ok()?) as usize;
+                    chunks = chunks.get(12usize.checked_add(len)?..)?;
+                }
+            }
+        }
+    }
+    let (w, h, pixels) = png_read::read(file, Image::MOST_PIXELS).ok()?;
+    if pixels.iter().all(|p| p[3] == 255) {
+        return None;
+    }
+    let tones = Tones::get();
+    let base = paint().map(to_linear);
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for [r, g, b, alpha] in pixels {
+        let a = f32::from(alpha) / 255.0;
+        let ink = [r, g, b];
+        rgb.extend(if alpha == 255 {
+            ink
+        } else {
+            tones.write(std::array::from_fn(|i| a * tones.linear[usize::from(ink[i])] + (1.0 - a) * base[i]))
+        });
+    }
+    Some(crate::Framebuffer { w, h, rgb, ..crate::Framebuffer::new() }.to_png())
+}

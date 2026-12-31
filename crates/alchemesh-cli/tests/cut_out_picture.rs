@@ -98,6 +98,10 @@ fn picture(leaf: &[u8], camera: &str) -> Result<Vec<[u8; 3]>, Box<dyn std::error
     }
     let png = std::fs::read(dir.join("out.png"))?;
     std::fs::remove_dir_all(&dir)?;
+    read_picture(&png)
+}
+
+fn read_picture(png: &[u8]) -> Result<Vec<[u8; 3]>, Box<dyn std::error::Error>> {
     let (mut at, mut data) = (8, Vec::new());
     while let Some(length) = png.get(at..at + 4) {
         let length = u32::from_be_bytes(length.try_into()?) as usize;
@@ -177,5 +181,43 @@ fn a_mask_that_hides_nothing_changes_nothing() {
     let [mask, opaque] = [json!({"alphaMode": "MASK", "alphaCutoff": 0.5}), json!({"alphaMode": "OPAQUE"})].map(|material| leaf(&[1.0], 1.0, [1.0; 2], &material));
     for camera in CAMERAS {
         assert!(picture(&mask, camera).expect("a picture") == picture(&opaque, camera).expect("a picture"), "{camera}");
+    }
+}
+
+fn label_pictures() -> Result<[Vec<[u8; 3]>; 2], Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("alchemesh-label-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("label.png"), image(&COLUMNS))?;
+    std::fs::write(dir.join("camera.json"), CAMERAS[0])?;
+    std::fs::write(dir.join("card.alchemesh"), r#"units("m")
+card = box(2, 0.1, 2, z0=0) | color(0.9, 0, 0)
+    | box_uv(rect=(0, 0, 1, 1), faces=front) | mat("label", texture="label.png", faces=front)
+"#)?;
+    let run = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
+        let result = Command::new(env!("CARGO_BIN_EXE_alchemesh")).args(args).current_dir(&dir).output()?;
+        if !result.status.success() {
+            return Err(String::from_utf8_lossy(&result.stderr).into());
+        }
+        Ok(())
+    };
+    run(&["eval", "--scene", "--out", "card.glb", "card.alchemesh"])?;
+    std::fs::write(dir.join("back.alchemesh"), "units(\"m\")\ncard = load(\"card.glb\")")?;
+    let picture = |script: &str| -> Result<Vec<[u8; 3]>, Box<dyn std::error::Error>> {
+        run(&["render", "--scene", "--camera", "camera.json", "--out", "out.png", script])?;
+        read_picture(&std::fs::read(dir.join("out.png"))?)
+    };
+    let pictures = [picture("card.alchemesh")?, picture("back.alchemesh")?];
+    std::fs::remove_dir_all(&dir)?;
+    Ok(pictures)
+}
+
+#[test]
+fn a_png_label_shows_the_paint_under_it_in_the_preview_and_the_glb() {
+    let pictures = label_pictures().expect("render the script and its GLB");
+    for (script, pixels) in ["card.alchemesh", "card.glb"].into_iter().zip(pictures) {
+        let [ink, edge, paint] = [125, 175, 275].map(|x| pixels[SIZE / 2 * SIZE + x]);
+        assert!(ink[1] / 2 > ink[0], "{script} opaque ink {ink:?}");
+        assert!(paint[0] / 2 > paint[1], "{script} paint {paint:?}");
+        assert!(edge[0] > ink[0] && edge[1] > paint[1] && edge[0] < paint[0] && edge[1] < ink[1], "{script} edge {edge:?}");
     }
 }

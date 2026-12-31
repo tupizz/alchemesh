@@ -137,3 +137,26 @@ pub fn plain_name(name: &str) -> String {
 pub fn written_color(text: &str) -> Option<[f32; 4]> {
     svg_paint::color(&text.replace(' ', ""))
 }
+
+/// An image painted on a part is a label. Use the same opaque pixels for the screen,
+/// the preview and glTF. An explicit tint already multiplies the whole image.
+pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate::FaceSelector, tinted: bool) {
+    if texture.mime != "image/png" {
+        return;
+    }
+    let paint = || {
+        if tinted {
+            return [1.0; 3];
+        }
+        let before = if mesh.materials.len() < 2 {
+            mesh.materials.first()
+        } else {
+            faces.select(mesh).first().and_then(|&i| mesh.materials.get(usize::from(mesh.faces[i].mat_id)))
+        };
+        let [r, g, b, _] = before.map_or_else(|| Material::default().color, |m| m.color);
+        [r, g, b]
+    };
+    if let Some(png) = alchemesh_raster::png_over(&texture.data, paint) {
+        texture.data = png.into();
+    }
+}
