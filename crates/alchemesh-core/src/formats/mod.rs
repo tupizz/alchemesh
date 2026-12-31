@@ -9,7 +9,7 @@ mod fbx;
 mod off;
 mod stroke2d;
 mod svg_cut;
-mod svg_paint;
+pub(crate) mod svg_paint;
 mod svg_use;
 pub(crate) mod table;
 mod usd;

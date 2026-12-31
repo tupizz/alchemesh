@@ -364,7 +364,7 @@ fn line_hint(line: &str) -> Option<&'static str> {
 type Rewrite = (String, Option<&'static str>);
 
 fn rewrite(line: &str, err: &str) -> Option<Rewrite> {
-    let rules: [fn(&str, &str) -> Option<Rewrite>; 11] = [
+    let rules: [fn(&str, &str) -> Option<Rewrite>; 10] = [
         drop_import_line,
         slash_comment,
         openscad_fn,
@@ -374,7 +374,6 @@ fn rewrite(line: &str, err: &str) -> Option<Rewrite> {
         unknown_name,
         mesh_arithmetic,
         unwrap_vector_arg,
-        named_color,
         bool_center_kwarg,
     ];
     rules
@@ -675,60 +674,6 @@ fn unwrap_vector_arg(line: &str, err: &str) -> Option<Rewrite> {
         ),
         None,
     ))
-}
-
-/// `color("red")` → `color(1, 0, 0)`; `color="red"` → `color=(1, 0, 0)`.
-fn named_color(line: &str, err: &str) -> Option<Rewrite> {
-    if !(err.contains("color") || err.contains("RGB")) {
-        return None;
-    }
-    let chars: Vec<char> = line.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let q = chars[i];
-        if q == '"' || q == '\'' {
-            let end = (i + 1..chars.len()).find(|&j| chars[j] == q)?;
-            let word: String = chars[i + 1..end].iter().collect();
-            let before: String = chars[..i].iter().collect();
-            let before_t = before.trim_end();
-            if let Some(rgb) = color_rgb(&word) {
-                let after: String = chars[end + 1..].iter().collect();
-                if before_t.ends_with("color(") {
-                    return Some((format!("{before}{rgb}{after}"), None));
-                }
-                if before_t.ends_with("color=") {
-                    return Some((format!("{before}({rgb}){after}"), None));
-                }
-            }
-            i = end + 1;
-        } else {
-            i += 1;
-        }
-    }
-    None
-}
-
-fn color_rgb(name: &str) -> Option<&'static str> {
-    Some(match name.trim().to_ascii_lowercase().as_str() {
-        "red" => "1, 0, 0",
-        "green" => "0, 0.5, 0",
-        "lime" => "0, 1, 0",
-        "blue" => "0, 0, 1",
-        "navy" => "0, 0, 0.5",
-        "white" => "1, 1, 1",
-        "black" => "0, 0, 0",
-        "gray" | "grey" => "0.5, 0.5, 0.5",
-        "silver" => "0.75, 0.75, 0.75",
-        "yellow" => "1, 1, 0",
-        "gold" => "1, 0.84, 0",
-        "orange" => "1, 0.65, 0",
-        "brown" => "0.65, 0.16, 0.16",
-        "purple" => "0.5, 0, 0.5",
-        "pink" => "1, 0.75, 0.8",
-        "cyan" => "0, 1, 1",
-        "magenta" => "1, 0, 1",
-        _ => return None,
-    })
 }
 
 /// `center=true` → drop it, because primitives are centered already. OpenSCAD `center=false` puts
@@ -1048,13 +993,6 @@ mod tests {
                 "line 1: box(): expected number"
             ),
             "p = box(4,2,1, center=true)"
-        );
-        assert_eq!(
-            rw(
-                "p = box(1,1,1) | color(\"red\")",
-                "line 1: | color(): expected RGB"
-            ),
-            "p = box(1,1,1) | color(1, 0, 0)"
         );
         assert_eq!(
             rw(

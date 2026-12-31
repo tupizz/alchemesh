@@ -53,7 +53,7 @@ fn of_two_mistakes_the_first_argument_of_the_operation_is_named() {
         ("camera(eye=1, fov=\"wide\")", "expected 3-tuple (x, y, z)"),
         ("camera(fov=\"wide\", eye=1)", "expected 3-tuple (x, y, z)"),
         ("light(color=1, kind=\"lamp\")", "unknown light kind 'lamp'"),
-        ("q | mat(metallic=\"yes\", color=\"red\")", "expected RGB (r, g, b) or RGBA (r, g, b, a) tuple"),
+        ("q | mat(metallic=\"yes\", color=1)", "expected RGB (r, g, b) or RGBA (r, g, b, a) tuple"),
         ("q | bisect(offset=\"far\", normal=1)", "expected 3-tuple (x, y, z)"),
     ]);
 }

@@ -177,6 +177,8 @@ impl Val {
                 v[2].as_num(ctx)? as f32,
                 v[3].as_num(ctx)? as f32,
             ]),
+            Val::Str(text) => alchemesh_core::look::written_color(text)
+                .ok_or_else(|| refused(ctx, format!("no color is called '{text}'. Write one such as \"#8a5a2b\", \"teal\" or (0.5, 0.35, 0.2)"))),
             _ => Err(refused(ctx, "expected RGB (r, g, b) or RGBA (r, g, b, a) tuple")),
         }
     }
@@ -1746,7 +1748,13 @@ impl Evaluator<'_> {
                 let lpos = args.point(&["at", "pos", "dir"], pos_shift, Vec3::new(4.0, -4.0, 6.0))?;
                 let target = args.point(&["target", "look_at"], pos_shift + 1, Vec3::ZERO)?;
                 let color = if let Some(cv) = kw.get("color").or(pos.get(pos_shift + 2)) {
-                    let v = cv.as_vec3(&ctx)?;
+                    let v = match cv {
+                        Val::Str(_) => {
+                            let [r, g, b, _] = cv.as_rgba(&ctx)?.map(f64::from);
+                            Vec3::new(r, g, b)
+                        }
+                        _ => cv.as_vec3(&ctx)?,
+                    };
                     warn_if_outside_unit(self.scene, &ctx, "color", &[v.x as f32, v.y as f32, v.z as f32]);
                     [v.x.clamp(0.0, 1.0), v.y.clamp(0.0, 1.0), v.z.clamp(0.0, 1.0)]
                 } else {
@@ -4083,8 +4091,8 @@ impl Evaluator<'_> {
                     rgba[3].clamp(0.0, 1.0),
                 ];
                 let emissive = if let Some(ev) = kw.get("emissive") {
-                    let v = ev.as_vec3(&ctx)?;
-                    let e = [v.x as f32, v.y as f32, v.z as f32];
+                    let [r, g, b, _] = ev.as_rgba(&ctx)?;
+                    let e = [r, g, b];
                     warn_if_outside_unit(self.scene, &ctx, "emissive", &e);
                     e.map(|c| c.clamp(0.0, 1.0))
                 } else {

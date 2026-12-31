@@ -26,6 +26,7 @@ pub mod import;
 mod glb;
 pub mod instancing;
 pub mod limits;
+pub mod look;
 pub mod made;
 #[doc(hidden)]
 pub mod op_cache;

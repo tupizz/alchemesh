@@ -67,10 +67,6 @@ fn foreign_idioms_get_a_working_corrected_line() {
             "p = box(1,1,1) | rotate([0,0,45])",
             "p = box(1,1,1) | rotate(0,0,45)",
         ),
-        (
-            "p = box(1,1,1) | color(\"red\")",
-            "p = box(1,1,1) | color(1, 0, 0)",
-        ),
         ("p = box(4,2,0.4, center=true)", "p = box(4,2,0.4)"),
         ("p = cyl(1, 2, $fn=64)", "p = cyl(1, 2, segs=64)"),
         (
