@@ -255,6 +255,7 @@ That keeps the most expensive request at 2 cents.
 The messages of a person in a day may cost as much as that for each one.
 The day of everyone may take one and a half times its even share of what the month has left, which is 0.87 dollars on the first of 31 days.
 So a few expensive days do not take the free messages from the rest of the month.
+On the days of `src/busy-days.ts` everyone together has more, from a purse of its own in `src/trial/meter.ts`, and the other days keep their shares.
 31 full days of 80 messages stay below what a month may cost.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 An answer whose price is not known keeps them, and so does one that the person stops.
