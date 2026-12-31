@@ -32,24 +32,29 @@ In a separate stdio client, use the command below with an existing private outpu
 node /absolute/path/to/alchemesh/bin/alchemesh-mcp.mjs --editor=3000 --root /absolute/path/to/output
 ```
 
-Open http://127.0.0.1:3000, edit a local project and select a part.
+Open http://127.0.0.1:3000, and edit a local project.
 Choose **Connect** (or the connection icon), then **Connect project to MCP**.
 Pick the new `.alchemesh-link` file in the output directory.
 Keep that file private.
 The server removes it on pairing and accepts it only once.
 
-- Call `inspect` for the project ID, revision, selection, measurements and numeric fields.
-- Pass the returned revision to `eval` with a field such as `"torus major"` and a number in `value`.
-  The value replaces the field, so increasing the outside diameter by 10 mm means adding 5 mm to the major radius in a millimetre scene.
-- Call `tx` with `action: "undo"` and the latest revision to undo the last step in the open tab, including an edit made by hand.
-  If the revision has changed, inspect again before deciding what to do.
+- Call `inspect` for the script, its revision, the parts with their sizes, and the selection.
+  `inspect` with `part` gives the statements of one part, or of one number such as `slope`.
+- Call `eval` with statements in `code` and the revision that you read.
+  `slope = 0.05` takes the place of the statement with that name, a new name is a new part, and `del("stone")` takes one away.
+  For a line without a name, such as a `light(...)`, put its exact text in `replace`.
+- What the person changed since that revision stays.
+  When both changed the same statement, `eval` is refused with the text of now, and the scene stays as it is.
+  A script with an error is refused too, and the page never shows it.
+- Call `tx` with `action: "undo"` to take back your last change, or add the revision that `eval` gave you to take back an earlier one.
+  What came after it stays, and so does everything that the person did.
 - Call `export` with `paths: ["mug.glb"]` for a new scene file up to 5 MiB.
 
-The paired mode uses the running editor's engine and undo history.
+The paired mode uses the running editor's engine, and each change is also one step in the undo of the person.
 Only the local launcher with `--mcp` accepts the connection, on its existing loopback port.
 The hosted playground and native MCP do not support pairing.
-Shared rooms and numeric edits on projects with imported files are out of scope.
-Reloading the same tab can restore the connection and selection for 15 seconds, with the saved script and a fresh undo history.
+Shared rooms are out of scope.
+Reloading the same tab can restore the connection and selection for 15 seconds, with the saved script and a fresh undo history, so the agent has to call `inspect` again.
 Click **MCP ×** or change projects to disconnect.
 Restart the stdio session to pair again.
 Without `--editor`, the server keeps its independent scene and normal tools.
