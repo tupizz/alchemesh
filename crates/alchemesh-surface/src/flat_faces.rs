@@ -10,6 +10,9 @@
 //! face for each side, so that it does not matter in which pieces a boolean left them. A square tube is one
 //! with two openings, and with a small hole it is a plate, which is written as a grid.
 //!
+//! `revolve` closes a round end with triangles around its middle. [`with_whole_lids`] makes one face of them, as `cyl`
+//! has it.
+//!
 //! The web module has little room left, so this is written with plain loops and few types.
 
 use alchemesh_geometry::analytic::MIN_ANALYTIC_CURVED_SEGS as ROUND;
@@ -138,6 +141,8 @@ struct Side {
     is_split: bool,
     /// More than one when its pieces would pull unevenly.
     odd: usize,
+    /// Whether its pieces stay as they are, because no strip touches it.
+    stays: bool,
     /// The round wall that it is in, or [`NONE`], the direction around that, and how far around the side is.
     wall: usize,
     across: Vec3,
@@ -1004,7 +1009,27 @@ impl Net<'_> {
             self.write(first, &points);
             return Some(());
         }
+        if self.sides[side].odd < 2 && points.iter().all(|point| !self.corners[point.corner].has_strip) {
+            self.sides[side].stays = true;
+            return Some(());
+        }
         self.fill(&outlines, &points)
+    }
+
+    /// Write the pieces of the sides that stay.
+    #[inline(never)]
+    fn write_pieces(&mut self) {
+        let mut piece = Vec::new();
+        for c in 0..self.corners.len() {
+            piece.push(Point { vert: self.corners[c].placed, corner: c, along: 0.0 });
+            // The last corner of a face goes on to its first one.
+            if self.next(c) <= c {
+                if self.sides[self.side(c)].stays {
+                    self.write(c, &piece);
+                }
+                piece.clear();
+            }
+        }
     }
 
     /// Write the triangles between outlines. Around what is written they go to the left, and around a hole to the
@@ -1041,7 +1066,7 @@ impl Net<'_> {
     #[inline(never)]
     fn even_out(&mut self, half_edges: &[HalfEdge], is_retry: bool) -> Option<usize> {
         for (face, f) in self.mesh.faces.iter().enumerate() {
-            self.sides.push(Side { border: NONE, edges: 0, is_split: false, odd: 0, wall: NONE, across: Vec3::ZERO, shift: 0.0 });
+            self.sides.push(Side { border: NONE, edges: 0, is_split: false, odd: 0, stays: false, wall: NONE, across: Vec3::ZERO, shift: 0.0 });
             let first = self.corners.len();
             for &vert in &f.verts {
                 let next = self.corners.len() + 1;
@@ -1106,10 +1131,87 @@ impl Net<'_> {
                     self.write_inside(side, scale)?;
                 }
             }
+            if !is_fixed {
+                self.write_pieces();
+            }
         }
         self.out.compact_unused_verts();
         Some(first_fixed)
     }
+}
+
+/// The mesh with one face in the place of each flat fan of triangles that closes something round, or `None` without one.
+#[inline(never)]
+pub(crate) fn with_whole_lids(mesh: &PolyMesh) -> Option<PolyMesh> {
+    // Each corner of a triangle, as its point, the point after it and its face.
+    let mut corners: Vec<[usize; 3]> = Vec::new();
+    let mut faces_at = vec![0_usize; mesh.verts.len()];
+    let mut in_triangles = vec![0_usize; mesh.verts.len()];
+    for face in &mesh.faces {
+        for &v in &face.verts {
+            faces_at[v] += 1;
+            in_triangles[v] += usize::from(face.verts.len() == 3);
+        }
+    }
+    let is_middle = |v: usize| faces_at[v] >= ROUND && in_triangles[v] == faces_at[v];
+    for (f, face) in mesh.faces.iter().enumerate() {
+        for (i, &v) in face.verts.iter().enumerate() {
+            if is_middle(v) {
+                corners.push([v, face.verts[(i + 1) % 3], f]);
+            }
+        }
+    }
+    corners.sort_unstable();
+    if corners.is_empty() {
+        return None;
+    }
+    let mut faces = mesh.faces.clone();
+    let mut is_any = false;
+    for fan in corners.chunk_by(|a, b| a[0] == b[0]) {
+        let first = &mesh.faces[fan[0][2]];
+        let normal = mesh.face_normal(fan[0][2]);
+        let is_like = |&[_, _, f]: &[usize; 3]| {
+            let face = &mesh.faces[f];
+            // Written over, it is a part of another lid.
+            faces[f].verts.len() == 3
+                && mesh.face_normal(f).dot(normal) > SAME_WAY
+                && face.tags == first.tags
+                && face.mat_id == first.mat_id
+                && face.colors.len() == first.colors.len()
+                && face.colors.iter().all(|color| *color == first.colors[0])
+        };
+        if !fan.iter().all(is_like) {
+            continue;
+        }
+        let mut lid = first.clone();
+        lid.uvs.clear();
+        lid.verts.clear();
+        // From each point of the rim to the next one, once around.
+        let mut at = fan[0][1];
+        while let Ok(i) = fan.binary_search_by_key(&at, |corner| corner[1]) {
+            lid.verts.push(at);
+            let triangle = &mesh.faces[fan[i][2]].verts;
+            at = triangle.iter().copied().find(|&v| v != at && v != fan[0][0]).unwrap_or(NONE);
+            if at == fan[0][1] || lid.verts.len() > fan.len() {
+                break;
+            }
+        }
+        if at == fan[0][1] && lid.verts.len() == fan.len() {
+            lid.colors.resize(if first.colors.is_empty() { 0 } else { fan.len() }, first.colors.first().copied().unwrap_or_default());
+            for corner in fan {
+                faces[corner[2]].verts.clear();
+            }
+            faces[fan[0][2]] = lid;
+            is_any = true;
+        }
+    }
+    if !is_any {
+        return None;
+    }
+    faces.retain(|face| !face.verts.is_empty());
+    let mut out = mesh.clone();
+    out.faces = faces;
+    Some(out)
 }
 
 /// A mesh with strips along its edges, and the first of its faces that must stay as they are. `None`

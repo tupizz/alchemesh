@@ -289,7 +289,7 @@ fn parts_without_a_cut_are_smoothed_as_they_are() {
         "sphere(1)",
         "torus(2, 0.5)",
         "loft([(0, [(0,0),(3,0),(3,1),(1,1),(1,3),(0,3)]), (1, [(0,0),(3,0),(3,1),(1,1),(1,3),(0,3)]), (2, [(0,0),(3,0),(3,1),(1,1),(1,3),(0,3)])])",
-        "revolve([(0,0),(1,0),(1,2),(0,2)])",
+        "revolve([(0,0),(1,0),(1,2),(0,2)], segs=12)",
         "revolve([(0,0),(1,0),(2,0),(2,2),(1,2),(0,2)])",
         "revolve([(1,0),(2,0),(2,1),(1,1),(1,0)])",
         "revolve([(1,0),(1.3,0),(1.6,0),(2,0),(2,1),(1,1),(1,0)])",
@@ -1192,6 +1192,10 @@ fn a_plain_bar_becomes_a_bar_with_round_rims() {
         ("cyl(1, 0.2)", 32.0, 0.2, [1.0, 1.0]),
         ("cyl(0.5, 2, segs=16)", 16.0, 2.0, [0.5, 0.5]),
         ("cone(1, 0.5, 2)", 32.0, 2.0, [1.0, 0.5]),
+        // The same on a lathe, which closes each end with triangles around its middle.
+        ("revolve([(0, 0), (1, 0), (1, 3), (0, 3)])", 32.0, 3.0, [1.0, 1.0]),
+        ("revolve([(0, 0), (0.5, 0), (0.5, 2), (0, 2)], segs=16)", 16.0, 2.0, [0.5, 0.5]),
+        ("revolve([(0, 0), (1, 0), (0.5, 2), (0, 2)]) | mat(\"steel\", color=(0.5, 0.6, 0.8))", 32.0, 2.0, [1.0, 0.5]),
     ] {
         let sharp = part(script).expect("a part");
         for levels in [1, 2, 3] {
@@ -1214,6 +1218,39 @@ fn a_plain_bar_becomes_a_bar_with_round_rims() {
             let kept = mesh.signed_volume() / sharp.signed_volume();
             assert!(kept > 0.93 && kept < 1.0, "{script}: {kept:.4} of the volume");
             assert_eq!(crossings(&mesh), 0, "{script}");
+        }
+    }
+}
+
+/// What comes from a lathe is round. Between two folds of 32 sides a wall is closer to its axis by the cosine of half a
+/// side, and rounding takes at most as much again. More than that is a rib, or a tear.
+#[test]
+fn a_turned_part_stays_round() {
+    let least = (std::f64::consts::PI / 32.0).cos().powi(2) - 0.001;
+    for (profile, heights, rings) in [
+        // A cup, with a round end below and one inside.
+        ("(0, 0), (1, 0), (1.2, 2), (1.1, 2), (0.9, 0.1), (0, 0.1)", vec![0.3, 1.0, 1.8], vec![0.3, 0.6]),
+        // A ring that somebody put on one end, and none on the other.
+        ("(0, 0), (0.5, 0), (1, 0), (1, 2), (0, 2)", vec![0.4, 1.0, 1.6], vec![0.3, 0.6, 0.8]),
+        ("(0, 0), (0.6, 0), (0.4, 1), (0.9, 2), (0, 2)", vec![0.3, 1.0, 1.7], vec![0.2, 0.5]),
+        ("(0, 0), (1, 0), (0, 2)", vec![0.3, 1.0], vec![0.3, 0.6]),
+    ] {
+        for levels in [1, 2] {
+            let script = format!("revolve([{profile}]) | subsurf({levels})");
+            let mesh = part(&script).expect("a closed part without warnings");
+            let around: Vec<Vec3> = (0..60).map(|i| f64::from(i) * 0.105 + 0.01).map(|a| Vec3::new(a.cos(), a.sin(), 0.0)).collect();
+            for &height in &heights {
+                let out = |way: &Vec3| 3.0 - meets(&mesh, *way * 3.0 + Vec3::Z * height, -*way).first().expect("the wall is there");
+                let (low, high) = around.iter().map(out).fold((f64::MAX, 0.0_f64), |(low, high), r| (low.min(r), high.max(r)));
+                assert!(low > least * high, "{script}: from {low:.4} to {high:.4} wide at {height}");
+            }
+            for &ring in &rings {
+                for way in [Vec3::Z, -Vec3::Z] {
+                    let far = |at: &Vec3| *meets(&mesh, *at * ring - way * 9.0, way).first().expect("the end is there");
+                    let (low, high) = around.iter().map(far).fold((f64::MAX, 0.0_f64), |(low, high), z| (low.min(z), high.max(z)));
+                    assert!(high - low < 0.02, "{script}: the end seen along {way:?} goes up and down by {:.4} at {ring}", high - low);
+                }
+            }
         }
     }
 }

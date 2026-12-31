@@ -161,7 +161,7 @@ When it takes a third or less in one direction, the box is a plate and keeps str
 Smoothing makes a box smaller, to 88% of its size after two steps and 84% after four, and the wall may lose the same share.
 Write a thicker wall if it has to keep its measure, or `crease=true` to keep the box as it is.
 
-A bar keeps its flat ends and gets round rims: `cyl(1, 3) | subsurf(2)`. The same goes for every solid whose ends are one flat face with 16 corners or more, such as a cone or a bent `tube`.
+A bar keeps its flat ends and gets round rims: `cyl(1, 3) | subsurf(2)`. The same goes for every solid whose ends are flat and round with 16 corners or more, such as a cone, a bent `tube` or a part made with `revolve`.
 With fewer corners the whole part becomes round, as a box does.
 
 Round walls that something crosses keep their size, and their edges are rounded by the same width: a hole across a cylinder, two cylinders that are joined, a block with two round holes.

@@ -6,7 +6,7 @@ use alchemesh_geometry::mesh::{Face, PolyMesh};
 use alchemesh_geometry::spatial::closest_barycentric_on_tri;
 use smallvec::smallvec;
 
-use crate::flat_faces::{even_out, SAME_WAY, TURNS};
+use crate::flat_faces::{even_out, with_whole_lids, SAME_WAY, TURNS};
 use crate::sdf_blend::SdfMesh;
 
 /// Exact Catmull-Clark subdivision (`levels` iterations) on closed manifold polyhedral meshes.
@@ -88,8 +88,10 @@ fn smooth_as(
     let is_clear = |mesh: &PolyMesh| check_self_intersections(mesh, self_intersection_budget(mesh)) == OverlapCheck::Clear;
     let mut faces_became = FlatFaces::AsTheyWere;
     if crease_deg.is_none() {
+        let lids = with_whole_lids(mesh).map(|whole| (sorted_half_edges(&whole), whole));
+        let (half_edges, whole) = lids.as_ref().map_or((&half_edges, mesh), |(half_edges, whole)| (half_edges, whole));
         for is_retry in [false, true] {
-            let Some((mut even, first_fixed, part)) = even_out(mesh, &half_edges, is_retry, plate.is_some(), &mut faces_became) else { break };
+            let Some((mut even, first_fixed, part)) = even_out(whole, half_edges, is_retry, plate.is_some(), &mut faces_became) else { break };
             let half_edges = sorted_half_edges(&even);
             if faces(&half_edges) <= max_faces {
                 let mut first_smooth = first_fixed;
