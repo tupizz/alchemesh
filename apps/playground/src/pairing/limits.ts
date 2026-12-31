@@ -3,11 +3,8 @@ import { EDITOR } from "../addresses.ts";
 import type { Use } from "../budget.ts";
 import { isBusy } from "../busy-days.ts";
 
-/**
- * Whether a public site offers it. An agent needs a package that knows how to pair, so this waits for its
- * release. Off, it works only on the computer that serves the page.
- */
-export const IS_PUBLIC = false;
+/** Whether the public editor offers it. Off, it works only on the computer that serves the page. */
+export const IS_PUBLIC = true;
 /** The first package that can pair. */
 export const PACKAGE = "0.4.10";
 
