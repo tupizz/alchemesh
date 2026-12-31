@@ -1,6 +1,7 @@
 /** Several people, on one server and on two that only share a store. */
 import assert from "node:assert/strict";
 import { after, before, describe, mock, test, type TestContext } from "node:test";
+import * as encoding from "lib0/encoding";
 import { encodeStateAsUpdate, encodeStateVector } from "yjs";
 import { fromHash, type Key, newKey, roomOf, toHash, toView } from "../../src/room/key.ts";
 import { Closed, Kind, LEFT, LIMITS } from "../../src/room/protocol.ts";
@@ -93,6 +94,48 @@ describe("on one server", () => {
     assert.equal((await Visitor.enter(hub, key)).closed, Closed.Full);
     await people[0].drop(LEFT);
     assert.equal((await Visitor.enter(hub, key)).closed, null);
+  });
+
+  test("whoever can edit has a place, however many people only look", async () => {
+    const { hub, key } = await room();
+    const look = await toView(key);
+    const enter = (key: Key) => Promise.all(Array.from({ length: LIMITS.people }, () => Visitor.enter(hub, key)));
+    const open = Array(LIMITS.people).fill(null);
+    assert.deepEqual((await enter(look)).map(({ closed }) => closed), open);
+    assert.equal((await Visitor.enter(hub, look)).closed, Closed.Full);
+    const editors = await enter(key);
+    assert.deepEqual(editors.map(({ closed }) => closed), open);
+    assert.equal((await Visitor.enter(hub, key)).closed, Closed.Full);
+    await editors[0].drop(LEFT);
+    assert.equal((await Visitor.enter(hub, look)).closed, Closed.Full);
+    assert.equal((await Visitor.enter(hub, key)).closed, null);
+  });
+
+  test("everybody on a server that runs the code of before counts as somebody who can edit", async () => {
+    const { hub, key, store } = await room();
+    const ana = await Visitor.enter(hub, key);
+    const hello = encoding.encode((encoder) => {
+      encoding.writeVarString(encoder, "the server of before");
+      encoding.writeVarUint(encoder, 3);
+      encoding.writeVarUint(encoder, LIMITS.people - 2);
+      encoding.writeUint8(encoder, 0);
+      encoding.writeVarUint8Array(encoder, encodeStateVector(ana.doc));
+    });
+    await store.tell(await roomOf(key), hello);
+    assert.equal((await Visitor.enter(hub, key)).closed, null);
+    assert.equal((await Visitor.enter(hub, key)).closed, Closed.Full);
+  });
+
+  test("who only looks is seen by the others, and never with something in the hand or a model at work", async () => {
+    const { hub, key } = await room();
+    const [ana, bo, eve] = [await Visitor.enter(hub, key), await Visitor.enter(hub, key), await Visitor.enter(hub, await toView(key))];
+    for (const [visitor, name] of [[bo, "Bo"], [eve, "Eve"]] as const) {
+      visitor.say(Kind.Presence, presenceOf(visitor.doc.clientID, 1, { name, selected: "seat", builds: true, holds: 0 }));
+    }
+    assert.deepEqual(ana.presence.getStates().get(bo.doc.clientID), { name: "Bo", selected: "seat", builds: true, holds: 0 });
+    assert.deepEqual(ana.presence.getStates().get(eve.doc.clientID), { name: "Eve", selected: "seat", builds: false, holds: null });
+    await eve.drop(LEFT);
+    assert.deepEqual(ana.others, ["Bo"]);
   });
 
   test("a script over 100 KB is refused, and the others keep the one they had", async () => {
@@ -460,6 +503,19 @@ function betweenServers(name: string, stores: () => { one: RoomStore; two: RoomS
       back.write(0, "back ");
       assert.equal(bo.text, "back seat\n");
       await leave(back, bo, cy);
+    });
+
+    test("whoever can edit has a place when the people who only look are on another server", async (t) => {
+      const { one, two, key } = (await world(t)) ?? {};
+      if (!one || !two || !key) return;
+      const look = await toView(key);
+      const people = [await Visitor.enter(two, key)];
+      for (let i = 0; i < LIMITS.people - 1; i++) people.push(await Visitor.enter(one, look));
+      await settle(100);
+      assert.equal((await Visitor.enter(two, look)).closed, Closed.Full);
+      const bo = await Visitor.enter(two, key);
+      assert.equal(bo.closed, null);
+      await leave(bo, ...people);
     });
 
     test("a server that dies takes nothing with it that another one heard", async (t) => {

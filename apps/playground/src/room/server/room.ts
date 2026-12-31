@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
-import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
+import { applyAwarenessUpdate, Awareness, encodeAwarenessUpdate, modifyAwarenessUpdate, removeAwarenessStates } from "y-protocols/awareness";
 import { applyUpdate, ContentFormat, decodeUpdate, Doc, encodeSnapshot, encodeStateAsUpdate, encodeStateVector, getState, type ID, Item, mergeUpdates, parseUpdateMeta, snapshot, type Transaction } from "yjs";
 import { Closed, Kind, LIMITS, pack, packKept } from "../protocol.ts";
 import { isTurnsOf, scriptOf, turnsOf } from "../script.ts";
@@ -71,8 +71,8 @@ export class Room {
   #members = new Set<Member>();
   /** Which connection speaks for each person. Someone who comes back has a new one. */
   #voices = new Map<number, Member>();
-  /** How many people are connected to each of the other servers, and the mark of each of them. */
-  #others = new Map<string, { people: number; marks: Map<number, string> }>();
+  /** How many people are connected to each of the other servers, how many of them can edit, and the mark of each. */
+  #others = new Map<string, { people: number; editors: number; marks: Map<number, string> }>();
   /** The last word to the other servers did not go out. */
   #isCutOff = false;
   #store: RoomStore;
@@ -153,6 +153,16 @@ export class Room {
     return [...this.#others.values()].reduce((sum, { people }) => sum + people, this.#members.size);
   }
 
+  get #editors(): number {
+    return [...this.#members].filter(({ canEdit }) => canEdit).length;
+  }
+
+  /** Whoever only looks never takes the place of somebody who can edit. */
+  #isFullFor({ canEdit }: Member): boolean {
+    const count = canEdit ? [...this.#others.values()].reduce((sum, { editors }) => sum + editors, this.#editors) : this.people;
+    return count >= LIMITS.people;
+  }
+
   enter(member: Member): Closed | null {
     if (this.#isOver) return Closed.Missing;
     const before = this.#voices.get(member.person);
@@ -160,7 +170,7 @@ export class Room {
     const mark = markOf(member);
     if ([...this.#others.values()].some(({ marks }) => (marks.get(member.person) ?? mark) !== mark)) return Closed.Garbled;
     const isHere = before && this.#members.has(before);
-    if (!isHere && this.people >= LIMITS.people) return Closed.Full;
+    if (!isHere && this.#isFullFor(member)) return Closed.Full;
     this.#voices.set(member.person, member);
     // The server may not know yet that the old connection is dead.
     if (isHere) before.end(Closed.Lost);
@@ -234,7 +244,9 @@ export class Room {
   }
 
   move(member: Member, update: Uint8Array): void {
-    applyAwarenessUpdate(this.presence, update, member);
+    // Nobody waits for the hand or the model of somebody who cannot change anything.
+    const honest = member.canEdit ? update : modifyAwarenessUpdate(update, (state) => state && { ...state, builds: false, holds: null });
+    applyAwarenessUpdate(this.presence, honest, member);
   }
 
   /** The person is gone, unless they came back with another connection. */
@@ -420,6 +432,7 @@ export class Room {
         encoding.writeVarUint(encoder, person);
         encoding.writeVarString(encoder, markOf(member));
       }
+      encoding.writeVarUint(encoder, this.#editors);
     });
   }
 
@@ -491,9 +504,10 @@ export class Room {
     const wantsAnswer = decoding.readUint8(decoder) === 1;
     const vector = decoding.readVarUint8Array(decoder);
     const marks = new Map<number, string>();
-    // A server that runs the code of before does not say them.
+    // A server that runs the code of before does not say them, nor who can edit.
     if (decoding.hasContent(decoder)) for (let left = decoding.readVarUint(decoder); left > 0; left--) marks.set(decoding.readVarUint(decoder), decoding.readVarString(decoder));
-    if (people || wantsAnswer) this.#others.set(server, { people, marks });
+    const editors = decoding.hasContent(decoder) ? decoding.readVarUint(decoder) : people;
+    if (people || wantsAnswer) this.#others.set(server, { people, editors, marks });
     else this.#others.delete(server);
     this.#answered?.();
     const missing = this.since(vector);

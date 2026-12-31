@@ -3,6 +3,7 @@ import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 
 export const LIMITS = {
+  /** Who can edit. Whoever only looks gets in while there are fewer than this in all. */
   people: 12,
   /** Characters of the script. */
   script: 100_000,
@@ -58,7 +59,7 @@ export function unpack(message: Uint8Array): { kind: number; body: Uint8Array } 
 export const packKept = (takesMore: boolean, state: Uint8Array) => pack(Kind.Kept, new Uint8Array([takesMore ? 1 : 0, ...state]));
 export const unpackKept = (body: Uint8Array) => ({ takesMore: body[0] === 1, state: body.subarray(1) });
 
-/** Why the server ended a connection. Only `Lost` and `Busy` are worth another try. */
+/** Why the server ended a connection. Only `Lost` and `Busy` are worth another try, and `Full` for a page that was in. */
 export const Closed = {
   Missing: 4404,
   /** Somebody who can only look sent a change. */

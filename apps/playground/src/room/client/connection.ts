@@ -196,6 +196,10 @@ export class RoomConnection {
         this.#isTaken = true;
         this.#retry = FIRST_RETRY_MS;
         this.renew();
+      } else if (why === Closed.Full && this.#hasJoined) {
+        // Somebody took the place in the meantime, and what is written here still belongs to the scene.
+        this.#retry = LONGEST_RETRY_MS;
+        this.#drop();
       } else if (why && why !== Closed.Lost) {
         this.leave();
         this.#events.ended(why);
