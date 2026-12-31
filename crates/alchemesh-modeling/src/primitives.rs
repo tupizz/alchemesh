@@ -2497,14 +2497,15 @@ pub fn make_text_3d(text: &str, height: f64, depth: f64, op_id: u32) -> Result<P
     if !height.is_finite() || !depth.is_finite() || height <= 1e-5 || depth <= 1e-5 {
         return Err("text3d height and depth must be positive".into());
     }
-    text_lines(text, height, &|line| block_line(line, height, depth, op_id))
+    text_lines(text, 1.5 * height, None, &|line| block_line(line, height, depth, op_id))
 }
 
-/// Each font centers a single line on X. Stack the lines from top to bottom,
-/// leaving extra room when accents or descenders would touch the next row.
+/// Each font centers its lines on X. Stack them by baseline, then center
+/// the whole label on Y. Only capital-sized fonts need extra clearance.
 pub(crate) fn text_lines(
     text: &str,
-    height: f64,
+    step: f64,
+    clearance: Option<f64>,
     draw: &dyn Fn(&str) -> Result<PolyMesh, String>,
 ) -> Result<PolyMesh, String> {
     if !text.contains('\n') {
@@ -2516,13 +2517,15 @@ pub(crate) fn text_lines(
     for words in text.lines() {
         if !words.trim().is_empty() {
             let mut line = draw(words)?;
-            let bb = line.aabb();
-            y = y.min(bottom - 0.1 * height - bb.max.y);
+            if let Some(gap) = clearance {
+                let bb = line.aabb();
+                y = y.min(bottom - gap - bb.max.y);
+                bottom = y + bb.min.y;
+            }
             line.translate(Vec3::new(0.0, y, 0.0));
             out.append_mesh(&line);
-            bottom = y + bb.min.y;
         }
-        y -= 1.5 * height;
+        y -= step;
     }
     if out.faces.is_empty() {
         return Err("text3d requires non-empty text".into());

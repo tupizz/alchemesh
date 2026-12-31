@@ -1,6 +1,6 @@
 //! `text3d(..., font="round")` and `font="plain"`: letters that come with every program.
 //!
-//! The sizes come from the request in the script. Nothing here looks at how a font file is read.
+//! Check dimensions in the scene, including baseline spacing when a font is loaded as a file.
 
 use alchemesh_core::{LintOptions, Scene};
 use alchemesh_lang::{eval_script, Dialect};
@@ -160,4 +160,19 @@ fn a_new_line_does_not_reset_the_builtin_character_limit() {
     let text = "H".repeat(33);
     let error = run(&format!(r#"p = text3d("{text}\n{text}",10,1)"#)).expect_err("66 letters");
     assert!(error.contains("64"), "{error}");
+}
+
+#[test]
+fn the_baseline_step_of_a_font_file_does_not_depend_on_the_letters() {
+    let mut scene = Scene::new();
+    scene.insert_asset("test.ttf", include_bytes!("../../../assets/letters/plain.ttf").to_vec());
+    // H and x have flat feet on the baseline. The first capital is always the same.
+    for (row, step) in [("HH", 15.), ("xx", 15.), (r"\nxx", 30.)] {
+        let code = format!(r#"p=text3d("HH\n{row}",10,1,font="test.ttf")"#);
+        eval_script(&mut scene, Dialect::Pipe, &code).expect(&code);
+        let mesh = scene.get_part("p").unwrap();
+        let baseline = |top: bool| mesh.verts.iter().map(|v| v.y).filter(|&y| (y > 0.) == top).fold(f64::INFINITY, f64::min);
+        near(baseline(true) - baseline(false), step, row);
+        near(mesh.aabb().min.y + mesh.aabb().max.y, 0., row);
+    }
 }
