@@ -1358,6 +1358,44 @@ test("what the pairings used is what Upstash bills, and to count it takes few co
   assert.ok(Math.abs(written - commands) <= commands / 50, `${written} written of ${commands}`);
 });
 
+test("in January 2027 the hours stop the day before the commands and the bytes do, with a page that changes its server and pictures", async (t) => {
+  for (const [minutes, calls] of [[4.5, 6], [9, 12], [45, 40]] as const) {
+    const store = new MemoryStore();
+    let now = Date.UTC(2027, 0, 10, 12);
+    t.mock.timers.enable({ apis: ["Date"], now });
+    let n = 0;
+    const { ready, pair, relay } = await scene(t, { store, limits: { renew: 400, idle: 1e9 }, respond: async () => ({ picture: n++ % 6 ? "" : "x".repeat(300_000) }) });
+    await ready();
+    const send = await pair();
+    const steps = minutes / 4.5;
+    for (let i = 1; i <= steps; i++) {
+      while (n < (calls * i) / steps) await send(ask("x"));
+      relay.isMoving = !relay.isMoving;
+      t.mock.timers.setTime((now += 270_000));
+      const connections = relay.connections();
+      await until(() => relay.connections() > connections);
+    }
+    relay.cut();
+    await relay.rest();
+    for (const server of relay.servers) await budgetOf(server).ask("somebody new");
+    const said = await use(store, {});
+    for (const day of ["2027-01-02", "2027-01-05", "2027-01-31"]) {
+      const { all } = perDay(day);
+      const [commands, bytes, seconds] = (["commands", "bytes", "seconds"] as const).map((kind) => Number(said[`all ${kind}`]) / all[kind]);
+      t.diagnostic(`${minutes} minutes on ${day}: when the hours are full, ${Math.round((100 * commands) / seconds)} % of the commands and ${Math.round((100 * bytes) / seconds)} % of the bytes`);
+      assert.ok(seconds > 1.2 * commands && seconds > 1.2 * bytes, day);
+    }
+    t.mock.timers.reset();
+  }
+});
+
+test("the pairings of January 2027 stay under their part of the traffic, and the month after has the lines of before", () => {
+  const days = Array.from({ length: 31 }, (_, i) => new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10));
+  assert.ok(days.reduce((sum, day) => sum + perDay(day).all.bytes, 0) < 30e9);
+  assert.deepEqual(perDay("2027-02-01"), perDay("2026-12-31"));
+  assert.deepEqual(perDay("2027-02-01").all, { commands: 6_400, bytes: 160_000_000, seconds: 47 * 3600 });
+});
+
 test("a preview and the site share one budget, as they share one Redis", async (t) => {
   if (!redis) return t.skip("There is no Redis here.");
   const bill = await startBill(redis.url);
@@ -1416,7 +1454,7 @@ test("strangers with many addresses who never stop get the part of the day, and 
   const { commands } = bill;
   t.diagnostic(`${calls} calls, ${commands} commands in the day, ${ended.length} pages ended, the last command after ${day.find(([, sum]) => sum === day.at(-1)![1])![0]} minutes`);
   assert.deepEqual(ended, Array(10).fill("spent"));
-  assert.ok(commands >= PER_DAY.all.commands - 100 && commands <= PER_DAY.all.commands + 300, `${commands} commands`);
+  assert.ok(commands >= perDay("2030-01-01").all.commands - 100 && commands <= perDay("2030-01-01").all.commands + 300, `${commands} commands`);
 
   // Two people in a shared scene, on two servers.
   const key = newKey();

@@ -94,8 +94,8 @@ export async function startRelay(inner: RoomStore, apart = inner) {
     isMoving: false,
     /** No page can connect. */
     isShut: false,
-    /** Of the pages, and of the agents. */
-    servers: [ofPages, ofAgents],
+    /** Of the pages, of the agents, and the one where pages come while `isMoving`. */
+    servers: [ofPages, ofAgents, another],
     /** What they asked of the store. */
     asked: [] as string[],
     behave: (how: "hostile" | "honest") => void (isHostile = how === "hostile"),
