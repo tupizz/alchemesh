@@ -6,9 +6,8 @@
 use super::{CachedPart, Scene, SceneError};
 use crate::math::Vec3;
 use crate::rig::{Aim, Diagnostic, Joint, Limb, Motion, Rig};
-use crate::sorting::map_of;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// What the script says about joints.
@@ -18,14 +17,14 @@ pub(super) struct Joints {
     aims: Vec<Aim>,
     limbs: Vec<Limb>,
     /// The joint that holds each part or set of copies, by its place in `joints`
-    held: BTreeMap<String, usize>,
+    held: HashMap<String, usize>,
 }
 
 /// Where the joints of a scene are now.
 pub(crate) struct Pose<'a> {
     pub(crate) rig: Rig,
     motions: Vec<Motion>,
-    held: &'a BTreeMap<String, usize>,
+    held: &'a HashMap<String, usize>,
 }
 
 impl Pose<'_> {
@@ -35,8 +34,8 @@ impl Pose<'_> {
     }
 
     /// Capture just the held parts. The scene can reassign them before the next observation.
-    pub(super) fn part_motions(&self) -> BTreeMap<String, Motion> {
-        map_of(self.held.iter().map(|(name, &joint)| (name.clone(), self.motions[joint])))
+    pub(super) fn part_motions(&self) -> HashMap<String, Motion> {
+        self.held.iter().map(|(name, &joint)| (name.clone(), self.motions[joint])).collect()
     }
 
     pub(crate) fn of(&self, part: &str) -> Option<Motion> {
