@@ -157,7 +157,7 @@ Give the second part a `mat` to choose.
 
 `subsurf` makes a hollow box round as a whole: `box(3, 2, 1) | shell(0.1) | subsurf(2)` is a round tray with a flat rim.
 A box with a square hole through it becomes a round tube when the hole takes at least half of the box in both directions: `box(2, 2, 3) | cut(box(1.6, 1.6, 4)) | subsurf(2)`.
-When it takes a third or less in one direction, the box is a plate and keeps flatter sides. Between the two, the shape changes little by little.
+When it takes a third or less in one direction, the box is a plate and keeps straight sides. Between the two, the shape changes little by little.
 Smoothing makes a box smaller, to 88% of its size after two steps and 84% after four, and the wall may lose the same share.
 Write a thicker wall if it has to keep its measure, or `crease=true` to keep the box as it is.
 

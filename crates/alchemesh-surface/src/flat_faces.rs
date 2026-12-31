@@ -8,7 +8,7 @@
 //!
 //! A hollow box has no hole to hold in place, and becomes round as a whole. It is written again with one
 //! face for each side, so that it does not matter in which pieces a boolean left them. A square tube is one
-//! with two openings.
+//! with two openings, and with a small hole it is a plate, which is written as a grid.
 //!
 //! The web module has little room left, so this is written with plain loops and few types.
 
@@ -53,8 +53,8 @@ const WALL: f64 = 0.25;
 /// A box with a hole through it is a tube when the hole takes at least this part of it in both directions.
 const TUBE: f64 = 1.0 / 2.0;
 /// It is a plate when the hole takes at most this part in one of them, and between the two the shape goes over from
-/// one to the other. A cut leaves points on the outline beside the corners of the hole. They pull a tube in at its
-/// middle, and do no harm at a third of the side, where they are when the hole takes the third in the middle.
+/// one to the other. The sides of a plate are divided across from the corners of the hole, which keeps them straight.
+/// On a tube that would pull the walls in.
 const PLATE: f64 = 1.0 / 3.0;
 
 const NONE: usize = usize::MAX;
@@ -480,12 +480,13 @@ impl Net<'_> {
                 downs.push((self.after(self.mate(turn[1])), depth));
             }
         }
-        let is_block = if is_tube { self.is_plate || open < PLATE + 1e-6 } else { is_thick };
-        if is_block {
-            return None;
+        if is_tube && (self.is_plate || open < PLATE + 1e-6) {
+            return if is_retry { None } else { self.write_plate(&pieces, &plain) };
         }
         if is_tube {
             self.plate = ((TUBE - open) / (TUBE - PLATE)).max(0.0);
+        } else if is_thick {
+            return None;
         }
         if is_retry {
             for side in rims {
@@ -522,6 +523,57 @@ impl Net<'_> {
                 points[j] = right;
             }
             self.write(turns[0][1], &points);
+        }
+        Some(true)
+    }
+
+    /// Write a plate with a hole through it as a grid: eight faces around each opening, and three side by side on each
+    /// outer wall. `None` when it has a corner that is not square.
+    #[inline(never)]
+    fn write_plate(&mut self, pieces: &[[usize; 4]], plain: &[Vec<Turn>]) -> Option<bool> {
+        // Each outer edge of a rim, with the points across from the two corners of the hole.
+        let mut lines: Vec<[Point; 4]> = Vec::new();
+        for &[c, next, across, beside] in pieces {
+            if self.inward(c).dot(self.inward(next)).abs() > 1e-6 {
+                return None;
+            }
+            lines.push([c, beside, across, next].map(|to| {
+                let way = self.along(c).normalized();
+                let far = (self.at(to) - self.at(c)).dot(way);
+                // The cut may have left the edge in pieces.
+                let (mut corner, mut along) = (c, far / self.along(c).len());
+                while along > 1.0 + 1e-9 {
+                    let rest = (along - 1.0) * self.along(corner).len();
+                    corner = self.after(corner);
+                    along = rest / self.along(corner).len();
+                }
+                let is_end = to == c || to == next;
+                let vert = if is_end { self.corners[to].vert } else { self.out.add_vert(self.at(c) + way * far) };
+                Point { vert, corner, along }
+            }));
+        }
+        let start = |c: usize| Point { vert: self.corners[c].vert, corner: c, along: 0.0 };
+        let mut faces: Vec<Vec<Point>> = Vec::new();
+        for (piece, line) in pieces.chunks(4).zip(lines.chunks(4)) {
+            for i in 0..4 {
+                let hole = start(piece[i][2]);
+                faces.push(vec![line[i][1], line[i][2], hole, start(piece[i][3])]);
+                faces.push(vec![line[i][2], line[i][3], line[(i + 1) % 4][1], hole]);
+            }
+        }
+        for turns in plain {
+            // The same edges from the other side: an outer wall has one at each end, and a wall of the hole has none.
+            let wall = self.side(turns[0][1]);
+            let across = |p: Point| Point { corner: self.mate(p.corner), along: 1.0 - p.along, ..p };
+            let ends: Vec<_> = lines.iter().filter(|line| self.side(self.mate(line[0].corner)) == wall).map(|line| line.map(across)).collect();
+            match &ends[..] {
+                [] => faces.push(turns.iter().map(|turn| start(turn[1])).collect()),
+                [one, other] => faces.extend((0..3).map(|i| vec![one[i + 1], one[i], other[3 - i], other[2 - i]])),
+                _ => return None,
+            }
+        }
+        for face in &faces {
+            self.write(face[0].corner, face);
         }
         Some(true)
     }
