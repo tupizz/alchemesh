@@ -826,6 +826,7 @@ export class Studio {
     };
     const leave = () => this.disconnectMcp();
     const live = () => this.#unlink === unlink && this.#isStill(project, id);
+    let isNamed = false;
     this.#unlink = unlink;
     this.#set({ connecting: "agent", connectProblem: null });
     const ended = (why: Ended) => {
@@ -847,12 +848,16 @@ export class Studio {
       code,
       limits: PAIRING,
       ready: () => live() && this.#set({ agentLine: askFor(location.origin, code) }),
+      met: () => {
+        if (!live()) return;
+        // The agent goes on from what is kept. Whoever only looked at the code left nothing.
+        project.keepFiles(true);
+        this.#set({ linked: callerOf(null), agentLine: null, connecting: null, connectProblem: null });
+      },
       respond: (request) => {
-        if (live() && !this.#state.linked) {
-          // The agent goes on from what is kept. Whoever only looked at the code left nothing.
-          project.keepFiles(true);
-          this.#set({ linked: callerOf(request.by), agentLine: null, connecting: null, connectProblem: null });
-        }
+        // It says its name with the first request.
+        if (live() && !isNamed) this.#set({ linked: callerOf(request.by) });
+        isNamed = true;
         return this.#fromMcp(request, project, live);
       },
       ended,

@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { PROVIDERS } from "../agent/providers.ts";
 import { TakeAlong } from "./Conversation.tsx";
+import { isForToday } from "../pairing/words.ts";
 import { localEditor } from "./local-mcp.ts";
 import { Cross } from "./icons.tsx";
 import { openWindow } from "./openrouter.ts";
@@ -87,7 +88,7 @@ function AgentForm({ studio, state: { agentLine, connectProblem } }: { studio: S
   const [copied, setCopied] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   if (connectProblem)
-    return (
+    return isForToday(connectProblem) ? null : (
       <div className="key">
         <div className="controls">
           <button type="button" className="primary" onClick={() => void studio.offerAgent()}>

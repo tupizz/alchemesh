@@ -21,8 +21,11 @@ export async function startRelay(inner: RoomStore) {
   let seed = 7;
   const chance = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
 
+  /** Questions of an agent that the server keeps for later. */
+  let kept: [string, Uint8Array][] | null = null;
   const tell = async (room: string, message: Uint8Array): Promise<number> => {
     seen.push(message.slice());
+    if (kept && room.startsWith("page:s")) return kept.push([room, message.slice()]);
     await voice.promise;
     if (!isHostile) return inner.tell(room, message);
     const old = before;
@@ -84,6 +87,12 @@ export async function startRelay(inner: RoomStore) {
     behave: (how: "hostile" | "honest") => void (isHostile = how === "hostile"),
     silence: () => void (voice = Promise.withResolvers()),
     speak: () => voice.resolve(),
+    keep: () => void (kept = []),
+    passOn: async () => {
+      const all = kept ?? [];
+      kept = null;
+      for (const [room, message] of all) await inner.tell(room, message);
+    },
     /** Ends the connections of every page, as a server that stops. */
     cut: () => sockets.clients.forEach((socket) => socket.terminate()),
     connections: () => connections,

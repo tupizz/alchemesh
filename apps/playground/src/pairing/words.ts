@@ -6,6 +6,9 @@ export const askFor = (origin: string, code: string): string =>
   `Work in my open Alchemesh scene: call the Alchemesh tool inspect with {"editor": "${origin === EDITOR ? code : `${origin}/#${code}`}"}. ` +
   `If inspect does not know "editor", tell me to update alchemesh to ${PACKAGE} or later, and stop there.`;
 
+/** Whether another try helps before tomorrow. */
+export const isForToday = (problem: string): boolean => [whyEnded.spent, whyEnded.share].includes(problem);
+
 export const whyEnded: Record<Ended, string> = {
   door: "Nobody used the code in 10 minutes.",
   idle: "there was no message for 30 minutes.",

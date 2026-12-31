@@ -2,7 +2,7 @@
  * The page's end of a pairing. It holds a connection to the server for as long as the pairing lasts, opens
  * what the agent sealed, and answers once: a message that comes again gets the same answer.
  */
-import { offer } from "../../../../lib/pairing.mjs";
+import { dated, datedOf, offer } from "../../../../lib/pairing.mjs";
 import type { Request } from "../studio/local-mcp.ts";
 import { Closed, type Ended, LARGEST, type Limits, NAME } from "./limits.ts";
 
@@ -14,6 +14,8 @@ export interface Door {
   respond: (request: Request) => Promise<object>;
   /** The code can be used from now on. */
   ready: () => void;
+  /** An agent proved the code. Nobody else gets in with it. */
+  met: () => void;
   /** Not called after `stop`. */
   ended: (why: Ended) => void;
 }
@@ -25,11 +27,13 @@ const LONGEST_RETRY_MS = 10_000;
 /** Tries to reach the server before there is anything to lose. */
 const MOST_TRIES = 4;
 const NUMBER = 8;
+/** A server that keeps a request can pass it on when the agent believes that nothing happened. */
+const LATE_MS = 60_000;
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
-export function openDoor({ address, code, limits, respond, ready, ended }: Door): { stop: () => void } {
+export function openDoor({ address, code, limits, respond, ready, met, ended }: Door): { stop: () => void } {
   const started = Date.now();
   let lastSaid = started;
   let isOver = false;
@@ -152,19 +156,22 @@ export function openDoor({ address, code, limits, respond, ready, ended }: Door)
     if (number === answered.number) return say(from, id, answered.bytes);
     if (!Number.isSafeInteger(number) || number < answered.number) return;
     // Fails for what the agent did not seal under this number, and then nothing happened.
-    const request = JSON.parse(decoder.decode(await session.open(number, body.subarray(NUMBER)))) as Request;
+    const { time, words } = datedOf(await session.open(number, body.subarray(NUMBER)));
+    const request = JSON.parse(words) as Request;
     if (isOver) return;
+    // The first request has no answer to take the time from, and follows the code at once.
+    const isLate = Date.now() - (time || lastSaid) > LATE_MS;
     lastSaid = Date.now();
-    isPaired = true;
-    let answer: Uint8Array;
+    let answer: string;
     try {
-      answer = encoder.encode(JSON.stringify(await respond(request)));
-      if (answer.length > LARGEST - 100) throw Error("This is too large to send. Ask the person to use Download.");
+      if (isLate) throw Error("This came more than a minute late, and nothing happened. Inspect the project and try again.");
+      answer = JSON.stringify(await respond(request));
+      if (encoder.encode(answer).length > LARGEST - 100) throw Error("This is too large to send. Ask the person to use Download.");
     } catch (error) {
-      answer = encoder.encode(JSON.stringify({ error: (error as Error).message }));
+      answer = JSON.stringify({ error: (error as Error).message });
     }
     if (isOver || !session) return;
-    answered = { number, bytes: await session.seal(number, answer) };
+    answered = { number, bytes: await session.seal(number, dated(Date.now(), answer)) };
     return say(from, id, answered.bytes);
   };
 
@@ -172,6 +179,9 @@ export function openDoor({ address, code, limits, respond, ready, ended }: Door)
     const accepted = await (await door).accept(JSON.parse(decoder.decode(body)));
     if (!accepted || isOver) return;
     session = accepted.session;
+    isPaired = true;
+    lastSaid = Date.now();
+    met();
     // From here on the code is worth nothing. The agent hears so when the page is where the two go on.
     if (current) {
       const socket = current;

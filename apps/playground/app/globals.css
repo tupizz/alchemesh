@@ -3241,7 +3241,7 @@ dl .materials {
   bottom: calc(var(--chat) + 0px);
 }
 
-.tabs {
+.panels {
   display: none;
 }
 
@@ -3549,9 +3549,41 @@ kbd {
     display: none;
   }
 
+  .panels {
+    grid-area: tabs;
+    display: flex;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .linked {
+    display: flex;
+    align-items: center;
+    max-width: 42%;
+    margin: 0;
+    padding-left: 10px;
+    font-size: 13px;
+  }
+
+  .linked span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .linked button {
+    flex: none;
+    width: 40px;
+    height: 40px;
+  }
+
+  .chat .agent {
+    display: none;
+  }
+
   .tabs {
     --step: calc(100% + 3px);
-    grid-area: tabs;
+    flex: 1;
     display: flex;
     gap: 3px;
     position: relative;
@@ -3971,8 +4003,12 @@ kbd {
     padding-top: 3px;
   }
 
-  .studio[data-low] > :is(header, .tabs) {
+  .studio[data-low] > :is(header, .panels) {
     display: none;
+  }
+
+  .studio[data-low] .chat .agent {
+    display: flex;
   }
 }
 
