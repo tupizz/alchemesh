@@ -70,7 +70,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 
 | Names | Written as | Usage | Keywords |
 |---|---|---|---|
-| `person` | function | `person(pose="stand", height=1.7, build=0, face=0, hair=(r,g,b), haircut="short", smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("sit", 1), ("wave", 2)], turn=0, at=)` | `pose`, `height`, `build`, `shoulders`, `chest`, `waist`, `hip_width`, `legs`, `arms`, `face`, `smile`, `surprise`, `shout`, `oh`, `kiss`, `puff`, `tongue`, `frown`, `grimace`, `disgust`, `snarl`, `squint`, `scrunch`, `wink_left`, `wink_right`, `mouth_left`, `mouth_right`, `skin`, `top`, `trousers`, `shoes`, `hair`, `haircut`, `eyes`, `left_hand`, `right_hand`, `left_foot`, `right_foot`, `hips`, `head`, `moves`, `turn`, `rot`/`rotate`, `at`/`center`, `z0` |
+| `person` | function | `person(pose="stand", height=1.7, build=0, face=0, hair=(r,g,b), haircut="short", smile=0, left_hand=(0.3, -0.4, 1.1), moves=[("walk", (x, y, 0)), ("turn", 90), ("sit", 1), ("wave", 2)], turn=0, at=, ground=land)` | `pose`, `height`, `build`, `shoulders`, `chest`, `waist`, `hip_width`, `legs`, `arms`, `face`, `smile`, `surprise`, `shout`, `oh`, `kiss`, `puff`, `tongue`, `frown`, `grimace`, `disgust`, `snarl`, `squint`, `scrunch`, `wink_left`, `wink_right`, `mouth_left`, `mouth_right`, `skin`, `top`, `trousers`, `shoes`, `hair`, `haircut`, `eyes`, `left_hand`, `right_hand`, `left_foot`, `right_foot`, `hips`, `head`, `moves`, `ground`, `turn`, `rot`/`rotate`, `at`/`center`, `z0` |
 
 ## `alchemesh spec --topic deform`
 
@@ -246,6 +246,7 @@ An option with the value `false` counts as not given.
 | `mat` | `emissive_strength`, `emissive_texture` | without `emissive` |
 | `offset2d` | `segs` | with `join="miter"` |
 | `offset2d` | `segs` | without `join="round"` |
+| `person` | `z0` | with `ground` |
 | `rect2d` | `segs` | without `r` |
 | `sweep` | `cap` | with `closed` |
 | `sweep` | `scale_end` | with `scales` |
