@@ -1180,7 +1180,11 @@ fn main() {
                 opts.include_raw_box = include_raw_box;
                 opts.contact_tolerance = contact_tolerance;
                 opts.report_disjoint = report_disjoint;
-                Some(scene.lint(opts))
+                let mut report = scene.lint(opts);
+                if !as_json {
+                    scene.summarize_lint(&mut report);
+                }
+                Some(report)
             } else {
                 None
             };

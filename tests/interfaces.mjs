@@ -80,6 +80,21 @@ const BALL = "sphere(0.5, segs=48, rings=24";
 
 /** Scripts whose picture shows what the material says, and the colours in its front view. */
 const PICTURES = {
+  "a light block stays visible from all four views with a weak lamp": {
+    code: 'units("m")\nblock = box(1,1,1) | color(0.8,0.8,0.8)\nlight("point", at=(0,-3,3), intensity=1)',
+    volumes: { block: 1 },
+    shows: [[0.25, 0.25, "visible"], [0.75, 0.25, "visible"], [0.25, 0.75, "visible"], [0.75, 0.7, "visible"]],
+  },
+  "chrome still reflects the room with a weak lamp": {
+    code: 'units("m")\nball = sphere(1, segs=64) | mat("chrome")\nlight("point", at=(0,-3,3), intensity=1)',
+    volumes: { ball: 4.172 },
+    shows: [[0.25, 0.25, "visible"]],
+  },
+  "a point on the left and a spot aimed at the right of a wall away from the origin": {
+    code: 'wall = box(2,0.5,2,at=(5,0,0))\nlight("point", at=(4.5,-0.55,0), color=(1,0,0), intensity=5)\nlight("spot", at=(5.5,-1,0), target=(5.5,0,0), color=(0,0,1), intensity=32)',
+    volumes: { wall: 2 },
+    shows: [[0.15, 0.27, "red"], [0.35, 0.27, "blue"]],
+  },
   "the image of a material": {
     code: 'block_7 = box(1, 1, 1) | box_uv(rect=(0, 0, 1, 1)) | mat("photo", texture="red_blue.png")',
     files: { "red_blue.png": RED_BLUE },
@@ -97,6 +112,7 @@ plastic_7 = ${BALL}, at=(0.6, 0, 0)) | mat("plastic", color=(0.9, 0, 0), metalli
 
 /** Whether red, green and blue, from 0 to 255, are the colour of that name. */
 const COLORS = {
+  visible: rgb => Math.min(...rgb) > 48,
   red: ([r, g, b]) => r > 60 && r > 1.6 * Math.max(g, b),
   blue: ([r, g, b]) => b > 60 && b > 1.6 * Math.max(r, g),
   white: (rgb) => Math.min(...rgb) > 120,
@@ -378,6 +394,33 @@ const CALLS = {
   "the note names an image and the surface properties OBJ drops": {
     input: toolCall("eval", { code: 'block = box(1,1,1) | box_uv(size=1) | mat("photo", texture="red_blue.png", metallic=1, roughness=0.2)', out: ["a.obj", "a.3mf", "a.usda"] }),
     out: /NOTE: OBJ, 3MF and USD omit images for block.*OBJ omits metal and roughness for block/,
+  },
+  "a person keeps their separate shells, and a stray piece still gets a warning": {
+    input: [
+      toolCall("eval", { code: 'units("m")\nwalker = person(moves=[("run", 2)])' }),
+      toolCall("inspect", { lint: true }),
+      toolCall("eval", { code: "loose = person() | add(box(0.1,0.1,0.1,at=(5,0,0))) | move(10,0,0)" }),
+    ].join("\n"),
+    out: /^(?![^]*FLOATING_SHELL[^\n]*walker:)[^]*OK lint: 0 findings[^]*FLOATING_SHELL[^\n]*loose:/,
+  },
+  ...Object.fromEntries(["person(at=[(0,0,0),(1,0,0),(2,0,0)])", "person() | array(3, step=(1,0,0))"].map(code => [
+    `three people keep their shells with ${code}`,
+    { input: [toolCall("eval", { code: `units("m")\nwalkers = ${code}` }), toolCall("inspect", { lint: true })].join("\n"),
+      out: /^(?![^]*FLOATING_SHELL)[^]*walkers:[^]*OK lint: 0 findings/ },
+  ])),
+  "gaps of the same set give the two ends of the range": {
+    input: [
+      toolCall("eval", { code: "_pin=cyl(0.5,1,z0=0)\nrow=inst(_pin, at=[(1.5*i,0,0.00001*i) for i in range(60)])\nfloor=box(95,2,0.5,at=(45,0,-0.25))" }),
+      toolCall("inspect", { lint: true }),
+    ].join("\n"),
+    out: /LINT: 2 finding[^]*GRAZING_GAP[^]*floor<->pin \(50 pairs: floor<->pin_10,[^]*min_dist=1\.00e-4\.\.5\.90e-4/,
+  },
+  "five overlapping copies give ten clashes with each other and five with the wall": {
+    input: [
+      toolCall("eval", { code: '_pin = cyl(0.5,1)\nrow = inst(_pin, at=[(0.22*i,0,0) for i in range(5)], name="row")\nwall = box(5,0.4,0.5)' }),
+      toolCall("inspect", { lint: true }),
+    ].join("\n"),
+    out: /^(?![^]*row_4<->)(?![^]*row_4=INTERSECTING)[^]*row<->row \(10 pairs: row_0<->row_1, row_0<->row_2, row_0<->row_3, \.\.\.\)[^]*row<->wall \(5 pairs: row_0<->wall,[^]*LINT: 2 finding[^]*row<->row \(10 pairs: row_0<->row_1, row_0<->row_2, row_0<->row_3, \.\.\.\)[^]*row<->wall \(5 pairs: row_0<->wall,/,
   },
   "a round part that is flat facets in a STEP file has its name told, by eval and by export": {
     input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"], scene: true })}\n${toolCall("export", { path: "b.stp", part: "body" })}`,

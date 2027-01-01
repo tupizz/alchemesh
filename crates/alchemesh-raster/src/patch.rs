@@ -172,6 +172,7 @@ mod tests {
             opacity: 0.5, glass: 0.0, image: None, emissive_image: None,
         };
         let dark = Studio {
+            lamps: &[],
             eye: Eye::Far([0.0, 0.0, 1.0]), up: [0.0, 1.0, 0.0], key: [0.0, 0.0, 1.0], fill: [0.0, 0.0, 1.0],
         };
         let [a, b, c, d] = [[0., 0., 0.5], [9., 0., 0.5], [9., 9., 0.5], [0., 9., 0.5]];

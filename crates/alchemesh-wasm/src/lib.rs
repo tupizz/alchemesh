@@ -758,16 +758,16 @@ pub extern "C" fn alchemesh_session_lint_profile(id: u32, include_raw_box: u32, 
         };
         let mut opts = alchemesh_core::LintOptions::for_profile(lint_profile);
         opts.include_raw_box = include_raw_box != 0;
-        let rep = scene.lint(opts);
-        let payload = json!({
+        let mut rep = scene.lint(opts);
+        let mut payload = json!({
             "clean": rep.clean,
             "findings": rep.findings,
             "contacts": rep.contacts,
-            "text": rep.full_text(),
-            "critique": rep.critique_text(),
-        })
-        .to_string();
-        s.set_ok_str(payload)
+        });
+        scene.summarize_lint(&mut rep);
+        payload["text"] = json!(rep.full_text());
+        payload["critique"] = json!(rep.critique_text());
+        s.set_ok_str(payload.to_string())
     })
 }
 
