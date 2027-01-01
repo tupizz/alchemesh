@@ -5,11 +5,11 @@
 # Alchemesh
 
 Alchemesh is a 3D modelling program in Rust, for the browser and the terminal.
-Every model is a short script: change it by hand, in code, or through an AI agent, and take it out as GLB, 3MF, STEP and more.
-It wants to be a Blender on steroids, friendly to developers from day 0.
+Write a short script by hand or with an AI agent.
+Export the model as GLB, 3MF, STEP or another [supported format](docs/reference/language-and-formats.md#export-and-import-formats).
 
 **[Try it in the browser](https://editor.alchemesh.dev)**, with no account and nothing to install.
-Or draw a cup in `cup.png` with one command, if you have Node.js 18 or newer:
+With Node.js 18 or newer, run this command to draw a cup in `cup.png`.
 
 ```bash
 echo 'cup = cyl(1, 2) | shell(0.1, open_top=true)' | npx -y alchemesh eval --render cup.png -
@@ -21,16 +21,17 @@ echo 'cup = cyl(1, 2) | shell(0.1, open_top=true)' | npx -y alchemesh eval --ren
 
 ## In numbers
 
-| | Before | Now |
+| | Before | After |
 |---|---:|---:|
-| [Move a drawing of 156,816 triangles](https://github.com/tupizz/alchemesh/blob/main/bench/move_drawing.mjs) | 3.2 s | 0.05 s, about 60 times faster |
-| [Rebuild the scene while you drag the colour of a part](https://github.com/tupizz/alchemesh/pull/251) | at every tone | once, at the end |
-| [Faces that one part can have](https://github.com/tupizz/alchemesh/pull/292) | 200,000 | 4,000,000 |
+| [Move a drawing of 156,816 triangles](https://github.com/tupizz/alchemesh/blob/main/bench/move_drawing.mjs) | 3.2 s | 0.05 s |
+| [Rebuild the scene while you drag the colour of a part](https://github.com/tupizz/alchemesh/pull/251) | 9 runs in a 30-tone drag | 1 run at the end |
+| [Default face limit for one local part](https://github.com/tupizz/alchemesh/pull/292) | 200,000 | 4,000,000 |
 
-The time is processor time of the engine on an Apple M5 Max, in versions 0.4.8 and 0.4.9, and the middle one of five moves.
-The first move after you open the drawing takes longer: 1.8 s now, and 3.3 s before.
+The [drawing test](https://github.com/tupizz/alchemesh/pull/316) compared versions 0.4.8 and 0.4.9 on an Apple M5 Max.
+The first move took 3.3 s and 1.8 s of CPU time, respectively.
+The table shows the median of the next five moves in the same run.
 
-The npm package is a download of 2.1 MB, and takes 4.4 MB when installed.
+The npm package for 0.4.10 is 2.1 MB to download and 4.4 MB unpacked.
 Alchemesh opens 17 file formats and saves 19.
 
 ## What you can do
@@ -42,15 +43,18 @@ Alchemesh opens 17 file formats and saves 19.
 A click finds the hole, the face or the edge, and the panel shows the numbers behind it.
 Everything else in the script stays as you wrote it.
 
-### Put people in a scene, one line each
+### Put people in a scene
 
 ![Somebody carries a cup to a desk, two people talk at a café table, and the camera passes fifteen people of different heights, hair and clothes](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/people.webp)
 
-They walk, talk, sit, wave, and carry a thing by its name.
-Each one has a face, a body and clothes of their own:
+Ana walks to the table, picks up the cup and carries it away.
+The [animation guide](docs/how-to/animate-a-scene.md#make-a-person-walk-sit-down-and-wave) shows how to make her sit, talk or wave.
 
 ```alchemesh
-ana = person(height=1.7, haircut="bob", moves=[("walk", (1, 0, 0)), ("take", "cup")])
+table = box(0.7, 0.5, 0.9, z0=0)
+cup = cyl(0.04, 0.1, at=(-0.15, 0.17, 0), z0=0.9)
+ana = person(height=1.7, hair=(0.2, 0.13, 0.08), haircut="bob", at=(0, 1.6, 0),
+             moves=[("walk", (0, 0.5, 0)), ("take", "cup"), ("walk", (2, 0.5, 0))])
 ```
 
 ### Animate with keys and curves
@@ -83,10 +87,10 @@ Text can use your own font, and an SVG drawing becomes a solid.
 A 3MF keeps the colours and can lay every part flat for the printer.
 `--draw` makes a drawing with the sizes, and STEP goes to a CAD program.
 
-## Your first part, in one minute
+## Your first part
 
-You need Node.js 18 or newer, and there is nothing to install or compile.
-Save this as `mug.alchemesh`:
+Save this as `mug.alchemesh`.
+You need Node.js 18 or newer for the command below.
 
 ```alchemesh
 units("mm")
@@ -112,7 +116,7 @@ npx -y alchemesh eval mug.alchemesh --scene --render mug.png --view iso --out mu
   <img src="https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/first-part.png" alt="A green mug with a handle on a cork coaster, drawn by the command above" width="420" />
 </p>
 
-That picture is `mug.png`.
+Open `mug.png` to see the mug from above and to one side.
 With `--scene`, `mug.glb` has both parts, the mug and the coaster, and it opens in Blender.
 The command also prints the size of each part, and `WT=ok` when it is a closed solid.
 
@@ -172,7 +176,7 @@ An agent can also do the whole setup: give it [`docs/agent-setup.md`](docs/agent
 
 ![Twelve scenes: each row is one of the sentences below, and each column is an AI model, from Sonnet 5.6 to Mistral 5 Flash, GPT-6.1 Terra and Haiku 5.5](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/one-sentence-one-scene.jpg)
 
-Each row is one sentence, and each column is the first try of one AI model:
+The picture shows the first attempt by each model for three of the five prompts.
 
 1. "A corner bakery with a shop window, an awning and two bicycles", asked in Portuguese
 2. "A low poly island with palm trees, a hut and a treasure chest"
@@ -187,7 +191,9 @@ The AI model wrote a script, and Alchemesh turned it into named parts, which you
 | GPT-6.1 Terra | 6.0 | 2.8 cents | about 40 seconds |
 | Haiku 5.5 | 3.3 | 0.5 cents | about 30 seconds |
 
-The score is from two AI judges, who saw only the pictures.
+The table gives the mean across all five prompts, averaging repeat attempts for each prompt first.
+Two runs of the same model, Claude Opus 5.6, scored the pictures without seeing which model made them.
+Prices are in US cents at the list prices on 25 December 2026.
 [The scripts, the instructions and every score](https://github.com/tupizz/alchemesh/blob/main/bench/one-sentence/README.md) are in the repository.
 
 ## Find your way
@@ -195,7 +201,7 @@ The score is from two AI judges, who saw only the pictures.
 | You want to | Read |
 |---|---|
 | Make shapes, and cut, join, round or hollow them | [Operations](docs/reference/operations.md) |
-| Know that a part is a closed solid, and that parts do not collide | [Lint codes](docs/reference/cli.md#lint-codes) |
+| Check for open edges and collisions | [Lint codes](docs/reference/cli.md#lint-codes) |
 | Open 17 file formats, such as GLB, FBX and USDZ, and save 19, such as GLB, 3MF and STEP | [Formats](docs/reference/language-and-formats.md#export-and-import-formats) |
 | Get a drawing with dimensions | [`draw`](docs/reference/cli.md#draw) |
 | Edit a scene together with other people | [Shared scenes](https://github.com/tupizz/alchemesh/blob/main/apps/playground/README.md#shared-scenes) |
@@ -235,15 +241,17 @@ The same package runs in [browsers, Cloudflare Workers and other edge runtimes](
 
 ### HTTP
 
-The server needs Rust, like [the native program](#compile-it).
-Start it in your clone, and ask it for a file from another terminal:
+The [release](https://github.com/tupizz/alchemesh/releases/tag/v0.4.10) includes a separate `alchemesh-server` download.
+To build and start it from source, run this in [your clone](#compile-it).
 
 ```bash
 cargo run --release -p alchemesh-server
 ```
 
+In another terminal, request a GLB file.
+
 ```bash
-curl http://127.0.0.1:8080/v1/eval -o cup.glb \
+curl -fsS http://127.0.0.1:8080/v1/eval -o cup.glb \
   -d '{"code": "cup = cyl(40, 90) | shell(4, open_top=true)", "unit": "mm", "format": "glb"}'
 ```
 
