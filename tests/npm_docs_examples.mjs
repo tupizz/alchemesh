@@ -1,11 +1,11 @@
 // Run the documented examples against the packed npm tarball, the way an agent on the
 // zero-install path (`npx -y alchemesh ...`) would. Catches docs that teach syntax the
 // published package rejects (#372): it packs the package, installs nothing, and runs the
-// tarball's own `bin/alchemesh.mjs` on every ```alchemesh block in SKILL.md plus the
+// tarball's own `bin/alchemesh.mjs` on the README models, the SKILL.md recipes and the
 // list-of-mesh forms SKILL.md documents.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, parse } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,16 +49,34 @@ try {
   // The CLI reads package.json. Check the compiled engine independently via its GLB stamp.
   const exported = alchemesh(pkgDir, ["eval", "--strict", "--out", "version.glb"], "a = box(1,1,1)");
   assert.equal(exported.code, 0, exported.out);
-  const glb = readFileSync(join(tmp, "version.glb"));
-  const { asset } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+  function readGlb(file) {
+    const glb = readFileSync(join(tmp, file));
+    return JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+  }
+  const { asset } = readGlb("version.glb");
   assert.equal(asset.extras.alchemesh_version, pkgVersion, "stale packed WASM engine");
 
-  // Each README model should work on its own, including any data files it needs.
+  // Use the README's export flags. A successful eval can still omit parts and animation.
   const readme = readFileSync(join(pkgDir, "README.md"), "utf8");
-  for (const code of fencedBlocks(readme, "alchemesh")) {
-    const r = alchemesh(pkgDir, ["eval", "--strict", "--scene", "--out", "example.glb", "-"], code);
-    assert.equal(r.code, 0, `README.md example failed:\n${code}\n---\n${r.out}`);
-    assert.match(r.out, /WT=ok/);
+  const models = fencedBlocks(readme, "alchemesh");
+  const commands = fencedBlocks(readme, "bash");
+  const prefix = "npx -y alchemesh ";
+  for (const names of [["ana", "cup", "table"], ["mug", "coaster"]]) {
+    const [name] = names;
+    const script = models.find((code) => code.includes(`${name} =`));
+    const command = commands.find((line) => line.startsWith(`${prefix}eval ${name}.alchemesh `));
+    assert.ok(script && command, `README.md needs the script and export command for ${name}.alchemesh`);
+    writeFileSync(join(tmp, `${name}.alchemesh`), script);
+    const r = alchemesh(pkgDir, command.slice(prefix.length).trim().split(/\s+/));
+    assert.equal(r.code, 0, `README.md example failed:\n${script}\n---\n${r.out}`);
+    const { nodes, animations } = readGlb(`${name}.glb`);
+    for (const part of names) {
+      assert.ok(nodes.some((node) => node.name === part && node.mesh != null), `missing ${part} mesh`);
+    }
+    if (name === "ana") {
+      assert.ok(animations?.some(({ channels }) => channels.some(({ target }) =>
+        nodes[target.node].name === "cup" && target.path === "translation")), "the cup must move with Ana");
+    }
   }
 
   // 3. Every ```alchemesh recipe in the shipped skills/alchemesh/SKILL.md evaluates strictly.
@@ -158,7 +176,7 @@ try {
     assert.deepEqual(readdirSync(other), [], `${where}, the check writes in another folder`);
   }
 
-  console.log(`OK npm docs examples: alchemesh@${pkgVersion}, ${recipes.length} SKILL.md recipes, ${listForms.length} list-of-mesh forms, ${issue859Forms.length} #859 forms + --profile, the setup check`);
+  console.log(`OK npm docs examples: alchemesh@${pkgVersion}, README scenes, ${recipes.length} SKILL.md recipes, ${listForms.length} list-of-mesh forms, ${issue859Forms.length} #859 forms + --profile, the setup check`);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
