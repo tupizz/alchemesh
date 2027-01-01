@@ -1,6 +1,6 @@
 # How to make a scene move
 
-Use this guide to turn a still script into a scene that moves, and to save it in a `.glb` file with its animation.
+Use the [command line](../tutorials/first-part.md#prerequisites) to save a scene and its animation in one `.glb` file.
 
 ## Let a number change with time
 
@@ -277,11 +277,12 @@ A hand goes to the point that you write, also when that is in the body. One that
 ## Bring in a file that already moves
 
 A `.glb` can have a character with a skeleton and clips.
-Name the clip that plays, and the character keeps all of it:
+Use `door.glb` from [the walk example](#make-a-person-walk-sit-down-and-wave), which has a clip called `motion`.
+Save these lines as `gate.alchemesh`.
 
 ```text
 units("m")
-fig = load("fig.glb", clip="Over the step") | move(1, 0, 0)
+fig = load("door.glb", clip="motion") | move(1, 0, 0)
 gate = box(0.1, 1.2, 0.9, at=(0, 0, 0.45))
 ```
 
@@ -290,10 +291,10 @@ alchemesh eval --scene --out gate.glb gate.alchemesh
 ```
 
 ```text
-motion: 5.4 s, 1 part moves (fig); fig plays "Over the step", which only a .glb or a .gltf keeps
+motion: 9.2 s, 1 part moves (fig); fig plays "motion", which only a .glb or a .gltf keeps
 ```
 
-`gate.glb` has the skeleton, the weights, the shape keys and every clip of `fig.glb`, copied and not calculated again.
+The export copies the skeleton, weights, clips and any shape keys in the source file.
 Its first animation is what the scene plays, because many viewers show only that one.
 
 - Without `clip=`, the file stands still as before, and the warning gives the name to write. In the playground, a file that you drop gets the word by itself, and **Clip** in the properties chooses another one.
@@ -313,6 +314,7 @@ A part can move, turn and change its size.
 Its shape has to stay, so place it at the end of the line, after every cut:
 
 ```text
+turn = animate(0, 90, seconds=2)
 arm = box(4, 1, 1) | cut(cyl(0.3, 2)) | rot(0, 0, turn)
 ```
 

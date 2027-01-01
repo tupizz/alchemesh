@@ -45,7 +45,8 @@ command -v cargo && cargo --version || true
 
 ## 3. Get Alchemesh from its repository
 
-With `npx -y alchemesh` nothing has to be installed. The native programs can be [downloaded](../README.md#download-it). A clone is for changes of the engine.
+With Node.js 18 or later, `npx -y alchemesh` downloads the npm package when needed.
+For a [native download](../README.md#download-it), use the paths to the extracted programs wherever Path B refers to the build directory.
 Without a clone, go on to Step 4. In the later steps, write `npx -y alchemesh` in place of `node ~/src/alchemesh/bin/alchemesh.mjs`, and `npx -y alchemesh mcp` in place of `node ~/src/alchemesh/bin/alchemesh-mcp.mjs`. For `--root`, use the person's project folder.
 
 Ask the person where to clone the repo (suggest `~/src/alchemesh`). If that directory already exists, ask before touching or updating it.
@@ -85,7 +86,9 @@ Prints `alchemesh <version>` and the `Alchemesh-Pipe` header.
 
 ## 4. Wire up the MCP server (if requested)
 
-Alchemesh's MCP server exposes **4 tools** (`eval`, `inspect`, `tx`, `export`) in about 1,300 tokens.
+The local server has four tools (`eval`, `inspect`, `tx`, `export`).
+The hosted server at `mcp.alchemesh.dev` has one tool, `make`.
+For Path B, skip the npm setup commands and use the [native settings](how-to/connect-ai-agents.md#native-rust-binary-setup-alchemesh-mcp) or the [Codex settings](how-to/connect-ai-agents.md#codex-with-a-local-server).
 
 Choose the command matching Step 3 (pass `--root /path/to/project` to confine reads/writes to the project folder):
 - **Path A (WebAssembly):** command `"node"`, args `["/absolute/path/to/alchemesh/bin/alchemesh-mcp.mjs", "--root", "/path/to/project"]`
@@ -93,7 +96,7 @@ Choose the command matching Step 3 (pass `--root /path/to/project` to confine re
 
 Show the person the lines for their assistant and wait for approval before you run them.
 `alchemesh setup` prints the exact change and changes nothing until it reads `y`, so run it once with `</dev/null` to show the change, and pipe `y` into it after the person agrees.
-With the clone of Step 3, run only the line with `setup`, and put `node ~/src/alchemesh/bin/alchemesh.mjs` in place of what comes before that word.
+With a clone on Path A, run only the line with `setup`, and put `node ~/src/alchemesh/bin/alchemesh.mjs` in place of what comes before that word.
 
 <!-- assistants:all -->
 
@@ -228,7 +231,7 @@ It works when the mug is in the 3D view.
 
 <!-- end of assistants -->
 
-For another client, or for Path B, this is the usual form of its settings:
+For another client that reads `mcpServers` as JSON, these settings use the WebAssembly server from the clone.
 
 ```json
 {
@@ -283,7 +286,10 @@ curl -fsSL https://raw.githubusercontent.com/tupizz/alchemesh/main/skills/alchem
 
 Run a strict flanged-plate build, cross-section query, geometric feature compilation, GLB export, 4-view studio PNG render, and SVG blueprint into `/tmp/alchemesh-setup-check`.
 
-Substitute `<ALCHEMESH_CMD>` with either `node ~/src/alchemesh/bin/alchemesh.mjs` (Path A) or `~/src/alchemesh/target/release/alchemesh` (Path B). Use `units("mm")` if the person picked millimeters in Step 1 (scaling dimensions by 10x or keeping meters as below):
+Substitute `<ALCHEMESH_CMD>` with either `node ~/src/alchemesh/bin/alchemesh.mjs` (Path A) or `~/src/alchemesh/target/release/alchemesh` (Path B).
+The example uses meters.
+To keep the same physical size in millimeters, start with `units("mm")` and multiply each length and position by 1,000.
+Leave the material values unchanged.
 
 ```sh
 mkdir -p /tmp/alchemesh-setup-check

@@ -1,6 +1,6 @@
 # Build your first watertight 3D part
 
-In this tutorial you will create a strictly watertight mounting bracket from scratch using the `alchemesh` command line, verify its manifold geometry, render a 4-view preview PNG and a 3-view SVG engineering blueprint, and export both a web-ready `.glb` and a millimeter-accurate `.3mf` file for 3D printing.
+Make a mounting bracket with five through-holes, check its shape and export it for a viewer or a 3D printer.
 
 ## Prerequisites
 
@@ -46,7 +46,8 @@ Evaluate the script with `alchemesh eval`:
 alchemesh eval bracket.alchemesh
 ```
 
-Alchemesh runs with strict manifold checking enabled by default and prints a compact observation:
+The CLI checks the solid in strict mode by default.
+The time in brackets varies.
 
 ```text
 OK [7.81ms] parts=1
@@ -57,14 +58,14 @@ diff: +bracket (vol=3.200)
 
 Notice four fields in that line:
 
-- `WT=ok`: the mesh is watertight (closed solid with zero holes).
+- `WT=ok`: the surface is closed. A through-hole can have a closed wall.
 - `NM=0`: zero non-manifold edges.
 - `B=0`: zero open boundary edges.
 - `tags`: Alchemesh automatically tagged each semantic face (`top`, `bottom`, `front`, `back`, `left`, `right`).
 
 ## Step 2: Cut holes, bevel vertical edges, and inspect a cross-section
 
-Now extend `bracket.alchemesh` using pipeline stages (`|`) to drill a central bore (`r = 0.5`), drill four corner mounting holes (`r = 0.2`) using an `at=[...]` coordinate list, bevel the vertical edges, assign a brushed slate PBR material, and measure the `z = 0` cross-section:
+Now extend `bracket.alchemesh` using pipeline stages (`|`) to drill a central bore (`r = 0.5`), drill four corner mounting holes (`r = 0.2`) using an `at=[...]` coordinate list, bevel the vertical edges, give it a metallic finish, and measure the `z = 0` cross-section:
 
 ```bash
 cat > bracket.alchemesh <<'EOF'
@@ -99,8 +100,8 @@ query: section(bracket, z=0.000): loops=6 area=6.6914 perim=19.8738 xy=[-2.000,-
 Confirm what just happened:
 
 - The genus increased from `g=0` to `g=5` because the bracket now has five through-holes (one central bore plus four corner holes).
-- `section(bracket, 0.0)` reports `loops=6` (one outer perimeter plus five inner hole boundaries) and exact cross-sectional area `6.6914`.
-- `WT=ok NM=0 B=0` proves the booleans and bevels produced a clean solid.
+- `section(bracket, 0.0)` reports `loops=6` (one outer perimeter plus five inner hole boundaries) and a cross-sectional area of about `6.6914` square units.
+- `WT=ok NM=0 B=0` shows that the result is still closed and has no non-manifold edges.
 
 Verify that all three output files exist on disk:
 
@@ -114,9 +115,11 @@ To see the front, add `--view front`.
 
 Open `bracket.svg` to inspect the dimensioned orthographic blueprint.
 
-## Step 3: Export a millimeter-accurate 3MF file for 3D printing
+## Step 3: Export a 3MF file in millimeters
 
-By default, Alchemesh coordinates are in meters. When you author a physical part for a slicer, declare `units("mm")` at the top of the script and write dimensions directly in millimeters:
+The first bracket is four meters wide by default.
+For the printer, make a new bracket 80 mm wide with smaller mounting holes relative to its width.
+Declare `units("mm")` before the first shape.
 
 ```bash
 cat > bracket-mm.alchemesh <<'EOF'
@@ -142,10 +145,6 @@ OK [65.88ms] parts=1 unit=mm
   tags: bevel(4) bottom(176) hole(160) side(8) top(176)
 diff: +bracket (vol=21980.009)
 ```
-
-## What you achieved
-
-You created a verified, strictly watertight 3D part with five through-holes and beveled edges, checked its cross-section mathematically, rendered both a 4-view PNG and an SVG blueprint, and exported `.glb` and millimeter `.3mf` deliverables using only `alchemesh`.
 
 ## Next steps
 

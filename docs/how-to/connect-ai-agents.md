@@ -4,7 +4,7 @@ Use this guide to connect an AI coding agent, cloud VM, or local LLM to Alchemes
 
 ## Option A: Connect via MCP (recommended for interactive agents)
 
-Alchemesh exposes a stdio JSON-RPC 2.0 MCP server (`protocolVersion: "2024-11-05"`) with four tools (`eval`, `inspect`, `tx`, `export`). CI keeps their descriptions under 4,200 bytes.
+Alchemesh exposes a stdio JSON-RPC 2.0 MCP server (`protocolVersion: "2024-11-05"`) with four tools (`eval`, `inspect`, `tx`, `export`). CI limits the compact JSON for the four tools to 4,200 bytes.
 
 ### Paste one of these
 
@@ -145,7 +145,8 @@ It works when the mug is in the 3D view.
 
 <!-- end of assistants -->
 
-The lines without Node send each script to `https://mcp.alchemesh.dev`, which makes the scene, answers with a link to it and [keeps neither](https://github.com/tupizz/alchemesh/blob/main/apps/mcp/README.md).
+The two commands without Node use a hosted server with one tool, `make`.
+They send each script to `https://mcp.alchemesh.dev`, which makes the scene, answers with a link to it and [keeps neither](https://github.com/tupizz/alchemesh/blob/main/apps/mcp/README.md).
 A chat in the browser cannot start a program on your computer, so there the script goes to the editor by hand.
 Without `--root`, the server keeps to the folder that the assistant started it in.
 When that is a whole disk or your home folder, it uses `alchemesh-workspace` in your home folder.
@@ -155,7 +156,9 @@ The setups below run from a clone of this repository.
 ### WebAssembly setup, without a Rust compiler (`bin/alchemesh-mcp.mjs`)
 
 You need Node.js 18 or newer. The clone contains the compiled WebAssembly module, and there are no dependencies to install.
-Add the following entry to your MCP client configuration (`.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor, Antigravity `mcp_config.json`, or Codex MCP config):
+Use this JSON in `.mcp.json` for Claude Code, `.cursor/mcp.json` for Cursor or `mcp_config.json` for Antigravity.
+Replace both paths with absolute paths on your computer.
+[Codex uses TOML](#codex-with-a-local-server).
 
 ```json
 {
@@ -170,7 +173,8 @@ Add the following entry to your MCP client configuration (`.mcp.json` for Claude
 
 ### Native Rust binary setup (`alchemesh-mcp`)
 
-If you built the native workspace (`cargo build --release`), point the client at `target/release/alchemesh-mcp` for lower startup latency (both servers support `.blend` export whenever Blender is installed locally):
+After `cargo build --release`, use the full path to `target/release/alchemesh-mcp`.
+Both local servers can export `.blend` if you have Blender installed.
 
 ```json
 {
@@ -181,6 +185,17 @@ If you built the native workspace (`cargo build --release`), point the client at
     }
   }
 }
+```
+
+### Codex with a local server
+
+For a native build, put this entry in `~/.codex/config.toml` with your own paths.
+For the WebAssembly server, use the `setup codex` command above.
+
+```toml
+[mcp_servers.alchemesh]
+command = "/absolute/path/to/alchemesh/target/release/alchemesh-mcp"
+args = ["--root", "/path/to/project"]
 ```
 
 ### Verify the MCP server over stdio

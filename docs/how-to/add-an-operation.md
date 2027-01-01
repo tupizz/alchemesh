@@ -95,6 +95,7 @@ operations! {
     inset,
     mirror,
     person,
+    pull,
     stretch,
 }
 ```

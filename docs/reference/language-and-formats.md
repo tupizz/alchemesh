@@ -1,6 +1,8 @@
 # Language, units, and formats reference
 
-Authoritative specification for Alchemesh's two modeling dialects, semantic selectors, progressive topic extensions, unit system, and import/export formats (`v0.4.10`). For the exact live compiled prompt text, run `alchemesh spec`.
+This page follows `main`.
+Sections marked "after 0.4.10" describe changes since the published package and binaries.
+Run `alchemesh spec` to see the language your copy knows.
 
 ## Coordinate system and evaluation rules
 
@@ -12,7 +14,7 @@ Authoritative specification for Alchemesh's two modeling dialects, semantic sele
 - **Checked before it runs**: Alchemesh reads an `Alchemesh-Pipe` script from the first line to the last, and calculates only when every line is well written. A missing value or a bracket too many is refused on its line, also inside a macro that no line calls, on the side of an `if` that is not chosen, or after an `or` that is already true. The scene, its variables and the undo steps stay as they were. The file of an `include()` is read the same way when its line runs. What depends on names and values, such as an unknown operation or a radius below zero, is found when its line is calculated.
 - **Words as names**: `if`, `else`, `for`, `in`, `and`, `or` and `not` can also name a variable or a part, as in `for = box(1, 1, 1)`. `not` before a value is the operator (`not a`, `not a > 2`, `not (a and b)`), unless the script or the scene calls something `not`: then `not - 1`, `not[0]` and `not(1)` use that name.
 - **Undo and rollback** apply to the session. A successful edit creates one undo step for the entire `eval_script` call. Read-only queries and checkpoints leave the undo stack unchanged. If a statement fails or violates strict invariants, Alchemesh restores the previous geometry, scalar variables, units and history. To return to a point within a script, use `checkpoint("x")` before editing and `rollback("x")` to restore it. In Compact, use `ckpt x` and `rb x`.
-- **Error fixes**: When an `Alchemesh-Pipe` script fails, the error ends with `; fix: <corrected line>`. Several fixed lines appear as `; fix line N: ...`, and an error that still remains further down appears as `; next: ...`. Fixes cover common foreign idioms, such as method chaining (`box(...).cut(...)`), mesh `+`/`-`, OpenSCAD `cube`/`difference`/`$fn`/`center=true`/vector arguments, `rotate_z(a)` and the other names with one axis, `d=` for the diameter of a round part, `fillet`/`chamfer`, named colours, and names or keywords with one typo. A fix keeps the meaning of the line. When a name can mean something else, the error only asks `did you mean`. A mistake of writing comes first, even when a line above it has an unknown name, and the fixes for both are shown together. A fix is shown only if the patched script evaluates past that line on a sandboxed scratch copy of the scene (with filesystem imports disabled), so the grammar is unchanged and working scripts behave as before. When nothing verifies, the error may end with `; hint: ...` instead.
+- **Error fixes**: When Alchemesh can verify a correction, the error may end with `; fix: <corrected line>`. Several fixed lines appear as `; fix line N: ...`, and an error that still remains further down appears as `; next: ...`. Fixes cover common foreign idioms, such as method chaining (`box(...).cut(...)`), mesh `+`/`-`, OpenSCAD `cube`/`difference`/`$fn`/`center=true`/vector arguments, `rotate_z(a)` and the other names with one axis, `d=` for the diameter of a round part, `fillet`/`chamfer`, named colours, and names or keywords with one typo. A fix keeps the meaning of the line. When a name can mean something else, the error only asks `did you mean`. A mistake of writing comes first, even when a line above it has an unknown name, and the fixes for both are shown together. A fix is shown only if the patched script evaluates past that line on a sandboxed scratch copy of the scene (with filesystem imports disabled), so the grammar is unchanged and working scripts behave as before. When nothing verifies, the error may end with `; hint: ...` instead.
 
 ## Dialects
 
@@ -75,9 +77,9 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 | `facets` | `facets(points, faces, t=, offset=0, tags=)` | Watertight faceted polyhedron or mitred thickened shell from explicit 3D corners and face index tuples. Validates consistent face winding across shared edges and optionally assigns one tag per face (`tags=["south", "north"]`). |
 | `thread` | `thread(r0, r1, pitch, turns)` | Helical screw thread solid (`r0`/`r_minor`, `r1`/`r_major`). |
 | `sweep` | `sweep(profile2d, path3d, scale_end=1.0, twist=0.0, closed=false)` | Parallel-transport 3D rail sweep with optional taper and twist. |
-| `text3d` | `text3d("A\nB", height=0.5, depth=0.1, font="round")` | Watertight 3D extruded text (`size=` alias). Without `font=` the letters are square capitals, and accents are left out. `font="round"` and `font="plain"` are typefaces with small letters and accents, and need no file: `height` is the height of a capital, and a letter that they do not have is an error. `font="Name.ttf"` is a TrueType file, where `height` is the height of its em square. |
+| `text3d` | `text3d("AB", height=0.5, depth=0.1, font="round")` | Watertight 3D extruded text (`size=` alias). Without `font=` the letters are square capitals, and accents are left out. `font="round"` and `font="plain"` are typefaces with small letters and accents, and need no file: `height` is the height of a capital, and a letter that they do not have is an error. `font="Name.ttf"` is a TrueType file, where `height` is the height of its em square. |
 
-In `text3d` and `text`, `\n` starts a new line, so `text3d("A\nB", 10, 2)` puts A above B.
+After 0.4.10, in `text3d` and `text`, `\n` starts a new line, so `text3d("A\nB", 10, 2)` puts A above B.
 Each line is centered, and `\n\n` leaves a blank line.
 Use `\n` alone for a line break.
 Writing `\r\n` leaves the backslash and r in the first line, and `\\n` leaves one backslash before the break.
@@ -104,7 +106,8 @@ There is no escape for a literal backslash followed by n in a label.
 | Export pivots & smoothing | `pivot("origin"\|"center"\|"base")` and `smooth(50)` / `flat()` as bare statements set scene export defaults (parts are auto-smoothed at 35 degrees otherwise); `part \| pivot("base")` or `part \| pivot((x, y, z))` sets one part's glTF node origin |
 | Queries, contracts, state & units | `assert <expr> [, "msg"]` (`== != < <= > >=`; rolls back on failure), `clearance(a, b)`, `swing_clear(moving, obstacle, origin=, axis=, deg=, steps=24, tol=0)`, `slide_clear(moving, obstacle, dir=, dist=, steps=24, tol=0)`, `grounded(part, z=0, tol=1e-4)`, `connected([part], tol=1e-4)`, `section(part, z\|[z,...])` (also accepts `range(start, stop, step)` and emits a `sections` array in `--json`), `section_loops(part, z)`, `section_area(part, z)`, `volume(part)`, `size_x/y/z(part)`, `height_at(part, x, y)` (the z of its highest place there, as in `move(2, 1, height_at(land, 2, 1))`), `units("m\|cm\|mm\|um\|in\|ft")`, `chord_tol(d)`, `checkpoint(tag)`, `rollback(tag)`, `undo()`, `del(name)`. A line that only has a number, such as `size_x(part)`, answers with it |
 
-On a plain upright cylinder with at least 16 sides, `extrude(sides, d)` adds `d` to the radius and keeps both ends in place.
+In 0.4.10, set the radius when you make the cylinder, as in `cyl(1.6, 3)`.
+After 0.4.10, on a plain upright cylinder with at least 16 sides, `extrude(sides, d)` adds `d` to the radius and keeps both ends in place.
 For example, `cyl(2, 3) | extrude(sides, -0.4)` has radius 1.6 and height 3.
 Keep the radius positive and resize the cylinder before rounding a rim or cutting a hole.
 
@@ -200,7 +203,16 @@ A brick is 21 x 6.5 cm with joints of 1 cm, the rows are level, and the first on
 A tile is 20 cm.
 Around a closed wall, the bricks get a little longer or shorter, so that the last one meets the first.
 The pattern moves and turns with the part, and faces that a later cut makes get it too.
-Give the material after `scale(...)`, because a scale after it makes the bricks larger as well.
+To keep the bricks the same size as the wall grows, scale the wall first.
+To enlarge the bricks too, scale it after applying the material.
+This also works on just one face.
+
+```alchemesh
+k = 2
+more_rows = box(1, 0.2, 1) | scale(k) | mat("brick", faces="front")
+larger_bricks = box(1, 0.2, 1) | mat("brick", faces="front") | scale(k) | move(3, 0, 0)
+```
+
 `texture="oak"` gives the pattern to a material that you describe yourself: `mat("table", color="#5a3a1e", roughness=0.4, texture="oak")`.
 In a file, all the woods share two images of 26 KB together, and each color of brick or tile has one of its own.
 Each image has 8 or 17 KB, and the one of marble 33 KB.
@@ -287,6 +299,8 @@ A topic ends with the operations of its subject that its text does not explain, 
 | `remesh` | `remesh` | `repair(weld_tol=0.0, fill_holes=true, fix_winding=true)`, `remesh(voxel_size=0.0)` (`0` = auto `diag/28`), `bisect(normal=(0,0,1), offset=0.0, clear_inner=false)`, `load("path.glb\|obj\|stl", yup=)`, `load("drawing.svg", colors=)` |
 | `scene` | `scene` | Declarative `assert` contracts (`grounded`, `connected`, `swing_clear`, `slide_clear`), multi-object scene graph export & rendering (`--scene` in CLI, `scene: true` in MCP `export` for `.glb`, `.blend`, `.obj`, `.3mf`, `.stl`, `.step`, `.png`, and `.svg`, `exportSceneBytes(format)` in JS/TS); `_`-prefixed locals and `del("name")`. |
 | `stdlib` | `stdlib`, `lib`, `library`, `hardware`, `macros`, `idioms` | Lazy catalog of 8 verified strict-watertight industrial-design `def` macros (`cbore_hole`, `heatset_boss`, `snap_hook`, `gusset`, `pip_hinge_leaf`, `living_hinge_cuts`, `d_shaft`, `oring_groove`) at zero base-schema tokens. |
+| `person` | `person` | Poses, gestures and movement. |
+| `limits` | `limits` | Limits on scripts and scenes. |
 
 ## Invariant metrics (`MeshInvariants`)
 
@@ -294,7 +308,7 @@ The requirements are for strict mode.
 
 | Field | Observation key | Strict requirement |
 | --- | --- | --- |
-| `watertight` | `WT=ok` / `WT=OPEN` | Must be `true` (`boundary_edges == 0` and every undirected edge shared by 2 half-edges). |
+| `watertight` | `WT=ok` / `WT=BAD` | Check the boundary and non-manifold counts, vertex fans and winding. A closed edge loop alone does not guarantee a solid. |
 | `non_manifold_edges` | `NM=0` | Must be `0`. |
 | `boundary_edges` | `B=0` | Must be `0`. |
 | `consistent_winding` | Included in `ok` | Opposite half-edge orientation across shared edges. |
@@ -343,6 +357,10 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 | Blender scene | `.blend` | Optional (`inspect` and `convert` via local Blender bridge; `load()` names the command to run first) | Yes (CLI & MCP via local Blender bridge) | Scaled to meters via `.glb` bridge | Invokes a local Blender executable (`BLENDER_BIN` or `blender` on `PATH`) to convert `.blend` ↔ `.glb` cleanly. |
 
 ### Color and glass
+
+The following changes to OBJ, 3MF and USD came after 0.4.10.
+In 0.4.10, a 3MF keeps one solid color per face, a USD keeps one per part, and an OBJ has none.
+For glass in 0.4.10, use GLB.
 
 A single OBJ file can carry color in the common `v x y z r g b` extension.
 Alchemesh reads and writes these sRGB values from 0 to 1.
@@ -450,7 +468,7 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | Node hierarchy, world transforms & `EXT_mesh_gpu_instancing` | Baked to world coordinates | Re-emitted per named part/instance | `load()` merges visual primitives into one part. `read_glb_parts()` splits them by visual node and skips `UCX_*` collision and `*_LOD1+` helper nodes. `load_scene()` keeps named ancestors as a `group()` path. A `--scene` export rebuilds those parents with identity transforms by default (see [group origins](#group-origins-in-scene-glbs)). Part names and generated instance names must be distinct. For example, a two-member `inst(..., name="peg")` reserves `peg_0` and `peg_1`. |
 | PBR scalar/color factors (`name`, `baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`, `doubleSided`, `KHR_materials_emissive_strength`, `KHR_materials_transmission`, `KHR_materials_ior`) | Yes | Yes | Linear ↔ display sRGB conversion; `alpha < 1` exports `alphaMode: "BLEND"`. A material of a GLB keeps its own `alphaMode` and `alphaCutoff`, until a step of the script gives the part another material. |
 | Base-colour and emissive images (`baseColorTexture`, `emissiveTexture`, their `images` and `samplers`) | Yes, as PNG/JPEG bytes when sampled through `TEXCOORD_0` | Yes, unchanged | Images are copied, never decoded or resized. An image sampled through another UV set, stored outside the GLB, or in another format is dropped, and so is an emissive image whose `KHR_texture_transform` differs from the base-colour image's. A material none of whose faces has UVs is written without its images; faces without UVs in a material that has some get box-projected UVs. |
-| Label finish | Yes, for an Alchemesh label with its original map and coordinates | Yes | The metallic-roughness image also controls transmission on glass. |
+| Label finish (after 0.4.10) | Yes, for an Alchemesh label with its original map and coordinates | Yes | The metallic-roughness image also controls transmission on glass. |
 | Normal, other metallic-roughness and occlusion maps | Dropped | Not exported | `load()`, `import()`, `load_scene()` and `load_solid()` warn about discarded maps, images and extra UV sets on imported primitives. |
 | UV coordinates (`TEXCOORD_0`) | Yes | Yes | Imported UVs are kept, with the `KHR_texture_transform` of the material's images applied to them; `\| unwrap(...)` generates analytic `{Plane, Cylinder, Cone, Sphere, Torus}` (exact polar paper-cone sectors, 6-chart gnomonic Cube-Sphere, 4-quadrant torus strips), structured `R × C` sweep/loft/sheet, and LSCM UVs with `0` inverted UV triangles. |
 | Analytic B-Rep & quad topology (`extras.alchemesh_surfaces`, `alchemesh_tri_surfaces`, `quad_tris`) | Yes | Yes | Preserves analytic surface tags (including revolved `Sphere` and `Torus` arcs) and polygonal quad pairs across Alchemesh ↔ Hullyeah `.glb` handoffs. |
@@ -497,7 +515,7 @@ A primitive accepts up to 512 placements in `at=[...]`. Boolean batches allow 51
 ### Materials in a preview
 
 A preview starts with a bright ceiling, a dark floor and two studio lights that follow the camera.
-Point lights and spotlights in the script dim the studio and light the part.
+After 0.4.10, point lights and spotlights in the script can dim the studio and light the part.
 It shows what the material says, so brass, chrome, plastic and clay look different.
 
 | In the material | In the picture |
@@ -510,10 +528,18 @@ It shows what the material says, so brass, chrome, plastic and clay look differe
 An image needs texture coordinates, in the preview and in the `.glb`. Without them it shows nowhere, and the script leaves a warning.
 `box_uv(size=0.9)` makes each image 0.9 wide and 0.9 high in the unit of the script, starts at the lower left corner of each side of the part, and repeats it from there.
 Use `box_uv(size=(3.6, 2.7))` for an image that is not a square.
-`box_uv(rect=(0, 0, 1, 1), faces="front")` puts one whole image on one face and leaves the coordinates of the others. Give the `mat` after it the same `faces`:
+`box_uv(rect=(0, 0, 1, 1), faces="front")` puts one whole image on one face and leaves the coordinates of the others.
+Give the next `mat` the same `faces`.
+Put `brick.png` and `label.png` in the working directory before running this example.
 
 ```
 wall = box(3.6, 0.12, 2.7) | box_uv(size=0.9) | mat("brick", texture="brick.png", roughness=0.9)
+jar = box(60, 60, 90) | box_uv(rect=(0, 0, 1, 1), faces="front") | mat("label", texture="label.png", faces="front")
+```
+
+After 0.4.10, a label can also sit on glass.
+
+```alchemesh
 jar = box(60, 60, 90) | mat("glass") | box_uv(rect=(0, 0, 1, 1), faces="front") | mat(label="label.png", faces="front")
 ```
 
@@ -539,7 +565,8 @@ Write `sun()` to get the light of the day back.
 The playground shows the eight brightest lamps, and the three brightest cast shadows.
 Light goes through parts that are `emissive`, such as a bulb or a lampshade.
 A black part is hard to see at dusk away from the lamps. The Wireframe and Solid views stay bright.
-Shaded PNG previews, including `--camera` and turntables, use up to eight lamps with the same strength and studio share as the playground.
+In 0.4.10 the PNG uses the studio lights.
+After 0.4.10, shaded PNG previews, including `--camera` and turntables, use up to eight lamps with the same strength and studio share as the playground.
 A lamp with zero intensity has no effect.
 A script with `sun()` keeps the full studio light and turns off the lamps, whatever the position of the sun.
 Lamps in the PNG cast no shadows, so light can pass through walls.
