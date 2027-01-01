@@ -29,7 +29,7 @@ let start: (module: WebAssembly.Module | null) => void;
 const prepared = new Promise<WebAssembly.Module | null>((resolve) => (start = resolve));
 // Some browsers report that they cannot copy a module only at the receiving end.
 self.onmessageerror = () => start(null);
-const session = prepared.then((module) => module ? loadAlchemesh(module) : persist(() => loadAlchemesh())).then((engine) => {
+const session = prepared.then((module) => persist(() => loadAlchemesh(module ?? undefined))).then((engine) => {
   engine.setImportLimits({ maxBytes: LARGEST_FILE });
   memory = engine.memory;
   return new Session(engine as never);

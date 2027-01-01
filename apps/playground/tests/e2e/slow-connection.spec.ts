@@ -21,6 +21,22 @@ test("the engine travels while the worker is still on its way, and only once", a
   expect(requests).toBe(1);
 });
 
+test("an engine that gets no memory at the first try starts at the next one", async ({ page }) => {
+  await page.route(/turbopack-worker[^/]*\.js/, async (route) => {
+    const response = await route.fetch();
+    const once = `{
+      const { instantiate } = WebAssembly;
+      WebAssembly.instantiate = () => {
+        WebAssembly.instantiate = instantiate;
+        return Promise.reject(new RangeError("Out of memory"));
+      };
+    }`;
+    await route.fulfill({ response, body: once + await response.text() });
+  });
+  await page.goto("/");
+  await expect(page.locator(".stats")).toContainText("5 parts");
+});
+
 test("the film posters wait until someone goes down the page", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (request) => {
