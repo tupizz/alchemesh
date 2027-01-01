@@ -11,6 +11,16 @@ const changeTabs = (page: Page) =>
     }
   });
 
+/**
+ * Waits pass fast, and answers take their real time. The clock of Playwright also runs `AbortSignal.timeout`: one fast
+ * minute would end a request that is on its way, sometimes before the route counts it.
+ */
+async function hurryWaits(page: Page) {
+  await page.context().addInitScript(() => Object.assign(window, { realTimeout: AbortSignal.timeout }));
+  await page.clock.install();
+  await page.context().addInitScript(() => Object.assign(AbortSignal, { timeout: Reflect.get(window, "realTimeout") }));
+}
+
 /** Each minute of the page has a moment of the real clock, in which an answer can arrive. */
 async function pass(page: Page, minutes: number) {
   for (let i = 0; i < minutes; i++) {
@@ -68,7 +78,7 @@ export const recovery: Record<string, (args: { page: Page }) => Promise<void>> =
 
   "Invite comes back after broken JSON even without an online event": async ({ page }) => {
     let tries = 0;
-    await page.clock.install();
+    await hurryWaits(page);
     await page.route("**/api/rooms", (route) => {
       expect(route.request().method()).toBe("GET");
       return ++tries <= 4 ? route.fulfill({ body: "{" }) : route.fulfill({ json: { open: true } });
@@ -80,9 +90,9 @@ export const recovery: Record<string, (args: { page: Page }) => Promise<void>> =
     }).toPass({ timeout: 30_000 });
   },
 
-  "a server that keeps failing hears at most seven requests in an hour, and then one when the person comes back": async ({ page }) => {
+  "a server that keeps failing hears seven requests in an hour, and then one when the person comes back": async ({ page }) => {
     let asked = 0;
-    await page.clock.install();
+    await hurryWaits(page);
     await page.route("**/api/rooms", (route) => {
       asked++;
       return route.fulfill({ status: 500, body: "no" });
@@ -90,16 +100,15 @@ export const recovery: Record<string, (args: { page: Page }) => Promise<void>> =
     await new Playground(page).open();
     await expect(async () => {
       await pass(page, 1);
-      expect(asked).toBeGreaterThan(4);
+      expect(asked).toBe(7);
     }).toPass({ timeout: 30_000 });
     await pass(page, 60);
-    const before = asked;
-    expect(before).toBeLessThanOrEqual(7);
+    expect(asked).toBe(7);
     await changeTabs(page);
-    await expect.poll(() => asked).toBe(before + 1);
+    await expect.poll(() => asked).toBe(8);
     for (let i = 0; i < 5; i++) await changeTabs(page);
     await pass(page, 5);
-    expect(asked).toBe(before + 1);
+    expect(asked).toBe(8);
   },
 
   "an engine that does not arrive leaves Try again in reach and is not asked for on a timer": async ({ page }) => {
