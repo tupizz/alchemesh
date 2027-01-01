@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadAlchemesh } from "../../../../lib/index.mjs";
+import { Picture } from "../e2e/picture.ts";
 import { Session } from "../../src/engine/session.ts";
 import { edit } from "../../src/language/change.ts";
 import { copiedFrom, imageOn, paintImage } from "../../src/language/image.ts";
@@ -68,8 +69,109 @@ for (const material of ['mat("glass")', 'mat("old", color=(1,0,0), alpha=0.5, tr
     const after = surface(put(start, "wall", LABEL)!);
     assert.equal(after.opacity, before.opacity);
     assert.equal(after.transmission, before.transmission);
-    if (before.transmission) assert.equal(after.roughness, before.roughness);
-    assert.deepEqual(Buffer.from(after.pixels), PNG);
+    if (before.transmission) {
+      assert.equal(after.roughness, before.roughness);
+      const picture = Picture.read(Buffer.from(after.pixels));
+      assert.deepEqual(picture.point(0, 0), [0, 255, 0, 255]);
+      assert.deepEqual(picture.point(1, 0), material === 'mat("glass")' ? [238, 246, 244, 255] : [255, 0, 0, 255]);
+    } else {
+      assert.deepEqual(Buffer.from(after.pixels), PNG);
+    }
+  });
+}
+
+for (const step of ["color(1,0,0,0.5)", 'mat("film",color="#ff000080")', 'mat("film",color=paint)', 'mat(kind)']) {
+  test(`a label uses the evaluated finish of ${step}`, () => {
+    const start = `kind = "glass"\npaint = (1,0,0,0.5)\nwall = box(2,1,1) | ${step}`;
+    const before = surface(start);
+    const labeled = put(start, "wall", LABEL)!;
+    for (const script of [labeled, edit(labeled, "wall", { kind: "color", color: [0, 0, 1] })!]) {
+      const after = surface(script);
+      assert.equal(after.opacity, before.opacity, script);
+      assert.equal(after.transmission, before.transmission, script);
+      if (before.transmission) {
+        const picture = Picture.read(Buffer.from(after.pixels));
+        assert.deepEqual(picture.point(1, 0), script === labeled ? [238, 246, 244, 255] : [0, 0, 255, 255]);
+      } else {
+        assert.deepEqual(Buffer.from(after.pixels), PNG);
+      }
+    }
+  });
+}
+
+function labeledFace(script: string) {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  session.give("old.png", PNG);
+  const scene = session.run(put(script, "wall", { ...LABEL, faces: "front" })!);
+  assert.ok(scene.ok, script);
+  const bytes = Buffer.from(session.export("glb"));
+  const end = 20 + bytes.readUInt32LE(12);
+  const { meshes, materials, textures, images, bufferViews, accessors } = JSON.parse(bytes.toString("utf8", 20, end));
+  const front = meshes[0].primitives.find(({ indices }: { indices: number }) => accessors[indices].count === 6);
+  assert.ok(front && front.attributes.TEXCOORD_0 !== undefined, script);
+  const mat = materials[front.material];
+  const image = images[textures[mat.pbrMetallicRoughness.baseColorTexture.index].source];
+  const { byteOffset, byteLength } = bufferViews[image.bufferView];
+  return { mat, pixels: Picture.read(bytes.subarray(end + 8 + byteOffset, end + 8 + byteOffset + byteLength)) };
+}
+
+test("the chosen face keeps its own glass in the download", () => {
+  const { mat, pixels } = labeledFace('wall = box(2,1,1) | mat("steel") | mat("glass", faces=front)');
+  assert.deepEqual(pixels.point(0, 0), [0, 255, 0, 255]);
+  assert.deepEqual(pixels.point(1, 0), [238, 246, 244, 255]);
+  assert.equal(mat.extensions?.KHR_materials_transmission?.transmissionFactor, 0.9);
+  assert.equal(mat.pbrMetallicRoughness.roughnessFactor, 0.05);
+});
+
+test("a label on one side replaces the ink on the wall and keeps the mortar", () => {
+  const wall = 'wall = box(2,1,1) | mat("x", texture="brick")';
+  const previous = put(wall, "wall", { ...LABEL, file: "old.png" })!;
+  const front = labeledFace(previous);
+  const expected = labeledFace(wall).pixels;
+  assert.deepEqual([front.pixels.width, front.pixels.height], [expected.width, expected.height]);
+  const x = Math.floor(expected.width * 0.7);
+  for (let y = 0; y < expected.height; y++) assert.deepEqual(front.pixels.point(x, y), expected.point(x, y));
+});
+
+test("resizing the label changes the coordinates after a material replaced a projection", () => {
+  const coordinates = (text: string) => {
+    const session = new Session(engine as never);
+    session.give(LABEL.file, PNG);
+    const scene = session.run(text);
+    assert.ok(scene.ok, text);
+    return scene.geometries[0].uvs;
+  };
+  const wall = 'kind = "brick"\nwall = box(2,1,1)';
+  const standard = put(wall + ' | mat(kind)', "wall", LABEL)!;
+  for (const projection of ['box_uv(size=3)', 'unwrap()']) {
+    const script = put(wall + ' | ' + projection + ' | mat(kind)', "wall", LABEL)!;
+    assert.deepEqual(coordinates(script), coordinates(standard), script);
+    const narrower = edit(script, "wall", { kind: "image", width: 1 })!;
+    assert.notDeepEqual(coordinates(narrower), coordinates(script), narrower);
+  }
+});
+
+for (const step of ['mat("brick")', 'mat("x", texture="brick")']) {
+  test(`the front keeps its label and the joints of ${step}`, () => {
+    const { pixels } = labeledFace(`wall = box(2,1,1) | ${step}`);
+    assert.deepEqual(pixels.point(0, 0), [0, 255, 0, 255]);
+    const right = Array.from({ length: pixels.height }, (_, y) => pixels.point(Math.floor(pixels.width * 0.7), y));
+    assert.ok(right.some(([r, g]) => r > 1.5 * g), "brick");
+    assert.ok(right.some(([r, g]) => r > 80 && Math.abs(r - g) < 20), "mortar");
+  });
+}
+
+for (const finish of ["", " | color(1,0,0)", ' | mat("paint", color=(1,0,0))']) {
+  test(`the panel changes only the paint under the ink on a box${finish}`, () => {
+    const script = put(`wall = box(2,1,1)${finish}`, "wall", LABEL)!;
+    const colored = edit(script, "wall", { kind: "color", color: [0, 0, 1] })!;
+    const result = surface(colored);
+    const picture = Picture.read(Buffer.from(result.pixels));
+    assert.deepEqual(result.color, [1, 1, 1], colored);
+    assert.deepEqual(picture.point(0, 0), [0, 255, 0, 255]);
+    assert.deepEqual(picture.point(1, 0), [0, 0, 255, 255]);
+    assert.deepEqual(surface(put(colored, "wall", LABEL)!).pixels, result.pixels);
   });
 }
 
@@ -82,9 +184,20 @@ test("a glowing sign still glows under a clear label", () => {
   assert.equal(after.doubleSided, before.doubleSided);
 });
 
+test("a label takes the place of an image that an earlier version put on the part, and the paint still shows through", () => {
+  const red = surface(put("wall = box(2,2,2) | color(1,0,0)", "wall", LABEL)!).pixels;
+  for (const faces of [undefined, "front"]) {
+    const only = faces ? `, faces="${faces}"` : "";
+    const before = `wall = box(2,2,2) | color(1,0,0) | box_uv(size=(2, 1)${only}) | mat("logo", texture="old.png", roughness=0.9${only})`;
+    const after = put(before, "wall", { ...LABEL, faces })!;
+    assert.equal(after, before.replace("old.png", "label.png"));
+    assert.deepEqual(surface(after).pixels, red);
+  }
+});
+
 test("a label over paint keeps the chosen unwrap or resizes the existing box projection", () => {
   const start = 'wall = cyl(1,2) | mat("paint", color=(1,0,0))';
-  const label = 'mat("label", texture="label.png", roughness=0.9)';
+  const label = 'mat(label="label.png")';
   assert.equal(put(`${start} | unwrap()`, "wall", LABEL), `${start} | ${label} | unwrap()`);
   assert.equal(put(`${start} | box_uv(size=3)`, "wall", LABEL), `${start} | ${label} | box_uv(size=(2, 1))`);
   assert.equal(put('wall = cyl(1,2) | mat("brick") | unwrap()', "wall", LABEL), `wall = cyl(1,2) | mat("brick") | ${label} | unwrap()`);
@@ -124,4 +237,82 @@ test("copies get the image from the part that they are made from", () => {
   // What the call paints comes after the image, and would hide it.
   assert.equal(copiedFrom('_leg = box(1, 1, 1)\ninst(_leg | color(1, 0, 0), at=[(0, 0, 0)], name="leg")', "leg"), null);
   assert.equal(copiedFrom("leg = box(1, 1, 1)", "leg"), null);
+});
+
+test("one label can cover glass and metal without turning either into the other", () => {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  const scene = session.run('wall = box(2,1,1) | mat("glass") | mat("steel", faces=top) | box_uv() | mat(label="label.png")');
+  assert.ok(scene.ok);
+  const [{ groups, materials }] = scene.geometries;
+  const seen = groups.map(({ material }) => materials[material]);
+  assert.ok(seen.every(({ image }) => image));
+  assert.deepEqual(seen.map(({ metallic, transmission }) => [metallic, transmission]).sort(), [[0, Math.fround(0.9)], [1, 0]]);
+});
+
+test("painting the selected face after a drop keeps its logo and its own finish", () => {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  const first = put('wall = box(2,1,1) | mat("brick")', "wall", { ...LABEL, faces: "front" })!;
+  const on = session.coat(first, "wall", { at: [0, -0.5, 0], normal: [0, -1, 0] });
+  assert.ok(on && on !== "later");
+  const script = edit(first, "wall", { kind: "color", on, color: [0, 0, 1] })!;
+  const scene = session.run(script);
+  assert.ok(scene.ok);
+  const [{ groups, materials }] = scene.geometries;
+  const front = materials[groups.find(({ count }) => count === 6)!.material];
+  assert.ok(front.image, script);
+  assert.deepEqual(front.tone, [0, 0, 1]);
+  assert.deepEqual(scene.warnings, []);
+  assert.equal(edit(script, "wall", { kind: "color", on, color: null }), first);
+});
+
+test("a plain material after an unwrap leaves the label on the chosen coordinates", () => {
+  for (const finish of ['mat("glass")', 'mat("paint",color=(1,0,0))']) {
+    const script = put("wall = cyl(1,2) | unwrap() | " + finish, "wall", LABEL)!;
+    assert.ok(script.includes("unwrap()") && !script.includes("box_uv"), script);
+    assert.deepEqual(surface(script).pixels, surface(put("wall = cyl(1,2) | " + finish + " | unwrap()", "wall", LABEL)!).pixels);
+  }
+});
+
+test("the clear half stays clear on just the faces with translucent vertex paint", () => {
+  const paint = "vcolor(color=(1,1,1,0.5),faces=top)";
+  const label = 'mat(label="label.png")';
+  for (const steps of [label + " | " + paint, paint + " | " + label]) {
+    const session = new Session(engine as never);
+    session.give(LABEL.file, PNG);
+    const result = session.run("wall = box(2,1,1) | box_uv() | " + steps);
+    assert.ok(result.ok, steps);
+    const [{ groups, materials }] = result.geometries;
+    assert.equal(groups.length, 2, steps);
+    const alpha = (top: boolean) => {
+      const surface = materials[groups.find(({ count }) => (count === 6) === top)!.material];
+      const image = result.images.find(({ id }) => id === surface.image!.id)!;
+      return Picture.read(Buffer.from(image.bytes)).point(1, 0)[3];
+    };
+    assert.deepEqual([alpha(true), alpha(false)], [0, 255], steps);
+  }
+});
+
+test("a variable that supplies glass after unwrap keeps that mapping during a drop", () => {
+  const text = 'kind = "glass"\nwall = cyl(1,2) | unwrap() | mat(kind)';
+  const labeled = put(text, "wall", { ...LABEL, patterned: false })!;
+  assert.ok(!labeled.includes("box_uv"), labeled);
+});
+
+test("repainting a label above a later overlapping coat keeps its original projection", () => {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  const labeled = put("wall = box(2,1,1)", "wall", { ...LABEL, faces: "top" })!;
+  const reference = session.run(labeled);
+  assert.ok(reference.ok);
+  const script = labeled + ' | color(1,0,0,faces="max_z") | box_uv(size=0.25,faces="max_z")';
+  const edited = edit(script, "wall", { kind: "color", on: { faces: "top" }, color: [0, 0, 1] })!;
+  const result = session.run(edited);
+  assert.ok(result.ok, edited);
+  const [{ groups, materials, uvs }] = result.geometries;
+  const top = materials[groups.find(({ count }) => count === 6)!.material];
+  assert.ok(top.image, edited);
+  assert.deepEqual(top.tone, [0, 0, 1]);
+  assert.deepEqual(uvs, reference.geometries[0].uvs);
 });

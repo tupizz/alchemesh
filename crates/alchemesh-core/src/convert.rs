@@ -18,6 +18,7 @@ use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
 
+use crate::file_notes::{faceted_in_step, MaterialFiles, Selection};
 pub use crate::formats::table::Format;
 
 impl Format {
@@ -672,6 +673,11 @@ fn build_report(
         .map_err(|e| ConvertError::Export(e.to_string()))?;
     let inv = MeshInvariants::compute(&merged);
     let part_names = loaded.scene.part_names();
+    let mut warnings = loaded.warnings.clone();
+    warnings.extend(match output_format {
+        Format::Step => faceted_in_step(&loaded.scene, Selection::Scene, &[]),
+        _ => MaterialFiles::from(output_format).note(&loaded.scene, Selection::Scene, &[]),
+    });
     Ok(ConvertReport {
         input_format: loaded.input_format_label.clone(),
         output_format: output_format.extension().to_string(),
@@ -689,7 +695,7 @@ fn build_report(
         boundary_edges: inv.boundary_edges,
         size: inv.size,
         bytes_written,
-        warnings: loaded.warnings.clone(),
+        warnings,
     })
 }
 

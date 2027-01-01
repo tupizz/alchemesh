@@ -37,8 +37,12 @@ function told(ask: () => string | null): string | null {
   }
 }
 
-/** Which parts are too large for a common bed, as they stand. */
-const tooLarge = (scene: AlchemeshSession, without: readonly string[] = []) => told(() => scene.largerThanBed({ without }));
+/** Each check can fail independently after the file is ready. */
+function printNote(scene: AlchemeshSession, without: readonly string[] = []): string | null {
+  const bed = told(() => scene.largerThanBed({ without }));
+  const finish = told(() => scene.materialNote(["scene.3mf"], { scene: true, without }));
+  return [bed, finish].filter(Boolean).join(". ") || null;
+}
 
 /** Ends a turn, and is no error. */
 const LATER = Symbol("later");
@@ -645,13 +649,13 @@ export class Session {
     return new Uint8Array(this.#current().exportSceneBytes(format, { without: this.#nodesOf(hidden) }));
   }
 
-  /** The .3mf, and a sentence about the parts that are too large as they are in it. */
+  /** The 3MF and any notes about bed size and lost materials. */
   print(hidden: readonly string[], isFlat: boolean): ToldFile {
     const without = this.#nodesOf(hidden);
-    if (!isFlat) return { bytes: this.export("3mf", hidden), warning: tooLarge(this.#current(), without) };
+    if (!isFlat) return { bytes: this.export("3mf", hidden), warning: printNote(this.#current(), without) };
     const laid = this.#current().laidFlat({ without });
     try {
-      return { bytes: new Uint8Array(laid.exportSceneBytes("3mf")), warning: tooLarge(laid) };
+      return { bytes: new Uint8Array(laid.exportSceneBytes("3mf")), warning: printNote(laid) };
     } finally {
       laid.free();
     }

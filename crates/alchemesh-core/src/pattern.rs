@@ -8,26 +8,7 @@ use std::sync::OnceLock;
 type At = [f32; 2];
 type Rgb = [f32; 3];
 
-/// What an image shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Drawing {
-    /// The side of a board, whose grain goes up
-    Grain,
-    /// The end of a board, with the heart of the tree in the corner of the image
-    Rings,
-    /// Four bricks in each of eight rows, a joint over and before each
-    Brick,
-    /// Two tiles in each of two rows
-    Tile,
-    Marble,
-    Leather,
-    Fabric,
-    /// The others have only spots.
-    Concrete,
-    Stone,
-    Granite,
-    Brushed,
-}
+use crate::mesh::Drawing;
 
 /// Soft spots: how many across and up, and how much they change.
 type Spots = (u16, u16, f32);
@@ -73,7 +54,14 @@ const RECIPES: [Recipe; 11] = [
 const JOINT: f32 = 11.0;
 const MORTAR: Rgb = [0.71, 0.675, 0.627];
 
-impl Drawing {
+pub(crate) trait Draw {
+    fn tone(self, at: At) -> f32;
+    fn colors(self, base: Rgb) -> [[u8; 3]; 16];
+    fn rows(self) -> &'static [u8];
+    fn png(self, base: Rgb) -> Vec<u8>;
+}
+
+impl Draw for Drawing {
     /// Which of the 16 colours a point has. The grit adds less than 1.
     fn tone(self, at: At) -> f32 {
         let Recipe { bends, light, spots, .. } = &RECIPES[self as usize];
@@ -148,7 +136,7 @@ impl Drawing {
     }
 
     /// The image as a PNG file, for a material of this colour on a screen.
-    pub fn png(self, base: Rgb) -> Vec<u8> {
+    fn png(self, base: Rgb) -> Vec<u8> {
         alchemesh_raster::indexed_png(RECIPES[self as usize].pixels, &self.colors(base), self.rows())
     }
 }

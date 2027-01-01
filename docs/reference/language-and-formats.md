@@ -370,8 +370,12 @@ USDA and USDZ store that color and opacity in both the preview material and the 
 The export note names parts that lose differences in color or opacity.
 For glass with no explicit alpha, these files use the same opacity as the PNG preview.
 Use GLB to keep light transmission.
-OBJ, 3MF and USD leave out images, and OBJ also loses metal and roughness.
+OBJ, 3MF and USD leave out images.
+OBJ and 3MF also lose metal, roughness and glow.
+USD keeps one value for each of those properties per part and omits glow strength.
+Without `--scene`, a scene that contains only copies becomes one part.
 The CLI and MCP name the affected parts once per export.
+The editor shows the same note when you download a 3MF.
 
 ### What is exact in a STEP file
 
@@ -508,8 +512,15 @@ Use `box_uv(size=(3.6, 2.7))` for an image that is not a square.
 
 ```
 wall = box(3.6, 0.12, 2.7) | box_uv(size=0.9) | mat("brick", texture="brick.png", roughness=0.9)
-jar = box(60, 60, 90) | box_uv(rect=(0, 0, 1, 1), faces="front") | mat("label", texture="label.png", faces="front")
+jar = box(60, 60, 90) | mat("glass") | box_uv(rect=(0, 0, 1, 1), faces="front") | mat(label="label.png", faces="front")
 ```
+
+Use `mat(label="logo.png")` to put a logo on the finish each face already has.
+On a solid part the clear pixels show the paint or the built-in pattern, which repeats with the logo.
+On glass, clear pixels show the glass color and keep its transmission.
+On translucent paint the PNG keeps its transparency.
+In this step `color=(r,g,b)` changes the paint under the ink.
+Set the other material properties in the preceding step.
 
 The image stays where it is when `cut`, `add`, `intersect` or `bisect` changes the part. The new faces of a cut show it as large as the faces around them do, in the preview and in the `.glb`. The script only leaves a warning when the image looks different there, as after `unwrap`, which gives each face a piece of its own. A `box_uv` after the cut puts it where you want it.
 `box_uv(scale=)` counts from the origin of the world and not from the part, so an image can start in the middle of it.

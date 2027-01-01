@@ -1002,6 +1002,9 @@ fn cmd_convert(args: &[String]) -> Result<ExitCode, CliErr> {
     } else {
         print_warnings(&loaded.warnings);
         for (out, rep) in &reports {
+            for note in rep.warnings.iter().skip(loaded.warnings.len()) {
+                eprintln!("NOTE: {note}");
+            }
             let wt = if rep.watertight { "ok" } else { "OPEN" };
             println!(
                 "OK {} -> {} ({} -> {}) parts={} V={} F={} WT={wt} size={} -> {} ({} B)",

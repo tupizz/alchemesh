@@ -262,16 +262,30 @@ test("a part that no line makes does not go", () => {
   assert.equal(carry("a = box(1, 1, 1)\n", ["a", "b"], MOTIONS[0]), null);
 });
 
-test("a hundred parts follow the hand", () => {
+test("a hundred parts follow the hand", (t) => {
   const names = Array.from({ length: 100 }, (_, i) => `part_${i}`);
   const script = names.map((name, i) => `${name} = box(1, 1, 1${i ? "" : ", at=(1, 2, 3)"})${i ? ` | on(${names[i - 1]}) | mat("oak", color=(0.5, 0.3, 0.1))` : ""}\n`).join("");
-  // The best of a few: the others say how busy the machine is.
-  const took = Math.min(...Array.from({ length: 8 }, () => {
-    const start = performance.now();
-    carry(script, names, MOTIONS[0]);
-    return performance.now() - start;
-  }));
-  assert.ok(took < 30, `one movement of the pointer took ${took.toFixed(0)} ms`);
+  // Count the characters scanned while moving the parts. Allow several passes
+  // over the whole script, but a fresh scan for each part would stall the drag.
+  const read = String.prototype.charCodeAt;
+  let reads = 0;
+  String.prototype.charCodeAt = function (index) {
+    reads++;
+    return read.call(this, index);
+  };
+  let next: string | null;
+  try {
+    next = carry(script, names, MOTIONS[0]);
+  } finally {
+    String.prototype.charCodeAt = read;
+  }
+  const measured = `${reads} character reads for ${script.length} characters`;
+  t.diagnostic(measured);
+  assert.ok(reads > 0 && reads < 5 * script.length, measured);
+  assert.ok(next);
+  const before = corners(script);
+  const after = corners(next);
+  for (const name of names) assertSamePlaces(after.get(name)!, before.get(name)!.map((point) => moved(point, MOTIONS[0])), name);
 });
 
 test("a new shape goes beside the scene, on its ground, and is not lost in it or bigger than it", () => {

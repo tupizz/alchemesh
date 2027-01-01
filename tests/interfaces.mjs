@@ -20,6 +20,9 @@ const NODE = process.execPath;
 const NATIVE = process.argv[2] && resolve(process.argv[2]);
 
 const ROUND_BODY = 'units("mm")\nbody = box(20, 20, 20) | bevel(all, 2, segs=8)\npin = cyl(5, 20, at=(40, 0, 0))\n';
+const FINISH = 'sign = box(1,1,1) | mat("paint",color=(1,0,0),metallic=1,roughness=0.2,emissive=(0,0.5,0))';
+const TWO_FINISHES = FINISH + ' | color(1,0,0,faces=top)';
+const COPIES = '_block = box(1,1,1)\ninst(_block | color(1,0,0), at=[(0,0,0)], name="one")\ninst(_block | color(0,1,0), at=[(2,0,0)], name="two")';
 const LENS = 'lens = box(1,1,1) | mat("glass", transmission=1)\ncap = box(1,1,1, at=(2,0,0)) | color(1,0,0)';
 const FACETED = "The STEP file has flat facets in place of round faces of body";
 
@@ -332,6 +335,22 @@ const COMMANDS = {
     args: ["eval", "round.alchemesh", "--scene", "--out", "a.step"],
     err: new RegExp(`^NOTE: ${FACETED}$`, "m"),
   },
+  "3MF names all the finish it drops in one note": {
+    args: ["eval", "finish.alchemesh", "--out", "a.3mf"],
+    err: /^NOTE: 3MF omits metal, roughness and glow for sign .*$/m,
+  },
+  "OBJ names the glow as well as the metal and roughness": {
+    args: ["eval", "finish.alchemesh", "--json", "--out", "a.obj"],
+    out: /"warnings":\["OBJ omits metal, roughness and glow for sign/,
+  },
+  "a USD part gets one finish, even when the two faces have the same color": {
+    args: ["eval", "finishes.alchemesh", "--out", "a.usda"],
+    err: /^NOTE: USD keeps one .*metal, roughness and glow.*sign/m,
+  },
+  "an ordinary box needs no note": {
+    args: ["eval", "part.alchemesh", "--json", "--out", "a.obj", "--out", "a.3mf", "--out", "a.usdz"],
+    out: /"warnings":\[\]/,
+  },
   "the JSON answer names the glass in the 3MF file": {
     args: ["eval", "lens.alchemesh", "--scene", "--json", "--out", "a.3mf"],
     out: /"warnings":\["3MF omits light transmission for lens/,
@@ -389,6 +408,26 @@ const TWO_COLOURS = 'block = box(1,1,1) | color(1,0,0) | mat("top", color=(0,0,1
 const GRADIENT = 'block = box(1,1,1) | color(1,1,1) | vcolor(low=(1,0,0), high=(0,1,0), axis=x, faces=top)';
 const TWO_OPACITIES = 'block = box(1,1,1) | color(1,1,1) | mat("top", color=(1,1,1), alpha=0.5, faces=top)';
 const CALLS = {
+  "USD reports glow strength even on a part with a single finish": {
+    input: toolCall("eval", { code: 'sign = box(1,1,1) | mat("bulb",emissive=(1,0,0),emissive_strength=5)', out: ["a.usda"] }),
+    out: /NOTE: USD omits glow strength for sign/,
+  },
+  "a strength with no light has no effect": {
+    input: toolCall("eval", { code: 'sign = box(1,1,1) | mat("off",emissive=(0,0,0),emissive_strength=5)', out: ["a.usdz"] }),
+    out: /^(?![^]*NOTE:)[^]*a\.usdz/,
+  },
+  "a USD file of copies needs a note only when they share a mesh": {
+    input: [toolCall("eval", { code: COPIES, out: ["a.usda"] }), toolCall("export", { scene: true, path: "b.usdz" })].join("\n"),
+    out: /NOTE: USD keeps one color for .*copies(?![^]*NOTE:)[^]*b\.usdz/,
+  },
+  "only the active finishes count, and a single glow survives USD": {
+    input: toolCall("eval", { code: FINISH + ' | mat("red",emissive=(1,0,0))', out: ["a.usda"] }),
+    out: /^(?![^]*NOTE:)[^]*a\.usda/,
+  },
+  "USD compares emission on faces, even with one color and one roughness": {
+    input: toolCall("eval", { code: 'top = box(1,1,1) | color(1,1,1) | mat("light",color=(1,1,1),emissive=(1,0,0),faces=top)', out: ["a.usdz"] }),
+    out: /NOTE: USD keeps one setting for glow on top/,
+  },
   "a gradient needs GLB when neither OBJ nor 3MF can keep the corner colours": {
     input: toolCall("eval", { code: GRADIENT, out: ["a.obj", "a.3mf"] }),
     out: /^(?![^]*3MF keeps them)[^]*NOTE: .*3MF .*gradient.*block.*GLB/,
@@ -403,7 +442,7 @@ const CALLS = {
   },
   "the note names an image and the surface properties OBJ drops": {
     input: toolCall("eval", { code: 'block = box(1,1,1) | box_uv(size=1) | mat("photo", texture="red_blue.png", metallic=1, roughness=0.2)', out: ["a.obj", "a.3mf", "a.usda"] }),
-    out: /NOTE: OBJ, 3MF and USD omit images for block.*OBJ omits metal and roughness for block/,
+    out: /NOTE: OBJ, 3MF and USD omit images for block.*OBJ and 3MF omit metal and roughness for block/,
   },
   "a person keeps their separate shells, and a stray piece still gets a warning": {
     input: [
@@ -413,11 +452,20 @@ const CALLS = {
     ].join("\n"),
     out: /^(?![^]*FLOATING_SHELL[^\n]*walker:)[^]*OK lint: 0 findings[^]*FLOATING_SHELL[^\n]*loose:/,
   },
-  ...Object.fromEntries(["person(at=[(0,0,0),(1,0,0),(2,0,0)])", "person() | array(3, step=(1,0,0))"].map(code => [
-    `three people keep their shells with ${code}`,
+  ...Object.fromEntries([
+    "person(at=[(0,0,0),(1,0,0),(2,0,0)])",
+    "person() | array(3, step=(1,0,0))",
+    "person() | radial(4, r=2)",
+    "person(at=(2,0,0)) | radial(4)",
+  ].map(code => [
+    `people keep their shells with ${code}`,
     { input: [toolCall("eval", { code: `units("m")\nwalkers = ${code}` }), toolCall("inspect", { lint: true })].join("\n"),
       out: /^(?![^]*FLOATING_SHELL)[^]*walkers:[^]*OK lint: 0 findings/ },
   ])),
+  "a loose box among people in a circle still gets a warning": {
+    input: toolCall("eval", { code: "walkers = person() | radial(4, r=2) | add(box(0.1,0.1,0.1, at=(5,0,0)))" }),
+    out: /FLOATING_SHELL[^\n]*walkers:/,
+  },
   "gaps of the same set give the two ends of the range": {
     input: [
       toolCall("eval", { code: "_pin=cyl(0.5,1,z0=0)\nrow=inst(_pin, at=[(1.5*i,0,0.00001*i) for i in range(60)])\nfloor=box(95,2,0.5,at=(45,0,-0.25))" }),
@@ -508,6 +556,14 @@ const CALLS = {
 
 /** The programs with a `convert` command, with the fields and the folder of `COMMANDS`. */
 const CONVERSIONS = {
+  "the format override determines the material note": {
+    args: ["convert", "finish.alchemesh", "--to", "3mf", "model.bin"],
+    err: /^NOTE: 3MF omits metal, roughness and glow for sign .*$/m,
+  },
+  "only the output that loses the finish gets the note": {
+    args: ["convert", "--json", "finishes.alchemesh", "-o", "a.usda,b.glb"],
+    out: /"warnings":\["USD keeps one .*metal, roughness and glow.*sign.*"warnings":\[\]/,
+  },
   "an approximate Boolean is reported": { args: ["convert", "shifted.alchemesh", "a.stl"], err: /^WARN: .*ALCHEMESH_BOOLEAN_APPROXIMATE/ },
   "a face limit in the environment": {
     args: ["convert", "cube.alchemesh", "a.stl"], env: { ALCHEMESH_MAX_FACES: "5" }, status: 1, err: /exceeds max face budget \(5\)/,
@@ -749,6 +805,8 @@ const FOLDER = {
   "sign.alchemesh": SIGN,
   "round.alchemesh": ROUND_BODY,
   "lens.alchemesh": LENS,
+  "finish.alchemesh": FINISH,
+  "finishes.alchemesh": TWO_FINISHES,
   "cube.alchemesh": 'm = load("cube.obj")\n',
   "shifted.alchemesh": "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))\n",
   "missing.alchemesh": 'm = load("nothing.obj")\n',

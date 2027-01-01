@@ -2514,7 +2514,9 @@ export class Studio {
     const on = spot && spot !== "beside" && !isWanted ? this.#paintable(spot) : null;
     if (!(await this.#isNew(name, bytes, isWanted))) return null;
     if (on) {
-      const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], label, faces: on.faces });
+      const geometry = this.#state.parts.find(({ name }) => name === on.part)?.geometry;
+      const patterned = this.materials.get(geometry ?? "")?.some((material) => material.patterned);
+      const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], label, faces: on.faces, patterned });
       if (script === null) throw new Error(`${on.part} is no longer in the script.`);
       this.#viewer?.follow("nothing");
       this.#add(script);

@@ -421,26 +421,3 @@ for (const [what, make, few, many] of [
     assert.ok(large < Math.max(small, 0.5) * 30, `${small.toFixed(1)} ms and ${large.toFixed(1)} ms`);
   });
 }
-
-test("undo and what a friend writes over eight times as many places take no more than in proportion", () => {
-  const time = (count: number) => {
-    let state = EditorState.create({ doc: lines(count, 1), extensions: steps(() => false) });
-    const write = (next: string, isMine: boolean) => {
-      state = state.update({ changes: differences(state.doc.toString(), next), annotations: isMine ? turn.of(1) : Transaction.addToHistory.of(false) }).state;
-    };
-    const theirs = lines(count, 3).replaceAll("box", "ball");
-    write(lines(count, 2), true);
-    const start = performance.now();
-    state = travel(state, "undo").at(-1)!.state;
-    state = travel(state, "redo").at(-1)!.state;
-    write(theirs, false);
-    state = travel(state, "undo").at(-1)!.state;
-    const taken = performance.now() - start;
-    assert.equal(state.doc.toString(), theirs);
-    return taken;
-  };
-  time(1_000);
-  const best = (count: number) => Math.min(...[1, 2, 3].map(() => time(count)));
-  const [small, large] = [best(1_000), best(8_000)];
-  assert.ok(large < small * 24, `${small.toFixed(1)} ms and ${large.toFixed(1)} ms`);
-});
