@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { drop, LOGO } from "./dropping.ts";
 import { Playground } from "./playground.ts";
 
 test("a lost demo leaves Projects open and never replaces a newer script", async ({ page }) => {
@@ -51,4 +52,37 @@ test("Invite comes back after broken JSON even without an online event", async (
   });
   await new Playground(page).open();
   await expect(page.getByRole("button", { name: "Invite" })).toBeVisible({ timeout: 35_000 });
+});
+
+test("two files dropped before the engine arrives each take one undo", async ({ page }) => {
+  const editor = new Playground(page);
+  const engine = Promise.withResolvers<void>();
+  await page.route("**/*.wasm", async (route) => {
+    await engine.promise;
+    await route.continue();
+  });
+  await editor.appear("/");
+  await expect(editor.waiting).toContainText("Loading the engine");
+  await drop(page, { name: "first.svg", body: LOGO });
+  await drop(page, { name: "second.svg", body: LOGO });
+  engine.resolve();
+  await expect(editor.parts).toHaveCount(7);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(editor.parts).toHaveCount(6);
+  await expect(editor.partNames.filter({ hasText: "first" })).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(editor.parts).toHaveCount(5);
+});
+
+test("a drop on the editor frame waits for the first scripts", async ({ page }) => {
+  const scripts = Promise.withResolvers<void>();
+  await page.route("**/*.js", async (route) => {
+    await scripts.promise;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await page.getByRole("textbox", { name: "Message" }).waitFor();
+  await drop(page, { name: "early.svg", body: LOGO });
+  scripts.resolve();
+  await expect(new Playground(page).partNames.filter({ hasText: "early" })).toHaveCount(1);
 });

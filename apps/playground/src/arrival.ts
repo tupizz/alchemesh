@@ -75,6 +75,12 @@ export async function untilDelivered<T>(get: () => Promise<T>, signal: AbortSign
   }
 }
 
+declare global {
+  interface Window {
+    takeFirstDrops?: () => { files: File[]; message: boolean }[];
+  }
+}
+
 const DRAFT = "alchemesh.draft";
 
 /** The message that was not sent when the person loaded the page again. It comes back once. */
@@ -96,6 +102,23 @@ export function takeDraft(): string {
 export const FIRST_FILES = `(${askAgain})(${JSON.stringify(RETRIES_MS)},${NOTICE_MS},${JSON.stringify(DRAFT)},${tryLater})`;
 
 function askAgain(waits: number[], notice: number, draft: string, later: typeof tryLater): void {
+  // Keep the File objects while only the frame of the editor is there. The editor takes over once.
+  const first: { files: File[]; message: boolean }[] = [];
+  const drops = new AbortController();
+  const receive = (event: DragEvent) => {
+    if (!(event.target instanceof Element) || !event.target.closest(".studio") || !event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    if (event.type === "drop") first.push({ files: [...event.dataTransfer.files], message: !!event.target.closest(".composer") });
+  };
+  addEventListener("dragover", receive, { signal: drops.signal });
+  addEventListener("drop", receive, { signal: drops.signal });
+  window.takeFirstDrops = () => {
+    drops.abort();
+    delete window.takeFirstDrops;
+    return first;
+  };
+
   const missing = new Map<string, { attempts: number; timer: number }>();
   let words: HTMLParagraphElement | null = null;
   const reload = (event: MouseEvent) => {
