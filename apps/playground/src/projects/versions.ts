@@ -1,4 +1,4 @@
-import { openDatabase, whenDone } from "./database.ts";
+import { asPicture, openDatabase, type StoredPicture, whenDone, writePicture } from "./database.ts";
 
 /** A scene as it was at some moment. */
 export interface Version {
@@ -75,7 +75,7 @@ export class VersionShelf {
   }
 
   picture(id: number): Promise<Blob | undefined> {
-    return this.#do("readonly", (_, pictures) => pictures.get(id));
+    return this.#do<StoredPicture | undefined>("readonly", (_, pictures) => pictures.get(id)).then(asPicture);
   }
 
   /** The same scene is there only once. One that has no picture yet takes this one, if it `showsIt` and not a scene before it. */
@@ -88,7 +88,7 @@ export class VersionShelf {
   async #put(version: Omit<Version, "id"> & Partial<Pick<Version, "id">>, picture: Blob | undefined): Promise<number> {
     const id = await this.#do<number>("readwrite", (versions) => versions.put(version));
     // A version without its picture is worth more than none.
-    if (picture) await this.#do("readwrite", (_, pictures) => pictures.put(picture, id)).catch(() => {});
+    if (picture) await writePicture(picture, (value) => this.#do("readwrite", (_, pictures) => pictures.put(value, id))).catch(() => {});
     return id;
   }
 
