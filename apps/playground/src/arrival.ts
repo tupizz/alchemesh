@@ -56,7 +56,8 @@ function askAgain(waits: number[], draft: string): void {
   let isOver = false;
   addEventListener("online", () => {
     // A failed FontFace stays failed, even after another load(). Recreate just its rule.
-    const failed = [...document.fonts].filter((font) => font.status === "error");
+    // WebKit calls a file that was lost on its way through a preload "unloaded", and not "error".
+    const failed = [...document.fonts].filter((font) => font.status === "error" || (font.status === "unloaded" && !document.fonts.check(`1em ${font.family}`)));
     if (!failed.length) return;
     for (const sheet of document.styleSheets) {
       if (!sheet.href || new URL(sheet.href).origin !== location.origin) continue;

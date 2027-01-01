@@ -1,6 +1,7 @@
 /** A first visit on a train. Only the network stands in for something here. */
 import { expect, test } from "@playwright/test";
 import { toLink } from "../../src/studio/share.ts";
+import { fontsReturn } from "./fonts.ts";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -168,14 +169,4 @@ test("a machine keeps a new number when its engine loses the connection", async 
   await expect(tour).toHaveAttribute("data-made", /^cylinders = 7$/m);
 });
 
-test("the editor fonts return without a reload", async ({ page, context }) => {
-  await page.route("**/*.woff2", (route) => route.abort("internetdisconnected"));
-  await page.goto("/");
-  await expect(page.locator(".stats")).toContainText("5 parts");
-  const loaded = () => page.evaluate(() => [...document.fonts].filter((font) => font.status === "loaded").map((font) => font.family));
-  await expect.poll(loaded).not.toContain("JetBrains Mono");
-  await context.setOffline(true);
-  await page.unroute("**/*.woff2");
-  await context.setOffline(false);
-  await expect.poll(loaded).toEqual(expect.arrayContaining(["Inter", "JetBrains Mono"]));
-});
+test("the editor fonts return without a reload", fontsReturn);
