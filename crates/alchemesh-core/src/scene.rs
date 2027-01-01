@@ -2828,7 +2828,7 @@ impl Scene {
                     .filter(|p| p.is_finite())
                     .map(|p| {
                         format!(
-                            " near ({:.3}, {:.3}, {:.3}); reduce bevel/shell/solidify thickness or widen overlap/clearance",
+                            " near ({:.3}, {:.3}, {:.3})",
                             p.x, p.y, p.z
                         )
                     })
@@ -2836,7 +2836,10 @@ impl Scene {
                 Err(SceneError::InvariantViolation {
                     part: name.to_string(),
                     reason: format!(
-                        "self-intersecting surface on {kind_label} (faces of one shell pass through each other){loc}"
+                        "self-intersecting surface on {kind_label} (faces of one shell pass through each other){loc}. \
+                         For a twist or bend, try more subdivs or a smaller angle. \
+                         For bevel, shell or solidify, try a smaller width or thickness. \
+                         For a cut or join, check the overlap and clearance"
                     ),
                 })
             }

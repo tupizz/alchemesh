@@ -139,6 +139,26 @@ If a script passes it for one of these formats and also turns the part by hand, 
 - **Reduce triangle count for real-time engines**: run `decimate(ratio=0.5)` or `decimate(faces=2000)` (Link-Condition QEM reduction that preserves `WT=ok NM=0`).
 - **Generate clean UVs and shading normals**: run `unwrap(angle=45, margin=0.01)` followed by `smooth(angle=35, weighted=true)`.
 
+## Twist a thin wall
+
+This vase starts with a 1.2 mm wall.
+The twist turns each horizontal slice a little more than the one below.
+With only three intervals along the height, the faces cross and strict mode rejects the part.
+Increase `subdivs` to reduce the angle between successive slices.
+
+```text
+units("mm")
+height = 110
+wall = 1.2
+vase = cyl(32, height, segs=8, z0=0)
+  | shell(wall, open_top=true)
+  | deform("twist", axis=z, angle=50, subdivs=12)
+```
+
+Save this as `vase.alchemesh` and run `alchemesh eval vase.alchemesh --out vase.3mf`.
+The twist can change the wall thickness.
+Check the thinnest part in your slicer before printing.
+
 ## Strict mode and open-mesh limits
 
 The CLI defaults to `--strict`, which rejects open meshes (boundary edges `B > 0`), non-manifold edges, inverted winding, or self-intersections with exit code `3` and rolls back the scene. Passing `--no-strict` relaxes that gate so you can inspect, transform, or export open meshes, while solid modeling operations still expect closed, consistently wound operands.

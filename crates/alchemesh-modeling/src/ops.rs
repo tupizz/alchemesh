@@ -3754,17 +3754,6 @@ pub fn shell_solid(
     if sx <= 0.01 || sy <= 0.01 {
         return Err("shell thickness exceeds part dimensions".into());
     }
-    if open_top {
-        if thickness >= sz.z * 0.99 {
-            return Err("shell thickness exceeds part height".into());
-        }
-    } else {
-        let sz_s = (sz.z - 2.0 * thickness) / sz.z.max(1e-9);
-        if sz_s <= 0.01 {
-            return Err("shell thickness exceeds part height".into());
-        }
-    }
-
     if let Some(ZPrismFootprint {
         z0,
         z1,
@@ -3772,6 +3761,10 @@ pub fn shell_solid(
         holes,
     }) = extract_z_prism_footprint(mesh)
     {
+        // A prism has both caps. Other meshes can already be open at the
+        // bottom, so solidify counts their actual cap faces instead.
+        let cap_depth = if open_top { thickness } else { 2.0 * thickness };
+        crate::deform::check_floor_depth(sz.z, cap_depth)?;
         let inner_outer = offset_polygon_2d(&outer, thickness)
             .ok_or_else(|| "shell thickness exceeds wall or notch width".to_string())?;
         let mut inner_holes: Vec<Vec<(f64, f64)>> = Vec::with_capacity(holes.len());

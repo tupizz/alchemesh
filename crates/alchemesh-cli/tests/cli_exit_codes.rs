@@ -397,3 +397,32 @@ fn issue_757_doctor_reports_env_and_validates_mcp_root() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_folded_twist_gives_a_way_to_keep_the_wall_thickness() {
+    let code = r#"units("mm")
+wall = 1.2
+vase = cyl(32,110,segs=8,z0=0)
+  | shell(wall)
+  | deform("twist",angle=50,subdivs=3)"#;
+    let (status, _, err) = run_alchemesh(&["eval", "-"], code);
+    assert_eq!(status, 3, "{err}");
+    assert!(err.contains("near (") && err.contains("twist") && err.contains("subdivs"), "{err}");
+
+    let (status, out, err) = run_alchemesh(&["eval", "-"], &code.replace("subdivs=3", "subdivs=12"));
+    assert_eq!(status, 0, "{err}");
+    assert!(out.contains("WT=ok"), "{out}");
+}
+
+#[test]
+fn the_twisted_vase_in_the_guide_has_a_floor_and_an_open_mouth() {
+    let guide = include_str!("../../../docs/how-to/units-and-mesh-processing.md");
+    let script = guide.split("```text\n").skip(1)
+        .filter_map(|s| s.split_once("```").map(|(code, _)| code))
+        .find(|code| code.contains("vase ="))
+        .expect("vase example in the mesh guide");
+    let checks = "\nassert section_loops(vase, 0.6) == 1\nassert section_loops(vase, 109) == 2\n";
+    let (status, out, err) = run_alchemesh(&["eval", "-"], &format!("{script}{checks}"));
+    assert_eq!(status, 0, "{err}");
+    assert!(out.contains("unit=mm"), "{out}");
+}
