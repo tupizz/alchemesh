@@ -1,46 +1,39 @@
 # Why Alchemesh exists
 
-Alchemesh exists because desktop 3D suites and AI coding agents optimize for opposite constraints. Traditional CAD and DCC tools like Blender (`bpy`) assume a human is looking at a live GPU viewport, clicking faces with a mouse, and tolerating multi-hundred-megabyte installations. An autonomous agent operates headless, pays for every token in its context window, and has no visual feedback unless the engine hands back structured geometric truth.
+Alchemesh lets a person or a program make a part, check its shape and export it from the same script.
+For example, this plate should have one hole through its center.
 
-## Why headless desktop 3D engines struggle under AI agents
+```alchemesh
+plate = box(4, 2, 0.4) | cut(cyl(0.5, 1))
+```
 
-When an agent drives a desktop engine through an imperative Python API like `bpy`, four structural failure modes appear repeatedly (documented empirically in the repository's [Phase 1 architecture audit](https://github.com/tupizz/alchemesh/blob/main/docs/PHASE1_ARCHITECTURE_AUDIT.md) and [Phase 1 baseline report](https://github.com/tupizz/alchemesh/blob/main/docs/PHASE1_BASELINE_REPORT.md)):
+Run it with `alchemesh eval --strict --out plate.glb` and read the line for `plate`.
+The dimensions should be `size=[4.00,2.00,0.40]`.
+For this single closed shell, `g=1` means there is one tunnel.
+A shallower cut could leave a perfectly closed part with no tunnel.
+That is why it helps to check the shape as well as `WT=ok`.
 
-1. **Fragile integer topology indices**: Imperative mesh scripts select vertices, edges, and faces by numeric index (`faces[14]`). Any upstream boolean or subdivision renumbers every index, turning small edits into silent geometric corruption.
-2. **Verbose imperative boilerplate**: Modeling a single flanged bracket in raw Python requires dozens of object-mode switches, modifier stack calls, bmesh updates, and transform cleanups. More tokens mean higher latency, higher cost, and more opportunities for syntax or state errors.
-3. **Silent non-manifold failures**: A boolean operation can leave open boundary edges, inverted winding, zero-area faces, or non-manifold seams without raising an exception. Downstream slicers or game engines only discover the damage after the script finishes.
-4. **Heavyweight deployment footprint**: Shipping a full desktop runtime (`>1 GB` installed) inside CI runners, edge workers, air-gapped sandboxes, or container microservices makes fast, deterministic 3D verification impractical.
+## Changing a part
 
-## Four core design decisions in Alchemesh
+A cut can split a face and change its index.
+A selector such as `top` lets the script refer to the face by its role.
+[The language reference](../reference/language-and-formats.md) describes the selectors for each operation.
 
-Alchemesh addresses those failure modes at the kernel level rather than wrapping a desktop program in a thin adapter.
+In a session, a failed strict edit restores the previous scene.
+A checkpoint also lets you go back after a successful edit.
+Snapshots keep references to unchanged meshes, so a change to the plate can leave the rest of an assembly in place.
 
-### Semantic selectors instead of integer indices
+## Running from a terminal or an agent
 
-Every primitive and operation in `alchemesh-core` preserves topological lineage and tags faces semantically (`top`, `bottom`, `front`, `back`, `left`, `right`, `hole`, `bevel`, `side`). Edge selectors such as `vertical`, `top_rim`, `outer_rim`, and `sharp` resolve dynamically against current geometry rather than hard-coded vertex numbers. An agent can bevel every vertical corner after five boolean cuts without knowing how many vertices the booleans created.
+The [CLI](../reference/cli.md) works with files and standard input.
+The [local MCP server](../how-to/connect-ai-agents.md) keeps the scene between calls.
+An agent can inspect one part, ask for the syntax of a group of operations or export a preview.
 
-### Watertightness as a default invariant, not an afterthought
+A browser downloads the engine, and an MCP client loads the tool descriptions.
+The [size limits](../../CONTRIBUTING.md#budgets) apply to both.
+The [architecture guide](architecture.md) explains which parts ship separately.
 
-Alchemesh represents solids as double-precision (`f64`) polyhedral meshes and runs a single-pass, sort-based topological check (`MeshInvariants`) after evaluation. By default, strict mode enforces closed watertightness (`boundary_edges == 0`), zero non-manifold edges, consistent half-edge winding, finite vertex coordinates, and non-degenerate volume compactness. When an edit breaks manifoldness, the kernel rejects it immediately instead of exporting broken geometry.
+## Earlier experiments
 
-### Copy-on-write transactions for safe exploration
-
-Exploratory modeling naturally involves failed booleans or overly aggressive bevels. Because `Scene` stores each named part behind an `Arc<PolyMesh>`, taking a snapshot before an evaluation or on an explicit checkpoint clones only smart pointers in `O(1)` time. If a script errors or fails strict verification, `Scene` restores both the previous mesh pointers and the previous length unit automatically, leaving prior valid work untouched.
-
-### Compact textual observations over blind execution
-
-Instead of returning silent success or forcing an agent to render and decode images on every intermediate step, Alchemesh emits a compact observation channel (roughly `100` tokens) summarizing vertex/face counts, watertightness, non-manifold edge count, genus, volume, bounding box, semantic tag distribution, and the delta from the previous state. Visual PNG and SVG renders remain available when the caller wants spatial verification, while routine geometric checks stay cheap and deterministic.
-
-## Why Alchemesh enforces strict contributor budgets
-
-Alchemesh's [`CONTRIBUTING.md`](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md) sets the [budgets](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#budgets), and CI enforces them. The reasons behind each one:
-
-- **Small binary footprint**: Zero heavy C++ geometry kernels, no GPU driver stack, and no runtime dependencies in the npm package keep cold starts in milliseconds across laptops, edge workers, AWS Lambda, CI containers, and air-gapped VMs.
-- **Small MCP surface**: Every tool schema attached to an MCP session consumes context on every turn of a conversation. Keeping the core MCP interface to four tools (`eval`, `inspect`, `tx`, `export`) and deferring niche operators behind on-demand `inspect(topic)` queries preserves context headroom for actual user tasks.
-- **Strict manifoldness by default**: Opting out of watertightness requires an explicit choice rather than happening silently.
-- **Opt-in crates for specialized surfaces**: Capabilities such as the HTTP microservice (`alchemesh-server`), WebAssembly bindings (`alchemesh-wasm`), and the domain crates (`alchemesh-print`, `alchemesh-cad` and others) stay outside Cargo's `default-members` so users who only need the core CLI or MCP server never pay their compile-time or dependency cost.
-
-## Further reading
-
-- [Architecture](architecture.md) for how the Rust crates, transactional kernel, and four runtime surfaces fit together.
-- [Extended Benchmark Report](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md) and [Independent Automated Verification Report](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md) for empirical measurements comparing Alchemesh against headless `bpy`.
+The [benchmarks](../EXTENDED_BENCHMARK_REPORT.md) and [verification results](../VERIFICATION_REPORT.md) come from Sculta, the project Alchemesh grew out of.
+The [archive](../README.md#archived-benchmark-and-engineering-reports) lists the other studies from that period.

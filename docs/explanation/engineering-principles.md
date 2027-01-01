@@ -1,8 +1,7 @@
 # Engineering principles
 
-Alchemesh wants to be a Blender on steroids, built in Rust, and friendly to developers from day 0.
-That means two things for the code.
-It has to be fast and correct on hard geometry, and a person who arrives today has to be able to add something useful this week.
+Geometry operations need to stay fast and correct on complex models.
+A new contributor should be able to find the code for an operation and test a change in isolation.
 
 Five principles decide what we merge.
 Each one comes with an example from this repository and with the point where it stops helping.
