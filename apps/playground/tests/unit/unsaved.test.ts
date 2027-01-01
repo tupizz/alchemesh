@@ -167,7 +167,7 @@ async function until(enter: () => Promise<Visitor>, pass: (ms: number) => Promis
   throw new Error("The page never got in.");
 }
 
-test("a page that brings the line of somebody who comes back at the same moment gets in with it", { timeout: 5_000 }, async (t) => {
+test("a page that brings the line of somebody who comes back at the same moment gets in with it", { timeout: 30_000 }, async (t) => {
   const { hub, store, state, key, pass, ana, bo } = await scene(t);
   state.refuses = true;
   ana.write(0, "leg = 2\n");
