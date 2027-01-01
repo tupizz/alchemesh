@@ -3,7 +3,7 @@
 #
 #   irm https://raw.githubusercontent.com/tupizz/alchemesh/main/scripts/install.ps1 | iex
 #
-# Env: ALCHEMESH_VERSION=v0.4.10 (default: latest), ALCHEMESH_INSTALL_DIR (default: %LOCALAPPDATA%\alchemesh\bin).
+# Env: ALCHEMESH_VERSION=v0.4.11 (default: latest), ALCHEMESH_INSTALL_DIR (default: %LOCALAPPDATA%\alchemesh\bin).
 # Anywhere with Node 18+: run `npx -y alchemesh`.
 $ErrorActionPreference = "Stop"
 
