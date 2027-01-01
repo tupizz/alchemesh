@@ -335,6 +335,13 @@ test("a camera that comes into the script, or goes away, is what the panel offer
   await expect(make(page)).toBeEnabled();
 });
 
+async function expectNoEncoder(page: Page): Promise<void> {
+  const alert = panel(page).getByRole("alert");
+  await expect(alert).toHaveText("Video needs Chrome, Edge or Safari.");
+  expect(await alert.evaluate((line) => line.clientHeight <= Math.ceil(parseFloat(getComputedStyle(line).lineHeight)))).toBe(true);
+  await expect(make(page)).toBeDisabled();
+}
+
 test.describe("a browser without H.264", () => {
   for (const [name, lose] of [
     ["has nothing to write a video with", () => void Reflect.deleteProperty(window, "VideoEncoder")],
@@ -346,8 +353,7 @@ test.describe("a browser without H.264", () => {
       await expect(playground.partNames).toHaveText(PARTS);
       await page.getByRole("button", { name: "Download", exact: true }).click();
       await page.getByRole("menuitem", { name: "Video" }).click();
-      await expect(panel(page).getByRole("alert")).toContainText("cannot make H.264 video");
-      await expect(make(page)).toBeDisabled();
+      await expectNoEncoder(page);
     });
 });
 
@@ -420,11 +426,9 @@ test.describe("a browser that takes its time to say what it can write", () => {
     const answer = await openEarly(playground, page);
     await choose(page, "1080p");
     await answer(1080, false);
-    const words = panel(page).getByRole("alert");
-    await expect(words).toHaveText(/cannot make H\.264 video/);
+    await expectNoEncoder(page);
     await answer(720, true);
-    await expect(words).toBeVisible();
-    await expect(make(page)).toBeDisabled();
+    await expectNoEncoder(page);
   });
 });
 

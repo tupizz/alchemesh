@@ -1,6 +1,9 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 
+// The page forbids eval. Firefox reports even the caught attempt Zod makes when it builds its first schema.
+if (typeof window !== "undefined") z.config({ jitless: true });
+
 export const VIEWS = ["quad", "iso", "front", "back", "left", "right", "top"] as const;
 
 /** One entry per tool: what Claude reads, and the schema that its input must match before it runs. */
