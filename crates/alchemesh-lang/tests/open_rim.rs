@@ -90,3 +90,45 @@ fn a_shallow_tray_keeps_the_floor_even_when_it_is_close_to_the_rim() {
         "{volume} instead of {expected}"
     );
 }
+
+/// Runs the script in strict mode, with its own assertions.
+fn holds(script: &str) {
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    eval_script(&mut scene, Dialect::Pipe, &format!("units(\"mm\")\n{script}")).expect(script);
+}
+
+#[test]
+fn a_rounded_top_edge_keeps_the_mouth_open() {
+    // The flat top that opens is 52 x 32 mm. At 29.9 mm the outside is about 53.5 x 33.5 mm,
+    // so a 2 mm wall leaves less than 53.5 * 33.5 - 48 * 28 = 448 mm2 of material there.
+    for segs in [4, 8] {
+        holds(&format!(
+            "p = box(60,40,30,z0=0) | bevel(all,4,segs={segs}) | shell(2)\nassert section_area(p,29.9) < 448"
+        ));
+        // Half of the wall goes outward here. Every step of the rounding has to move alike.
+        for shape in ["box(60,40,30,z0=0)", "cyl(30,30,z0=0)"] {
+            holds(&format!("p = {shape} | bevel(top_rim,4,segs={segs}) | solidify(2,offset=0,open_top=true)"));
+        }
+    }
+    // A chamfer narrower than the wall, with the wall outside: 64 x 44 mm around 60 x 40 mm,
+    // and the edge under the chamfer stays below the lid, 2 mm from both faces.
+    holds(
+        "p = box(60,40,30,z0=0) | bevel(top_rim,1) | solidify(2,offset=1,open_top=true)
+assert abs(size_z(p) - 32) < 0.001
+assert abs(section_area(p,28) - 416) < 0.01
+assert abs(section_area(p,29.89) - (64 * 44 - 58.22 * 38.22)) < 0.1",
+    );
+    holds("p = cyl(30,30,z0=0) | bevel(top_rim,3,segs=6) | shell(2.5)\nassert section_area(p,29.9) < 850");
+}
+
+#[test]
+fn a_lip_under_the_opening_keeps_its_thickness() {
+    // The underside climbs from (25,20) to (30,20.5). Moved 1.2 mm along its normal it
+    // crosses z=21.5 at r=27.94, which leaves a ring of 373 mm2 on 32 sides.
+    holds(
+        "p = revolve([(0,0),(20,0),(25,20),(30,20.5),(30,22),(0,22)]) | shell(1.2)
+assert section_area(p,21.5) > 350
+assert section_area(p,21.5) < 410",
+    );
+}

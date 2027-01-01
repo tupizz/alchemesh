@@ -264,6 +264,12 @@ fn shell_displacements(
 
     // Scale by the smallest projection onto an incident face normal, with a bounded miter.
     const MAX_MITER: f64 = 2.2;
+    // The last step of a rounded edge is almost level, within 27 degrees. Its offset meets the
+    // lid only far across the mouth, where it would close a good part of the opening.
+    const LEVEL: f64 = 0.89;
+    let rounded = open_rim.is_some_and(|rim| {
+        rim.iter().zip(&v_face_normals).any(|(&rim, normals)| rim && normals.iter().any(|n| n.z > LEVEL))
+    });
     let mut v_disp = v_norm;
     for (vi, movement) in v_disp.iter_mut().enumerate() {
         let n = movement.normalized();
@@ -284,12 +290,41 @@ fn shell_displacements(
         // Keep the rim in its plane. A nearby ring must not pass through the lid either:
         // let it travel up by at most half its remaining distance to the opening.
         let rise = (delta.z * outer_fac).max(delta.z * (outer_fac - 1.0));
+        // The walls that lean over a rounded opening keep their normal offset, all of them, and
+        // so does an almost level wall when neither of its sides rises above the lid.
+        if (rounded && n.z > 0.0) || (rise <= 0.0 && v_face_normals[vi].iter().any(|n| n.z.abs() > LEVEL)) {
+            continue;
+        }
         let gap = top_z - mesh.verts[vi].z;
         let weight = if rim[vi] {
             1.0
         } else if gap > 0.0 && gap < 2.0 * rise {
             // A floor or ledge has its own offset plane, even in a shallow tray.
-            if v_face_normals[vi].iter().any(|n| n.z.abs() > 1.0 - 1e-9) {
+            let (mut low, mut high) = (1.0_f64, -1.0_f64);
+            for normal in &v_face_normals[vi] {
+                low = low.min(normal.z);
+                high = high.max(normal.z);
+            }
+            if low < -1.0 + 1e-9 || high > 1.0 - 1e-9 {
+                continue;
+            }
+            // So has the edge of a chamfer or of a lip, where two walls of very different slope
+            // meet. Only hold it under the lid, at the width that both walls need there.
+            if high - low > 0.5 {
+                if rise > 0.9 * gap {
+                    let z = delta.z * 0.9 * gap / rise;
+                    let along = Vec3::new(delta.x, delta.y, 0.0);
+                    let radial = along.normalized();
+                    let mut width = along.len();
+                    for &normal in &v_face_normals[vi] {
+                        let d = radial.dot(normal);
+                        if d > 1e-9 {
+                            let projection = d.max(Vec3::new(normal.x, normal.y, 0.0).len() / MAX_MITER);
+                            width = width.max((thickness - z * normal.z) / projection);
+                        }
+                    }
+                    *movement = radial * width + Vec3::new(0.0, 0.0, z);
+                }
                 continue;
             }
             1.0 - gap / (2.0 * rise)
