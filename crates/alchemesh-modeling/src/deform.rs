@@ -6,7 +6,7 @@
 use alchemesh_geometry::fasthash::{map_with_capacity, FastMap};
 use alchemesh_geometry::sorting::SharedSort as _;
 use alchemesh_geometry::analytic::SurfaceRef;
-use alchemesh_geometry::math::Vec3;
+use alchemesh_geometry::math::{Aabb, Vec3};
 use alchemesh_geometry::mesh::{edge_key, PolyMesh};
 use smallvec::{smallvec, SmallVec};
 
@@ -229,14 +229,22 @@ fn subdivide_triangulated_at_planes(
     out
 }
 
+pub(super) fn check_floor_depth(height: f64, depth: f64) -> Result<(), String> {
+    // At a nonzero origin the subtraction that gives the height can round up.
+    if depth >= height - 1e-9 {
+        return Err("the floor would leave no room for a cavity. Reduce the thickness or increase the height".into());
+    }
+    Ok(())
+}
+
 fn shell_displacements(
     mesh: &PolyMesh,
     faces: &[usize],
     thickness: f64,
     open_rim: Option<&[bool]>,
-    top_z: f64,
+    bb: Aabb,
     outer_fac: f64,
-) -> Vec<Vec3> {
+) -> Result<Vec<Vec3>, String> {
     // Compute angle-weighted vertex pseudonormals & even-thickness miter scale factor
     let nv = mesh.verts.len();
     let mut v_norm = vec![Vec3::ZERO; nv];
@@ -265,6 +273,8 @@ fn shell_displacements(
     // Scale by the smallest projection onto an incident face normal, with a bounded miter.
     const MAX_MITER: f64 = 2.2;
     let mut v_disp = v_norm;
+    let mut floor = false;
+    let mut ceiling = false;
     for (vi, movement) in v_disp.iter_mut().enumerate() {
         let n = movement.normalized();
         let mut min_dot = 1.0f64;
@@ -277,40 +287,68 @@ fn shell_displacements(
         let miter = (1.0 / min_dot).min(MAX_MITER);
         let delta = n * (thickness * miter);
         *movement = delta;
-        let Some(rim) = open_rim else { continue };
-        if delta.z == 0.0 {
-            continue;
-        }
-        // Keep the rim in its plane. A nearby ring must not pass through the lid either:
-        // let it travel up by at most half its remaining distance to the opening.
-        let rise = (delta.z * outer_fac).max(delta.z * (outer_fac - 1.0));
-        let gap = top_z - mesh.verts[vi].z;
-        let weight = if rim[vi] {
+        // Only constrain a vertex on a horizontal end face. A low point on
+        // an open mesh, or a ledge halfway up the wall, is not a floor.
+        let z = mesh.verts[vi].z;
+        let normals = &v_face_normals[vi];
+        let cap = if (z - bb.min.z).abs() < 1e-9 && normals.iter().any(|n| n.z < -1.0 + 1e-12) {
+            floor = true;
+            -1.0
+        } else if (z - bb.max.z).abs() < 1e-9 && normals.iter().any(|n| n.z > 1.0 - 1e-12) {
+            ceiling = true;
             1.0
-        } else if gap > 0.0 && gap < 2.0 * rise {
-            // A floor or ledge has its own offset plane, even in a shallow tray.
-            if v_face_normals[vi].iter().any(|n| n.z.abs() > 1.0 - 1e-9) {
+        } else {
+            0.0
+        };
+        let weight = if cap != 0.0 {
+            if (delta.z - cap * thickness).abs() < 1e-12 * thickness.abs() {
                 continue;
             }
-            1.0 - gap / (2.0 * rise)
+            1.0
         } else {
-            continue;
+            let Some(rim) = open_rim else { continue };
+            if delta.z == 0.0 {
+                continue;
+            }
+            // Let a nearby ring travel up by at most half its distance to the opening.
+            let rise = (delta.z * outer_fac).max(delta.z * (outer_fac - 1.0));
+            let gap = bb.max.z - z;
+            if rim[vi] {
+                1.0
+            } else if gap > 0.0 && gap < 2.0 * rise && !normals.iter().any(|n| n.z.abs() > 1.0 - 1e-9) {
+                1.0 - gap / (2.0 * rise)
+            } else {
+                continue;
+            }
         };
-        // Intersect the offset wall with a horizontal plane. Just zeroing delta.z
-        // would thin a sloping wall. Limit the corner miter in plan, allowing the
-        // extra width required by the slope.
+        // Intersect each offset wall with the cap plane (or the opening at zero
+        // offset). Preserve any extra material already left against the wall.
         let radial = Vec3::new(n.x, n.y, 0.0).normalized();
-        let mut projection = 1.0_f64;
-        for &normal in &v_face_normals[vi] {
+        // When extending the outer wall past the old cap, carry its extra
+        // width along the same slope so the joint does not get thinner.
+        let depth = cap * n.z * miter;
+        let stretch = if outer_fac > 0.0 && depth > 0.0 && depth < 1.0 { 1.0 / depth } else { 1.0 };
+        let mut width = 0.0_f64;
+        for &normal in normals {
             let d = radial.dot(normal);
             if d > 1e-9 {
-                projection = projection.min(d.max(Vec3::new(normal.x, normal.y, 0.0).len() / MAX_MITER));
+                let projection = d.max(Vec3::new(normal.x, normal.y, 0.0).len() / MAX_MITER);
+                let extra = if cap == 0.0 { 0.0 } else { (n.dot(normal) * miter - 1.0).max(0.0) };
+                let distance = thickness.abs() * (1.0 - cap * normal.z + extra * stretch);
+                width = width.max(distance / projection);
             }
         }
-        let planar = radial * (thickness / projection);
+        let planar = radial * width.copysign(thickness) + Vec3::new(0.0, 0.0, cap * thickness);
         *movement = delta.lerp(planar, weight);
     }
-    v_disp
+    // A centred offset consumes half the thickness inside the original part.
+    let inward = (thickness * (1.0 - outer_fac)).max(-thickness * outer_fac);
+    let height = bb.size().z;
+    if height > 1e-9 {
+        let caps = u8::from(floor) + u8::from(ceiling);
+        check_floor_depth(height, inward * f64::from(caps))?;
+    }
+    Ok(v_disp)
 }
 
 /// True normal-offset Solidify modifier (angle-weighted vertex pseudonormals + miter clamping).
@@ -362,7 +400,7 @@ pub fn solidify_mesh(
     let outer_fac = (off + 1.0) * 0.5;
     let inner_fac = (off - 1.0) * 0.5;
     let open_rim = open_rim.as_deref();
-    let v_disp = shell_displacements(mesh, &keep_faces, thickness, open_rim, bb.max.z, outer_fac);
+    let v_disp = shell_displacements(mesh, &keep_faces, thickness, open_rim, bb, outer_fac)?;
 
     let mut out = PolyMesh::new();
     out.materials = mesh.materials.clone();
@@ -909,7 +947,7 @@ fn solidify_trimmed_z_caps(
     }
 
     let nv = mesh.verts.len();
-    let v_disp_side = shell_displacements(mesh, &side_faces, thickness, open_rim, bb.max.z, outer_fac);
+    let v_disp_side = shell_displacements(mesh, &side_faces, thickness, open_rim, bb, outer_fac).ok()?;
 
     let mut wall = PolyMesh::new();
     wall.materials = mesh.materials.clone();

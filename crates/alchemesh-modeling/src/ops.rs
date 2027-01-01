@@ -3754,16 +3754,8 @@ pub fn shell_solid(
     if sx <= 0.01 || sy <= 0.01 {
         return Err("shell thickness exceeds part dimensions".into());
     }
-    if open_top {
-        if thickness >= sz.z * 0.99 {
-            return Err("shell thickness exceeds part height".into());
-        }
-    } else {
-        let sz_s = (sz.z - 2.0 * thickness) / sz.z.max(1e-9);
-        if sz_s <= 0.01 {
-            return Err("shell thickness exceeds part height".into());
-        }
-    }
+    let cap_depth = if open_top { thickness } else { 2.0 * thickness };
+    crate::deform::check_floor_depth(sz.z, cap_depth)?;
 
     if let Some(ZPrismFootprint {
         z0,
