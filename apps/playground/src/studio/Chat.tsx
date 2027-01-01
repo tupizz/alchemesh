@@ -15,6 +15,30 @@ import { PrivacyLink } from "./PrivacyLink.tsx";
 import type { State } from "./state.ts";
 import type { Studio } from "./studio.ts";
 
+/** A textarea exposes the caret's character, but not its line. Let the browser wrap the
+ * whole draft at the same width, including the rest of a word that straddles the caret. */
+function showCaret(box: HTMLTextAreaElement) {
+  if (box.scrollHeight <= box.clientHeight || box.selectionStart !== box.selectionEnd) return;
+  const at = box.selectionStart;
+  if (at === box.value.length) {
+    box.scrollTop = box.scrollHeight;
+    return;
+  }
+  const style = getComputedStyle(box);
+  const copy = document.createElement("div");
+  Object.assign(copy.style, {
+    position: "fixed", visibility: "hidden", width: `${box.clientWidth}px`,
+    font: style.font, padding: style.padding, whiteSpace: "pre-wrap", overflowWrap: "break-word",
+  });
+  const rest = document.createElement("span");
+  rest.textContent = box.value.slice(at);
+  copy.append(box.value.slice(0, at), rest);
+  document.body.append(copy);
+  const middle = rest.offsetTop + parseFloat(style.lineHeight) / 2;
+  copy.remove();
+  box.scrollTop = middle - box.clientHeight / 2;
+}
+
 export function Chat({ studio, state }: { studio: Studio | null; state: State }) {
   const [draft, setDraft] = useState("");
   const [isAboutConversation, setIsAboutConversation] = useState(false);
@@ -31,6 +55,18 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
     field.current.style.height = "0";
     field.current.style.height = `${field.current.scrollHeight}px`;
   }, [draft]);
+
+  // The keyboard can shorten the field without a keystroke.
+  useEffect(() => {
+    const box = field.current;
+    if (!box) return;
+    const pointer = matchMedia("(pointer: coarse)");
+    const observer = new ResizeObserver(() => {
+      if (pointer.matches && document.activeElement === box) showCaret(box);
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
 
   const { attached, attachProblem } = state;
   const isWaiting = attached.some(({ reference }) => !reference);
@@ -101,25 +137,27 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
           send(draft);
         }}
       >
-        {state.selected && (
-          <p className="about">
-            <Part />
-            <span>{state.selection.join(", ")}</span>
-            <button
-              type="button"
-              data-tip
-              aria-label={`Leave out ${state.selection.join(", ")}`}
-              onClick={() => {
-                studio?.select(null, false);
-                field.current?.focus();
-              }}
-            >
-              <Cross />
-            </button>
-          </p>
-        )}
-        {studio && state.moves && !state.busy && <TakeAlong studio={studio} state={state} to="here" />}
-        {studio && <Attachments studio={studio} state={state} leave={() => field.current?.focus()} />}
+        <div className="references">
+          {state.selected && (
+            <p className="about">
+              <Part />
+              <span>{state.selection.join(", ")}</span>
+              <button
+                type="button"
+                data-tip
+                aria-label={`Leave out ${state.selection.join(", ")}`}
+                onClick={() => {
+                  studio?.select(null, false);
+                  field.current?.focus();
+                }}
+              >
+                <Cross />
+              </button>
+            </p>
+          )}
+          {studio && state.moves && !state.busy && <TakeAlong studio={studio} state={state} to="here" />}
+          {studio && <Attachments studio={studio} state={state} leave={() => field.current?.focus()} />}
+        </div>
         <textarea
           ref={field}
           rows={1}

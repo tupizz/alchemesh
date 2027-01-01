@@ -374,7 +374,9 @@ function Numbers({ studio, fields, also, rounding, refusal, size, isYUp, busy }:
             Y up
           </dt>
           <dd>
-            <input type="checkbox" aria-label="Y up" checked={isYUp} disabled={busy} onChange={(event) => studio.change({ kind: "up", isY: event.target.checked }, "keep")} />
+            <label>
+              <input type="checkbox" aria-label="Y up" checked={isYUp} disabled={busy} onChange={(event) => studio.change({ kind: "up", isY: event.target.checked }, "keep")} />
+            </label>
           </dd>
         </div>
       )}
