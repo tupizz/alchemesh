@@ -57,6 +57,12 @@ export function whenDone<T>(transaction: IDBTransaction, request: IDBRequest<T>)
 /** In a private WebKit window IndexedDB aborts writes that contain a Blob, but accepts the same bytes in a buffer. */
 let needsBuffers = false;
 
+/** A normal WebKit window can give the same Blob error when its disk is full. A private one also refuses the folder. */
+async function refusesDirectory(): Promise<boolean> {
+  if (typeof navigator.storage?.getDirectory !== "function") return false;
+  return navigator.storage.getDirectory().then(() => false, () => true);
+}
+
 /** Retry the whole transaction together. Leave quota and other disk errors to the caller. */
 export async function writeWithBlobs(write: () => Promise<unknown>, withBuffers: () => Promise<unknown>): Promise<void> {
   if (!needsBuffers) {
@@ -65,6 +71,7 @@ export async function writeWithBlobs(write: () => Promise<unknown>, withBuffers:
       return;
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "UnknownError" && error.message.includes("Blob"))) throw error;
+      if (!(await refusesDirectory())) throw error;
     }
   }
   await withBuffers();
