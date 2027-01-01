@@ -62,7 +62,9 @@ test("every file that gets lost once is asked for again, and the page works", as
   await expect(page.getByRole("dialog", { name: "Invite" }).getByRole("button", { name: "Copy link, can edit" })).toBeVisible();
 
   expect(asked.size).toBeGreaterThan(8);
-  expect([...asked].filter(([, times]) => times < 2)).toEqual([]);
+  // When a module is lost together with its Brotli copy, the next try begins with the copy, and that one arrives.
+  const times = (url: string) => Math.max(asked.get(url) ?? 0, asked.get(url.replace("/static/", "/static/br/")) ?? 0);
+  expect([...asked.keys()].filter((url) => times(url) < 2)).toEqual([]);
   expect(await page.locator(".studio").evaluate((studio) => getComputedStyle(studio).display)).toBe("grid");
 });
 
