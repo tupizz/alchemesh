@@ -53,6 +53,14 @@ try {
   const { asset } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
   assert.equal(asset.extras.alchemesh_version, pkgVersion, "stale packed WASM engine");
 
+  // Each README model should work on its own, including any data files it needs.
+  const readme = readFileSync(join(pkgDir, "README.md"), "utf8");
+  for (const code of fencedBlocks(readme, "alchemesh")) {
+    const r = alchemesh(pkgDir, ["eval", "--strict", "--scene", "--out", "example.glb", "-"], code);
+    assert.equal(r.code, 0, `README.md example failed:\n${code}\n---\n${r.out}`);
+    assert.match(r.out, /WT=ok/);
+  }
+
   // 3. Every ```alchemesh recipe in the shipped skills/alchemesh/SKILL.md evaluates strictly.
   const skill = readFileSync(join(pkgDir, "skills", "alchemesh", "SKILL.md"), "utf8");
   const recipes = fencedBlocks(skill, "alchemesh");
