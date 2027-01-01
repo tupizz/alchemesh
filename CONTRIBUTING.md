@@ -1,5 +1,6 @@
 # Contributing to Alchemesh
 
+Alchemesh wants to be a Blender on steroids, built in Rust, and friendly to developers from day 0.
 Pull requests are welcome, and so are issues with a clear example.
 
 ## Your first change

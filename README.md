@@ -4,7 +4,8 @@
 
 # Alchemesh
 
-Alchemesh is a 3D modelling program in Rust, for the browser and the terminal.
+Alchemesh is a 3D modelling program for the browser and the terminal.
+It wants to be a Blender on steroids, built in Rust, and friendly to developers from day 0.
 Write a short script by hand or with an AI agent.
 Export the model as GLB, 3MF, STEP or another [supported format](docs/reference/language-and-formats.md#export-and-import-formats).
 
@@ -23,7 +24,7 @@ echo 'cup = cyl(1, 2) | shell(0.1, open_top=true)' | npx -y alchemesh eval --ren
 
 | | Before | After |
 |---|---:|---:|
-| [Move a drawing of 156,816 triangles](https://github.com/tupizz/alchemesh/blob/main/bench/move_drawing.mjs) | 3.2 s | 0.05 s |
+| [Move a drawing of 156,816 triangles](https://github.com/tupizz/alchemesh/blob/main/bench/move_drawing.mjs) | 3.2 s | 0.05 s, about 60 times faster |
 | [Rebuild the scene while you drag the colour of a part](https://github.com/tupizz/alchemesh/pull/251) | 9 runs in a 30-tone drag | 1 run at the end |
 | [Default face limit for one local part](https://github.com/tupizz/alchemesh/pull/292) | 200,000 | 4,000,000 |
 
@@ -47,6 +48,7 @@ Everything else in the script stays as you wrote it.
 
 ![Somebody carries a cup to a desk, two people talk at a café table, and the camera passes fifteen people of different heights, hair and clothes](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/people.webp)
 
+Each person has a face, a body and clothes of their own.
 Ana walks to the table, picks up the cup and carries it away.
 The [animation guide](docs/how-to/animate-a-scene.md#make-a-person-walk-sit-down-and-wave) shows how to make her sit, talk or wave.
 

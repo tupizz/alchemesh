@@ -1,5 +1,6 @@
 # Engineering principles
 
+Alchemesh wants to be a Blender on steroids, built in Rust, and friendly to developers from day 0.
 Geometry operations need to stay fast and correct on complex models.
 A new contributor should be able to find the code for an operation and test a change in isolation.
 
