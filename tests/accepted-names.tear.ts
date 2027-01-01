@@ -2,11 +2,11 @@ import { choice, expect, host, test } from "@anomaly/tear/mbt";
 import { loadAlchemesh, type AlchemeshSession } from "../lib/index.mjs";
 
 const cases = {
-  call: ["p = bx(1,1,1)", "box"],
-  incompleteCall: ["p = bx()", "box"],
-  incompletePipe: ["p = box(1,1,1) | bevell()", "bevel"],
+  call: ["p = bx()", "box"],
   shared: ["groupp()", "group"],
-  pipe: ["p = box(1,1,1) | bevell(all,0.1)", "bevel"],
+  pipe: ["p = box(1,1,1) | bevell()", "bevel"],
+  fixCall: ["p = bx(1,1,1)", "box"],
+  fixPipe: ["p = box(1,1,1) | bevell(all,0.1)", "bevel"],
 };
 type Action = { op: keyof typeof cases };
 const script = host<AlchemeshSession, Action, string>({
@@ -20,7 +20,7 @@ const script = host<AlchemeshSession, Action, string>({
       const message = String(err);
       if (!message.includes("did you mean '" + suggestion + "'")) return message;
       // A complete example gets a correction that can be pasted straight back in.
-      if (op === "call" || op === "pipe") {
+      if (op === "fixCall" || op === "fixPipe") {
         const fix = message.split("; fix: ")[1];
         if (!fix?.includes(suggestion + "(") || message.includes("accepted:")) return message;
         return s.eval(fix, { strict: true }).parts.p?.watertight ? "" : "invalid fix";

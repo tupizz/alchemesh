@@ -27,7 +27,7 @@ const script = host<AlchemeshSession, Action, string>({
       if (name === "bevell") return !camera && message.includes("did you mean 'bevel'") ? "ok" : "lost typo hint";
       if (message.includes("did you mean")) return "misleading spelling suggestion";
       const command = name === "area_light" ? "light" : name;
-      return camera && message.includes(command + "(") && message.includes("own line") ? "ok" : "missing render guidance";
+      return camera && new RegExp("\\b" + command + "\\(").test(message) && message.includes("own line") ? "ok" : "missing render guidance";
     }
   },
   close: s => s.free(),
