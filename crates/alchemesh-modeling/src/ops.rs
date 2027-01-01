@@ -3985,10 +3985,16 @@ pub fn array_linear_bounded(
         }
         inst_bbs.push(ibb);
     }
+    Ok(finish_array(acc, mesh, count, union_all, csg_unions))
+}
+
+// Each intact copy of a person has several shells by design. A boolean union can
+// change that count, so only carry it forward when we simply placed the copies.
+fn finish_array(mut acc: PolyMesh, mesh: &PolyMesh, count: usize, union_all: bool, csg_unions: usize) -> PolyMesh {
     if !union_all || (mesh.is_person() && csg_unions == 0) {
         acc.placement_count = mesh.placement_count.max(1).saturating_mul(count);
     }
-    Ok(acc)
+    acc
 }
 
 /// Repeat a mesh radially around the specified axis (`'x'`, `'y'`, or `'z'`), optionally
@@ -4081,10 +4087,7 @@ pub fn array_radial_ex_bounded(
         }
         inst_bbs.push(ibb);
     }
-    if !union_all {
-        acc.placement_count = mesh.placement_count.max(1).saturating_mul(count);
-    }
-    Ok(acc)
+    Ok(finish_array(acc, mesh, count, union_all, csg_unions))
 }
 
 /// Repeat a mesh radially around the Z axis, optionally offset radially by `radius` along +X before rotating.

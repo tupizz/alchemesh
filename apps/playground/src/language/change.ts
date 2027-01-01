@@ -97,7 +97,9 @@ export function setOf(script: string, statement: Statement): string | null {
 export function edit(script: string, part: string, change: Change, maker = makerOf(script, part), place?: Vec3): string | null {
   if (change.kind === "number") return splice(script, change.field, write(change.value));
   if (change.kind === "text") return splice(script, change.field, quote(change.value, script[change.field.from]));
-  const copy = numberOf(script, part);
+  // A statement that defines the part by name already rules out a numbered copy.
+  // During a group move the text changes after every part, so rescanning it here is costly.
+  const copy = maker?.name === part ? null : numberOf(script, part);
   // The statement can be longer by now, after another copy of the set.
   if (copy !== null) return place && isTransform(change) ? changeCopy(script, stepsOf(script, makerOf(script, part)) ?? [], copy, change, place) : null;
   if (change.kind === "round") return change.width > 0 ? roundAfter(script, part, change.step, change.name, change.width, change.isRound) : script;
