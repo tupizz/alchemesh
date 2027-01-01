@@ -413,3 +413,16 @@ vase = cyl(32,110,segs=8,z0=0)
     assert_eq!(status, 0, "{err}");
     assert!(out.contains("WT=ok"), "{out}");
 }
+
+#[test]
+fn the_twisted_vase_in_the_guide_has_a_floor_and_an_open_mouth() {
+    let guide = include_str!("../../../docs/how-to/units-and-mesh-processing.md");
+    let script = guide.split("```text\n").skip(1)
+        .filter_map(|s| s.split_once("```").map(|(code, _)| code))
+        .find(|code| code.contains("vase ="))
+        .expect("vase example in the mesh guide");
+    let checks = "\nassert section_loops(vase, 0.6) == 1\nassert section_loops(vase, 109) == 2\n";
+    let (status, out, err) = run_alchemesh(&["eval", "-"], &format!("{script}{checks}"));
+    assert_eq!(status, 0, "{err}");
+    assert!(out.contains("unit=mm"), "{out}");
+}
