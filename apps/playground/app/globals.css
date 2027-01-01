@@ -4144,6 +4144,21 @@ kbd {
     background-clip: padding-box;
   }
 
+  .numbers dd:has(input[type="checkbox"]) {
+    margin-left: -13px;
+  }
+
+  .numbers label {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+  }
+
+  .refused button {
+    height: 40px;
+  }
+
   .chat {
     container: chat / size;
   }
@@ -4302,6 +4317,10 @@ kbd {
 
   .viewport:has(.time) .view-tools button::after {
     inset-block: -4px;
+  }
+
+  .video .title {
+    margin: 0 -4px 0 0;
   }
 
   .video .choice,

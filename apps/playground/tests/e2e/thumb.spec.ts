@@ -1,5 +1,6 @@
 /** Measure the element a finger reaches. Several buttons draw only the middle of their target. */
 import type { Locator, Page } from "@playwright/test";
+import { hold } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 }, reducedMotion: "reduce", startsWithScript: false });
@@ -161,6 +162,7 @@ test("the sheet switches do not take the first playback buttons or the first tra
   await page.getByRole("button", { name: "Download", exact: true }).tap();
   await page.getByRole("menuitem", { name: "Video" }).tap();
   const video = page.getByRole("region", { name: "Video" });
+  await reaches(video.getByRole("button", { name: "Close" }));
   await reaches(video.getByRole("radio", { name: "16:9" }));
   await reaches(video.getByRole("button", { name: "Make video" }));
   await video.getByRole("button", { name: "Close" }).tap();
@@ -179,4 +181,26 @@ test("the sheet switches do not take the first playback buttons or the first tra
   await page.setViewportSize({ width: 820, height: 1180 });
   await reaches(first);
   await reaches(page.getByRole("button", { name: "Insert key" }));
+});
+
+test("the suggested width and the axis of an imported part take a full tap", async ({ page }) => {
+  const editor = new Playground(page);
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Script" }).tap();
+  await editor.replaceScript('units("mm")\ntube = cyl(20, 30) | cut(cyl(15, 40))\n');
+  await page.getByRole("tab", { name: "Parts" }).tap();
+  await editor.parts.getByRole("button", { name: "tube", exact: true }).tap();
+  const width = editor.properties.getByLabel("Width", { exact: true });
+  await width.fill("20");
+  await width.press("Enter");
+  await reaches(editor.properties.getByRole("button", { name: /^Use / }));
+  const drop = await hold(page, { name: "post.obj", body: "v 0 0 0\nv 20 0 0\nv 0 60 0\nv 0 0 20\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n" });
+  await drop();
+  await expect(editor.properties).toContainText("post");
+  await page.getByRole("button", { name: "All numbers" }).tap();
+  const up = editor.properties.getByRole("checkbox", { name: "Y up" });
+  await up.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  const { x, y, height } = (await up.boundingBox())!;
+  await page.touchscreen.tap(x + 7, y + height / 2 - 18);
+  await expect(up).toBeChecked({ timeout: 3000 });
 });
