@@ -15,15 +15,15 @@ fn rim(script: &str, height: f64) -> Result<Vec<f64>, String> {
     for face in mesh.faces.iter().filter(|f| f.has_tag("rim")) {
         for &id in &face.verts {
             let p = mesh.verts[id];
-            assert!(
-                (p.z - height).abs() < 1e-8,
-                "{script}: rim at z={}, expected {height}",
-                p.z
-            );
+            if (p.z - height).abs() >= 1e-8 {
+                return Err(format!("{script}: rim at z={}, expected {height}", p.z));
+            }
             radii.push(p.x.hypot(p.y));
         }
     }
-    assert!(!radii.is_empty(), "{script}: missing rim");
+    if radii.is_empty() {
+        return Err(format!("{script}: missing rim"));
+    }
     Ok(radii)
 }
 
