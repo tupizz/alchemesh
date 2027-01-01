@@ -316,3 +316,26 @@ test("repainting a label above a later overlapping coat keeps its original proje
   assert.deepEqual(top.tone, [0, 0, 1]);
   assert.deepEqual(uvs, reference.geometries[0].uvs);
 });
+
+test("the cap cut by one side of a box keeps the cutter's label even with the same name and paint", () => {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  const result = session.run(`_blade = box(4,4,2,z0=0) | mat("x", color=(1,0,0), metallic=1) | box_uv() | mat(label="label.png")
+post = cyl(1,2) | mat("x", color=(1,0,0)) | box_uv() | mat(label="label.png") | cut(_blade)`);
+  assert.ok(result.ok);
+  const [{ groups, materials }] = result.geometries;
+  assert.ok(groups.some(({ material }) => materials[material].metallic === 1 && materials[material].image));
+});
+
+test("a handwritten label over a photo explains that only one file can cover the face", () => {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  session.give("photo.png", PNG);
+  const start = 'file = "photo.png"\nwall = box(2,1,1) | box_uv() | mat("x", texture=file, faces=front)';
+  const other = session.run(start + ' | mat(label="label.png",faces=top)');
+  assert.ok(other.ok);
+  assert.deepEqual(other.warnings, []);
+  const result = session.run(start + ' | mat(label="label.png",faces=front)');
+  assert.ok(result.ok);
+  assert.match(result.warnings.join("\n"), /label.*image/);
+});

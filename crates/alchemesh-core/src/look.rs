@@ -160,7 +160,9 @@ pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate:
 
 /// Put an image on each selected finish. Keep the coordinates the caller chose for
 /// the label, even when the surface used to have its own pattern coordinates.
-pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Texture, color: Option<[f32; 4]>) {
+/// Returns whether the label replaces an image file on any of those faces.
+pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Texture, color: Option<[f32; 4]>) -> bool {
+    let mut replaces_image = false;
     if mesh.materials.is_empty() {
         mesh.materials.push(Material::default());
     }
@@ -172,6 +174,7 @@ pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Te
             if let Some(rgb) = color {
                 surface.color[..3].copy_from_slice(&rgb.map(|v| v.clamp(0.0, 1.0))[..3]);
             }
+            replaces_image |= !surface.label && surface.pattern.is_none() && surface.base_color_tex.is_some();
             let mut label = image.clone();
             // Transmission passes light through the glass. A clear pixel should reveal
             // that glass, even in a viewer that ignores the alpha of a transmitting map.
@@ -188,6 +191,7 @@ pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Te
         mesh.faces[at].mat_id = *slot;
     }
     keep_clear(mesh);
+    replaces_image
 }
 
 /// A translucent face can share its label with opaque ones. Keep one material
