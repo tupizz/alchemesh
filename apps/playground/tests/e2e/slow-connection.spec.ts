@@ -133,3 +133,33 @@ test("the first scripts wait out an outage without losing a draft", async ({ pag
   await expect(page.locator(".stats")).toContainText("5 parts");
   await expect(message).toHaveValue("A small lamp");
 });
+
+test("a machine keeps a new number when its engine loses the connection", async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/about");
+  const tour = page.locator("section[data-live]");
+  await tour.waitFor();
+  const lost = page.waitForEvent("requestfailed", (request) => request.url().endsWith(".wasm"));
+  await page.route("**/*.wasm", (route) => route.abort("internetdisconnected"));
+  await page.getByRole("slider", { name: "cylinders" }).press("End");
+  await lost;
+  await context.setOffline(true);
+  const working = page.locator("#engine").getByRole("status").filter({ hasText: "Updating…" });
+  await expect(working).toBeVisible();
+  await expect(working).toHaveCount(0);
+  await page.unroute("**/*.wasm");
+  await context.setOffline(false);
+  await expect(tour).toHaveAttribute("data-made", /^cylinders = 7$/m);
+});
+
+test("the editor fonts return without a reload", async ({ page, context }) => {
+  await page.route("**/*.woff2", (route) => route.abort("internetdisconnected"));
+  await page.goto("/");
+  await expect(page.locator(".stats")).toContainText("5 parts");
+  const loaded = () => page.evaluate(() => [...document.fonts].filter((font) => font.status === "loaded").map((font) => font.family));
+  await expect.poll(loaded).not.toContain("JetBrains Mono");
+  await context.setOffline(true);
+  await page.unroute("**/*.woff2");
+  await context.setOffline(false);
+  await expect.poll(loaded).toEqual(expect.arrayContaining(["Inter", "JetBrains Mono"]));
+});

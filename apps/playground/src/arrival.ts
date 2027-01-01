@@ -54,6 +54,23 @@ export const FIRST_FILES = `(${askAgain})(${JSON.stringify(WAITS_MS)},${JSON.str
 function askAgain(waits: number[], draft: string): void {
   const tries: Record<string, number> = {};
   let isOver = false;
+  addEventListener("online", () => {
+    // A failed FontFace stays failed, even after another load(). Recreate just its rule.
+    const failed = [...document.fonts].filter((font) => font.status === "error");
+    if (!failed.length) return;
+    for (const sheet of document.styleSheets) {
+      if (!sheet.href || new URL(sheet.href).origin !== location.origin) continue;
+      const rules = sheet.cssRules;
+      for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i];
+        if (!(rule instanceof CSSFontFaceRule) || !rule.style.getPropertyValue("src").includes("url(")) continue;
+        const family = rule.style.fontFamily.replace(/["']/g, "");
+        if (!failed.some((font) => font.family === family && font.unicodeRange === rule.style.getPropertyValue("unicode-range"))) continue;
+        sheet.insertRule(rule.cssText, i);
+        sheet.deleteRule(i + 1);
+      }
+    }
+  });
   addEventListener("pagehide", () => {
     // An empty field takes nothing away: the page may not be awake yet, and still have the message of before.
     const text = document.querySelector("textarea")?.value;
