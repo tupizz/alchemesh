@@ -1,6 +1,6 @@
 /** Measure the element a finger reaches. Several buttons draw only the middle of their target. */
 import type { Locator, Page } from "@playwright/test";
-import { hold } from "./dropping.ts";
+import { hold, squares } from "./dropping.ts";
 import { expect, Playground, test } from "./playground.ts";
 
 test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 }, reducedMotion: "reduce", startsWithScript: false });
@@ -66,6 +66,24 @@ test("the spaces between suggestions and between connection options belong to th
   await reaches(page.getByRole("button", { name: "Anthropic API key" }));
   await page.getByRole("button", { name: "Anthropic API key" }).tap();
   for (const control of await page.locator("dialog[open] :is(button, a, label, input[type=password])").all()) await reaches(control);
+});
+
+test("a tap just beyond the corner removes only that picture", async ({ page }) => {
+  await new Playground(page).openChat();
+  const picking = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Add a picture" }).tap();
+  await (await picking).setFiles([48, 80].map((size) => ({ name: `${size}.png`, mimeType: "image/png", buffer: squares(size, size) })));
+  const second = page.getByRole("img", { name: "Picture 2" });
+  await expect(second).toBeVisible();
+  const keep = await second.getAttribute("src");
+  const remove = page.getByRole("button", { name: "Take out picture 1" });
+  const icon = (await remove.locator("svg").boundingBox())!;
+  const x = icon.x + icon.width / 2 + 14;
+  const y = icon.y + icon.height / 2;
+  expect(await remove.evaluate((button, [x, y]) => button.contains(document.elementFromPoint(x, y)), [x, y])).toBe(true);
+  await page.touchscreen.tap(x, y);
+  await expect(second).toHaveCount(0);
+  await expect(page.getByRole("img", { name: "Picture 1" })).toHaveAttribute("src", keep!);
 });
 
 test("a number takes the tap at its edge and a small tremor still means typing", async ({ page }) => {

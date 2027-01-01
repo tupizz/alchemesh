@@ -2107,6 +2107,13 @@ summary.line::-webkit-details-marker {
     padding: 3px;
   }
 
+  /* The cross sits in the corner. Give it half the gap to the next picture. */
+  .composer .shot button::after {
+    content: "";
+    position: absolute;
+    inset: 0 -3px 0 0;
+  }
+
   .composer .shot button svg {
     width: 22px;
     height: 22px;
