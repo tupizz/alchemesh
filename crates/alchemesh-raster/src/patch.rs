@@ -48,9 +48,10 @@ impl Patch<'_> {
 
     /// The light of a pixel, and how much of the surface is there. `area` is known when it is the
     /// same for the whole triangle, which needs an eye that is far away.
-    fn light(&self, studio: &Studio, corners: &Corners, x: usize, y: usize, area: Option<f32>) -> (Light, f32) {
+    fn light(&self, studio: &Studio, corners: &Corners, x: usize, y: usize, area: Option<f32>) -> (Light, f32, f32) {
         let weights = corners.at(x as f64 + 0.5, y as f64 + 0.5);
-        let s = self.surface;
+        let mut s = self.surface;
+        let mut coated;
         let (mut base, mut glow, mut there) = (s.base, s.emissive, 1.0);
         if let Some(paint) = &self.paint {
             let paint = Self::mix(paint, weights);
@@ -64,12 +65,22 @@ impl Patch<'_> {
                 base = [base[0] * r, base[1] * g, base[2] * b];
                 there = a;
             }
+            if let Some([light, rough, metal, _]) = s.finish.map(colour) {
+                coated = *s;
+                coated.metallic *= metal;
+                coated.roughness = rough;
+                if s.glass > 0.0 {
+                    coated.glass *= light;
+                    coated.opacity += (1.0 - s.opacity) * (1.0 - light);
+                }
+                s = &coated;
+            }
             if let Some([r, g, b, _]) = s.emissive_image.map(colour) {
                 glow = [glow[0] * r, glow[1] * g, glow[2] * b];
             }
         }
         let normal = unit(Self::mix(&self.normals, weights));
-        (studio.light(s, base, glow, normal, Self::mix(&self.places, weights)), there)
+        (studio.light(s, base, glow, normal, Self::mix(&self.places, weights)), there * s.opacity, s.glass)
     }
 }
 
@@ -121,7 +132,7 @@ impl Framebuffer {
                 let corners = Corners::new(patch.screen, eye_depth);
                 let area = studio.is_even().then(|| patch.area(&corners, x, y));
                 let colour = |x: usize| {
-                    let (light, _) = patch.light(studio, &corners, x, y, area);
+                    let (light, ..) = patch.light(studio, &corners, x, y, area);
                     tones.write(exposed(std::array::from_fn(|k| light.body[k] + light.shine[k])))
                 };
                 let pixels = self.rgb[i * 3..(i + run) * 3].chunks_exact_mut(3).zip(x..);
@@ -142,10 +153,8 @@ impl Framebuffer {
     pub fn glaze(&mut self, patch: &Patch<'_>, studio: &Studio, eye_depth: Option<EyeDepth>, vp: Viewport) {
         let tones = Tones::get();
         let corners = Corners::new(patch.screen, eye_depth);
-        let Surface { opacity, glass, .. } = *patch.surface;
         self.each_visible(patch.screen, vp, |picture, x, y, i, _| {
-            let (Light { body, shine }, there) = patch.light(studio, &corners, x, y, None);
-            let opacity = opacity * there;
+            let (Light { body, shine }, opacity, glass) = patch.light(studio, &corners, x, y, None);
             // Glass lets through what is behind it, and still reflects everything that it reflects.
             let bright = dot(shine, [0.2126, 0.7152, 0.0722]).min(1.0);
             let whole = opacity + (1.0 - opacity) * glass * bright;
@@ -169,7 +178,7 @@ mod tests {
     fn a_see_through_diagonal_is_drawn_exactly_once_in_either_winding() {
         let black = Surface {
             base: [0.0; 3], metallic: 0.0, roughness: 1.0, reflectance: 0.0, emissive: [0.0; 3],
-            opacity: 0.5, glass: 0.0, image: None, emissive_image: None,
+            opacity: 0.5, glass: 0.0, image: None, finish: None, emissive_image: None,
         };
         let dark = Studio {
             lamps: &[],

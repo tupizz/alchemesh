@@ -21,6 +21,7 @@ pub struct Surface<'a> {
     pub glass: f32,
     /// Images that multiply `base` and `emissive`.
     pub image: Option<&'a Image>,
+    pub finish: Option<&'a Image>,
     pub emissive_image: Option<&'a Image>,
 }
 

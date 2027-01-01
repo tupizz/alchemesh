@@ -70,3 +70,11 @@ test("both 3MF placements say which visible finish is lost, alongside the bed si
     assert.match(session.print(["post"], flat).warning!, /^3MF omits/);
   }
 });
+
+test("roughness alone needs no note when printing, even beside a metal part", async () => {
+  const session = new Session((await loadAlchemesh()) as never);
+  assert.ok(session.run('units("mm")\ncard = box(20,10,1) | mat("paper")\npin = cyl(1,5,at=(15,0,0)) | mat("brass")').ok);
+  assert.equal(session.print(["pin"], false).warning, null);
+  assert.equal(session.print([], true).warning, session.print(["card"], true).warning);
+  assert.match(session.print([], true).warning!, /metal.*pin/);
+});

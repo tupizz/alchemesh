@@ -52,6 +52,8 @@ test("coordinates that somebody chose stay", () => {
 const LABEL = { file: "label.png", size: [2, 1], label: true } as const;
 // One green pixel and a clear one with magenta underneath.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGNg+M/w/z/DfwYAEfcD/UKIBg0AAAAASUVORK5CYII=", "base64");
+// The same image at 64 by 64, to sample away from the transition and repeating edge.
+const HALF = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZUlEQVR4nO3QAQkAAAjAsPcvrTFEGA9wWM1tx/sCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/gMsQ4jh0pheIrEAAAAASUVORK5CYII=", "base64");
 const engine = await loadAlchemesh();
 function surface(script: string) {
   const session = new Session(engine as never);
@@ -111,17 +113,39 @@ function labeledFace(script: string) {
   const front = meshes[0].primitives.find(({ indices }: { indices: number }) => accessors[indices].count === 6);
   assert.ok(front && front.attributes.TEXCOORD_0 !== undefined, script);
   const mat = materials[front.material];
-  const image = images[textures[mat.pbrMetallicRoughness.baseColorTexture.index].source];
-  const { byteOffset, byteLength } = bufferViews[image.bufferView];
-  return { mat, pixels: Picture.read(bytes.subarray(end + 8 + byteOffset, end + 8 + byteOffset + byteLength)) };
+  const picture = (texture: { index: number }) => {
+    const image = images[textures[texture.index].source];
+    const { byteOffset, byteLength } = bufferViews[image.bufferView];
+    return Picture.read(bytes.subarray(end + 8 + byteOffset, end + 8 + byteOffset + byteLength));
+  };
+  return { mat, pixels: picture(mat.pbrMetallicRoughness.baseColorTexture), picture };
 }
 
 test("the chosen face keeps its own glass in the download", () => {
-  const { mat, pixels } = labeledFace('wall = box(2,1,1) | mat("steel") | mat("glass", faces=front)');
+  const { mat, pixels, picture } = labeledFace('wall = box(2,1,1) | mat("steel") | mat("glass", faces=front)');
   assert.deepEqual(pixels.point(0, 0), [0, 255, 0, 255]);
   assert.deepEqual(pixels.point(1, 0), [238, 246, 244, 255]);
   assert.equal(mat.extensions?.KHR_materials_transmission?.transmissionFactor, 0.9);
-  assert.equal(mat.pbrMetallicRoughness.roughnessFactor, 0.05);
+  const light = mat.extensions.KHR_materials_transmission.transmissionTexture;
+  const pbr = mat.pbrMetallicRoughness;
+  assert.ok(light && pbr.metallicRoughnessTexture);
+  const transmission = picture(light);
+  assert.deepEqual([transmission.point(0, 0)[0], transmission.point(1, 0)[0]], [0, 255]);
+  const finish = picture(pbr.metallicRoughnessTexture);
+  const roughness = (x: number) => finish.point(x, 0)[1] / 255 * pbr.roughnessFactor;
+  assert.ok(roughness(0) >= 0.49);
+  assert.ok(Math.abs(roughness(1) - 0.05) < 0.003);
+});
+
+test("the download gives the clear half the brass finish and the ink a matte finish", () => {
+  const { mat, picture } = labeledFace('kind = "brass"\nwall = box(2,1,1) | mat(kind)');
+  const pbr = mat.pbrMetallicRoughness;
+  assert.ok(pbr.metallicRoughnessTexture);
+  const finish = picture(pbr.metallicRoughnessTexture);
+  const metal = (x: number) => finish.point(x, 0)[2] / 255 * pbr.metallicFactor;
+  assert.deepEqual([metal(0), metal(1)], [0, 1]);
+  assert.ok(finish.point(0, 0)[1] / 255 * pbr.roughnessFactor >= 0.49);
+  assert.ok(Math.abs(finish.point(1, 0)[1] / 255 * pbr.roughnessFactor - 0.3) < 0.003);
 });
 
 test("a label on one side replaces the ink on the wall and keeps the mortar", () => {
@@ -315,4 +339,98 @@ test("repainting a label above a later overlapping coat keeps its original proje
   assert.ok(top.image, edited);
   assert.deepEqual(top.tone, [0, 0, 1]);
   assert.deepEqual(uvs, reference.geometries[0].uvs);
+});
+
+test("green ink covers brass or glass without changing the finish beside it", () => {
+  for (const kind of ["brass", "glass"]) {
+    const session = engine.createSession();
+    try {
+      session.insertAsset("logo.png", HALF);
+      const start = `kind = "${kind}"\nwall = box(2,0.2,1) | mat(kind) | box_uv(rect=(0,0,1,1),faces=front)`;
+      session.eval(start);
+      const preview = () => Picture.read(Buffer.from(session.exportViewPngBytes({ size: 256, view: "front" })));
+      const bare = preview();
+      session.eval('wall = wall | mat(label="logo.png", faces=front)');
+      const picture = preview();
+      const green = picture.colour(0.28, 0.5);
+      assert.ok(green[1] > 195 && green[0] < 65 && green[2] < 65, `${kind} ink: ${green}`);
+      assert.deepEqual(picture.colour(0.72, 0.5), bare.colour(0.72, 0.5), kind);
+    } finally {
+      session.free();
+    }
+  }
+});
+
+test("the cap cut by one side of a box keeps the cutter's label even with the same name and paint", () => {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  const result = session.run(`_blade = box(4,4,2,z0=0) | mat("x", color=(1,0,0), metallic=1) | box_uv() | mat(label="label.png")
+post = cyl(1,2) | mat("x", color=(1,0,0)) | box_uv() | mat(label="label.png") | cut(_blade)`);
+  assert.ok(result.ok);
+  const [{ groups, materials }] = result.geometries;
+  assert.ok(groups.some(({ material }) => materials[material].metallic === 1 && materials[material].image));
+});
+
+test("a handwritten label over a photo explains that only one file can cover the face", () => {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  session.give("photo.png", PNG);
+  const start = 'file = "photo.png"\nwall = box(2,1,1) | box_uv() | mat("x", texture=file, faces=front)';
+  const other = session.run(start + ' | mat(label="label.png",faces=top)');
+  assert.ok(other.ok);
+  assert.deepEqual(other.warnings, []);
+  const result = session.run(start + ' | mat(label="label.png",faces=front)');
+  assert.ok(result.ok);
+  assert.match(result.warnings.join("\n"), /label.*image/);
+});
+
+test("a sticker on a pane still blocks light after the download is opened again", () => {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  assert.ok(session.run('units("m")\npane = box(2,0.2,1) | mat("glass") | box_uv() | mat(label="label.png")').ok);
+  session.give("pane.glb", session.export("glb"));
+  const back = session.run('units("m")\nwindow = load("pane.glb")');
+  assert.ok(back.ok);
+  assert.deepEqual(back.warnings, []);
+  const bytes = Buffer.from(session.export("glb"));
+  const { materials } = JSON.parse(bytes.toString("utf8", 20, 20 + bytes.readUInt32LE(12)));
+  const pane = materials.find(({ name }: { name: string }) => name === "glass");
+  assert.ok(pane.extensions.KHR_materials_transmission.transmissionTexture);
+  assert.ok(pane.pbrMetallicRoughness.metallicRoughnessTexture);
+});
+
+test("glass and brass that are opened again keep their shine under another label or without one", () => {
+  for (const [kind, rough] of [["glass", 0.05], ["brass", 0.3]] as const) {
+    const session = new Session(engine as never);
+    session.give(LABEL.file, PNG);
+    assert.ok(session.run(`pane = box(2,0.2,1) | mat("${kind}") | box_uv() | mat(label="label.png")`).ok);
+    session.give("pane.glb", session.export("glb"));
+    for (const step of ['mat(label="label.png")', "bevel(all, 0.02)"]) {
+      const result = session.run(`pane = load("pane.glb") | ${step}`);
+      assert.ok(result.ok);
+      const { roughness, finish } = result.geometries[0].materials.find(({ name }) => name === kind)!;
+      assert.ok(Math.abs(roughness - rough) < 0.001, `${kind} ${step}: ${roughness}`);
+      assert.equal(!!finish, step.startsWith("mat"));
+    }
+  }
+});
+
+test("blue vertex paint multiplies the red behind a label in all four downloads", () => {
+  const label = 'mat(label="logo.png")';
+  const blue = "vcolor((0,0,1))";
+  for (const order of [[label, blue], [blue, label]]) {
+    for (const format of ["glb", "3mf", "obj", "usda"] as const) {
+      const session = engine.createSession();
+      try {
+        session.insertAsset("logo.png", HALF);
+        session.eval(`wall = box(2,0.2,1) | color(1,0,0) | box_uv(rect=(0,0,1,1),faces=front) | ${order.join(" | ")}`);
+        session.insertAsset("wall." + format, session.exportSceneBytes(format));
+        session.eval(`back = load("wall.${format}")`, { strict: false });
+        const picture = Picture.read(Buffer.from(session.exportViewPngBytes({ part: "back", size: 192, view: "front" })));
+        assert.ok(Math.max(...picture.colour(0.7, 0.5)) < 30, `${format} ${order}`);
+      } finally {
+        session.free();
+      }
+    }
+  }
 });

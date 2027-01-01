@@ -375,6 +375,8 @@ export interface AlchemeshMeshMaterial {
   tone?: [number, number, number];
   /** It multiplies `emissive`. */
   glow: AlchemeshMeshImage | null;
+  /** Linear glTF map. Red scales transmission, green gives roughness and blue scales metalness. */
+  finish?: AlchemeshMeshImage;
 }
 
 export interface AlchemeshMesh {

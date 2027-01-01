@@ -78,6 +78,20 @@ impl Image {
         Ok(Self::new(w, h, rgba, side))
     }
 
+    /// Put a linear glTF map in the same storage as a colour image, before filtering.
+    ///
+    /// # Errors
+    /// Returns the PNG reader's error for an invalid or oversized map.
+    pub fn read_finish(file: &[u8], side: usize) -> Result<Self, String> {
+        let (w, h, mut pixels) = png_read::read(file, Self::MOST_PIXELS)?;
+        let tones = Tones::get();
+        for pixel in &mut pixels {
+            let [r, g, b, _] = *pixel;
+            pixel[..3].copy_from_slice(&tones.write([r, g, b].map(|v| f32::from(v) / 255.0)));
+        }
+        Ok(Self::new(w, h, pixels, side))
+    }
+
     /// `rgba` has `w * h` pixels, first row at the top.
     pub fn new(w: usize, h: usize, rgba: Vec<[u8; 4]>, side: usize) -> Self {
         assert!(w > 0 && h > 0 && rgba.len() == w * h, "{w} x {h} is not {} pixels", rgba.len());
@@ -205,7 +219,27 @@ pub fn png_over(file: &[u8], paint: [f32; 3], pattern: Option<&[u8]>) -> Option<
             tones.write(std::array::from_fn(|i| a * tones.linear[usize::from(ink[i])] + (1.0 - a) * base[i]))
         });
     }
-    Some(crate::Framebuffer { w: width, h: height, rgb, ..crate::Framebuffer::new() }.to_png())
+    Some(rgb_png(width, height, rgb))
+}
+
+fn rgb_png(w: usize, h: usize, rgb: Vec<u8>) -> Vec<u8> {
+    crate::Framebuffer { w, h, rgb, ..crate::Framebuffer::new() }.to_png()
+}
+
+/// glTF reads transmission from red, roughness from green and metalness from blue.
+/// Transmission and metalness multiply the surface factors. Roughness is absolute.
+pub fn ink_finish(file: &[u8], roughness: f32) -> (bool, Vec<u8>) {
+    // Keep the original factors for a later change of label.
+    let Some((w, h, pixels)) = clear_pixels(file) else {
+        return (false, rgb_png(1, 1, vec![0, 128, 0]));
+    };
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for [_, _, _, a] in pixels {
+        let gap = 255 - a;
+        let rough = f32::from(gap) * roughness + f32::from(a) * 0.5;
+        rgb.extend([gap, rough.round() as u8, gap]);
+    }
+    (true, rgb_png(w, h, rgb))
 }
 
 /// Whether something behind a PNG shows through it.

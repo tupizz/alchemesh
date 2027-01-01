@@ -47,6 +47,8 @@ export interface Material {
   tone?: Vec3;
   /** It multiplies `emissive`. */
   glow: MaterialImage | null;
+  /** Linear glTF map. Red scales transmission, green gives roughness and blue scales metalness. */
+  finish?: MaterialImage;
 }
 
 /** An image for a model to look at. */

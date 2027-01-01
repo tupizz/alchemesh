@@ -55,7 +55,7 @@ fn same(a: &Texture, b: &Texture) -> bool {
 }
 
 /// An image that was read, from which file and how large at most.
-type Known = (Texture, usize, Rc<Image>);
+type Known = (Texture, bool, usize, Rc<Image>);
 
 thread_local! {
     /// The images of the last picture. A turntable and the next preview of a session use them again.
@@ -73,20 +73,24 @@ impl Images {
     pub fn read(materials: &[Material], picture: usize) -> Self {
         // Half of an image can fill the picture and stay sharp.
         let side = 2 * picture;
-        let textures = materials.iter().flat_map(|m| [&m.base_color_tex, &m.emissive_tex]).flatten();
+        let textures = materials.iter().flat_map(|m| [
+            (m.base_color_tex.as_ref(), false), (m.emissive_tex.as_ref(), false), (m.finish_tex.as_deref(), true),
+        ]);
         IMAGES.with(|last| {
             let mut last = last.borrow_mut();
             let mut now: Vec<Known> = Vec::new();
-            for texture in textures {
-                if now.iter().any(|(file, ..)| same(file, texture)) {
+            for (texture, finish) in textures {
+                let Some(texture) = texture else { continue };
+                if now.iter().any(|(file, data, ..)| *data == finish && same(file, texture)) {
                     continue;
                 }
-                let known = last.iter().find(|(file, size, _)| *size == side && same(file, texture)).cloned();
+                let known = last.iter().find(|(file, data, size, _)| *size == side && *data == finish && same(file, texture)).cloned();
                 // An image that cannot be read is magenta, which nobody takes for the real one.
                 now.push(known.unwrap_or_else(|| {
-                    let image = Image::read(&crate::look::pixels(texture), side)
+                    let read = if finish { Image::read_finish } else { Image::read };
+                    let image = read(&crate::look::pixels(texture), side)
                         .unwrap_or_else(|_| Image::new(1, 1, vec![[255, 0, 255, 255]], side));
-                    (texture.clone(), side, Rc::new(image))
+                    (texture.clone(), finish, side, Rc::new(image))
                 }));
             }
             last.clear();
@@ -97,9 +101,9 @@ impl Images {
         })
     }
 
-    fn get(&self, texture: Option<&Texture>) -> Option<&Image> {
+    fn get(&self, texture: Option<&Texture>, finish: bool) -> Option<&Image> {
         let texture = texture?;
-        self.0.iter().find(|(file, ..)| same(file, texture)).map(|(.., image)| &**image)
+        self.0.iter().find(|(file, data, ..)| *data == finish && same(file, texture)).map(|(.., image)| &**image)
     }
 
     pub fn surface(&self, material: &Material) -> Surface<'_> {
@@ -115,8 +119,9 @@ impl Images {
             // Glass and water show what is behind them in the software preview too.
             opacity: material.display_opacity(),
             glass: clear,
-            image: self.get(material.base_color_tex.as_ref()),
-            emissive_image: self.get(material.emissive_tex.as_ref()),
+            image: self.get(material.base_color_tex.as_ref(), false),
+            finish: self.get(material.finish_tex.as_deref(), true),
+            emissive_image: self.get(material.emissive_tex.as_ref(), false),
         }
     }
 }

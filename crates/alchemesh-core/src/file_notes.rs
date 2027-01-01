@@ -199,6 +199,8 @@ impl MaterialFiles {
             if strength {
                 strengths.push(node.name.to_owned());
             }
+            // Roughness alone is routine for printing. OBJ still reports it, also in a batch.
+            lost.roughness &= obj || lost.metal || lost.glow;
             omitted.record(node.name, lost);
             let loss = color_losses(mesh);
             if print && loss.gradient {

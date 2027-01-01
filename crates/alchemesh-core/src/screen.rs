@@ -136,6 +136,9 @@ pub struct ScreenMaterial {
     pub tone: Option<[f32; 3]>,
     /// It multiplies `emissive`.
     pub glow: Option<ScreenImage>,
+    /// Linear RGB as in glTF, for transmission, roughness and metalness.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish: Option<ScreenImage>,
 }
 
 impl ScreenMaterial {
@@ -159,6 +162,7 @@ impl ScreenMaterial {
             image: material.base_color_tex.as_ref().map(|texture| images.of(texture)),
             patterned: pattern.is_some(),
             tone: (material.label || pattern.is_some_and(|its| its.drawing.has_color())).then(|| [0, 1, 2].map(|channel| srgb_to_linear(material.color[channel]))),
+            finish: material.finish_tex.as_ref().map(|texture| images.of(texture)),
             glow: material.emissive_tex.as_ref().map(|texture| images.of(texture)),
         }
     }
@@ -181,6 +185,7 @@ impl ScreenMaterial {
             patterned: false,
             tone: None,
             glow: None,
+            finish: None,
         }
     }
 }
@@ -313,7 +318,7 @@ impl Screen {
     pub fn image(&self, id: &str) -> Option<&Texture> {
         let is_it = |texture: &&Texture| self.images.0.iter().any(|(data, known)| Arc::ptr_eq(data, &texture.data) && ImageIds::painted(known, texture) == id);
         let materials = self.prepared.values().flat_map(|prepared| &prepared.mesh.materials);
-        materials.flat_map(|material| [&material.base_color_tex, &material.emissive_tex]).flatten().find(is_it)
+        materials.flat_map(|material| [material.base_color_tex.as_ref(), material.emissive_tex.as_ref(), material.finish_tex.as_deref()]).flatten().find(is_it)
     }
 
     /// The people and the files of the last scene that move, in its order.
@@ -411,7 +416,7 @@ impl ScreenMesh {
             material.blends |= material.cutoff.is_none() && prim_has_translucent_vcolor(&primitive);
             // As in a GLB, there is nothing to look an image up with.
             if primitive.uvs.is_empty() {
-                (material.image, material.glow) = (None, None);
+                (material.image, material.glow, material.finish) = (None, None, None);
             }
             let known = all.materials.iter().position(|other| *other == material);
             let first = all.positions.len() as u32;

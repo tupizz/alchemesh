@@ -12,7 +12,7 @@ const wrapOf = (number: number) => WRAPS.get(number as 33071) ?? RepeatWrapping;
 
 interface Kept {
   bitmap: ImageBitmap | null;
-  /** One for each way to repeat it. */
+  /** One for each combination of wrap mode and colour space. */
   textures: Map<string, Texture>;
 }
 
@@ -45,16 +45,16 @@ export class Images {
   }
 
   /** `null` until it can be drawn. */
-  get({ id, wrap }: MaterialImage): Texture | null {
+  get({ id, wrap }: MaterialImage, space: string = SRGBColorSpace): Texture | null {
     const kept = this.#kept.get(id);
     if (!kept?.bitmap) return null;
-    const key = wrap.join();
+    const key = wrap.join() + space;
     let texture = kept.textures.get(key);
     if (!texture) {
       texture = new Texture(kept.bitmap, undefined, wrapOf(wrap[0]), wrapOf(wrap[1]), LinearFilter, LinearMipmapLinearFilter);
       // The coordinates start at the top, as the points of the image do.
       texture.flipY = false;
-      texture.colorSpace = SRGBColorSpace;
+      texture.colorSpace = space;
       texture.anisotropy = 8;
       texture.needsUpdate = true;
       kept.textures.set(key, texture);

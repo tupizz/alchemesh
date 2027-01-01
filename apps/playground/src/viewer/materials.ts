@@ -1,4 +1,4 @@
-import { CanvasTexture, Color, DoubleSide, FrontSide, type Material as ThreeMaterial, MeshMatcapMaterial, MeshPhysicalMaterial, SRGBColorSpace } from "three";
+import { CanvasTexture, Color, DoubleSide, FrontSide, type Material as ThreeMaterial, MeshMatcapMaterial, MeshPhysicalMaterial, NoColorSpace, SRGBColorSpace } from "three";
 import type { Image, Material, Vec3 } from "../engine/types.ts";
 import { isGlass } from "./glass.ts";
 import { Images } from "./images.ts";
@@ -36,13 +36,13 @@ export class Materials {
 
   /** The images that are new in a scene, and the materials of all its parts. Those of the scene before stay, because an undo brings them back. */
   take(images: readonly Image[], sources: readonly Material[]): void {
-    const seen = new Set(sources.flatMap(({ image, glow }) => [image, glow]).flatMap((one) => one?.id ?? []));
+    const seen = new Set(sources.flatMap(({ image, glow, finish }) => [image, glow, finish]).flatMap((one) => one?.id ?? []));
     this.#images.keep(seen);
     this.#images.take(images);
     const used = new Set(sources.map((source) => JSON.stringify(source)));
     for (const [key, { material, of }] of this.#made) {
-      const { image, glow } = JSON.parse(of) as Material;
-      const isGone = [image, glow].some((one) => one && !seen.has(one.id));
+      const { image, glow, finish } = JSON.parse(of) as Material;
+      const isGone = [image, glow, finish].some((one) => one && !seen.has(one.id));
       if (!isGone && (used.has(of) || this.#used.has(of) || CLAYS.has(of))) continue;
       material.dispose();
       this.#waiting.delete(material as MeshPhysicalMaterial);
@@ -88,9 +88,17 @@ export class Materials {
 
   /** Puts the images on that are here. */
   #dress(material: MeshPhysicalMaterial, source: Material): void {
-    const { image, glow, color, emissive } = source;
-    const map = image && this.#images.get(image);
+    const { image, glow, finish, color, emissive } = source;
+    const mask = finish && this.#images.get(finish, NoColorSpace);
+    // A label and its finish appear together, even if the colour arrived first.
+    const map = image && (!finish || mask) ? this.#images.get(image) : null;
     const emissiveMap = glow && this.#images.get(glow);
+    if (mask && map) {
+      material.roughness = 1;
+      material.roughnessMap = mask;
+      if (source.metallic) material.metalnessMap = mask;
+      if (source.transmission) material.transmissionMap = mask;
+    }
     material.color.setRGB(...color);
     if (image && !map) material.color.multiplyScalar(GREY);
     // A lamp without its image would shine all over.

@@ -372,6 +372,7 @@ For glass with no explicit alpha, these files use the same opacity as the PNG pr
 Use GLB to keep light transmission.
 OBJ, 3MF and USD leave out images.
 OBJ and 3MF also lose metal, roughness and glow.
+When you export a 3MF without an OBJ, the note mentions roughness only for parts that also lose metal or glow.
 USD keeps one value for each of those properties per part and omits glow strength.
 Without `--scene`, a scene that contains only copies becomes one part.
 The CLI and MCP name the affected parts once per export.
@@ -449,7 +450,8 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | Node hierarchy, world transforms & `EXT_mesh_gpu_instancing` | Baked to world coordinates | Re-emitted per named part/instance | `load()` merges visual primitives into one part. `read_glb_parts()` splits them by visual node and skips `UCX_*` collision and `*_LOD1+` helper nodes. `load_scene()` keeps named ancestors as a `group()` path. A `--scene` export rebuilds those parents with identity transforms by default (see [group origins](#group-origins-in-scene-glbs)). Part names and generated instance names must be distinct. For example, a two-member `inst(..., name="peg")` reserves `peg_0` and `peg_1`. |
 | PBR scalar/color factors (`name`, `baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`, `doubleSided`, `KHR_materials_emissive_strength`, `KHR_materials_transmission`, `KHR_materials_ior`) | Yes | Yes | Linear ↔ display sRGB conversion; `alpha < 1` exports `alphaMode: "BLEND"`. A material of a GLB keeps its own `alphaMode` and `alphaCutoff`, until a step of the script gives the part another material. |
 | Base-colour and emissive images (`baseColorTexture`, `emissiveTexture`, their `images` and `samplers`) | Yes, as PNG/JPEG bytes when sampled through `TEXCOORD_0` | Yes, unchanged | Images are copied, never decoded or resized. An image sampled through another UV set, stored outside the GLB, or in another format is dropped, and so is an emissive image whose `KHR_texture_transform` differs from the base-colour image's. A material none of whose faces has UVs is written without its images; faces without UVs in a material that has some get box-projected UVs. |
-| Normal, metallic-roughness and occlusion maps | Dropped | Not exported | `load()`, `import()`, `load_scene()` and `load_solid()` warn about discarded maps, images and extra UV sets on imported primitives. |
+| Label finish | Yes, for an Alchemesh label with its original map and coordinates | Yes | The metallic-roughness image also controls transmission on glass. |
+| Normal, other metallic-roughness and occlusion maps | Dropped | Not exported | `load()`, `import()`, `load_scene()` and `load_solid()` warn about discarded maps, images and extra UV sets on imported primitives. |
 | UV coordinates (`TEXCOORD_0`) | Yes | Yes | Imported UVs are kept, with the `KHR_texture_transform` of the material's images applied to them; `\| unwrap(...)` generates analytic `{Plane, Cylinder, Cone, Sphere, Torus}` (exact polar paper-cone sectors, 6-chart gnomonic Cube-Sphere, 4-quadrant torus strips), structured `R × C` sweep/loft/sheet, and LSCM UVs with `0` inverted UV triangles. |
 | Analytic B-Rep & quad topology (`extras.alchemesh_surfaces`, `alchemesh_tri_surfaces`, `quad_tris`) | Yes | Yes | Preserves analytic surface tags (including revolved `Sphere` and `Torus` arcs) and polygonal quad pairs across Alchemesh ↔ Hullyeah `.glb` handoffs. |
 | Normals (`NORMAL`) & tangents (`TANGENT`) | Dropped | Recomputed on export | By default, angle-weighted normals smooth edges under 35 degrees. Use `\| smooth(angle)` or `\| flat()` on a part. A standalone `smooth(...)` or `flat()` sets the scene default. Primitives with UVs get tangents, including those with imported UVs. Use `\| unwrap(...)` or `\| tangents(...)` to generate them. |
@@ -517,7 +519,11 @@ jar = box(60, 60, 90) | mat("glass") | box_uv(rect=(0, 0, 1, 1), faces="front") 
 
 Use `mat(label="logo.png")` to put a logo on the finish each face already has.
 On a solid part the clear pixels show the paint or the built-in pattern, which repeats with the logo.
-On glass, clear pixels show the glass color and keep its transmission.
+On polished metal, opaque ink looks like paint with a roughness of about 0.5.
+On glass, opaque ink blocks the light and clear pixels keep the glass color and transmission.
+A partly transparent edge mixes the ink and the finish underneath.
+If the face already has a photo from `texture="photo.jpg"`, the label replaces it and the script warns you.
+Combine the two images first to see the photo through the gaps.
 On translucent paint the PNG keeps its transparency.
 In this step `color=(r,g,b)` changes the paint under the ink.
 Set the other material properties in the preceding step.

@@ -4103,7 +4103,9 @@ impl Evaluator<'_> {
                             return Err(refused(&ctx, "set alpha before mat(label=...)"));
                         }
                     }
-                    look::label(&mut mesh, &painted, &image, color);
+                    if look::label(&mut mesh, &painted, &image, color) {
+                        self.scene.push_warning(format!("{ctx}: the label replaces the image on this surface. Combine the two files first to show both."));
+                    }
                     return Ok(mesh);
                 }
                 let mname = args.text(&["name"], 0, "mat")?.to_string();
@@ -4198,6 +4200,7 @@ impl Evaluator<'_> {
                     alpha_rule: None,
                     base_color_tex,
                     emissive_tex,
+                    finish_tex: None,
                     pattern: None,
                     label: false,
                 };
