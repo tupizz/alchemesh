@@ -408,6 +408,14 @@ const TWO_COLOURS = 'block = box(1,1,1) | color(1,0,0) | mat("top", color=(0,0,1
 const GRADIENT = 'block = box(1,1,1) | color(1,1,1) | vcolor(low=(1,0,0), high=(0,1,0), axis=x, faces=top)';
 const TWO_OPACITIES = 'block = box(1,1,1) | color(1,1,1) | mat("top", color=(1,1,1), alpha=0.5, faces=top)';
 const CALLS = {
+  "USD reports glow strength even on a part with a single finish": {
+    input: toolCall("eval", { code: 'sign = box(1,1,1) | mat("bulb",emissive=(1,0,0),emissive_strength=5)', out: ["a.usda"] }),
+    out: /NOTE: USD omits glow strength for sign/,
+  },
+  "a strength with no light has no effect": {
+    input: toolCall("eval", { code: 'sign = box(1,1,1) | mat("off",emissive=(0,0,0),emissive_strength=5)', out: ["a.usdz"] }),
+    out: /^(?![^]*NOTE:)[^]*a\.usdz/,
+  },
   "a USD file of copies needs a note only when they share a mesh": {
     input: [toolCall("eval", { code: COPIES, out: ["a.usda"] }), toolCall("export", { scene: true, path: "b.usdz" })].join("\n"),
     out: /NOTE: USD keeps one color for .*copies(?![^]*NOTE:)[^]*b\.usdz/,

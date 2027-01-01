@@ -141,6 +141,7 @@ impl MaterialFiles {
         let mut seams_with_gradients = Vec::new();
         let mut multiple = Vec::new();
         let mut opacities = Vec::new();
+        let mut strengths = Vec::new();
         let mut omitted = Finishes::default();
         let mut uniform = Finishes::default();
         let mut part = UsdMesh::default();
@@ -159,6 +160,7 @@ impl MaterialFiles {
             }
             let (mut clear, mut translucent, mut image) = (false, false, false);
             let mut lost = Finish::default();
+            let mut strength = false;
             let mut last = None;
             for face in &mesh.faces {
                 translucent |= obj && face.colors.iter().any(|c| c[3] < 1.0);
@@ -180,8 +182,9 @@ impl MaterialFiles {
                     let base = part.first.get_or_insert(m);
                     part.different.metal |= base.metallic != m.metallic;
                     part.different.roughness |= base.roughness != m.roughness;
-                    part.different.glow |= base.emissive != m.emissive
-                        || (base.emissive_strength != m.emissive_strength && (base.has_emissive() || m.has_emissive()));
+                    part.different.glow |= base.emissive != m.emissive;
+                    // USD writes the RGB channels directly, even when the strength turns them off.
+                    strength |= m.emissive_strength != 1.0 && m.emissive != [0.0; 3];
                 }
             }
             if clear {
@@ -192,6 +195,9 @@ impl MaterialFiles {
             }
             if image {
                 images.push(node.name.to_owned());
+            }
+            if strength {
+                strengths.push(node.name.to_owned());
             }
             omitted.record(node.name, lost);
             let loss = color_losses(mesh);
@@ -248,6 +254,9 @@ impl MaterialFiles {
             omitted.tell(&mut notes, prefix, "for");
         } else {
             omitted.tell(&mut losses, "", "for");
+        }
+        if let Some(who) = in_words(strengths) {
+            notes.push(format!("USD omits glow strength for {who}"));
         }
         uniform.tell(&mut notes, "USD keeps one setting for ", "on");
         let only_seams = has_seams && losses.len() == 1 && notes.is_empty() && multiple.is_empty() && opacities.is_empty();

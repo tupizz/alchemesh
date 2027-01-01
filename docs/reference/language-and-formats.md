@@ -372,7 +372,7 @@ For glass with no explicit alpha, these files use the same opacity as the PNG pr
 Use GLB to keep light transmission.
 OBJ, 3MF and USD leave out images.
 OBJ and 3MF also lose metal, roughness and glow.
-USD keeps one value for each of those properties per part.
+USD keeps one value for each of those properties per part and omits glow strength.
 Without `--scene`, a scene that contains only copies becomes one part.
 The CLI and MCP name the affected parts once per export.
 The editor shows the same note when you download a 3MF.
