@@ -18,8 +18,8 @@ const TRIAL = {
 // Never an old server: it would serve the page of an earlier build.
 const server = (command: string, port: number, env: Record<string, string> = {}) => ({ command, url: `http://127.0.0.1:${port}`, env, reuseExistingServer: false });
 
-/** These use the names of the site, and other browsers. */
-const ADDRESSES = ["addresses*.spec.ts", "wheel-safari.spec.ts", "editor-browsers.spec.ts"];
+/** These use the names of the site or need browsers installed only in the addresses job. */
+const ADDRESSES = ["addresses*.spec.ts", "wheel-safari.spec.ts", "editor-firefox.spec.ts", "editor-safari.spec.ts"];
 
 /** Runs against the production build, because the security policy only exists there. */
 export default defineConfig({
