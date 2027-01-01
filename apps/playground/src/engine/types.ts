@@ -41,6 +41,8 @@ export interface Material {
   doubleSided: boolean;
   /** It multiplies `color`. */
   image: MaterialImage | null;
+  /** The engine assigned coordinates for a built-in drawing. */
+  patterned?: boolean;
   /** The colour of a material whose image has it already, such as bricks between grey joints. Its `color` is white. */
   tone?: Vec3;
   /** It multiplies `emissive`. */

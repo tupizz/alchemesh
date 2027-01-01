@@ -11,7 +11,7 @@ import { widen } from "./image.ts";
 import { givenBy } from "./material.ts";
 import { changeCopy, stepOf } from "./one-copy.ts";
 import type { Operations } from "./operations.ts";
-import { release, wear, type Worn } from "./person.ts";
+import { wear, type Worn } from "./person.ts";
 import { type Argument, call, closing, NUMBER, type Range, skipSpace, split, type Step, tuple, walk } from "./reading.ts";
 import { isDefinition, type Statement, statements } from "./statements.ts";
 
@@ -97,7 +97,9 @@ export function setOf(script: string, statement: Statement): string | null {
 export function edit(script: string, part: string, change: Change, maker = makerOf(script, part), place?: Vec3): string | null {
   if (change.kind === "number") return splice(script, change.field, write(change.value));
   if (change.kind === "text") return splice(script, change.field, quote(change.value, script[change.field.from]));
-  const copy = numberOf(script, part);
+  // A statement that defines the part by name already rules out a numbered copy.
+  // During a group move the text changes after every part, so rescanning it here is costly.
+  const copy = maker?.name === part ? null : numberOf(script, part);
   // The statement can be longer by now, after another copy of the set.
   if (copy !== null) return place && isTransform(change) ? changeCopy(script, stepsOf(script, makerOf(script, part)) ?? [], copy, change, place) : null;
   if (change.kind === "round") return change.width > 0 ? roundAfter(script, part, change.step, change.name, change.width, change.isRound) : script;
@@ -109,7 +111,7 @@ export function edit(script: string, part: string, change: Change, maker = maker
   if (!steps) return null;
   if (change.kind === "image") return widen(script, steps, change.width);
   if (change.kind === "wear") return wear(script, steps, change.what, change.color);
-  if (change.kind === "release") return release(script, steps, change.point);
+  if (change.kind === "release") return removeArgument(script, steps[0], change.point);
   if (change.kind === "color") return change.on ? coat(script, steps, change.on, change.color, change.name) : paint(script, steps, change.color, change.name);
   if (change.kind === "up") return stand(script, steps, change.isY);
   if (change.kind === "clip") return splice(script, clipOf(steps[0])!, quote(change.clip, '"'));
@@ -300,6 +302,14 @@ export const valueOf = (script: string, { name, from, to }: Statement): Range =>
 // Writing
 
 export const splice = (script: string, { from, to }: Range, text: string) => script.slice(0, from) + text + script.slice(to);
+
+export function removeArgument(script: string, { args }: Step, name: string): string | null {
+  const at = args.findIndex((argument) => argument.name === name);
+  if (at < 0) return null;
+  const [before, own, next] = [args[at - 1], args[at], args[at + 1]];
+  // The comma after it goes too, or the one before it when it is the last.
+  return splice(script, next ? { from: own.start, to: next.start } : { from: before?.to ?? own.start, to: own.to }, "");
+}
 
 /** The language has no way to write a quote inside the same quotes. */
 function quote(words: string, mark: string): string {

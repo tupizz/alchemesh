@@ -410,7 +410,7 @@ const IN_PIPELINE: &[Operation] = &[
         .topic("scene"),
 
     // Appearance
-    step(&["mat", "material"], args(5, &["name", "color: color", "metallic m", "roughness r", "alpha opacity a", "emissive: color", "emissive_strength", "transmission", "ior", "double_sided", "texture map base_color_texture", "emissive_texture emissive_map", "faces tag"])).refines()
+    step(&["mat", "material"], args(5, &["name", "color: color", "metallic m", "roughness r", "alpha opacity a", "emissive: color", "emissive_strength", "transmission", "ior", "double_sided", "texture map base_color_texture", "label", "emissive_texture emissive_map", "faces tag"])).refines()
         .ignores(&[no_effect(&["emissive_strength", "emissive_texture"], Without(&["emissive"]))]),
     step(&["color"], args(4, &["alpha opacity a", "faces tag"]).moving()).refines(),
     step(&["vcolor", "bake_color"], args(1, &["color: color", "low: color", "high: color", "ramp", "axis", "sun", "shadow: color", "ambient", "steps: whole", "ao", "faces tag", "multiply", "fn"]))

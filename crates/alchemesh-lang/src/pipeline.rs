@@ -1086,7 +1086,7 @@ impl Evaluator<'_> {
                 }
             }
             for (mat, active) in materials.iter().zip(used) {
-                if !active {
+                if !active || mat.label {
                     continue;
                 }
                 let Some(check) = checks.get_mut(&mat.name) else {
@@ -4087,6 +4087,25 @@ impl Evaluator<'_> {
                 Ok(mesh)
             }
             "mat" | "material" => {
+                let painted = match kw.get_any(&["faces", "tag"]) {
+                    Some(v) => faces::select(&mesh, v.as_str(&ctx)?, &ctx)?,
+                    None => FaceSelector::All,
+                };
+                if let Some(file) = kw.get("label") {
+                    if !pos.is_empty() || kw.keys().any(|k| !matches!(k.as_str(), "label" | "color" | "faces" | "tag")) {
+                        return Err(refused(&ctx, "set the finish before mat(label=...)"));
+                    }
+                    let image = load_texture_asset(self.scene, file.as_str(&ctx)?, &ctx)?;
+                    let color = kw.get("color").map(|v| v.as_rgba(&ctx)).transpose()?;
+                    if let Some(rgb) = color {
+                        warn_if_outside_unit(self.scene, &ctx, "color", &rgb[..3]);
+                        if rgb[3] != 1.0 {
+                            return Err(refused(&ctx, "set alpha before mat(label=...)"));
+                        }
+                    }
+                    look::label(&mut mesh, &painted, &image, color);
+                    return Ok(mesh);
+                }
                 let mname = args.text(&["name"], 0, "mat")?.to_string();
                 let texture = kw.get_any(&["texture", "map", "base_color_texture"]);
                 // The pattern of a material by its name, unless there is an image with this name.
@@ -4147,10 +4166,6 @@ impl Evaluator<'_> {
                 let ior = args.number(&["ior"], BY_NAME, 1.5)? as f32;
                 warn_if_outside_range(self.scene, &ctx, "ior", &[ior], 1.0, 3.0, "");
                 let double_sided = args.yes(&["double_sided"], BY_NAME, false)?;
-                let painted = match kw.get_any(&["faces", "tag"]) {
-                    Some(v) => faces::select(&mesh, v.as_str(&ctx)?, &ctx)?,
-                    None => FaceSelector::All,
-                };
                 let base_color_tex = if let Some(tv) = texture {
                     let tp = tv.as_str(&ctx)?;
                     let mut image = load_texture_asset(self.scene, tp, &ctx)?;
@@ -4184,6 +4199,7 @@ impl Evaluator<'_> {
                     base_color_tex,
                     emissive_tex,
                     pattern: None,
+                    label: false,
                 };
                 let end = drawn.and_then(|name| look::draw_pattern(&mut mat, &name, self.scene.unit.meters_per_unit()));
                 if (pos.len() == 1 || (pos.is_empty() && kw.contains_key("name")))

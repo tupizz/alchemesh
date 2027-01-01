@@ -173,14 +173,30 @@ impl Wrap {
     }
 }
 
-/// A PNG label on a solid colour, before filtering or shrinking can mix in the hidden RGB.
+/// A PNG label on paint or a repeating pattern, before filtering or shrinking can mix in the hidden RGB.
 /// Keep the original bytes when every pixel is opaque or the image cannot be read.
-pub fn png_over(file: &[u8], paint: impl FnOnce() -> [f32; 3]) -> Option<Vec<u8>> {
+pub fn png_over(file: &[u8], paint: [f32; 3], pattern: Option<&[u8]>) -> Option<Vec<u8>> {
     let (w, h, pixels) = clear_pixels(file)?;
     let tones = Tones::get();
-    let base = paint().map(to_linear);
-    let mut rgb = Vec::with_capacity(w * h * 3);
-    for [r, g, b, alpha] in pixels {
+    let base = paint.map(to_linear);
+    let pattern = pattern.and_then(|file| png_read::read(file, Image::MOST_PIXELS).ok());
+    // A tiny logo must not shrink the joints of the wall to a single colour.
+    let (width, height) = pattern.as_ref()
+        .map(|(pw, ph, _)| (w.max(*pw), h.max(*ph)))
+        .filter(|(x, y)| x.saturating_mul(*y) <= Image::MOST_PIXELS)
+        .unwrap_or((w, h));
+    let mut rgb = Vec::with_capacity(width * height * 3);
+    for at in 0..width * height {
+        let (ink, base) = if let Some((pw, ph, ref brick)) = pattern {
+            let (x, y) = (at % width, at / width);
+            let along = |x: usize, w: usize, width: usize| ((x as u64 * w as u64) / width as u64) as usize;
+            let sample = |w, h| along(y, h, height) * w + along(x, w, width);
+            let ground: [u8; 4] = brick[sample(pw, ph)];
+            (pixels[sample(w, h)], std::array::from_fn(|i| base[i] * tones.linear[usize::from(ground[i])]))
+        } else {
+            (pixels[at], base)
+        };
+        let [r, g, b, alpha] = ink;
         let a = f32::from(alpha) / 255.0;
         let ink = [r, g, b];
         rgb.extend(if alpha == 255 {
@@ -189,7 +205,7 @@ pub fn png_over(file: &[u8], paint: impl FnOnce() -> [f32; 3]) -> Option<Vec<u8>
             tones.write(std::array::from_fn(|i| a * tones.linear[usize::from(ink[i])] + (1.0 - a) * base[i]))
         });
     }
-    Some(crate::Framebuffer { w, h, rgb, ..crate::Framebuffer::new() }.to_png())
+    Some(crate::Framebuffer { w: width, h: height, rgb, ..crate::Framebuffer::new() }.to_png())
 }
 
 /// Whether something behind a PNG shows through it.

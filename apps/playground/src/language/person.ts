@@ -28,12 +28,3 @@ export function wear(script: string, [person]: Step[], what: Worn, color: Vec3):
   const at = last?.to ?? person.to - 1;
   return splice(script, { from: at, to: at }, `${last ? ", " : ""}${what}=${text}`);
 }
-
-/** Without that point, and the pose says again where the part is. */
-export function release(script: string, [person]: Step[], point: string): string | null {
-  const at = person.args.findIndex(({ name }) => name === point);
-  if (at < 0) return null;
-  const [before, own, next] = [person.args[at - 1], person.args[at], person.args[at + 1]];
-  // The comma after it goes too, or the one before it when it is the last.
-  return splice(script, next ? { from: own.start, to: next.start } : { from: before?.to ?? own.start, to: own.to }, "");
-}
