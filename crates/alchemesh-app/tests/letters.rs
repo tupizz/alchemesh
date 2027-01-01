@@ -176,3 +176,37 @@ fn the_baseline_step_of_a_font_file_does_not_depend_on_the_letters() {
         near(mesh.aabb().min.y + mesh.aabb().max.y, 0., row);
     }
 }
+
+#[test]
+fn the_nameplates_in_the_reference_keep_both_colors_and_the_letter_heights_in_3mf() {
+    let guide = include_str!("../../../docs/reference/language-and-formats.md");
+    let code = guide.split("```text\n").skip(1)
+        .filter_map(|block| block.split_once("```").map(|(code, _)| code))
+        .find(|code| code.contains("engraved ="))
+        .expect("two-color nameplate example");
+    alchemesh_app::made::invite();
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    eval_script(&mut scene, Dialect::Pipe, code).expect("nameplates");
+    let bytes = scene.export_scene_bytes("3mf").expect("3MF for both plates");
+    let (unit, parts) = alchemesh_core::import::read_3mf_parts(&bytes).expect("read back the 3MF");
+    assert_eq!(unit, alchemesh_core::Unit::Millimeter);
+    assert_eq!(parts.len(), 2);
+    for (name, bottom, top) in [("raised", 3.0, 3.8), ("engraved", 2.2, 3.0)] {
+        let (_, mesh) = parts.iter().find(|(n, _)| n == name).expect(name);
+        let mut levels = Vec::new();
+        let mut navy = false;
+        for face in &mesh.faces {
+            let [r, g, b, _] = mesh.materials[face.mat_id as usize].color;
+            let rgb = [r, g, b].map(|channel| (channel * 255.0).round() as u8);
+            match rgb {
+                [0x12, 0x34, 0x56] => navy = true,
+                [0xff, 0xb2, 0x30] => levels.extend(face.verts.iter().map(|&v| mesh.verts[v].z)),
+                _ => panic!("{name}: unexpected color {rgb:?}"),
+            }
+        }
+        assert!(navy, "{name}: missing plate color");
+        near(levels.iter().copied().fold(f64::INFINITY, f64::min), bottom, name);
+        near(levels.iter().copied().fold(f64::NEG_INFINITY, f64::max), top, name);
+    }
+}
