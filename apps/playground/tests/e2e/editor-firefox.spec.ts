@@ -42,6 +42,7 @@ test("an edit survives undo, redo, a reload and a link opened in a new window", 
   await expect(editor.script).toContainText(moved);
   await page.getByRole("button", { name: "Copy link" }).first().click();
   await expect(page).toHaveURL(/#s=.+&view=/);
+  await expect(page.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
   const guest = new Playground(await browser.newPage());
   try {
     await guest.page.goto(page.url());
