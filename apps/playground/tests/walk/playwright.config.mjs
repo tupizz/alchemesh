@@ -2,10 +2,12 @@ import { defineConfig } from "@playwright/test";
 
 const browserName = process.env.ENGINE || "chromium";
 export default defineConfig({
-  testDir: ".",
+  testDir: "..",
+  testMatch: process.env.ENGINE === "firefox" ? "editor-firefox.spec.ts" : "editor-safari.spec.ts",
   outputDir: "../../walk-results",
   use: {
     browserName,
+    screenshot: "on",
     channel: browserName === "chromium" ? "chromium" : undefined,
     baseURL: "http://localhost:4174",
     viewport: {width:1280,height:800},
