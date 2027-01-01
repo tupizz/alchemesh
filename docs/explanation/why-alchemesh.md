@@ -38,6 +38,7 @@ The [local MCP server](../how-to/connect-ai-agents.md) also reports changes as t
 ## What a client loads
 
 A browser downloads the engine, and an MCP client loads the tool descriptions.
+Each tool description takes room in the model's context on every turn, so the local server has only four tools and gives the rest when the agent asks with `inspect`.
 The [size limits](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#budgets) apply to both.
 The [architecture guide](architecture.md) explains which parts ship separately.
 

@@ -359,7 +359,8 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 ### Color and glass
 
 The following changes to OBJ, 3MF and USD came after 0.4.10.
-For color and glass in 0.4.10, use GLB.
+In 0.4.10, a 3MF keeps one solid color per face, a USD keeps one per part, and an OBJ has none.
+For glass in 0.4.10, use GLB.
 
 A single OBJ file can carry color in the common `v x y z r g b` extension.
 Alchemesh reads and writes these sRGB values from 0 to 1.
