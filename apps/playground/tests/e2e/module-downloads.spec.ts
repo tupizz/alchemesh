@@ -94,3 +94,17 @@ test("Try again after an outage asks for the copy once", async ({ page }) => {
   await expect(editor.parts).toHaveCount(5);
   expect(engines).toEqual([expect.stringMatching(copy)]);
 });
+
+test("after Stop, a person whose download hangs is asked for again", async ({ page }) => {
+  const editor = new Playground(page);
+  await editor.open();
+  let asked = 0;
+  // The first answer never comes.
+  await page.route(person, (route) => (asked++ ? route.continue() : undefined));
+  await editor.replaceScript("ana = person()");
+  await expect.poll(() => asked).toBe(1);
+  await editor.stopCalculating.click();
+  await editor.replaceScript("bo = person()");
+  await expect(editor.partNames).toHaveText(["bo"]);
+  expect(asked).toBe(2);
+});

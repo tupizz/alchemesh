@@ -2,7 +2,7 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
-import { engineModule, personModule } from "./modules.ts";
+import { engineModule, giveUpPerson, personModule } from "./modules.ts";
 import { NO_MEMORY } from "./types.ts";
 import type { Aimed, Bent, Coated, EdgePlace, Effects, Extent, Format, Instant, Limb, Measured, Origin, Picture, ToldFile, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
@@ -550,6 +550,8 @@ export class Engine {
   }
 
   #finish(): Job | null {
+    // Stopped in the middle of a download. One that hangs must not hold the next script.
+    if (this.#isFetching) giveUpPerson();
     clearTimeout(this.#limit);
     this.#limit = 0;
     this.#isRestoring = this.#isReplaced = this.#isFetching = false;
