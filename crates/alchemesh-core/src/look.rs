@@ -1,7 +1,7 @@
 //! The materials that people know by name. The name gives what a script leaves out.
 
 use crate::formats::svg_paint;
-use crate::mesh::{Material, Pattern, Texture};
+use crate::mesh::{Material, Paint, Pattern, Texture};
 use crate::pattern::Drawing;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
@@ -155,7 +155,45 @@ pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate:
         let [r, g, b, _] = before.map_or_else(|| Material::default().color, |m| m.color);
         [r, g, b]
     };
-    texture.under = Some(paint.map(f32::to_bits));
+    texture.under = Some(Paint { color: paint.map(f32::to_bits), pattern: None });
+}
+
+/// Put an image on each selected finish. Keep the coordinates the caller chose for
+/// the label, even when the surface used to have its own pattern coordinates.
+pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Texture, color: Option<[f32; 4]>) {
+    if mesh.materials.is_empty() {
+        mesh.materials.push(Material::default());
+    }
+    let mut slots = vec![None; mesh.materials.len()];
+    for at in faces.select(mesh) {
+        let old = usize::from(mesh.faces[at].mat_id);
+        let slot = slots[old].get_or_insert_with(|| {
+            let mut surface = mesh.materials[old].clone();
+            if let Some(rgb) = color {
+                surface.color[..3].copy_from_slice(&rgb.map(|v| v.clamp(0.0, 1.0))[..3]);
+            }
+            let mut label = image.clone();
+            let [r, g, b, _] = if surface.label { surface.color } else { surface.tint() };
+            if !surface.is_alpha_blended() && surface.transmission == 0.0 && label.mime == "image/png" {
+                let pattern = surface.pattern.and_then(|pattern| {
+                    let texture = surface.base_color_tex.as_ref()?;
+                    // Brick and tile carry their colour in the drawing itself, beside the mortar.
+                    if color.is_some() && pattern.has_color {
+                        let name = texture.name.clone();
+                        draw_pattern(&mut surface, &name, 1.0);
+                    }
+                    Some(Arc::clone(&surface.base_color_tex.as_ref()?.data))
+                });
+                label.under = Some(Paint { color: [r, g, b].map(f32::to_bits), pattern });
+            }
+            surface.base_color_tex = Some(label);
+            surface.pattern = None;
+            surface.label = true;
+            mesh.add_material(surface)
+        });
+        mesh.faces[at].mat_id = *slot;
+    }
+    keep_clear(mesh);
 }
 
 /// A face that `vcolor()` makes see-through shows what is behind it, so its image keeps its clear pixels.
@@ -170,10 +208,10 @@ pub fn keep_clear(mesh: &mut crate::PolyMesh) {
 }
 
 /// The paint that shows through an image. An opaque one is the same image on every paint.
-pub(crate) fn under(texture: &Texture) -> Option<[u32; 3]> {
+pub(crate) fn under(texture: &Texture) -> Option<&Paint> {
     type Entry = (Weak<Vec<u8>>, Arc<OnceLock<bool>>);
     static SEEN: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
-    let paint = texture.under?;
+    let paint = texture.under.as_ref()?;
     let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
     seen.retain(|(file, _)| file.strong_count() > 0);
     // Each `mat` line can read the same bytes into a different allocation.
@@ -193,6 +231,6 @@ pub(crate) fn under(texture: &Texture) -> Option<[u32; 3]> {
 /// Only the preview, the GLB writer and the editor need pixels. The script shares the original file.
 pub fn pixels(texture: &Texture) -> crate::mesh::FileBytes {
     under(texture)
-        .and_then(|paint| alchemesh_raster::png_over(&texture.data, || paint.map(f32::from_bits)))
+        .and_then(|paint| alchemesh_raster::png_over(&texture.data, paint.color.map(f32::from_bits), paint.pattern.as_deref().map(Vec::as_slice)))
         .map_or_else(|| Arc::clone(&texture.data), Into::into)
 }

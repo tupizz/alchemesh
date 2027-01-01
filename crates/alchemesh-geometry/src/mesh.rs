@@ -23,10 +23,17 @@ pub struct Texture {
     /// `image/png` or `image/jpeg`, the two image formats glTF 2.0 core allows.
     pub mime: &'static str,
     pub data: FileBytes,
-    /// Paint behind a PNG label, as the bits of its three sRGB components.
-    pub under: Option<[u32; 3]>,
+    pub under: Option<Paint>,
     /// glTF sampler `[magFilter, minFilter, wrapS, wrapT]`; `0` means the field is not set.
     pub sampler: [u16; 4],
+}
+
+/// What shows through a label. A drawn pattern shares the label's coordinates.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Paint {
+    /// The bits of the three sRGB components.
+    pub color: [u32; 3],
+    pub pattern: Option<FileBytes>,
 }
 
 /// Without the bytes, which can be millions. Of the images that the engine draws, the name says what is in them.
@@ -186,6 +193,9 @@ pub struct Material {
     /// The engine drew `base_color_tex`, and this is how the image lies on the part.
     #[serde(skip)]
     pub pattern: Option<Pattern>,
+    /// The colour belongs to the surface behind the image, not to the ink.
+    #[serde(skip)]
+    pub label: bool,
 }
 
 /// How an image that the engine drew lies on a part. Lengths are in units of the model.
@@ -226,6 +236,7 @@ impl Default for Material {
             base_color_tex: None,
             emissive_tex: None,
             pattern: None,
+            label: false,
         }
     }
 }
@@ -538,7 +549,7 @@ impl Material {
     #[must_use]
     pub fn tint(&self) -> [f32; 4] {
         let [r, g, b, a] = self.color;
-        if self.pattern.is_some_and(|its| its.has_color) { [1.0, 1.0, 1.0, a] } else { [r, g, b, a] }
+        if self.label || self.pattern.is_some_and(|its| its.has_color) { [1.0, 1.0, 1.0, a] } else { [r, g, b, a] }
     }
 
     /// True when a file says that it blends, or when it says nothing and `color[3] < 1.0`.

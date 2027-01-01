@@ -508,8 +508,14 @@ Use `box_uv(size=(3.6, 2.7))` for an image that is not a square.
 
 ```
 wall = box(3.6, 0.12, 2.7) | box_uv(size=0.9) | mat("brick", texture="brick.png", roughness=0.9)
-jar = box(60, 60, 90) | box_uv(rect=(0, 0, 1, 1), faces="front") | mat("label", texture="label.png", faces="front")
+jar = box(60, 60, 90) | mat("glass") | box_uv(rect=(0, 0, 1, 1), faces="front") | mat(label="label.png", faces="front")
 ```
+
+Use `mat(label="logo.png")` to put a logo on the finish each face already has.
+On a solid part the clear pixels show the paint or the built-in pattern, which repeats with the logo.
+On glass or translucent paint the PNG keeps its transparency.
+In this step `color=(r,g,b)` changes the paint under the ink.
+Set the other material properties in the preceding step.
 
 The image stays where it is when `cut`, `add`, `intersect` or `bisect` changes the part. The new faces of a cut show it as large as the faces around them do, in the preview and in the `.glb`. The script only leaves a warning when the image looks different there, as after `unwrap`, which gives each face a piece of its own. A `box_uv` after the cut puts it where you want it.
 `box_uv(scale=)` counts from the origin of the world and not from the part, so an image can start in the middle of it.
