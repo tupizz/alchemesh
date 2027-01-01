@@ -302,7 +302,7 @@ export const valueOf = (script: string, { name, from, to }: Statement): Range =>
 export const splice = (script: string, { from, to }: Range, text: string) => script.slice(0, from) + text + script.slice(to);
 
 export function removeArgument(script: string, { args }: Step, name: string): string | null {
-  const at = args.findIndex(({ name }) => name === name);
+  const at = args.findIndex((argument) => argument.name === name);
   if (at < 0) return null;
   const [before, own, next] = [args[at - 1], args[at], args[at + 1]];
   // The comma after it goes too, or the one before it when it is the last.

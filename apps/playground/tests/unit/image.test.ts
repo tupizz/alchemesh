@@ -211,4 +211,5 @@ test("painting the selected face after a drop keeps its logo and its own finish"
   assert.ok(front.image, script);
   assert.deepEqual(front.tone, [0, 0, 1]);
   assert.deepEqual(scene.warnings, []);
+  assert.equal(edit(script, "wall", { kind: "color", on, color: null }), first);
 });
