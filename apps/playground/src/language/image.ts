@@ -19,6 +19,8 @@ export interface Image {
 
 const textureOf = (step: Step) => step.args.find(({ name }) => name !== null && TEXTURES.has(name));
 const wordOf = (argument: Argument | undefined) => argument?.text.replace(/^["']|["']$/g, "");
+/** An image file, and no pattern such as `texture="brick"`. A label takes its place, because a label on top would lose the paint under it. */
+const isFile = (texture: Argument | undefined): boolean => !!texture && (texture.name === "label" || !PATTERNED.has(materialNamed(wordOf(texture)!) ?? ""));
 const isMaterial = ({ name }: Step) => name === "mat" || name === "material";
 const sizeText = ([width, height]: readonly [number, number]) => (write(width) === write(height) ? write(width) : `(${write(width)}, ${write(height)})`);
 
@@ -30,7 +32,7 @@ export function paintImage(script: string, part: string, image: Image): string |
   if (image.faces) return paintFaces(script, steps, image, image.faces);
   const last = steps.findLastIndex(paintsAll);
   // The label belongs just above its paint and below the colours of individual faces.
-  const add = last < 0 || (image.label && textureOf(steps[last])?.name !== "label");
+  const add = last < 0 || (image.label && !isFile(textureOf(steps[last])));
   const at = last < 0 ? topOf(steps) : last + 1;
   const text = add ? insert(script, steps, at, material(image)) : give(script, steps[last], image);
   return measureOut(text, read(text)!, image);
@@ -92,7 +94,7 @@ function measureOut(script: string, steps: Step[], { size, label, patterned }: I
 function paintFaces(script: string, steps: Step[], image: Image, faces: string): string {
   const own = steps.findLast((step) => paintsAll(step) || wordOf(facesOf(step.args)) === faces && PAINT.has(step.name ?? ""));
   const texture = own && !paintsAll(own) && textureOf(own);
-  if (own && texture && (!image.label || texture.name === "label")) return give(script, own, image);
+  if (own && texture && (!image.label || isFile(texture))) return give(script, own, image);
   return insert(script, steps, steps.length, `box_uv(rect=(0, 0, 1, 1), faces="${faces}") | ${material(image)}`);
 }
 

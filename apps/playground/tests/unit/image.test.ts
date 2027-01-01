@@ -184,6 +184,17 @@ test("a glowing sign still glows under a clear label", () => {
   assert.equal(after.doubleSided, before.doubleSided);
 });
 
+test("a label takes the place of an image that an earlier version put on the part, and the paint still shows through", () => {
+  const red = surface(put("wall = box(2,2,2) | color(1,0,0)", "wall", LABEL)!).pixels;
+  for (const faces of [undefined, "front"]) {
+    const only = faces ? `, faces="${faces}"` : "";
+    const before = `wall = box(2,2,2) | color(1,0,0) | box_uv(size=(2, 1)${only}) | mat("logo", texture="old.png", roughness=0.9${only})`;
+    const after = put(before, "wall", { ...LABEL, faces })!;
+    assert.equal(after, before.replace("old.png", "label.png"));
+    assert.deepEqual(surface(after).pixels, red);
+  }
+});
+
 test("a label over paint keeps the chosen unwrap or resizes the existing box projection", () => {
   const start = 'wall = cyl(1,2) | mat("paint", color=(1,0,0))';
   const label = 'mat(label="label.png")';
