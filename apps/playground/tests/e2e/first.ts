@@ -8,6 +8,7 @@ export async function firstVisit({ page }: { page: Page }): Promise<void> {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/about");
   await expect(page).toHaveTitle(/3D models from short scripts/);
+  await page.locator("section[data-live]").waitFor();
   await page.getByRole("link", { name: "Open the editor", exact: true }).first().click();
   await expect(page).toHaveTitle("Alchemesh");
   await expect(new Playground(page).partNames).toHaveText(["bulb", "foot", "shade", "stem", "switch"]);
