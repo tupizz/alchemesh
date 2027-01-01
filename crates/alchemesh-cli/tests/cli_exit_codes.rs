@@ -397,3 +397,19 @@ fn issue_757_doctor_reports_env_and_validates_mcp_root() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_folded_twist_gives_a_way_to_keep_the_wall_thickness() {
+    let code = r#"units("mm")
+wall = 1.2
+vase = cyl(32,110,segs=8,z0=0)
+  | shell(wall)
+  | deform("twist",angle=50,subdivs=3)"#;
+    let (status, _, err) = run_alchemesh(&["eval", "-"], code);
+    assert_eq!(status, 3, "{err}");
+    assert!(err.contains("near (") && err.contains("twist") && err.contains("subdivs"), "{err}");
+
+    let (status, out, err) = run_alchemesh(&["eval", "-"], &code.replace("subdivs=3", "subdivs=12"));
+    assert_eq!(status, 0, "{err}");
+    assert!(out.contains("WT=ok"), "{out}");
+}
