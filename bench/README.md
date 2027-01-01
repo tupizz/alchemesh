@@ -51,5 +51,6 @@ Every workload gives the same genus and volume as `main`, and `bench/csg_parity.
 
 ## Archived Optimization Scripts & Results
 
-- `results/` stores the raw JSON/JSONL trial logs referenced by [`docs/EXTENDED_BENCHMARK_REPORT.md`](../docs/EXTENDED_BENCHMARK_REPORT.md) and the archived reports in `docs/`.
+- The [Sculta](../NOTICE) studies predate the fork.
+  `results/` stores the raw JSON/JSONL trial logs referenced by [`docs/EXTENDED_BENCHMARK_REPORT.md`](../docs/EXTENDED_BENCHMARK_REPORT.md) and the archived reports in `docs/`.
 - `colab_autoresearch.py`, `colab_autoresearch_w2.py`, `colab_autoresearch_w3.py`, and [`notebooks/alchemesh_autoresearch_colab.ipynb`](../notebooks/alchemesh_autoresearch_colab.ipynb) are **historical optimization scripts** written against earlier intermediate commits (their embedded source patches have already been integrated into `crates/alchemesh-core` and are not intended to be re-applied on `main`).

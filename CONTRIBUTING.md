@@ -46,7 +46,7 @@ Report security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
 1. Branch from `main`. Keep one subject per pull request, and leave the program working.
 2. Write the failing test first, then the change.
 3. Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), one logical change per commit: `fix(core): keep the declared unit when loading USD`.
-4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the nine default crates.
+4. Run the commands in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) once before you push. `cargo test` alone covers only the crates in `default-members` in [Cargo.toml](Cargo.toml).
    Two jobs need more than Rust and Node.js 18: the WebAssembly one uses [Binaryen](https://github.com/WebAssembly/binaryen), and the STEP one uses [uv](https://docs.astral.sh/uv/).
    `npm run build:wasm` rewrites `wasm/alchemesh.wasm`, `npm run build:rig` rewrites `wasm/alchemesh-rig.wasm`, and `npm run build:person` rewrites `wasm/alchemesh-person.wasm`. Commit it only if you changed a crate that it contains.
    When the module stops with `RuntimeError: unreachable`, build it with `ALCHEMESH_WASM_DEBUG=1 npm run build:wasm`: with `node --stack-trace-limit=50`, the `stack` of that error then names the Rust functions. That module is for your computer, so do not commit it. The text of the panic comes from the native program, `cargo run -p alchemesh-cli -- eval <script>`.
@@ -60,14 +60,14 @@ The static Linux programs have their numbers in `.github/workflows/server-releas
 
 | Budget | Ceiling |
 | --- | --- |
-| Native `alchemesh` binary, built with `--profile cli` | 4.5 MB |
-| Each static Linux program of a release | 5.6 MB on x86_64, 4.5 MB on arm64 |
-| WebAssembly module after `wasm-opt` | 3.2 MB |
-| WebAssembly module for joints, which a page loads at the first drag | 120 KB |
-| WebAssembly module for people, which a page loads with its first person | 141 KB |
-| Body of a person, which a page loads with its first person | 600 KB |
-| MCP tool descriptions | 4,200 bytes, for exactly four tools: `eval`, `inspect`, `tx`, `export` |
-| MCP tool descriptions of `alchemesh-print` | 1,900 bytes, for exactly four tools |
+| Native `alchemesh` binary, built with `--profile cli` | 4,500,000 bytes |
+| Static Linux release builds of `alchemesh`, `alchemesh-mcp` and `alchemesh-server`, per executable before compression | 5,600,000 bytes on x86_64, 4,500,000 on arm64 |
+| WebAssembly module after `wasm-opt` | 3,200,000 bytes |
+| WebAssembly module for joints, which a page loads at the first drag | 120,000 bytes |
+| WebAssembly module for people, which a page loads with its first person | 141,000 bytes |
+| Body of a person, which a page loads with its first person | 600,000 bytes |
+| Compact JSON of the `tools` array for the native and npm MCP servers | 4,200 bytes, for exactly four tools: `eval`, `inspect`, `tx`, `export` |
+| Compact JSON of the `tools` array for `alchemesh-print --mcp` | 1,900 bytes, for exactly four tools |
 
 Two more promises have no number:
 
