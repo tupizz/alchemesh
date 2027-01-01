@@ -101,6 +101,26 @@ for (const [width, height] of [[740, 340], [892, 360]])
 test.describe("a finger on the message box", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
 
+  test("the line being edited stays visible when the keyboard covers the rest of the draft", async ({ page }) => {
+    await page.goto("/");
+    const message = page.getByRole("textbox", { name: "Message" });
+    const draft = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}`).join("\n");
+    await message.fill(draft);
+    await message.press("Control+Home");
+    for (let i = 0; i < 4; i++) await message.press("ArrowDown");
+    await message.press("End");
+    await page.setViewportSize({ width: 844, height: 165 });
+    await expectInside(page, ".composer", 0, 165);
+    await expect.poll(() => message.evaluate((field) => {
+      const style = getComputedStyle(field);
+      const line = parseFloat(style.lineHeight);
+      const top = parseFloat(style.paddingTop) + 4 * line - field.scrollTop;
+      return top >= 0 && top + line <= field.clientHeight;
+    }), { timeout: 3000 }).toBe(true);
+    await message.press("!");
+    await expect(message).toHaveValue(draft.replace("Line 5", "Line 5!"));
+  });
+
   test("a long draft about a part keeps the last line and Send above either keyboard", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("tab", { name: "Parts" }).tap();
