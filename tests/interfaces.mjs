@@ -79,13 +79,18 @@ const BALL = "sphere(0.5, segs=48, rings=24";
 
 /** Scripts whose picture shows what the material says, and the colours in its front view. */
 const PICTURES = {
-  "a red sun on the front and a blue sun on the top of a block": {
-    code: 'block = box(1,1,1)\nsun(at=(0,-1,0), color=(1,0,0), intensity=2)\nsun(at=(0,0,1), color=(0,0,1), intensity=2)',
+  "a light block stays visible from all four views with a weak lamp": {
+    code: 'units("m")\nblock = box(1,1,1) | color(0.8,0.8,0.8)\nlight("point", at=(0,-3,3), intensity=1)',
     volumes: { block: 1 },
-    shows: [[0.25, 0.25, "red"], [0.25, 0.75, "blue"]],
+    shows: [[0.25, 0.25, "visible"], [0.75, 0.25, "visible"], [0.25, 0.75, "visible"], [0.75, 0.7, "visible"]],
+  },
+  "chrome still reflects the room with a weak lamp": {
+    code: 'units("m")\nball = sphere(1, segs=64) | mat("chrome")\nlight("point", at=(0,-3,3), intensity=1)',
+    volumes: { ball: 4.172 },
+    shows: [[0.25, 0.25, "visible"]],
   },
   "a point on the left and a spot aimed at the right of a wall away from the origin": {
-    code: 'wall = box(2,0.5,2,at=(5,0,0))\nlight("point", at=(4.5,-0.55,0), color=(1,0,0), intensity=0.3)\nlight("spot", at=(5.5,-1,0), target=(5.5,0,0), color=(0,0,1), intensity=2)',
+    code: 'wall = box(2,0.5,2,at=(5,0,0))\nlight("point", at=(4.5,-0.55,0), color=(1,0,0), intensity=5)\nlight("spot", at=(5.5,-1,0), target=(5.5,0,0), color=(0,0,1), intensity=32)',
     volumes: { wall: 2 },
     shows: [[0.15, 0.27, "red"], [0.35, 0.27, "blue"]],
   },
@@ -106,6 +111,7 @@ plastic_7 = ${BALL}, at=(0.6, 0, 0)) | mat("plastic", color=(0.9, 0, 0), metalli
 
 /** Whether red, green and blue, from 0 to 255, are the colour of that name. */
 const COLORS = {
+  visible: rgb => Math.min(...rgb) > 48,
   red: ([r, g, b]) => r > 60 && r > 1.6 * Math.max(g, b),
   blue: ([r, g, b]) => b > 60 && b > 1.6 * Math.max(r, g),
   white: (rgb) => Math.min(...rgb) > 120,

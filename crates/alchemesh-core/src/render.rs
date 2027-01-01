@@ -511,11 +511,16 @@ fn render_views_to_png(
 /// Render one explicitly framed view. The camera's vertical span or field of
 /// view stays fixed when the aspect ratio changes.
 pub fn render_camera_png_bytes(mesh: &PolyMesh, camera: &Camera) -> Result<Vec<u8>, String> {
+    render_camera_with_lights(mesh, camera, None)
+}
+
+/// The same explicit framing under the lamps of the script, including turntable frames.
+pub fn render_camera_with_lights(mesh: &PolyMesh, camera: &Camera, scene: Option<&crate::Scene>) -> Result<Vec<u8>, String> {
     let frame = Frame::new(camera, mesh)?;
     let clipped = frame.clip(mesh);
     let vp = (0, 0, camera.width as i32, camera.height as i32);
     render_framebuffer(clipped.as_ref().unwrap_or(mesh), camera.width, camera.height,
-        &[("", frame.axes, vp)], PreviewOptions::default(), Some(&frame), None)
+        &[("", frame.axes, vp)], PreviewOptions::default(), Some(&frame), scene)
 }
 
 fn render_framebuffer(
@@ -702,7 +707,7 @@ fn render_framebuffer(
 
     let vertices = |t: &RenderTri| t.corners.map(|c| mesh.faces[t.face as usize].verts[c as usize]);
     let center = mesh.aabb().center();
-    let lamps = materials::lamps(scene, center);
+    let lamps = materials::lamps(scene.filter(|_| options.mode == RenderMode::Shaded), center);
     let describe = |t: &RenderTri, proj_verts: &[[f32; 3]], to_eye: Vec3| {
         let fi = t.face as usize;
         let f = &mesh.faces[fi];

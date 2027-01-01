@@ -459,7 +459,8 @@ A primitive accepts up to 512 placements in `at=[...]`. Boolean batches allow 51
 
 ### Materials in a preview
 
-A preview lights the part like a photo studio: a bright ceiling, a dark floor and two lights that follow the camera.
+A preview starts with a bright ceiling, a dark floor and two studio lights that follow the camera.
+Point lights and spotlights in the script dim the studio and light the part.
 It shows what the material says, so brass, chrome, plastic and clay look different.
 
 | In the material | In the picture |
@@ -490,7 +491,11 @@ Write `sun()` to get the light of the day back.
 The playground shows the eight brightest lamps, and the three brightest cast shadows.
 Light goes through parts that are `emissive`, such as a bulb or a lampshade.
 A black part is hard to see at dusk away from the lamps. The Wireframe and Solid views stay bright.
-The other previews do not show lights.
+Shaded PNG previews, including `--camera` and turntables, use up to eight lamps with the same strength and studio share as the playground.
+A lamp with zero intensity has no effect.
+A script with `sun()` keeps the full studio light and turns off the lamps, whatever the position of the sun.
+Lamps in the PNG cast no shadows, so light can pass through walls.
+The `section`, `wire` and `scale` modes always use the full studio.
 
 ### Blender interoperability and companion boundaries
 

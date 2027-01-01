@@ -16,10 +16,11 @@ pub(super) fn array(v: Vec3) -> [f32; 3] {
 /// Positions use model units, but a point light's intensity is measured at one metre.
 pub(super) fn lamps(scene: Option<&crate::Scene>, center: Vec3) -> Vec<Lamp> {
     use crate::SceneLightKind::{Directional, Spot};
-    let Some(scene) = scene.filter(|s| !s.lights().is_empty()) else { return Vec::new() };
+    // A script with a sun is about the day, as in the editor.
+    let Some(scene) = scene.filter(|s| !s.lights().iter().any(|light| light.kind == Directional)) else { return Vec::new() };
     let metre = scene.unit.meters_per_unit().recip();
     let mut lamps = Vec::new();
-    for source in scene.lights() {
+    for source in scene.lights().iter().filter(|light| light.intensity > 0.0) {
         let at = lamps.partition_point(|other: &&crate::SceneLight| other.intensity >= source.intensity);
         if at < 8 {
             lamps.insert(at, source);
@@ -27,10 +28,10 @@ pub(super) fn lamps(scene: Option<&crate::Scene>, center: Vec3) -> Vec<Lamp> {
         }
     }
     lamps.into_iter().map(|source| {
-        let sun = source.kind == Directional;
-        let power = source.intensity * if sun { 1.0 } else { metre * metre };
+        // Keep this factor in sync with CANDELA in apps/playground/src/viewer/lighting/lamps.ts.
+        let power = source.intensity * 0.07 * metre * metre;
         Lamp {
-            at: (!sun).then(|| array(source.pos - center)),
+            at: Some(array(source.pos - center)),
             to: array((source.pos - source.target).normalized()),
             power: source.color.map(|c| to_linear(c as f32) * power.min(1e18) as f32),
             cone: (source.kind == Spot).then(|| [source.inner_cone_deg, source.outer_cone_deg].map(|angle| angle.to_radians().cos() as f32)),
