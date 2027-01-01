@@ -43,7 +43,7 @@ Two names of `thread` set the value in another way: `major` and `minor` are diam
 | `inst`, `instance` | function | `inst(proto, at=[(x,y,z),...], rot=[(rx,ry,rz),...], scale=, group=, name=)` | `part`/`mesh`/`proto`, `at`/`pos`, `rot`/`rotate`, `scale`, `group`/`parent`, `name` |
 | `intersect` | step |  | `other`, `at`, `rot`/`rotate` |
 | `loft` | function |  | `sections`/`profiles`, `segs`/`segments`, `thickness`/`t`/`wall`, `align`, `exact`, `interp`/`interpolation`, `steps`/`subdivs`, `rot`/`rotate`, `at`/`center`, `z0` |
-| `mat`, `material` | step |  | `name`, `color`, `metallic`/`m`, `roughness`/`r`, `alpha`/`opacity`/`a`, `emissive`, `emissive_strength`, `transmission`, `ior`, `double_sided`, `texture`/`map`/`base_color_texture`, `emissive_texture`/`emissive_map`, `faces`/`tag` |
+| `mat`, `material` | step |  | `name`, `color`, `metallic`/`m`, `roughness`/`r`, `alpha`/`opacity`/`a`, `emissive`, `emissive_strength`, `transmission`, `ior`, `double_sided`, `texture`/`map`/`base_color_texture`, `label`, `emissive_texture`/`emissive_map`, `faces`/`tag` |
 | `mirror` | step |  | `axis`, `union` |
 | `move`, `translate` | step |  |  |
 | `on`, `place_on` | step |  | `base`, `gap` |
