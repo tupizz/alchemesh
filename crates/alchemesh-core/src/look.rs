@@ -155,7 +155,7 @@ pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate:
         let [r, g, b, _] = before.map_or_else(|| Material::default().color, |m| m.color);
         [r, g, b]
     };
-    texture.under = Some(Paint { color: paint.map(f32::to_bits), pattern: None });
+    texture.under = Some(Paint { color: paint.map(f32::to_bits), pattern: None, clear: false });
 }
 
 /// Put an image on each selected finish. Keep the coordinates the caller chose for
@@ -178,7 +178,7 @@ pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Te
             if label.mime == "image/png" && (surface.transmission > 0.0 || !surface.is_alpha_blended()) {
                 let [r, g, b, _] = surface.color;
                 let pattern = surface.pattern.map(|p| p.drawing).or_else(|| surface.base_color_tex.as_ref()?.under.as_ref()?.pattern);
-                label.under = Some(Paint { color: [r, g, b].map(f32::to_bits), pattern });
+                label.under = Some(Paint { color: [r, g, b].map(f32::to_bits), pattern, clear: false });
             }
             surface.base_color_tex = Some(label);
             surface.pattern = None;
@@ -187,16 +187,44 @@ pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Te
         });
         mesh.faces[at].mat_id = *slot;
     }
+    keep_clear(mesh);
 }
 
-/// A face that `vcolor()` makes see-through shows what is behind it, so its image keeps its clear pixels.
+/// A translucent face can share its label with opaque ones. Keep one material
+/// for each treatment of the clear pixels, even if vertex paint changes again.
 pub fn keep_clear(mesh: &mut crate::PolyMesh) {
-    for face in &mesh.faces {
-        if face.colors.iter().any(|color| color[3] < 1.0) {
-            if let Some(image) = mesh.materials.get_mut(usize::from(face.mat_id)).filter(|m| !m.label).and_then(|m| m.base_color_tex.as_mut()) {
-                image.under = None;
+    let mut variants = Vec::new();
+    let count = mesh.materials.len();
+    for at in 0..mesh.faces.len() {
+        let face = &mesh.faces[at];
+        let clear = face.colors.iter().any(|color| color[3] < 1.0);
+        let slot = usize::from(face.mat_id);
+        let Some(material) = mesh.materials.get_mut(slot) else { continue };
+        let Some(texture) = material.base_color_tex.as_mut() else { continue };
+        if !material.label {
+            if clear {
+                texture.under = None;
             }
+            continue;
         }
+        if material.transmission > 0.0 || texture.under.as_ref().is_none_or(|paint| paint.clear == clear) {
+            continue;
+        }
+        if variants.is_empty() {
+            variants.resize(count, None);
+        }
+        let variant = if let Some(id) = variants[slot] {
+            id
+        } else {
+            let mut other = material.clone();
+            if let Some(paint) = other.base_color_tex.as_mut().and_then(|t| t.under.as_mut()) {
+                paint.clear = clear;
+            }
+            let id = mesh.add_material(other);
+            variants[slot] = Some(id);
+            id
+        };
+        mesh.faces[at].mat_id = variant;
     }
 }
 
@@ -204,7 +232,7 @@ pub fn keep_clear(mesh: &mut crate::PolyMesh) {
 pub(crate) fn under(texture: &Texture) -> Option<&Paint> {
     type Entry = (Weak<Vec<u8>>, Arc<OnceLock<bool>>);
     static SEEN: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
-    let paint = texture.under.as_ref()?;
+    let paint = texture.under.as_ref().filter(|paint| !paint.clear)?;
     let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
     seen.retain(|(file, _)| file.strong_count() > 0);
     // Each `mat` line can read the same bytes into a different allocation.

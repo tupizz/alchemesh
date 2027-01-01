@@ -255,3 +255,22 @@ test("painting the selected face after a drop keeps its logo and its own finish"
   assert.deepEqual(scene.warnings, []);
   assert.equal(edit(script, "wall", { kind: "color", on, color: null }), first);
 });
+
+test("the clear half stays clear on just the faces with translucent vertex paint", () => {
+  const paint = "vcolor(color=(1,1,1,0.5),faces=top)";
+  const label = 'mat(label="label.png")';
+  for (const steps of [label + " | " + paint, paint + " | " + label]) {
+    const session = new Session(engine as never);
+    session.give(LABEL.file, PNG);
+    const result = session.run("wall = box(2,1,1) | box_uv() | " + steps);
+    assert.ok(result.ok, steps);
+    const [{ groups, materials }] = result.geometries;
+    assert.equal(groups.length, 2, steps);
+    const alpha = (top: boolean) => {
+      const surface = materials[groups.find(({ count }) => (count === 6) === top)!.material];
+      const image = result.images.find(({ id }) => id === surface.image!.id)!;
+      return Picture.read(Buffer.from(image.bytes)).point(1, 0)[3];
+    };
+    assert.deepEqual([alpha(true), alpha(false)], [0, 255], steps);
+  }
+});

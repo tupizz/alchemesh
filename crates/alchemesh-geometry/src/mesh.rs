@@ -62,6 +62,8 @@ pub struct Paint {
     /// The bits of the three sRGB components.
     pub color: [u32; 3],
     pub pattern: Option<Drawing>,
+    /// Translucent vertex paint leaves gaps in a label open.
+    pub clear: bool,
 }
 
 /// Without the bytes, which can be millions. Of the images that the engine draws, the name says what is in them.
