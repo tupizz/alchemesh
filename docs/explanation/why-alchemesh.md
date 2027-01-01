@@ -30,10 +30,10 @@ The [local MCP server](../how-to/connect-ai-agents.md) keeps the scene between c
 An agent can inspect one part, ask for the syntax of a group of operations or export a preview.
 
 A browser downloads the engine, and an MCP client loads the tool descriptions.
-The [size limits](../../CONTRIBUTING.md#budgets) apply to both.
+The [size limits](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#budgets) apply to both.
 The [architecture guide](architecture.md) explains which parts ship separately.
 
 ## Earlier experiments
 
-The [benchmarks](../EXTENDED_BENCHMARK_REPORT.md) and [verification results](../VERIFICATION_REPORT.md) come from Sculta, the project Alchemesh grew out of.
+The [benchmarks](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md) and [verification results](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md) come from Sculta, the project Alchemesh grew out of.
 The [archive](../README.md#archived-benchmark-and-engineering-reports) lists the other studies from that period.

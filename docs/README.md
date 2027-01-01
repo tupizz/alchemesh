@@ -86,7 +86,7 @@ These root files are packaged inside the `alchemesh` npm tarball and tuned for c
 Alchemesh inherited the six reports below from [Sculta](../NOTICE).
 The project name changed in the text when the code was forked.
 The measurements and comparisons describe those earlier builds.
-For current size limits, see the [budgets](../CONTRIBUTING.md#budgets).
+For current size limits, see the [budgets](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#budgets).
 
 - [Extended Benchmark Report (12 models across 9 labs)](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md)
 - [Independent Automated Verification Report](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md)
