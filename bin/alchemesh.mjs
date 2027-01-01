@@ -419,7 +419,7 @@ async function main() {
     // The files and the pictures are of this scene. The answer and the link are about the script.
     const shown = laidFlat ? session.laidFlat() : session;
     const isStep = outPaths.some((path) => /\.(step|stp)$/i.test(path));
-    for (const note of [laidFlat && shown.largerThanBed(), isStep && shown.facetedInStep({ scene: exportScene })].filter(Boolean)) {
+    for (const note of [laidFlat && shown.largerThanBed(), isStep && shown.facetedInStep({ scene: exportScene }), shown.materialNote(outPaths, { scene: exportScene })].filter(Boolean)) {
       process.stderr.write(`NOTE: ${note}\n`);
       if (asJson) (obs.warnings ??= []).push(note);
     }

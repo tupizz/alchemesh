@@ -31,6 +31,8 @@ struct WasmState {
     sessions: BTreeMap<u32, WasmSession>,
     /// The triangles that JavaScript reads now
     mesh: ScreenMesh,
+    /// Hold the last image until JavaScript copies it.
+    image: Option<alchemesh_core::mesh::FileBytes>,
     /// Where everything goes in the last scene that moves
     motion: Vec<f32>,
     cuts: Vec<f32>,
@@ -48,6 +50,7 @@ impl WasmState {
             next_id: 1,
             sessions: BTreeMap::new(),
             mesh: ScreenMesh::default(),
+            image: None,
             motion: Vec::new(),
             cuts: Vec::new(),
             instant: Vec::new(),
@@ -607,8 +610,9 @@ pub unsafe extern "C" fn alchemesh_session_image(id: u32, image_ptr: *const u8, 
         let Some(image) = name.ok().and_then(|name| s.sessions.get(&id)?.screen.image(&name)) else {
             return s.set_err("no such image in the last run");
         };
-        // The session holds the bytes, and they do not move.
-        let answer = json!({"type": image.mime, "bytes": [image.data.as_ptr() as usize, image.data.len()]});
+        let data = alchemesh_core::look::pixels(image);
+        let answer = json!({"type": image.mime, "bytes": [data.as_ptr() as usize, data.len()]});
+        s.image = Some(data);
         s.set_ok_str(answer.to_string())
     })
 }
@@ -1005,15 +1009,31 @@ pub unsafe extern "C" fn alchemesh_session_larger_than_bed(id: u32, names_ptr: *
 /// A non-empty pointer and length pair must be valid for reads of that many bytes.
 #[no_mangle]
 pub unsafe extern "C" fn alchemesh_session_faceted_in_step(id: u32, is_scene: u32, part_ptr: *const u8, part_len: usize, names_ptr: *const u8, names_len: usize) -> u32 {
-    // SAFETY: Caller upholds the `# Safety` contract for `part_ptr`/`part_len`.
-    let part = unsafe { read_utf8(part_ptr, part_len) };
-    // SAFETY: Caller upholds the `# Safety` contract for `names_ptr`/`names_len`.
-    let names = unsafe { read_utf8(names_ptr, names_len) };
+    // SAFETY: The caller guarantees both ranges.
+    unsafe { file_note(id, is_scene, (part_ptr, part_len), (names_ptr, names_len), faceted_in_step) }
+}
+
+/// One note about the materials in a batch of exported files.
+///
+/// # Safety
+///
+/// Both ranges must be valid for reads of their given lengths.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_material_note(id: u32, is_scene: u32, part_ptr: *const u8, part_len: usize, paths_ptr: *const u8, paths_len: usize) -> u32 {
+    // SAFETY: The caller guarantees both ranges.
+    unsafe { file_note(id, is_scene, (part_ptr, part_len), (paths_ptr, paths_len), alchemesh_app::material_note) }
+}
+
+unsafe fn file_note(id: u32, is_scene: u32, part: (*const u8, usize), list: (*const u8, usize), note: fn(&Scene, Selection<'_>, &[String]) -> Option<String>) -> u32 {
+    // SAFETY: The caller guarantees the part name range.
+    let part = unsafe { read_utf8(part.0, part.1) };
+    // SAFETY: The caller guarantees the list range.
+    let names = unsafe { read_utf8(list.0, list.1) };
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         let told = part.and_then(|part| {
             let what = if is_scene != 0 { Selection::Scene } else { Selection::Part(Some(part.as_str()).filter(|name| !name.is_empty())) };
-            s.of_parts(id, names, |scene, names| Ok(faceted_in_step(scene, what, names)))
+            s.of_parts(id, names, |scene, names| Ok(note(scene, what, names)))
         });
         match told {
             Ok(sentence) => s.set_ok_str(sentence.unwrap_or_default()),

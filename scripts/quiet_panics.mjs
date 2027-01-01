@@ -21,6 +21,7 @@ export const PANICS = [
   "alloc::alloc::handle_alloc_error",
   "alloc::raw_vec::capacity_overflow",
   "alloc::raw_vec::handle_error",
+  "alloc::sync::panic_arc_overflow",
   "alloc::vec::Vec::insert_mut::assert_failed",
   "alloc::vec::Vec::remove::assert_failed",
   "alloc::vec::Vec::swap_remove::assert_failed",

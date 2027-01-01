@@ -84,16 +84,23 @@ pub struct ScreenImage {
 struct ImageIds(Vec<(FileBytes, String)>);
 
 impl ImageIds {
+    fn painted(id: &str, texture: &Texture) -> String {
+        match crate::look::under(texture) {
+            Some([r, g, b]) => format!("{id}{r:08x}{g:08x}{b:08x}"),
+            None => id.to_owned(),
+        }
+    }
+
     fn of(&mut self, texture: &Texture) -> ScreenImage {
         let [_, _, u, v] = texture.sampler;
         if let Some((_, id)) = self.0.iter().find(|(data, _)| Arc::ptr_eq(data, &texture.data)) {
-            return ScreenImage { id: id.clone(), wrap: [u, v] };
+            return ScreenImage { id: Self::painted(id, texture), wrap: [u, v] };
         }
         let mut key = OpKeyBuilder::default();
         key.bytes(&texture.data);
         let id = format!("{:032x}", key.content());
         self.0.push((Arc::clone(&texture.data), id.clone()));
-        ScreenImage { id, wrap: [u, v] }
+        ScreenImage { id: Self::painted(&id, texture), wrap: [u, v] }
     }
 }
 
@@ -295,7 +302,7 @@ impl Screen {
 
     /// An image of the last scene.
     pub fn image(&self, id: &str) -> Option<&Texture> {
-        let is_it = |texture: &&Texture| self.images.0.iter().any(|(data, known)| known == id && Arc::ptr_eq(data, &texture.data));
+        let is_it = |texture: &&Texture| self.images.0.iter().any(|(data, known)| Arc::ptr_eq(data, &texture.data) && ImageIds::painted(known, texture) == id);
         let materials = self.prepared.values().flat_map(|prepared| &prepared.mesh.materials);
         materials.flat_map(|material| [&material.base_color_tex, &material.emissive_tex]).flatten().find(is_it)
     }

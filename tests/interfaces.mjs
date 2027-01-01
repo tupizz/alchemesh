@@ -20,6 +20,7 @@ const NODE = process.execPath;
 const NATIVE = process.argv[2] && resolve(process.argv[2]);
 
 const ROUND_BODY = 'units("mm")\nbody = box(20, 20, 20) | bevel(all, 2, segs=8)\npin = cyl(5, 20, at=(40, 0, 0))\n';
+const LENS = 'lens = box(1,1,1) | mat("glass", transmission=1)\ncap = box(1,1,1, at=(2,0,0)) | color(1,0,0)';
 const FACETED = "The STEP file has flat facets in place of round faces of body";
 
 const COMMAND_LINES = {
@@ -331,6 +332,10 @@ const COMMANDS = {
     args: ["eval", "round.alchemesh", "--scene", "--out", "a.step"],
     err: new RegExp(`^NOTE: ${FACETED}$`, "m"),
   },
+  "the JSON answer names the glass in the 3MF file": {
+    args: ["eval", "lens.alchemesh", "--scene", "--json", "--out", "a.3mf"],
+    out: /"warnings":\["3MF omits light transmission for lens/,
+  },
   "the JSON answer has that sentence too": {
     args: ["eval", "round.alchemesh", "--scene", "--json", "--out", "a.stp"],
     out: new RegExp(`"warnings":\\[[^\\]]*${FACETED}"`),
@@ -380,7 +385,26 @@ floor = box(2000, 1600, 10, z0=-10)
 table = box(400, 400, 500, z0=0)
 mug = cyl(40, 95, z0=500, at=(660, 0, 0))
 mug_handle = torus(22, 5, at=(702, 0, 547), rot=(90, 0, 0))`;
+const TWO_COLOURS = 'block = box(1,1,1) | color(1,0,0) | mat("top", color=(0,0,1), faces=top)';
+const GRADIENT = 'block = box(1,1,1) | color(1,1,1) | vcolor(low=(1,0,0), high=(0,1,0), axis=x, faces=top)';
+const TWO_OPACITIES = 'block = box(1,1,1) | color(1,1,1) | mat("top", color=(1,1,1), alpha=0.5, faces=top)';
 const CALLS = {
+  "a gradient needs GLB when neither OBJ nor 3MF can keep the corner colours": {
+    input: toolCall("eval", { code: GRADIENT, out: ["a.obj", "a.3mf"] }),
+    out: /^(?![^]*3MF keeps them)[^]*NOTE: .*3MF .*gradient.*block.*GLB/,
+  },
+  "USD names the part with more than one opacity": {
+    input: toolCall("eval", { code: TWO_OPACITIES, out: ["a.usda"] }),
+    out: /NOTE: USD keeps one opacity for block/,
+  },
+  "one note names both colour losses and the format that keeps the colours": {
+    input: toolCall("eval", { code: TWO_COLOURS, out: ["a.obj", "a.usda"] }),
+    out: /NOTE: OBJ omits colors for block .*3MF keeps them.*USD keeps one color for block/,
+  },
+  "the note names an image and the surface properties OBJ drops": {
+    input: toolCall("eval", { code: 'block = box(1,1,1) | box_uv(size=1) | mat("photo", texture="red_blue.png", metallic=1, roughness=0.2)', out: ["a.obj", "a.3mf", "a.usda"] }),
+    out: /NOTE: OBJ, 3MF and USD omit images for block.*OBJ omits metal and roughness for block/,
+  },
   "a person keeps their separate shells, and a stray piece still gets a warning": {
     input: [
       toolCall("eval", { code: 'units("m")\nwalker = person(moves=[("run", 2)])' }),
@@ -411,6 +435,17 @@ const CALLS = {
   "a round part that is flat facets in a STEP file has its name told, by eval and by export": {
     input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"], scene: true })}\n${toolCall("export", { path: "b.stp", part: "body" })}`,
     out: new RegExp(`NOTE: ${FACETED}[^]*NOTE: ${FACETED}`),
+  },
+  "the answer names the glass once per export, including a batch": {
+    input: [
+      toolCall("eval", { code: LENS, out: ["a.obj", "a.3mf", "a.usda", "b.usdz", "a.glb"], scene: true }),
+      toolCall("export", { path: "b.obj", part: "lens" }),
+    ].join("\n"),
+    out: /NOTE: OBJ, 3MF and USD omit light transmission for lens[^]*NOTE: OBJ omits light transmission for lens/,
+  },
+  "a solid part and a GLB of the whole scene need no note about glass": {
+    input: [toolCall("eval", { code: LENS, out: ["a.usda", "a.obj"] }), toolCall("export", { path: "b.glb", scene: true })].join("\n"),
+    out: /^(?![^]*(?:omits opacity|light transmission))[^]*b\.glb/,
   },
   "a STEP file of a cylinder, and another format, have no such sentence": {
     input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"] })}\n${toolCall("export", { paths: ["b.stl"], scene: true })}`,
@@ -708,10 +743,12 @@ for (const [name, [options, refusal]] of Object.entries(REFUSED_OPTIONS)) {
 }
 
 const FOLDER = {
+  "red_blue.png": RED_BLUE,
   "cube.obj": CUBE,
   "part.alchemesh": "p = box(1, 2, 3)\n",
   "sign.alchemesh": SIGN,
   "round.alchemesh": ROUND_BODY,
+  "lens.alchemesh": LENS,
   "cube.alchemesh": 'm = load("cube.obj")\n',
   "shifted.alchemesh": "p = box(2,2,2) | add(box(1,1,1) | rot(0,0,0.0000001), at=(1.499999,1,1.5))\n",
   "missing.alchemesh": 'm = load("nothing.obj")\n',
@@ -740,6 +777,39 @@ async function runEach(rows, programs) {
 }
 await runEach(COMMANDS, COMMAND_LINES);
 await runEach(CONVERSIONS, CONVERTERS);
+const glbJson = file => JSON.parse(file.toString("utf8", 20, 20 + file.readUInt32LE(12)));
+// Green on the left and transparent magenta on the right.
+const half = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZUlEQVR4nO3QAQkAAAjAsPcvrTFEGA9wWM1tx/sCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/gMsQ4jh0pheIrEAAAAASUVORK5CYII=", "base64");
+await check("a label on a loaded clip keeps the paint in the exported GLB", "npm package", async () => {
+  const code = 'units("m")\ncard = box(2,0.1,2) | color(1,1,0) | box_uv(rect=(0,0,1,1), faces=front) | move(animate(0,1,seconds=1),0,0)';
+  const clip = await inProcess({ code, files: {}, scene: true, out: "go.glb" });
+  const labelled = await inProcess({
+    code: 'units("m")\ncard = load("go.glb", clip="motion") | mat("label", texture="half.png")',
+    files: { "go.glb": clip.file, "half.png": half }, scene: true, out: "label.glb",
+  });
+  assert.equal(labelled.error, undefined);
+  assert.equal(glbJson(labelled.file).animations.length, 1);
+  const back = await inProcess({ code: 'card = load("label.glb")', files: { "label.glb": labelled.file }, out: "back.png" });
+  const [r, g, b] = pixels(back.file)(0.35, 0.25);
+  assert.ok(r > 100 && g > 100 && b < 60, `expected yellow paint, got ${r},${g},${b}`);
+});
+for (const [when, steps] of Object.entries({
+  "after the image": 'mat("leaf", texture="half.png") | vcolor(color=(1,1,1,0.5))',
+  "before the image": 'vcolor(color=(1,1,1,0.5)) | mat("leaf", texture="half.png")',
+})) {
+  await check(`a leaf keeps its clear pixels with see-through paint ${when}`, "npm package", async () => {
+    const code = `leaf = box(2,0.01,2) | box_uv(rect=(0,0,1,1), faces=front) | ${steps}`;
+    const { file, error } = await inProcess({ code, files: { "half.png": half }, out: "leaf.glb", strict: false });
+    assert.equal(error, undefined);
+    assert.ok(file.includes(half), "the file has the image as it was");
+  });
+}
+await check("one opaque PNG on two paints makes one GLB image", "npm package", async () => {
+  const opaque = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNg+M/wHwAEAQH/U7xMcQAAAABJRU5ErkJggg==", "base64");
+  const code = [1, 2].map(i => `tile${i} = box(1,0.1,1) | color(${i}/10,0.75,0.1) | box_uv(size=1) | mat("label", texture="x.png") | move(${i}*1.2,0,0)`).join("\n");
+  const { file } = await inProcess({ code, files: { "x.png": opaque }, scene: true, out: "tiles.glb" });
+  assert.equal(glbJson(file).images.length, 1);
+});
 await check("a session gives the scene laid flat, without the parts that it is told to leave out", "npm package", async () => {
   const session = (await loadAlchemesh()).createSession();
   session.eval(SIGN);
@@ -764,6 +834,125 @@ await check("a session says which parts are flat facets in a STEP file", "npm pa
   assert.equal(session.facetedInStep({ scene: true, without: ["body"] }), null);
   session.free();
 });
+await check("OBJ leaves a shared corner closed when its faces need two colours", "npm package", async () => {
+  const { file } = await inProcess({ code: TWO_COLOURS, files: {}, out: "block.obj" });
+  const vertices = file.toString().split("\n").filter(line => line.startsWith("v "));
+  assert.equal(vertices.length, 8, "each corner has just one index");
+  assert.ok(vertices.every(line => line.split(" ").length === 4), "no partial colour");
+  const back = await inProcess({ code: 'block = load("block.obj")', files: { "block.obj": file }, strict: true });
+  assert.equal(back.error, undefined);
+});
+await check("a new paint replaces the solid colour of an OBJ", "npm package", async () => {
+  const { file } = await inProcess({ code: 'block = box(1,1,1) | color(1,0,0)', files: {}, out: "block.obj" });
+  for (const [change, colour] of [["", "red"], [" | color(0,0,1)", "blue"], [' | mat("steel", color=(0,0,1))', "blue"]]) {
+    const back = await inProcess({ code: 'block = load("block.obj")' + change, files: { "block.obj": file }, out: "back.png" });
+    assert.ok(COLORS[colour](pixels(back.file)(0.25, 0.25)), colour);
+  }
+});
+const tiles = Array.from({ length: 300 }, (_, i) => {
+  const x = 2 * (i % 20), z = 2 * Math.floor(i / 20), v = 4 * i + 1;
+  const rgb = `${(i % 20) / 19} ${Math.floor(i / 20) / 14} 0.25`;
+  return `v ${x} 0 ${z} ${rgb}
+v ${x + 1} 0 ${z} ${rgb}
+v ${x + 1} 0 ${z + 1} ${rgb}
+v ${x} 0 ${z + 1} ${rgb}
+f ${v} ${v + 1} ${v + 2} ${v + 3}`;
+}).join("\n");
+await check("an OBJ with 300 colours makes one GLB material", "npm package", async () => {
+  const { file, error } = await inProcess({ code: 'tiles = load("tiles.obj")', files: { "tiles.obj": tiles }, strict: false, out: "tiles.glb" });
+  assert.equal(error, undefined);
+  const { materials, meshes } = JSON.parse(file.toString("utf8", 20, 20 + file.readUInt32LE(12)));
+  assert.equal(materials.length, 1);
+  assert.equal(meshes[0].primitives.length, 1);
+  assert.ok("COLOR_0" in meshes[0].primitives[0].attributes);
+});
+await check("a blue wash tints flat and shaded triangles of an OBJ scan evenly", "npm package", async () => {
+  // The two left triangles are flat grey. The right edge is one shade lighter.
+  const scan = `v 0 0 0 0.5 0.5 0.5
+v 1 0 0 0.5 0.5 0.5
+v 2 0 0 0.504 0.504 0.504
+v 0 0 1 0.5 0.5 0.5
+v 1 0 1 0.5 0.5 0.5
+v 2 0 1 0.504 0.504 0.504
+f 1 2 5
+f 1 5 4
+f 2 3 6
+f 2 6 5`;
+  const { file, error } = await inProcess({ code: 'q = load("scan.obj") | color(0.2,0.4,0.9)', files: { "scan.obj": scan }, strict: false, out: "scan.png" });
+  assert.equal(error, undefined);
+  const sample = pixels(file);
+  const left = sample(0.16, 0.22), right = sample(0.34, 0.22);
+  assert.ok(left[2] > left[0] + 40 && Math.abs(left[2] - right[2]) < 8, `flat ${left}, shaded ${right}`);
+});
+// A single trailing value is the homogeneous weight. Two are an incomplete RGB triplet.
+await check("OBJ reads a weight without treating it as paint", "npm package", async () => {
+  const { text } = await inProcess({ code: 'block = load("cube.obj")', files: { "cube.obj": CUBE.replace(/^v .+/gm, "$& 1") }, strict: true });
+  assert.doesNotMatch(text, /vertex colors/);
+});
+for (const extra of ["0.8 0.2", "a b c", "nan nan nan", "90 90 90", "some lines"]) {
+  await check(`bad OBJ colours leave the whole shape intact: ${extra}`, "npm package", async () => {
+    const cube = extra === "some lines" ? CUBE.replace("\n", " 1 0 0\n") : CUBE.replace(/^v .+/gm, "$& " + extra);
+    const load = content => inProcess({ code: 'block = load("cube.obj")', files: { "cube.obj": content }, strict: true, out: "block.png" });
+    const back = await load(cube);
+    assert.equal(back.error, undefined);
+    assert.match(back.text, /vertex colors/);
+    assert.ok(back.file.equals((await load(CUBE)).file));
+  });
+}
+async function paintsAfter(code, name, files = {}) {
+  const { file } = await inProcess({ code, files, out: name, strict: false });
+  const { file: glb, error } = await inProcess({ code: `back = load("${name}")`, files: { [name]: file }, strict: false, out: "back.glb" });
+  assert.equal(error, undefined);
+  const { materials } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+  return materials.map(m => m.pbrMetallicRoughness.baseColorFactor);
+}
+await check("all 300 flat colours survive a trip from OBJ through 3MF", "npm package", async () => {
+  const paints = await paintsAfter('tiles = load("tiles.obj")', "tiles.3mf", { "tiles.obj": tiles });
+  assert.equal(new Set(paints.map(p => p.join())).size, 300);
+});
+for (const format of ["3mf", "usda"]) {
+  await check(`a cut-out stays solid in ${format}, whatever the alpha of its corners`, "npm package", async () => {
+    const { file } = await inProcess({ code: "leaf = box(1,1,1) | color(1,1,1) | vcolor(color=(1,1,1,0.6))", files: {}, out: "leaf.glb" });
+    // The same length, so that the sizes in the file still hold.
+    const cutOut = Buffer.from(file.toString("latin1").replaceAll('"BLEND"', '"MASK" '), "latin1");
+    for (const [leaf, alpha] of [[cutOut, 1], [file, 0.6]]) {
+      const [paint] = await paintsAfter('leaf = load("leaf.glb")', "back." + format, { "leaf.glb": leaf });
+      assert.ok(Math.abs(paint[3] - alpha) < 0.003, `${paint} instead of ${alpha}`);
+    }
+  });
+}
+await check("paint on one face leaves the others in the normal grey in a 3MF", "npm package", async () => {
+  const paints = await paintsAfter("block = box(1,1,1) | vcolor(color=(1,0,0), faces=top)", "block.3mf");
+  const isRed = ([r, g, b]) => r > 0.9 && g < 0.1 && b < 0.1;
+  const isGrey = ([r, g, b]) => r < 0.9 && Math.max(r, g, b) - Math.min(r, g, b) < 0.2;
+  assert.equal(paints.length, 2);
+  assert.ok(paints.some(isRed) && paints.some(isGrey), JSON.stringify(paints));
+});
+for (const format of ["3mf", "usda"]) {
+  await check(`uniform corner colour and alpha multiply the material in ${format}`, "npm package", async () => {
+    const [paint] = await paintsAfter("block = box(1,1,1) | color(1,1,1,0.5) | vcolor(color=(1,0,0,0.6))", "block." + format);
+    assert.deepEqual(paint.slice(0, 3), [1, 0, 0]);
+    assert.ok(Math.abs(paint[3] - 0.3) < 0.003, paint);
+  });
+}
+await check("USD uses the red paint on the faces instead of the old glass", "npm package", async () => {
+  const code = 'b = box(2,2,2) | mat("glass") | color(0.9,0.1,0.1)';
+  const { file } = await inProcess({ code, files: {}, out: "block.usda" });
+  const back = await inProcess({ code: 'b = load("block.usda")', files: { "block.usda": file }, out: "back.png" });
+  assert.ok(COLORS.red(pixels(back.file)(0.25, 0.25)));
+});
+for (const format of ["3mf", "usda", "usdz"]) {
+  await check(`glass stays translucent after a trip through ${format}`, "npm package", async () => {
+    const name = "lens." + format;
+    const { file } = await inProcess({ code: LENS, files: {}, out: name, scene: true });
+    const back = await inProcess({ code: `model = load("${name}")`, files: { [name]: file }, out: "back.glb" });
+    assert.equal(back.error, undefined);
+    const glb = back.file;
+    const { materials } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+    assert.ok(materials.some(m => m.alphaMode === "BLEND" && m.pbrMetallicRoughness.baseColorFactor[3] < 0.5), "the lens lets light through");
+    assert.ok(materials.some(m => m.pbrMetallicRoughness.baseColorFactor[3] === 1), "the cap stays opaque");
+  });
+}
 await runEach(STARTS, MCP_SERVERS);
 await runEach(CALLS, MCP_SERVERS);
 

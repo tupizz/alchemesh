@@ -2,11 +2,10 @@
 
 use super::OrthoCam;
 use crate::math::Vec3;
-use crate::mesh::{FileBytes, Material, Texture};
+use crate::mesh::{Material, Texture};
 use alchemesh_raster::{to_linear, Eye, Image, Lamp, Studio, Surface, Wrap};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Arc;
 
 pub(super) fn array(v: Vec3) -> [f32; 3] {
     [v.x as f32, v.y as f32, v.z as f32]
@@ -50,8 +49,13 @@ pub(super) fn studio<'a>(cam: &OrthoCam, eye: Option<Vec3>, center: Vec3, lamps:
     }
 }
 
+/// Whether two textures show the same pixels.
+fn same(a: &Texture, b: &Texture) -> bool {
+    a.data == b.data && crate::look::under(a) == crate::look::under(b)
+}
+
 /// An image that was read, from which file and how large at most.
-type Known = (FileBytes, usize, Rc<Image>);
+type Known = (Texture, usize, Rc<Image>);
 
 thread_local! {
     /// The images of the last picture. A turntable and the next preview of a session use them again.
@@ -73,16 +77,16 @@ impl Images {
         IMAGES.with(|last| {
             let mut last = last.borrow_mut();
             let mut now: Vec<Known> = Vec::new();
-            for Texture { data, .. } in textures {
-                if now.iter().any(|(file, ..)| file == data) {
+            for texture in textures {
+                if now.iter().any(|(file, ..)| same(file, texture)) {
                     continue;
                 }
-                let known = last.iter().find(|(file, size, _)| *size == side && file == data).cloned();
+                let known = last.iter().find(|(file, size, _)| *size == side && same(file, texture)).cloned();
                 // An image that cannot be read is magenta, which nobody takes for the real one.
                 now.push(known.unwrap_or_else(|| {
-                    let image = Image::read(data, side)
+                    let image = Image::read(&crate::look::pixels(texture), side)
                         .unwrap_or_else(|_| Image::new(1, 1, vec![[255, 0, 255, 255]], side));
-                    (Arc::clone(data), side, Rc::new(image))
+                    (texture.clone(), side, Rc::new(image))
                 }));
             }
             last.clear();
@@ -95,12 +99,11 @@ impl Images {
 
     fn get(&self, texture: Option<&Texture>) -> Option<&Image> {
         let texture = texture?;
-        self.0.iter().find(|(file, ..)| *file == texture.data).map(|(.., image)| &**image)
+        self.0.iter().find(|(file, ..)| same(file, texture)).map(|(.., image)| &**image)
     }
 
     pub fn surface(&self, material: &Material) -> Surface<'_> {
         let clear = material.transmission.clamp(0.0, 1.0);
-        let opacity = material.color[3].clamp(0.0, 1.0);
         let [r, g, b, _] = material.tint();
         let straight = (material.ior - 1.0) / (material.ior + 1.0);
         Surface {
@@ -110,7 +113,7 @@ impl Images {
             reflectance: straight * straight,
             emissive: material.emissive.map(|c| to_linear(c.clamp(0.0, 1.0)) * material.emissive_strength.max(0.0)),
             // Glass and water show what is behind them in the software preview too.
-            opacity: if clear > 1e-4 && opacity >= 0.995 { (1.0 - 0.72 * clear).clamp(0.12, 0.95) } else { opacity },
+            opacity: material.display_opacity(),
             glass: clear,
             image: self.get(material.base_color_tex.as_ref()),
             emissive_image: self.get(material.emissive_tex.as_ref()),

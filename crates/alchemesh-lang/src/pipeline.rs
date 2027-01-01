@@ -4153,7 +4153,11 @@ impl Evaluator<'_> {
                 };
                 let base_color_tex = if let Some(tv) = texture {
                     let tp = tv.as_str(&ctx)?;
-                    Some(load_texture_asset(self.scene, tp, &ctx)?)
+                    let mut image = load_texture_asset(self.scene, tp, &ctx)?;
+                    if rgba[3] >= 1.0 && transmission <= 0.0 {
+                        look::paint_label(&mut image, &mesh, &painted, color.is_some());
+                    }
+                    Some(image)
                 } else {
                     None
                 };
@@ -4202,6 +4206,7 @@ impl Evaluator<'_> {
                 }
                 let (side, faces) = mesh.assign_material_selector(mat, &painted);
                 alchemesh_core::lay_pattern(&mut mesh, &faces, side, end);
+                look::keep_clear(&mut mesh);
                 Ok(mesh)
             }
             "color" => {
@@ -4550,6 +4555,7 @@ impl Evaluator<'_> {
                         face.colors = colors;
                         Ok(())
                     })?;
+                    look::keep_clear(&mut mesh);
                     return Ok(mesh);
                 }
                 let mut params = alchemesh_core::ops::VColorParams::default();
@@ -4629,7 +4635,9 @@ impl Evaluator<'_> {
                 if let Some(mv) = kw.get("multiply") {
                     params.multiply = mv.as_bool(&ctx)?;
                 }
-                alchemesh_core::ops::op_vcolor(&mesh, &params).map_err(|e| refused(&ctx, e))
+                let mut mesh = alchemesh_core::ops::op_vcolor(&mesh, &params).map_err(|e| refused(&ctx, e))?;
+                look::keep_clear(&mut mesh);
+                Ok(mesh)
             }
             "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => {
                 let other_val = pos.first().or(kw.get_any(&["other", "b"]))
@@ -5018,6 +5026,7 @@ fn load_texture_asset(
         .unwrap_or(path_or_key)
         .to_string();
     Ok(alchemesh_core::Texture {
+        under: None,
         name,
         mime,
         data: bytes,

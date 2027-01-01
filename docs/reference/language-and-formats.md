@@ -342,6 +342,37 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 | PNG preview | `.png` | No | Yes (`--render`, `alchemesh render`, `convert`) | Scale-invariant framed view | Pure-Rust software rasterizer (4-view `quad` default; single views `front\|back\|right\|left\|top\|iso`); supports `--scene` / `scene: true`. Shows `metallic`, `roughness`, `emissive`, glass and the images of materials; see [Materials in a preview](#materials-in-a-preview). |
 | Blender scene | `.blend` | Optional (`inspect` and `convert` via local Blender bridge; `load()` names the command to run first) | Yes (CLI & MCP via local Blender bridge) | Scaled to meters via `.glb` bridge | Invokes a local Blender executable (`BLENDER_BIN` or `blender` on `PATH`) to convert `.blend` ↔ `.glb` cleanly. |
 
+### Color and glass
+
+A single OBJ file can carry color in the common `v x y z r g b` extension.
+Alchemesh reads and writes these sRGB values from 0 to 1.
+If each face has a single color and the part has at most 256 colors, Alchemesh makes one material per color.
+A later `color()` or `mat()` replaces that paint.
+If any face has a gradient or the part has more than 256 colors, the whole part uses one white material and keeps the colors at the corners.
+A later paint then tints every face.
+If any RGB value is missing, unreadable or outside 0 to 1, Alchemesh opens the shape without the colors and warns.
+One value after the position is a weight.
+Two values trigger the warning about incomplete RGB.
+With four values after the position, Alchemesh reads the first three as RGB.
+Programs that read only the standard OBJ fields ignore the color.
+The writer keeps corners shared so the surface stays closed.
+If two faces need different colors at a shared corner, OBJ leaves out the part's colors.
+Use 3MF for solid colors on those faces and GLB for gradients.
+This export writes no separate MTL file, so glass looks opaque.
+
+Alchemesh writes one color and opacity per face in 3MF, including paint shared by all its corners.
+The writer multiplies the material and corner colors in linear light and multiplies their opacities.
+If the corners differ, the first corner supplies the color and opacity, and the export note names the part.
+Alchemesh reads back the opacity it writes in a 3MF color group.
+Other programs may treat that group as opaque.
+USD uses the material on the most faces of each part and includes the paint at the first corner of the first such face.
+USDA and USDZ store that color and opacity in both the preview material and the mesh.
+The export note names parts that lose differences in color or opacity.
+For glass with no explicit alpha, these files use the same opacity as the PNG preview.
+Use GLB to keep light transmission.
+OBJ, 3MF and USD leave out images, and OBJ also loses metal and roughness.
+The CLI and MCP name the affected parts once per export.
+
 ### What is exact in a STEP file
 
 A STEP file has exact surfaces where the shape is one of these: a plane, a cylinder, a cone, a sphere or a torus.

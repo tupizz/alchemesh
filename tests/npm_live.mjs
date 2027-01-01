@@ -178,11 +178,13 @@ assert.equal(twins[0].mesh, twins[1].mesh);
 const copies = live.run('peg = box(1, 1, 1)\ninst(peg, at=[(2, 0, 0), (4, 0, 0)])\n_nut = box(1, 2, 1)\ninst(_nut, at=[(0, 5, 0)])\ninst(_nut, at=[(0, 9, 0)], name="spare")').nodes;
 assert.deepEqual(copies.map(({ copy_of }) => copy_of), [null, "nut", "peg", "peg", "spare"]);
 
-// The page gets the file of an image as it came, and a mesh without one has no coordinates.
-const [painted, plain] = live.run('a = box(1, 1, 1) | box_uv(size=1) | mat("wall", texture="point.png")\nb = box(1, 1, 2)').nodes.map(({ mesh }) => live.mesh(mesh));
+// An opaque image reaches the page byte for byte. The label above has a half-transparent pixel.
+const opaque = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNg+M/wHwAEAQH/U7xMcQAAAABJRU5ErkJggg==", "base64");
+live.insertAsset("solid.png", opaque);
+const [painted, plain] = live.run('a = box(1, 1, 1) | box_uv(size=1) | mat("wall", texture="solid.png")\nb = box(1, 1, 2)').nodes.map(({ mesh }) => live.mesh(mesh));
 const { image } = painted.materials.find((material) => material.image);
 assert.equal(painted.uvs.length / 2, painted.positions.length / 3);
-assert.deepEqual([live.image(image.id).type, Buffer.from(live.image(image.id).bytes)], ["image/png", POINT]);
+assert.deepEqual([live.image(image.id).type, Buffer.from(live.image(image.id).bytes)], ["image/png", opaque]);
 assert.equal(plain.uvs, null);
 assert.throws(() => live.image("none"), /no such image/);
 

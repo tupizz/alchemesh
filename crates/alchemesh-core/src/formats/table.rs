@@ -6,7 +6,7 @@
 
 use super::{
     glb_to_gltf_bytes, obj_left_out, ply_left_out, read_3mf, read_amf, read_dae, read_dxf,
-    read_fbx, read_obj_parts_with_opts, read_ply_bytes, read_svg, read_usda, read_usdz, read_vox,
+    read_fbx, read_obj_parts_with_warnings, read_ply_bytes, read_svg, read_usda, read_usdz, read_vox,
     read_wrl, read_x3d, write_amf_bytes_with_unit,
     write_dae_bytes_with_unit, write_dxf_mesh_bytes, write_dxf_section_bytes,
     write_ply_ascii_bytes, write_ply_bytes, write_scene_amf_bytes_with_unit,
@@ -26,7 +26,7 @@ use crate::export_opts::{
 };
 use crate::import::{
     Folder,
-    detect_obj_yup_header, obj_maker_with_y_up, read_glb_geometry, read_gltf_geometry, read_obj_bytes_with_opts, read_stl_bytes, stl_left_out,
+    detect_obj_yup_header, obj_maker_with_y_up, read_glb_geometry, read_gltf_geometry, read_obj_mesh, read_stl_bytes, stl_left_out,
     GlbImportWarnings,
 };
 use crate::math::Vec3;
@@ -467,13 +467,13 @@ const OBJ: FormatPlugin = FormatPlugin {
         let text = std::str::from_utf8(input.bytes).unwrap_or_default();
         let known = input.yup.or_else(|| detect_obj_yup_header(text));
         let yup = known.unwrap_or(false);
+        let mut left_out = GlbImportWarnings::of("OBJ");
         let parts = if input.split {
-            read_obj_parts_with_opts(input.bytes, Some(yup))?
+            read_obj_parts_with_warnings(input.bytes, Some(yup), &mut left_out)?
         } else {
-            let mesh = read_obj_bytes_with_opts(input.bytes, Some(yup))?;
+            let mesh = read_obj_mesh(input.bytes, Some(yup), &mut left_out)?;
             vec![(input.name.to_string(), mesh)]
         };
-        let mut left_out = GlbImportWarnings::of("OBJ");
         obj_left_out(input.bytes, &mut left_out);
         if let (None, Some(maker)) = (known, obj_maker_with_y_up(text)) {
             left_out.note(&format!(
