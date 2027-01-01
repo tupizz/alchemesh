@@ -170,7 +170,7 @@ impl<'a> GlbTextures<'a> {
         let image = match self
             .images
             .iter()
-            .position(|e| e.mime == t.mime && crate::look::under(e) == crate::look::under(t) && e.data == t.data)
+            .position(|e| e.mime == t.mime && e.data == t.data && crate::look::under(e) == crate::look::under(t))
         {
             Some(i) => i,
             None => {

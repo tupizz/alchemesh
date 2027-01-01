@@ -4206,6 +4206,7 @@ impl Evaluator<'_> {
                 }
                 let (side, faces) = mesh.assign_material_selector(mat, &painted);
                 alchemesh_core::lay_pattern(&mut mesh, &faces, side, end);
+                look::keep_clear(&mut mesh);
                 Ok(mesh)
             }
             "color" => {
@@ -4554,6 +4555,7 @@ impl Evaluator<'_> {
                         face.colors = colors;
                         Ok(())
                     })?;
+                    look::keep_clear(&mut mesh);
                     return Ok(mesh);
                 }
                 let mut params = alchemesh_core::ops::VColorParams::default();
@@ -4633,7 +4635,9 @@ impl Evaluator<'_> {
                 if let Some(mv) = kw.get("multiply") {
                     params.multiply = mv.as_bool(&ctx)?;
                 }
-                alchemesh_core::ops::op_vcolor(&mesh, &params).map_err(|e| refused(&ctx, e))
+                let mut mesh = alchemesh_core::ops::op_vcolor(&mesh, &params).map_err(|e| refused(&ctx, e))?;
+                look::keep_clear(&mut mesh);
+                Ok(mesh)
             }
             "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => {
                 let other_val = pos.first().or(kw.get_any(&["other", "b"]))
