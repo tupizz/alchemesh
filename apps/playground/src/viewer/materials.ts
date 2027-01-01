@@ -89,15 +89,11 @@ export class Materials {
   /** Puts the images on that are here. */
   #dress(material: MeshPhysicalMaterial, source: Material): void {
     const { image, glow, finish, color, emissive } = source;
-    const map = image && this.#images.get(image);
-    const emissiveMap = glow && this.#images.get(glow);
-    const mask = finish ? this.#images.get(finish, NoColorSpace) : null;
+    const mask = finish && this.#images.get(finish, NoColorSpace);
     // A label and its finish appear together, even if the colour arrived first.
-    if (finish && (!mask || !map)) {
-      this.#waiting.set(material, source);
-      return;
-    }
-    if (mask) {
+    const map = image && (!finish || mask) ? this.#images.get(image) : null;
+    const emissiveMap = glow && this.#images.get(glow);
+    if (mask && map) {
       material.roughness = 1;
       material.roughnessMap = mask;
       if (source.metallic) material.metalnessMap = mask;

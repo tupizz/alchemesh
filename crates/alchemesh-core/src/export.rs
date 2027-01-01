@@ -138,8 +138,9 @@ pub(crate) fn build_gltf_material(
 pub(crate) const INK_MAP: &str = "Alchemesh ink";
 
 /// Both glTF inputs can use the same RGB image. The green channel already has the final roughness.
+/// The map remembers the roughness of the gaps, for another label or for faces without coordinates.
 pub(crate) fn attach_finish(obj: &mut Value, mut texture: Value) {
-    texture["extras"] = INK_MAP.into();
+    texture["extras"] = object(&mut [(INK_MAP, obj["pbrMetallicRoughness"]["roughnessFactor"].take())]);
     if let Some(glass) = obj.get_mut("extensions").and_then(|ext| ext.get_mut("KHR_materials_transmission")) {
         glass["transmissionTexture"] = texture.clone();
     }

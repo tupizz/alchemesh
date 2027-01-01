@@ -2205,7 +2205,8 @@ fn read_gltf_document(
                     // Do not read unrelated maps as a shared mask for glass.
                     let finish_info = pbr.and_then(|p| p.get("metallicRoughnessTexture"));
                     let glass_info = mval["extensions"]["KHR_materials_transmission"].get("transmissionTexture");
-                    let finish_tex = if finish_info.is_some_and(|info| info["extras"] == crate::export::INK_MAP)
+                    let gaps = finish_info.and_then(|info| info["extras"][crate::export::INK_MAP].as_f64());
+                    let finish_tex = if gaps.is_some()
                         && roughness == 1.0 && (transmission == 0.0 || glass_info == finish_info)
                         && base_xf == Some(texture_transform(finish_info)) {
                         read_texture(finish_info, gltf, buffer_views, buffers, folder, &mut images)
@@ -2215,6 +2216,7 @@ fn read_gltf_document(
                         None
                     };
                     warnings.material(mval, finish_tex.is_some());
+                    let roughness = gaps.filter(|_| finish_tex.is_some()).map_or(roughness, |gaps| gaps.clamp(0.0, 1.0) as f32);
                     let emissive_xf = texture_transform(emissive_info);
                     let emissive_tex = if base_xf.is_none_or(|xf| xf == emissive_xf) {
                         read_texture(

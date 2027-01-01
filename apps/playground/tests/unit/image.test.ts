@@ -399,6 +399,22 @@ test("a sticker on a pane still blocks light after the download is opened again"
   assert.ok(pane.pbrMetallicRoughness.metallicRoughnessTexture);
 });
 
+test("glass and brass that are opened again keep their shine under another label or without one", () => {
+  for (const [kind, rough] of [["glass", 0.05], ["brass", 0.3]] as const) {
+    const session = new Session(engine as never);
+    session.give(LABEL.file, PNG);
+    assert.ok(session.run(`pane = box(2,0.2,1) | mat("${kind}") | box_uv() | mat(label="label.png")`).ok);
+    session.give("pane.glb", session.export("glb"));
+    for (const step of ['mat(label="label.png")', "bevel(all, 0.02)"]) {
+      const result = session.run(`pane = load("pane.glb") | ${step}`);
+      assert.ok(result.ok);
+      const { roughness, finish } = result.geometries[0].materials.find(({ name }) => name === kind)!;
+      assert.ok(Math.abs(roughness - rough) < 0.001, `${kind} ${step}: ${roughness}`);
+      assert.equal(!!finish, step.startsWith("mat"));
+    }
+  }
+});
+
 test("blue vertex paint multiplies the red behind a label in all four downloads", () => {
   const label = 'mat(label="logo.png")';
   const blue = "vcolor((0,0,1))";
