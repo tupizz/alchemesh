@@ -41,18 +41,19 @@ pub(crate) fn say_error(as_json: bool, why: &str) {
 const SCRIPT_OPTIONS: &str = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--chord-tol LEN] [--strict|--no-strict] [--no-fs] [--allow-import-dir|--fs-root DIR] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--contact-tolerance LEN] [--report-disjoint] [--scene] [--laid-flat] [--pivot origin|center|base] [--smooth DEG] [--editor-link]";
 const PREVIEW_OPTIONS: &str =
     "[--size PX] [--view quad|front|back|right|left|top|iso] [--mode shaded|section|wire|scale] [--aa]";
+const DRAW_FORMATS: &str = "SVG|PDF|DXF";
 const DRAW_OPTIONS: &str = "[--callouts] [--fit SPEC]";
 
 fn command_usage(cmd: &str) -> Option<String> {
     let options = match cmd {
         "eval" | "lint" => format!(
-            "{SCRIPT_OPTIONS} [--out|-o FILE] [--render PNG] [--draw SVG] {DRAW_OPTIONS} {PREVIEW_OPTIONS} [file|-]"
+            "{SCRIPT_OPTIONS} [--out|-o FILE] [--render PNG] [--draw {DRAW_FORMATS}] {DRAW_OPTIONS} {PREVIEW_OPTIONS} [file|-]"
         ),
         "render" => format!(
-            "{SCRIPT_OPTIONS} (--out|-o|--render) PNG [--draw SVG] {DRAW_OPTIONS} [{PREVIEW_OPTIONS} | --camera FILE] [file|-]"
+            "{SCRIPT_OPTIONS} ((--out|-o|--render) PNG [{PREVIEW_OPTIONS} | --camera FILE] | --turntable N [--size PX] [--out DIR]) [--draw {DRAW_FORMATS}] {DRAW_OPTIONS} [file|-]"
         ),
         "draw" => format!(
-            "{SCRIPT_OPTIONS} (--out|-o|--draw) SVG {DRAW_OPTIONS} [--render PNG] {PREVIEW_OPTIONS} [file|-]"
+            "{SCRIPT_OPTIONS} (--out|-o|--draw) {DRAW_FORMATS} {DRAW_OPTIONS} [--render PNG] {PREVIEW_OPTIONS} [file|-]"
         ),
         "inspect" => format!(
             "[--unit|-u m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.({})>",
@@ -94,7 +95,8 @@ fn print_help() {
            --size PX             Preview PNG size in pixels (default: 512)\n\
            --camera FILE         Render one JSON camera frame (eye, target, up, width, height,\n\
                                  and ortho_height or fov_y_degrees)\n\
-           --draw SVG            Emit 3-view orthographic blueprint SVG (combine with --scene for full assembly)\n\
+           --turntable N         Render 1 to 3600 PNG frames in the --out directory (default: frames)\n\
+           --draw FILE           Write an SVG, PDF or DXF drawing (combine with --scene for all parts)\n\
            --callouts            Opt-in Ø bore and bolt-circle callouts on SVG and PDF blueprints\n\
            --fit SPEC            Attach designer-supplied fit designation (e.g. H7 or 20=H7; repeatable, implies --callouts)\n\
            --unit, -u UNIT       Model unit: m|cm|mm|um|in|ft (default: m)\n\
@@ -733,7 +735,7 @@ fn main() {
             }
             "--draw" => {
                 if option_value(&args, i).is_none() {
-                    eprintln!("ERR: --draw requires SVG path");
+                    eprintln!("ERR: --draw requires a .svg, .pdf, or .dxf path");
                     process::exit(2);
                 }
                 draw_paths.push(PathBuf::from(&args[i + 1]));
@@ -1278,7 +1280,7 @@ fn main() {
 }
 
 /// Exit with a usage error unless `path` ends in `.{ext}` (any case): the render path always
-/// gets PNG bytes and the draw path always gets SVG, whatever the file is called.
+/// gets PNG bytes and the draw path takes SVG, PDF or DXF.
 fn require_extension(flag: &str, path: &Path, ext: &str) {
     if !has_extension(path, ext) {
         eprintln!(
