@@ -910,6 +910,13 @@ await check("all 300 flat colours survive a trip from OBJ through 3MF", "npm pac
   const paints = await paintsAfter('tiles = load("tiles.obj")', "tiles.3mf", { "tiles.obj": tiles });
   assert.equal(new Set(paints.map(p => p.join())).size, 300);
 });
+await check("paint on one face leaves the others in the normal grey in a 3MF", "npm package", async () => {
+  const paints = await paintsAfter("block = box(1,1,1) | vcolor(color=(1,0,0), faces=top)", "block.3mf");
+  const isRed = ([r, g, b]) => r > 0.9 && g < 0.1 && b < 0.1;
+  const isGrey = ([r, g, b]) => r < 0.9 && Math.max(r, g, b) - Math.min(r, g, b) < 0.2;
+  assert.equal(paints.length, 2);
+  assert.ok(paints.some(isRed) && paints.some(isGrey), JSON.stringify(paints));
+});
 for (const format of ["3mf", "usda"]) {
   await check(`uniform corner colour and alpha multiply the material in ${format}`, "npm package", async () => {
     const [paint] = await paintsAfter("block = box(1,1,1) | color(1,1,1,0.5) | vcolor(color=(1,0,0,0.6))", "block." + format);

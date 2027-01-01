@@ -1755,7 +1755,9 @@ fn has_paint(mesh: &PolyMesh) -> bool {
 
 /// The colour at one corner. RGB multiplies in linear light, opacity directly.
 pub(crate) fn corner_color(mesh: &PolyMesh, face: &Face, corner: usize) -> [f32; 4] {
-    let mut rgba = mesh.materials.get(usize::from(face.mat_id)).map_or([1.0; 4], |m| {
+    // Paint is the colour itself on a part without a material. A face without paint has the normal grey.
+    let plain = if face.colors.is_empty() { Material::default().color } else { [1.0; 4] };
+    let mut rgba = mesh.materials.get(usize::from(face.mat_id)).map_or(plain, |m| {
         let [r, g, b, _] = m.color;
         [r, g, b, m.display_opacity()]
     });
