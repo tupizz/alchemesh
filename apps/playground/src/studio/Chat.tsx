@@ -101,25 +101,27 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
           send(draft);
         }}
       >
-        {state.selected && (
-          <p className="about">
-            <Part />
-            <span>{state.selection.join(", ")}</span>
-            <button
-              type="button"
-              data-tip
-              aria-label={`Leave out ${state.selection.join(", ")}`}
-              onClick={() => {
-                studio?.select(null, false);
-                field.current?.focus();
-              }}
-            >
-              <Cross />
-            </button>
-          </p>
-        )}
-        {studio && state.moves && !state.busy && <TakeAlong studio={studio} state={state} to="here" />}
-        {studio && <Attachments studio={studio} state={state} leave={() => field.current?.focus()} />}
+        <div className="references">
+          {state.selected && (
+            <p className="about">
+              <Part />
+              <span>{state.selection.join(", ")}</span>
+              <button
+                type="button"
+                data-tip
+                aria-label={`Leave out ${state.selection.join(", ")}`}
+                onClick={() => {
+                  studio?.select(null, false);
+                  field.current?.focus();
+                }}
+              >
+                <Cross />
+              </button>
+            </p>
+          )}
+          {studio && state.moves && !state.busy && <TakeAlong studio={studio} state={state} to="here" />}
+          {studio && <Attachments studio={studio} state={state} leave={() => field.current?.focus()} />}
+        </div>
         <textarea
           ref={field}
           rows={1}

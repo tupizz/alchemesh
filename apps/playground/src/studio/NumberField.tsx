@@ -30,6 +30,7 @@ interface Props {
 }
 
 const DRAG_PX = 3;
+const TOUCH_DRAG_PX = 8;
 
 /** A number as in Blender: drag it sideways, or click it and type. */
 export function NumberField({ label, about, note, value, step = stepOf(value), onChange, onCancel, onStart, disabled, unit, isLength = false, isLive = false }: Props) {
@@ -51,12 +52,17 @@ export function NumberField({ label, about, note, value, step = stepOf(value), o
     event.preventDefault();
     const field = event.currentTarget;
     const from = event.clientX;
+    const touch = event.pointerType === "touch" && matchMedia("(pointer: coarse)").matches;
     let last: number | null = null;
     field.setPointerCapture(event.pointerId);
-    const move = ({ clientX, ctrlKey }: globalThis.PointerEvent) => {
+    const move = ({ clientX, clientY, ctrlKey }: globalThis.PointerEvent) => {
       const travelled = clientX - from;
-      if (last === null && Math.abs(travelled) < DRAG_PX) return;
-      if (last === null) onStart();
+      if (last === null) {
+        // Leave a tap to the keyboard and a vertical swipe to the panel, even before pointercancel.
+        if (Math.abs(travelled) < (touch ? TOUCH_DRAG_PX : DRAG_PX)) return;
+        if (touch && Math.abs(clientY - event.clientY) >= Math.abs(travelled)) return;
+        onStart();
+      }
       const by = Math.round(travelled / 3) * step * (ctrlKey ? 10 : 1);
       last = least(value + by);
       setDragged(true);
