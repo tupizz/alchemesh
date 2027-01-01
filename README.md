@@ -251,7 +251,7 @@ The same package runs in [browsers, Cloudflare Workers and other edge runtimes](
 
 ### HTTP
 
-The [release](https://github.com/tupizz/alchemesh/releases/tag/v0.4.10) includes a separate `alchemesh-server` download.
+The [release](https://github.com/tupizz/alchemesh/releases/tag/v0.4.11) includes a separate `alchemesh-server` download.
 To build and start it from source, run this in [your clone](#compile-it).
 
 ```bash

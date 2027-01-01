@@ -63,7 +63,7 @@ The clone contains the compiled WebAssembly module, and there are no dependencie
 node ~/src/alchemesh/bin/alchemesh.mjs --version
 ```
 
-**Check:** Prints `alchemesh <version>` (for example `alchemesh 0.4.10`).
+**Check:** Prints `alchemesh <version>` (for example `alchemesh 0.4.11`).
 
 ### Path B — Native Rust release build (`alchemesh` + `alchemesh-mcp`)
 

@@ -1,7 +1,7 @@
 # Language, units, and formats reference
 
 This page follows `main`.
-Sections marked "after 0.4.10" describe changes since the published package and binaries.
+Sections marked "after 0.4.11" describe changes since the published package and binaries.
 Run `alchemesh spec` to see the language your copy knows.
 
 ## Coordinate system and evaluation rules
@@ -82,7 +82,7 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 If you move the native program, keep the `letters` folder beside it or set [`ALCHEMESH_LETTERS`](cli.md#environment-variables) to the folder containing `round.ttf` and `plain.ttf`.
 If you embed WebAssembly, [load the font into the session](../how-to/embed-wasm-js.md#use-the-letters-that-come-with-alchemesh).
 
-After 0.4.10, in `text3d` and `text`, `\n` starts a new line, so `text3d("A\nB", 10, 2)` puts A above B.
+In `text3d` and `text`, `\n` starts a new line, so `text3d("A\nB", 10, 2)` puts A above B.
 Each line is centered, and `\n\n` leaves a blank line.
 Use `\n` alone for a line break.
 Writing `\r\n` leaves the backslash and r in the first line, and `\\n` leaves one backslash before the break.
@@ -128,8 +128,7 @@ Run `alchemesh eval plates.alchemesh --scene --out plates.3mf` to keep both plat
 | Export pivots & smoothing | `pivot("origin"\|"center"\|"base")` and `smooth(50)` / `flat()` as bare statements set scene export defaults (parts are auto-smoothed at 35 degrees otherwise); `part \| pivot("base")` or `part \| pivot((x, y, z))` sets one part's glTF node origin |
 | Queries, contracts, state & units | `assert <expr> [, "msg"]` (`== != < <= > >=`; rolls back on failure), `clearance(a, b)`, `swing_clear(moving, obstacle, origin=, axis=, deg=, steps=24, tol=0)`, `slide_clear(moving, obstacle, dir=, dist=, steps=24, tol=0)`, `grounded(part, z=0, tol=1e-4)`, `connected([part], tol=1e-4)`, `section(part, z\|[z,...])` (also accepts `range(start, stop, step)` and emits a `sections` array in `--json`), `section_loops(part, z)`, `section_area(part, z)`, `volume(part)`, `size_x/y/z(part)`, `height_at(part, x, y)` (the z of its highest place there, as in `move(2, 1, height_at(land, 2, 1))`), `units("m\|cm\|mm\|um\|in\|ft")`, `chord_tol(d)`, `checkpoint(tag)`, `rollback(tag)`, `undo()`, `del(name)`. A line that only has a number, such as `size_x(part)`, answers with it |
 
-In 0.4.10, set the radius when you make the cylinder, as in `cyl(1.6, 3)`.
-After 0.4.10, on a plain upright cylinder with at least 16 sides, `extrude(sides, d)` adds `d` to the radius and keeps both ends in place.
+On a plain upright cylinder with at least 16 sides, `extrude(sides, d)` adds `d` to the radius and keeps both ends in place.
 For example, `cyl(2, 3) | extrude(sides, -0.4)` has radius 1.6 and height 3.
 Keep the radius positive and resize the cylinder before rounding a rim or cutting a hole.
 
@@ -380,10 +379,6 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 
 ### Color and glass
 
-The following changes to OBJ, 3MF and USD came after 0.4.10.
-In 0.4.10, a 3MF keeps one solid color per face, a USD keeps one per part, and an OBJ has none.
-For glass in 0.4.10, use GLB.
-
 A single OBJ file can carry color in the common `v x y z r g b` extension.
 Alchemesh reads and writes these sRGB values from 0 to 1.
 If each face has a single color and the part has at most 256 colors, Alchemesh makes one material per color.
@@ -490,7 +485,7 @@ Alchemesh exports `.3mf` for slicers. To load the geometry back into Alchemesh a
 | Node hierarchy, world transforms & `EXT_mesh_gpu_instancing` | Baked to world coordinates | Re-emitted per named part/instance | `load()` merges visual primitives into one part. `read_glb_parts()` splits them by visual node and skips `UCX_*` collision and `*_LOD1+` helper nodes. `load_scene()` keeps named ancestors as a `group()` path. A `--scene` export rebuilds those parents with identity transforms by default (see [group origins](#group-origins-in-scene-glbs)). Part names and generated instance names must be distinct. For example, a two-member `inst(..., name="peg")` reserves `peg_0` and `peg_1`. |
 | PBR scalar/color factors (`name`, `baseColorFactor`, `metallicFactor`, `roughnessFactor`, `emissiveFactor`, `doubleSided`, `KHR_materials_emissive_strength`, `KHR_materials_transmission`, `KHR_materials_ior`) | Yes | Yes | Linear ↔ display sRGB conversion; `alpha < 1` exports `alphaMode: "BLEND"`. A material of a GLB keeps its own `alphaMode` and `alphaCutoff`, until a step of the script gives the part another material. |
 | Base-colour and emissive images (`baseColorTexture`, `emissiveTexture`, their `images` and `samplers`) | Yes, as PNG/JPEG bytes when sampled through `TEXCOORD_0` | Yes, unchanged | Images are copied, never decoded or resized. An image sampled through another UV set, stored outside the GLB, or in another format is dropped, and so is an emissive image whose `KHR_texture_transform` differs from the base-colour image's. A material none of whose faces has UVs is written without its images; faces without UVs in a material that has some get box-projected UVs. |
-| Label finish (after 0.4.10) | Yes, for an Alchemesh label with its original map and coordinates | Yes | The metallic-roughness image also controls transmission on glass. |
+| Label finish | Yes, for an Alchemesh label with its original map and coordinates | Yes | The metallic-roughness image also controls transmission on glass. |
 | Normal, other metallic-roughness and occlusion maps | Dropped | Not exported | `load()`, `import()`, `load_scene()` and `load_solid()` warn about discarded maps, images and extra UV sets on imported primitives. |
 | UV coordinates (`TEXCOORD_0`) | Yes | Yes | Imported UVs are kept, with the `KHR_texture_transform` of the material's images applied to them; `\| unwrap(...)` generates analytic `{Plane, Cylinder, Cone, Sphere, Torus}` (exact polar paper-cone sectors, 6-chart gnomonic Cube-Sphere, 4-quadrant torus strips), structured `R × C` sweep/loft/sheet, and LSCM UVs with `0` inverted UV triangles. |
 | Analytic B-Rep & quad topology (`extras.alchemesh_surfaces`, `alchemesh_tri_surfaces`, `quad_tris`) | Yes | Yes | Preserves analytic surface tags (including revolved `Sphere` and `Torus` arcs) and polygonal quad pairs across Alchemesh ↔ Hullyeah `.glb` handoffs. |
@@ -537,7 +532,7 @@ A primitive accepts up to 512 placements in `at=[...]`. Boolean batches allow 51
 ### Materials in a preview
 
 A preview starts with a bright ceiling, a dark floor and two studio lights that follow the camera.
-After 0.4.10, point lights and spotlights in the script can dim the studio and light the part.
+Point lights and spotlights in the script can dim the studio and light the part.
 It shows what the material says, so brass, chrome, plastic and clay look different.
 
 | In the material | In the picture |
@@ -559,7 +554,7 @@ wall = box(3.6, 0.12, 2.7) | box_uv(size=0.9) | mat("brick", texture="brick.png"
 jar = box(60, 60, 90) | box_uv(rect=(0, 0, 1, 1), faces="front") | mat("label", texture="label.png", faces="front")
 ```
 
-After 0.4.10, a label can also sit on glass.
+A label can also sit on glass.
 
 ```alchemesh
 jar = box(60, 60, 90) | mat("glass") | box_uv(rect=(0, 0, 1, 1), faces="front") | mat(label="label.png", faces="front")
@@ -587,8 +582,7 @@ Write `sun()` to get the light of the day back.
 The playground shows the eight brightest lamps, and the three brightest cast shadows.
 Light goes through parts that are `emissive`, such as a bulb or a lampshade.
 A black part is hard to see at dusk away from the lamps. The Wireframe and Solid views stay bright.
-In 0.4.10 the PNG uses the studio lights.
-After 0.4.10, shaded PNG previews, including `--camera` and turntables, use up to eight lamps with the same strength and studio share as the playground.
+Shaded PNG previews, including `--camera` and turntables, use up to eight lamps with the same strength and studio share as the playground.
 A lamp with zero intensity has no effect.
 A script with `sun()` keeps the full studio light and turns off the lamps, whatever the position of the sun.
 Lamps in the PNG cast no shadows, so light can pass through walls.

@@ -26,10 +26,10 @@ curl -s http://127.0.0.1:8080/health
 ```
 
 The version matches the binary you started.
-For example, the 0.4.10 release with four workers returns this response.
+For example, the 0.4.11 release with four workers returns this response.
 
 ```json
-{"status":"ok","version":"0.4.10","workers":4}
+{"status":"ok","version":"0.4.11","workers":4}
 ```
 
 ## Option B: Deploy the `FROM scratch` Docker image (AWS, Cloudflare, Cloud Run, Fly.io)
