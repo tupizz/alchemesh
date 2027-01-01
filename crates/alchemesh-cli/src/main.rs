@@ -132,6 +132,19 @@ pub(crate) fn option_value(args: &[String], i: usize) -> Option<&str> {
     Some(value)
 }
 
+fn missing_file_hint(missing: bool) -> &'static str {
+    if missing {
+        ". Check the path, including the file name and extension."
+    } else {
+        ""
+    }
+}
+
+fn read_error(path: &str, error: &io::Error) -> String {
+    let hint = missing_file_hint(error.kind() == io::ErrorKind::NotFound);
+    format!("cannot read '{path}': {error}{hint}")
+}
+
 fn set_input_file(input: &mut Option<String>, arg: &str) {
     if input.is_some() {
         eprintln!("ERR: unexpected extra input file '{arg}' (only one script file is accepted)");
@@ -454,7 +467,7 @@ fn main() {
                 Some(path) => match std::fs::read_to_string(path) {
                     Ok(s) => s,
                     Err(e) => {
-                        eprintln!("ERR: cannot read '{path}': {e}");
+                        say_error(as_json, &read_error(path, &e));
                         process::exit(1);
                     }
                 },
@@ -597,7 +610,9 @@ fn main() {
                     }
                 }
                 Err(e) => {
-                    say_error(as_json, &e);
+                    // The importer returns text, so check the input path only on failure.
+                    let hint = missing_file_hint(matches!(path.try_exists(), Ok(false)));
+                    say_error(as_json, &format!("{e}{hint}"));
                     process::exit(1);
                 }
             }
@@ -1003,7 +1018,7 @@ fn main() {
         }
         Some(path) => match std::fs::read_to_string(path) {
             Ok(s) => s,
-            Err(e) => fail_io(format!("cannot read '{path}': {e}")),
+            Err(e) => fail_io(read_error(path, &e)),
         },
     };
 
