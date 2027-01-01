@@ -403,6 +403,9 @@ pub(crate) fn run(args: &[String]) {
         }
     } else {
         for (idx, (out_path, rep)) in reports.iter().enumerate() {
+            for note in rep.warnings.iter().skip(loaded.warnings.len()) {
+                eprintln!("NOTE: {note}");
+            }
             let wt = if rep.watertight { "ok" } else { "OPEN" };
             let prefix = if idx == 0 {
                 format!("OK [{elapsed_ms:.2}ms]")
