@@ -17,3 +17,28 @@ test("a lost demo leaves Projects open and never replaces a newer script", async
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await expect(editor.partNames).toHaveText(["mine"]);
 });
+
+test("a connection that returns during a demo brings the missing scene back after Stop", async ({ page, context }) => {
+  const editor = new Playground(page);
+  const worker = /turbopack-worker[^/]*\.js/;
+  await page.route(worker, (route) => route.abort("internetdisconnected"));
+  await editor.appear("/");
+  await expect(editor.waiting).toContainText("could not be downloaded");
+  await page.unroute(worker);
+  const demo = Promise.withResolvers<void>();
+  await page.route("**/*.js", async (route) => {
+    await demo.promise;
+    await route.continue();
+  }, { times: 1 });
+  const asked = page.waitForRequest("**/*.js");
+  await page.getByRole("button", { name: "A little toy camper van" }).click();
+  await asked;
+  await expect(editor.stop).toBeVisible();
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await editor.stop.click();
+  await expect(editor.send).toBeVisible();
+  demo.resolve();
+  await expect(editor.parts).toHaveCount(5);
+  await expect(editor.conversation).not.toContainText("Wrote the script");
+});

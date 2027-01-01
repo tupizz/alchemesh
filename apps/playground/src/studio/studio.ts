@@ -15,7 +15,7 @@ import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/
 import { replay } from "../agent/replay.ts";
 import type { Demo } from "../demo/demo.ts";
 import type { Listed } from "../demo/demos.ts";
-import { persist, unlessStopped, untilDelivered } from "../arrival.ts";
+import { persist, tryLater, unlessStopped, untilDelivered } from "../arrival.ts";
 import { nextDay } from "../next-day.ts";
 import { apart, copyAt, gather, instantApart, placesApart, wholeOf } from "../engine/chosen.ts";
 import { Engine } from "../engine/engine.ts";
@@ -3400,11 +3400,16 @@ export class Studio {
     if (!result.ok && (result.trouble === "missing" || result.download)) {
       // A failed download says nothing about the script. Keep its original time limit and never
       // restart a conversation, a partial script or a project that the person left.
-      if (isWhole && !this.#running && !this.#state.busy && script === this.document.text) {
-        this.#onReturn = new AbortController();
-        addEventListener("online", () => {
-          if (!this.#state.busy && script === this.document.text) void this.#run(script, isNew, isLimited);
-        }, { once: true, signal: this.#onReturn.signal });
+      if (isWhole && !this.#running && script === this.document.text) {
+        const { signal } = (this.#onReturn = new AbortController());
+        const resume = () => {
+          if (!this.#state.busy && !this.#typing && script === this.document.text) void this.#run(script, isNew, isLimited);
+        };
+        tryLater(() => {
+          // If the answer writes a script, its run cancels this subscription too.
+          if (this.#state.busy) signal.addEventListener("abort", this.subscribe(resume), { once: true });
+          else resume();
+        }, 30_000, signal);
       }
     } else if (!result.ok && !result.trouble && !this.#isWaiting) this.#broken = script;
     else if (result.ok && this.#broken === script) this.#broken = null;
