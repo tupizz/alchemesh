@@ -229,10 +229,94 @@ fn subdivide_triangulated_at_planes(
     out
 }
 
+fn shell_displacements(
+    mesh: &PolyMesh,
+    faces: &[usize],
+    thickness: f64,
+    open_rim: Option<&[bool]>,
+    top_z: f64,
+    outer_fac: f64,
+) -> Vec<Vec3> {
+    // Compute angle-weighted vertex pseudonormals & even-thickness miter scale factor
+    let nv = mesh.verts.len();
+    let mut v_norm = vec![Vec3::ZERO; nv];
+    let mut v_face_normals: Vec<Vec<Vec3>> = vec![Vec::new(); nv];
+
+    for &fi in faces {
+        let f = &mesh.faces[fi];
+        let fnrm = mesh.face_normal(fi);
+        if fnrm.len_sq() < 1e-12 {
+            continue;
+        }
+        let k = f.verts.len();
+        for ci in 0..k {
+            let vi = f.verts[ci];
+            let p = mesh.verts[vi];
+            let prev = mesh.verts[f.verts[(ci + k - 1) % k]];
+            let next = mesh.verts[f.verts[(ci + 1) % k]];
+            let e1 = (prev - p).normalized();
+            let e2 = (next - p).normalized();
+            let ang = e1.dot(e2).clamp(-1.0, 1.0).acos().max(1e-4);
+            v_norm[vi] += fnrm * ang;
+            v_face_normals[vi].push(fnrm);
+        }
+    }
+
+    // Scale by the smallest projection onto an incident face normal, with a bounded miter.
+    let mut v_disp = vec![Vec3::ZERO; nv];
+    for vi in 0..nv {
+        let n = v_norm[vi].normalized();
+        if n.len_sq() < 1e-12 {
+            continue;
+        }
+        let mut min_dot = 1.0f64;
+        for &fnrm in &v_face_normals[vi] {
+            let d = n.dot(fnrm);
+            if d > 0.1 {
+                min_dot = min_dot.min(d);
+            }
+        }
+        let miter = (1.0 / min_dot.max(0.45)).clamp(1.0, 2.2);
+        let delta = n * (thickness * miter);
+        v_disp[vi] = delta;
+        let Some(rim) = open_rim else { continue };
+        if delta.z == 0.0 {
+            continue;
+        }
+        // Keep the rim in its plane. A nearby ring must not pass through the lid either:
+        // let it travel up by at most half its remaining distance to the opening.
+        let rise = (delta.z * outer_fac).max(delta.z * (outer_fac - 1.0));
+        let gap = top_z - mesh.verts[vi].z;
+        let weight = if rim[vi] {
+            1.0
+        } else if gap > 0.0 && gap < 2.0 * rise {
+            // A floor or ledge has its own offset plane, even in a shallow tray.
+            if v_face_normals[vi].iter().any(|n| n.z.abs() > 1.0 - 1e-9) {
+                continue;
+            }
+            1.0 - gap / (2.0 * rise)
+        } else {
+            continue;
+        };
+        // Intersect the offset wall with a horizontal plane. Just zeroing delta.z
+        // would thin a sloping wall. Limit the corner miter in plan, allowing the
+        // extra width required by the slope.
+        let radial = Vec3::new(n.x, n.y, 0.0).normalized();
+        let mut projection = 1.0_f64;
+        for &normal in &v_face_normals[vi] {
+            let d = radial.dot(normal);
+            if d > 1e-9 {
+                projection = projection.min(d.max(normal.x.hypot(normal.y) / 2.2));
+            }
+        }
+        let planar = radial * (thickness / projection);
+        v_disp[vi] = delta.lerp(planar, weight);
+    }
+    v_disp
+}
+
 /// True normal-offset Solidify modifier (angle-weighted vertex pseudonormals + miter clamping).
-/// Works cleanly on concave L-shapes, curved vaults, and open shells without AABB distortion!
-/// When `open_top == true` on a closed solid, removes top faces (`normal.z > 0.85` at `z_max`) first,
-/// then offsets the remaining shell along exact vertex pseudonormals and bridges the rim cleanly.
+/// Opening a flat top removes its faces and joins the offset walls in the plane of the opening.
 pub fn solidify_mesh(
     mesh: &PolyMesh,
     thickness: f64,
@@ -250,13 +334,18 @@ pub fn solidify_mesh(
     let bb = mesh.aabb();
     let z_tol = (1e-4 * bb.size().z).max(1e-9);
     let mut keep_faces: Vec<usize> = Vec::with_capacity(mesh.faces.len());
+    let nv = mesh.verts.len();
+    let mut open_rim = open_top.then(|| vec![false; nv]);
     let mut skipped_top = 0usize;
     for (fi, f) in mesh.faces.iter().enumerate() {
-        if open_top {
+        if let Some(rim) = &mut open_rim {
             let n = mesh.face_normal(fi);
             let z_avg = f.verts.iter().map(|&vi| mesh.verts[vi].z).sum::<f64>() / (f.verts.len().max(1) as f64);
             let all_at_top = f.verts.iter().all(|&vi| (mesh.verts[vi].z - bb.max.z).abs() < z_tol);
             if (n.z > 0.85 && (z_avg - bb.max.z).abs() < z_tol) || (n.len_sq() < 1e-12 && all_at_top) {
+                for &vi in &f.verts {
+                    rim[vi] = true;
+                }
                 skipped_top += 1;
                 continue;
             }
@@ -270,51 +359,12 @@ pub fn solidify_mesh(
         return Err("solidify: no faces left after removing top".into());
     }
 
-    // Compute angle-weighted vertex pseudonormals & even-thickness miter scale factor
-    let nv = mesh.verts.len();
-    let mut v_norm = vec![Vec3::ZERO; nv];
-    let mut v_face_normals: Vec<Vec<Vec3>> = vec![Vec::new(); nv];
-
-    for &fi in &keep_faces {
-        let f = &mesh.faces[fi];
-        let fnrm = mesh.face_normal(fi);
-        if fnrm.len_sq() < 1e-12 { continue; }
-        let k = f.verts.len();
-        for ci in 0..k {
-            let vi = f.verts[ci];
-            let p = mesh.verts[vi];
-            let prev = mesh.verts[f.verts[(ci + k - 1) % k]];
-            let next = mesh.verts[f.verts[(ci + 1) % k]];
-            let e1 = (prev - p).normalized();
-            let e2 = (next - p).normalized();
-            let ang = e1.dot(e2).clamp(-1.0, 1.0).acos().max(1e-4);
-            v_norm[vi] += fnrm * ang;
-            v_face_normals[vi].push(fnrm);
-        }
-    }
-
-    // Even-thickness offset: d_v = thickness / mean(dot(n_v, n_f)), miter-clamped to [1.0, 2.2]
-    let mut v_disp = vec![Vec3::ZERO; nv];
-    for vi in 0..nv {
-        let n = v_norm[vi].normalized();
-        if n.len_sq() < 1e-12 {
-            continue;
-        }
-        let mut min_dot = 1.0f64;
-        for &fnrm in &v_face_normals[vi] {
-            let d = n.dot(fnrm);
-            if d > 0.1 {
-                min_dot = min_dot.min(d);
-            }
-        }
-        let miter = (1.0 / min_dot.max(0.45)).clamp(1.0, 2.2);
-        v_disp[vi] = n * (thickness * miter);
-    }
-
     // offset in [-1.0, +1.0]: -1.0 = inward only, 0.0 = centered, +1.0 = outward only
     let off = offset.clamp(-1.0, 1.0);
     let outer_fac = (off + 1.0) * 0.5;
     let inner_fac = (off - 1.0) * 0.5;
+    let open_rim = open_rim.as_deref();
+    let v_disp = shell_displacements(mesh, &keep_faces, thickness, open_rim, bb.max.z, outer_fac);
 
     let mut out = PolyMesh::new();
     out.materials = mesh.materials.clone();
@@ -428,7 +478,7 @@ pub fn solidify_mesh(
                         thickness,
                         outer_fac,
                         inner_fac,
-                        open_top,
+                        open_rim,
                         op_id,
                     ) {
                         return Ok(trimmed);
@@ -819,7 +869,7 @@ fn solidify_trimmed_z_caps(
     thickness: f64,
     outer_fac: f64,
     inner_fac: f64,
-    open_top: bool,
+    open_rim: Option<&[bool]>,
     op_id: u32,
 ) -> Option<PolyMesh> {
     let bb = mesh.aabb();
@@ -840,7 +890,7 @@ fn solidify_trimmed_z_caps(
         let all_top = f.verts.iter().all(|&vi| (mesh.verts[vi].z - bb.max.z).abs() < z_tol);
         if (n.z < -0.85 && (z_avg - bb.min.z).abs() < z_tol) || (n.len_sq() < 1e-12 && all_bot) {
             bot_faces.push(fi);
-        } else if !open_top
+        } else if open_rim.is_none()
             && ((n.z > 0.85 && (z_avg - bb.max.z).abs() < z_tol) || (n.len_sq() < 1e-12 && all_top))
         {
             top_faces.push(fi);
@@ -861,43 +911,7 @@ fn solidify_trimmed_z_caps(
     }
 
     let nv = mesh.verts.len();
-    let mut v_norm = vec![Vec3::ZERO; nv];
-    let mut v_face_normals: Vec<Vec<Vec3>> = vec![Vec::new(); nv];
-    for &fi in &side_faces {
-        let f = &mesh.faces[fi];
-        let fnrm = mesh.face_normal(fi);
-        if fnrm.len_sq() < 1e-12 {
-            continue;
-        }
-        let k = f.verts.len();
-        for ci in 0..k {
-            let vi = f.verts[ci];
-            let p = mesh.verts[vi];
-            let prev = mesh.verts[f.verts[(ci + k - 1) % k]];
-            let next = mesh.verts[f.verts[(ci + 1) % k]];
-            let e1 = (prev - p).normalized();
-            let e2 = (next - p).normalized();
-            let ang = e1.dot(e2).clamp(-1.0, 1.0).acos().max(1e-4);
-            v_norm[vi] += fnrm * ang;
-            v_face_normals[vi].push(fnrm);
-        }
-    }
-    let mut v_disp_side = vec![Vec3::ZERO; nv];
-    for vi in 0..nv {
-        let n = v_norm[vi].normalized();
-        if n.len_sq() < 1e-12 {
-            continue;
-        }
-        let mut min_dot = 1.0f64;
-        for &fnrm in &v_face_normals[vi] {
-            let d = n.dot(fnrm);
-            if d > 0.1 {
-                min_dot = min_dot.min(d);
-            }
-        }
-        let miter = (1.0 / min_dot.max(0.45)).clamp(1.0, 2.2);
-        v_disp_side[vi] = n * (thickness * miter);
-    }
+    let v_disp_side = shell_displacements(mesh, &side_faces, thickness, open_rim, bb.max.z, outer_fac);
 
     let mut wall = PolyMesh::new();
     wall.materials = mesh.materials.clone();
