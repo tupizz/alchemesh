@@ -77,7 +77,10 @@ apples = sphere(0.04, at=[(0.3 * rand(i, 1), 0.2 * rand(i, 2), 0.04) for i in ra
 | `facets` | `facets(points, faces, t=, offset=0, tags=)` | Watertight faceted polyhedron or mitred thickened shell from explicit 3D corners and face index tuples. Validates consistent face winding across shared edges and optionally assigns one tag per face (`tags=["south", "north"]`). |
 | `thread` | `thread(r0, r1, pitch, turns)` | Helical screw thread solid (`r0`/`r_minor`, `r1`/`r_major`). |
 | `sweep` | `sweep(profile2d, path3d, scale_end=1.0, twist=0.0, closed=false)` | Parallel-transport 3D rail sweep with optional taper and twist. |
-| `text3d` | `text3d("AB", height=0.5, depth=0.1, font="round")` | Watertight 3D extruded text (`size=` alias). Without `font=` the letters are square capitals, and accents are left out. `font="round"` and `font="plain"` are typefaces with small letters and accents, and need no file: `height` is the height of a capital, and a letter that they do not have is an error. `font="Name.ttf"` is a TrueType file, where `height` is the height of its em square. |
+| `text3d` | `text3d("AB", height=0.5, depth=0.1, font="round")` | Watertight 3D extruded text (`size=` alias). Without `font=` the letters are square capitals, and accents are left out. The bundled fonts `"round"` and `"plain"` support lowercase letters and accents. For these fonts, `height` sets the height of a capital. A missing letter gives an error. `font="Name.ttf"` is a TrueType file, where `height` is the height of its em square. |
+
+If you move the native program, keep the `letters` folder beside it or set [`ALCHEMESH_LETTERS`](cli.md#environment-variables) to the folder containing `round.ttf` and `plain.ttf`.
+If you embed WebAssembly, [load the font into the session](../how-to/embed-wasm-js.md#use-the-letters-that-come-with-alchemesh).
 
 After 0.4.10, in `text3d` and `text`, `\n` starts a new line, so `text3d("A\nB", 10, 2)` puts A above B.
 Each line is centered, and `\n\n` leaves a blank line.
@@ -92,6 +95,25 @@ There is no escape for a literal backslash followed by n in a label.
 > ```
 >
 > The thickness of a wall is measured at a right angle to its surface. Where the wall leans by an angle `a` from the vertical, the two outlines are `t / cos(a)` apart along `r` for a wall `t` thick.
+
+### Raise or engrave letters in a second color
+
+Place half the depth of the letters inside the plate.
+Then `add` leaves 0.8 mm above the surface and `cut` leaves a recess 0.8 mm deep.
+
+```text
+units("mm")
+thickness = 3
+relief = 0.8
+_blank = box(56, 20, thickness, z0=0) | mat("navy", color="#123456")
+_letters = text3d("Lia", 9, 2*relief, font="round", z0=thickness-relief)
+  | mat("ink", color="#ffb230")
+raised = _blank | add(_letters)
+engraved = _blank | cut(_letters) | move(0, 24, 0)
+```
+
+Save this as `plates.alchemesh`.
+Run `alchemesh eval plates.alchemesh --scene --out plates.3mf` to keep both plates and their face colors.
 
 ## Core `Alchemesh-Pipe` operators and queries
 
