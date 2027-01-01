@@ -25,6 +25,13 @@ export default {
     if (!pages.length) throw new Error("The build has no HTML page to lock.");
     for (const page of pages) await lock(page);
     console.log(`Locked the inline scripts of ${pages.length} pages.`);
+    // Next applies custom headers before it knows whether a file exists. On the host a miss
+    // must stay a plain 404. Only a filesystem hit can carry Brotli and the year of caching.
+    for (const route of build.routing.beforeMiddleware) {
+      if (!route.source?.startsWith("/_next/static/br/") || route.headers?.["Content-Encoding"] !== "br") continue;
+      build.routing.onMatch.push({ ...route });
+      route.headers = { "Cache-Control": "no-store" };
+    }
     await next.onBuildComplete?.(build);
   },
 };
