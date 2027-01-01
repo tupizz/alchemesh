@@ -106,7 +106,7 @@ async function answerWithFiles(on: Session, { id, request }: { id: number; reque
       else on.people = await persist(() => loadPeople());
     } catch {
       const message = `The ${letters ? "letters of this font" : "body of a person"} did not arrive. Check the connection, then change the script to try again.`;
-      if (request.kind === "run") return { ok: false, line: null, message };
+      if (request.kind === "run") return { ok: false, line: null, message, download: true };
       throw new Error(message);
     }
     self.postMessage({ id, isFetching: false } satisfies Reply);

@@ -59,7 +59,7 @@ export async function openTour(root: HTMLElement): Promise<Tour> {
 async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean, signal: AbortSignal): Promise<Tour["replace"]> {
   const page = root.closest("main")!;
   const view = renderer.domElement.parentElement!;
-  const [lampFile, ...models] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id)));
+  const [lampFile, ...models] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id, signal)));
 
   keepColors();
   renderer.toneMapping = CustomToneMapping;

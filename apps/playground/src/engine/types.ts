@@ -190,6 +190,8 @@ export interface ScriptError {
   /** The file that the script waits for. */
   file?: string;
   trouble?: Trouble;
+  /** A person or a font can be tried again when the connection comes back. */
+  download?: boolean;
 }
 
 /** A place on the surface of a part, and the way that the surface looks there. */

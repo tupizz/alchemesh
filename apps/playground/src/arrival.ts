@@ -3,13 +3,19 @@
 /** How long to wait before each new try. */
 export const WAITS_MS = [500, 2000, 6000];
 
-/** Gets something, and asks again when it gets lost. */
-export async function persist<T>(get: () => Promise<T>): Promise<T> {
+/** A file with a signal can wait out a disconnection. Leaving the page or stopping a demo ends that wait. */
+export async function persist<T>(get: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   for (const wait of WAITS_MS) {
     try {
       return await get();
     } catch {
+      signal?.throwIfAborted();
       await new Promise((resolve) => setTimeout(resolve, wait));
+      signal?.throwIfAborted();
+      if (signal && !navigator.onLine) {
+        const back = new Promise<void>((resolve) => addEventListener("online", () => resolve(), { once: true, signal }));
+        await unlessStopped(back, signal);
+      }
     }
   }
   return get();
@@ -70,10 +76,14 @@ function askAgain(waits: number[], draft: string): void {
       const address = (lost.getAttribute("src") ?? lost.getAttribute("href"))!;
       const wait = waits[(tries[address] = (tries[address] ?? 0) + 1) - 1];
       if (wait) {
-        setTimeout(() => {
+        const replace = () => {
           const next = document.createElement(lost.tagName);
           for (const { name, value } of lost.attributes) next.setAttribute(name, value);
           lost.replaceWith(next);
+        };
+        setTimeout(() => {
+          if (navigator.onLine) replace();
+          else addEventListener("online", replace, { once: true });
         }, wait);
       } else if (!isOver) {
         isOver = true;

@@ -1,5 +1,6 @@
 /** A first visit on a train. Only the network stands in for something here. */
 import { expect, test } from "@playwright/test";
+import { toLink } from "../../src/studio/share.ts";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -51,4 +52,84 @@ test("on a tablet the demo film leaves the connection to the first scene", async
   engine.resolve();
   await expect(page.locator(".stats")).toContainText("5 parts");
   await expect.poll(() => films.length).toBeGreaterThan(0);
+});
+
+for (const [file, script, name] of [
+  [/alchemesh\.[^/]*\.wasm$/, "part = box(3, 2, 1)", "engine"],
+  [/alchemesh-person[^/]*\.wasm$/, "ana = person()", "person"],
+  [/round[^/]*\.ttf$/, 'sign = text3d("Ana", 20, 3, font="round")', "font"],
+] as const) {
+  test(`a scene that ran out of tries for the ${name} comes back with the connection`, async ({ page, context, baseURL }) => {
+    await page.route(file, (route) => route.abort("internetdisconnected"));
+    await page.goto(await toLink(script, baseURL!));
+    await page.getByRole("tab", { name: "Script" }).tap();
+    await expect(page.getByText(/did not arrive|could not be downloaded/).first()).toBeVisible();
+    await context.setOffline(true);
+    await page.unroute(file);
+    await context.setOffline(false);
+    await expect(page.locator(".stats")).toContainText("1 part");
+    await expect(page.getByText(/did not arrive|could not be downloaded/)).toHaveCount(0);
+  });
+}
+
+test("the demo goes on after a long gap in the connection", async ({ page, context }) => {
+  await page.goto("/");
+  await expect(page.locator(".stats")).toContainText("5 parts");
+  await page.waitForLoadState("networkidle");
+  await page.clock.install();
+  await page.route("**/*.js", async (route) => {
+    await context.setOffline(true);
+    await route.abort("internetdisconnected");
+  }, { times: 1 });
+  const failed = page.waitForEvent("requestfailed", (request) => request.url().endsWith(".js"));
+  await page.getByRole("button", { name: "A little toy camper van" }).tap();
+  await failed;
+  // More than the whole series of tries, also for a browser that repeats a lost import itself.
+  for (let i = 0; i < 12; i++) await page.clock.runFor(2000);
+  await context.setOffline(false);
+  await expect(page.getByRole("log")).toContainText("Wrote the script", { timeout: 40_000 });
+});
+
+test("a lost clock does not cost the whole workshop", async ({ page }) => {
+  await page.route("**/clock.glb", (route) => route.abort("internetdisconnected"), { times: 1 });
+  await page.goto("/about");
+  await expect(page.getByRole("link", { name: "Open the clock" })).toBeVisible();
+});
+
+test("the machine takes the last numbers chosen before it arrived", async ({ page }) => {
+  let give = () => {};
+  const waits = new Promise<void>((resolve) => (give = resolve));
+  await page.route("**/clock.glb", async (route) => {
+    await waits;
+    await route.continue();
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const asked = page.waitForRequest("**/clock.glb");
+  await page.goto("/about");
+  await asked;
+  const cylinders = page.getByRole("slider", { name: "cylinders" });
+  await cylinders.press("ArrowRight");
+  await cylinders.press("End");
+  await expect(cylinders).toHaveAttribute("aria-valuenow", "7");
+  give();
+  await expect(page.locator("section[data-live]")).toHaveAttribute("data-made", /^cylinders = 7$/m);
+});
+
+test("the first scripts wait out an outage without losing a draft", async ({ page, context }) => {
+  await page.clock.install();
+  const offline = Promise.withResolvers<void>();
+  await page.route("**/*.js", async (route) => {
+    await offline.promise;
+    await route.abort("internetdisconnected");
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  const message = page.getByRole("textbox", { name: "Message" });
+  await message.fill("A small lamp");
+  await context.setOffline(true);
+  offline.resolve();
+  for (let i = 0; i < 12; i++) await page.clock.runFor(2000);
+  await page.unroute("**/*.js");
+  await context.setOffline(false);
+  await expect(page.locator(".stats")).toContainText("5 parts");
+  await expect(message).toHaveValue("A small lamp");
 });
