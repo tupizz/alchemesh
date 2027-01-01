@@ -82,7 +82,7 @@ Review changes on Mondays while development is active. Skip the release if there
 2. Run `npm run build:wasm && npm test` and commit the rebuilt `wasm/alchemesh.wasm`. The packed-package tests check the CLI, the version embedded in GLB exports and the examples in `SKILL.md`.
 3. Wait for CI, then follow [How to publish a release](docs/how-to/publish-a-release.md): tag the verified commit on `main`, build, publish on npm, sign the Mac programs, check the draft and publish it.
 4. Verify the public npm package using `npx -y alchemesh@latest --version`, run the documented examples against the registry tarball using `ALCHEMESH_TARBALL=/path/to/package.tgz node tests/npm_docs_examples.mjs` from the tag, and check the native downloads and SHA-256 files.
-5. Immediately advance both manifests and lockfiles to the next `-dev` version. Rebuild the WASM file and commit it with the version changes. Keep the published examples on the stable version.
+5. Immediately advance both manifests and lockfiles to the next `-dev` version. Rebuild the WASM file and commit it with the version changes. Keep the published examples on the stable version. Put the version that npm now has in both places of `.claude-plugin/marketplace.json`: the plugin of Claude Code installs that package, and people with the plugin get an update only when this number changes.
 
 ## License
 
