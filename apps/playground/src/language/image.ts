@@ -65,9 +65,13 @@ function give(script: string, step: Step, image: Image): string {
 /** After all that gives the part its shape, so that the size is one in the scene. */
 function measureOut(script: string, steps: Step[], { size, label }: Image): string {
   const words = `box_uv(size=${sizeText(size)})`;
-  const own = steps.findLast(({ name, args }) => name === "box_uv" && !facesOf(args));
+  // A material can draw its own pattern, even when its name comes from a variable.
+  // Only the projections after that material still control the size of the label.
+  const finish = label ? steps.findLastIndex((step) => isMaterial(step) && paintsAll(step) && textureOf(step)?.name !== "label") : -1;
+  const mapped = steps.slice(finish + 1);
+  const own = mapped.findLast(({ name, args }) => name === "box_uv" && !facesOf(args));
   if (own) return splice(script, own, words);
-  if (steps.some(({ name }) => name === "unwrap")) return script;
+  if (mapped.some(({ name }) => name === "unwrap")) return script;
   let at = topOf(steps);
   while (!label && at > 1 && paintsAll(steps[at - 1])) at--;
   return insert(script, steps, at, words);

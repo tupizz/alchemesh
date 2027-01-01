@@ -134,6 +134,24 @@ test("a label on one side replaces the ink on the wall and keeps the mortar", ()
   for (let y = 0; y < expected.height; y++) assert.deepEqual(front.pixels.point(x, y), expected.point(x, y));
 });
 
+test("resizing the label changes the coordinates after a material replaced a projection", () => {
+  const coordinates = (text: string) => {
+    const session = new Session(engine as never);
+    session.give(LABEL.file, PNG);
+    const scene = session.run(text);
+    assert.ok(scene.ok, text);
+    return scene.geometries[0].uvs;
+  };
+  const wall = 'kind = "brick"\nwall = box(2,1,1)';
+  const standard = put(wall + ' | mat(kind)', "wall", LABEL)!;
+  for (const projection of ['box_uv(size=3)', 'unwrap()']) {
+    const script = put(wall + ' | ' + projection + ' | mat(kind)', "wall", LABEL)!;
+    assert.deepEqual(coordinates(script), coordinates(standard), script);
+    const narrower = edit(script, "wall", { kind: "image", width: 1 })!;
+    assert.notDeepEqual(coordinates(narrower), coordinates(script), narrower);
+  }
+});
+
 for (const step of ['mat("brick")', 'mat("x", texture="brick")']) {
   test(`the front keeps its label and the joints of ${step}`, () => {
     const { pixels } = labeledFace(`wall = box(2,1,1) | ${step}`);
