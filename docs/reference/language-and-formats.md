@@ -351,17 +351,23 @@ A later `color()` or `mat()` replaces that paint.
 If any face has a gradient or the part has more than 256 colors, the whole part uses one white material and keeps the colors at the corners.
 A later paint then tints every face.
 If any RGB value is missing, unreadable or outside 0 to 1, Alchemesh opens the shape without the colors and warns.
-With four values after the position, it reads the first three as RGB.
+One value after the position is a weight.
+Two values trigger the warning about incomplete RGB.
+With four values after the position, Alchemesh reads the first three as RGB.
 Programs that read only the standard OBJ fields ignore the color.
 The writer keeps corners shared so the surface stays closed.
 If two faces need different colors at a shared corner, OBJ leaves out the part's colors.
-Use 3MF for those faces.
+Use 3MF for solid colors on those faces and GLB for gradients.
 This export writes no separate MTL file, so glass looks opaque.
 
+Alchemesh writes one color and opacity per face in 3MF, including paint shared by all its corners.
+The writer multiplies the material and corner colors in linear light and multiplies their opacities.
+If the corners differ, the first corner supplies the color and opacity, and the export note names the part.
 Alchemesh reads back the opacity it writes in a 3MF color group.
 Other programs may treat that group as opaque.
-USD uses the material on the most faces of each part.
-USDA and USDZ store it in both the preview material and the mesh's display opacity.
+USD uses the material on the most faces of each part and includes the paint at the first corner of the first such face.
+USDA and USDZ store that color and opacity in both the preview material and the mesh.
+The export note names parts that lose differences in color or opacity.
 For glass with no explicit alpha, these files use the same opacity as the PNG preview.
 Use GLB to keep light transmission.
 OBJ, 3MF and USD leave out images, and OBJ also loses metal and roughness.

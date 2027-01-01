@@ -140,7 +140,10 @@ pub fn material_note(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<Pat
     let mut alpha = Vec::new();
     let mut images = Vec::new();
     let mut seams = Vec::new();
+    let mut gradients = Vec::new();
+    let mut seams_with_gradients = Vec::new();
     let mut multiple = Vec::new();
+    let mut opacities = Vec::new();
     let mut metal = Vec::new();
     let mut rough = Vec::new();
     let mut both = Vec::new();
@@ -166,14 +169,19 @@ pub fn material_note(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<Pat
         if image {
             images.push(node.name.to_owned());
         }
-        if obj || usd {
-            let (conflict, varied) = alchemesh_core::export::color_losses(mesh);
-            if usd && varied {
-                multiple.push(node.name.to_owned());
-            }
-            if obj && conflict {
-                seams.push(node.name.to_owned());
-            }
+        let loss = alchemesh_core::export::color_losses(mesh);
+        if usd && loss.colors {
+            multiple.push(node.name.to_owned());
+        }
+        if usd && loss.opacity {
+            opacities.push(node.name.to_owned());
+        }
+        if print && loss.gradient {
+            gradients.push(node.name.to_owned());
+        }
+        if obj && alchemesh_core::export::obj_conflict(mesh) {
+            let parts = if loss.gradient { &mut seams_with_gradients } else { &mut seams };
+            parts.push(node.name.to_owned());
         }
         if obj {
             match (metallic, roughness) {
@@ -202,17 +210,26 @@ pub fn material_note(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<Pat
     if let Some(who) = in_words(seams) {
         obj_losses.push(format!("colors for {who} (3MF keeps them)"));
     }
+    if let Some(who) = in_words(seams_with_gradients) {
+        obj_losses.push(format!("colors for {who}"));
+    }
     for (parts, loss) in [(alpha, "opacity"), (both, "metal and roughness"), (metal, "metal"), (rough, "roughness")] {
         if let Some(who) = in_words(parts) {
             obj_losses.push(format!("{loss} for {who}"));
         }
     }
-    let only_seams = has_seams && obj_losses.len() == 1 && notes.is_empty() && multiple.is_empty();
+    if let Some(who) = in_words(gradients) {
+        notes.push(format!("3MF omits gradients for {who}"));
+    }
+    let only_seams = has_seams && obj_losses.len() == 1 && notes.is_empty() && multiple.is_empty() && opacities.is_empty();
     if !obj_losses.is_empty() {
         notes.push(format!("OBJ omits {}", obj_losses.join(", ")));
     }
     if let Some(who) = in_words(multiple) {
         notes.push(format!("USD keeps one color for {who}"));
+    }
+    if let Some(who) = in_words(opacities) {
+        notes.push(format!("USD keeps one opacity for {who}"));
     }
     if notes.is_empty() {
         return None;

@@ -386,7 +386,17 @@ table = box(400, 400, 500, z0=0)
 mug = cyl(40, 95, z0=500, at=(660, 0, 0))
 mug_handle = torus(22, 5, at=(702, 0, 547), rot=(90, 0, 0))`;
 const TWO_COLOURS = 'block = box(1,1,1) | color(1,0,0) | mat("top", color=(0,0,1), faces=top)';
+const GRADIENT = 'block = box(1,1,1) | color(1,1,1) | vcolor(low=(1,0,0), high=(0,1,0), axis=x, faces=top)';
+const TWO_OPACITIES = 'block = box(1,1,1) | color(1,1,1) | mat("top", color=(1,1,1), alpha=0.5, faces=top)';
 const CALLS = {
+  "a gradient needs GLB when neither OBJ nor 3MF can keep the corner colours": {
+    input: toolCall("eval", { code: GRADIENT, out: ["a.obj", "a.3mf"] }),
+    out: /^(?![^]*3MF keeps them)[^]*NOTE: .*3MF .*gradient.*block.*GLB/,
+  },
+  "USD names the part with more than one opacity": {
+    input: toolCall("eval", { code: TWO_OPACITIES, out: ["a.usda"] }),
+    out: /NOTE: USD keeps one opacity for block/,
+  },
   "one note names both colour losses and the format that keeps the colours": {
     input: toolCall("eval", { code: TWO_COLOURS, out: ["a.obj", "a.usda"] }),
     out: /NOTE: OBJ omits colors for block .*3MF keeps them.*USD keeps one color for block/,
@@ -806,16 +816,16 @@ await check("a new paint replaces the solid colour of an OBJ", "npm package", as
     assert.ok(COLORS[colour](pixels(back.file)(0.25, 0.25)), colour);
   }
 });
-await check("an OBJ with 300 colours makes one GLB material", "npm package", async () => {
-  const tiles = Array.from({ length: 300 }, (_, i) => {
-    const x = 2 * (i % 20), z = 2 * Math.floor(i / 20), v = 4 * i + 1;
-    const rgb = `${i / 300} 0.5 0`;
-    return `v ${x} 0 ${z} ${rgb}
+const tiles = Array.from({ length: 300 }, (_, i) => {
+  const x = 2 * (i % 20), z = 2 * Math.floor(i / 20), v = 4 * i + 1;
+  const rgb = `${(i % 20) / 19} ${Math.floor(i / 20) / 14} 0.25`;
+  return `v ${x} 0 ${z} ${rgb}
 v ${x + 1} 0 ${z} ${rgb}
 v ${x + 1} 0 ${z + 1} ${rgb}
 v ${x} 0 ${z + 1} ${rgb}
 f ${v} ${v + 1} ${v + 2} ${v + 3}`;
-  }).join("\n");
+}).join("\n");
+await check("an OBJ with 300 colours makes one GLB material", "npm package", async () => {
   const { file, error } = await inProcess({ code: 'tiles = load("tiles.obj")', files: { "tiles.obj": tiles }, strict: false, out: "tiles.glb" });
   assert.equal(error, undefined);
   const { materials, meshes } = JSON.parse(file.toString("utf8", 20, 20 + file.readUInt32LE(12)));
@@ -841,7 +851,12 @@ f 2 6 5`;
   const left = sample(0.16, 0.22), right = sample(0.34, 0.22);
   assert.ok(left[2] > left[0] + 40 && Math.abs(left[2] - right[2]) < 8, `flat ${left}, shaded ${right}`);
 });
-for (const extra of ["a b c", "nan nan nan", "90 90 90", "some lines"]) {
+// A single trailing value is the homogeneous weight. Two are an incomplete RGB triplet.
+await check("OBJ reads a weight without treating it as paint", "npm package", async () => {
+  const { text } = await inProcess({ code: 'block = load("cube.obj")', files: { "cube.obj": CUBE.replace(/^v .+/gm, "$& 1") }, strict: true });
+  assert.doesNotMatch(text, /vertex colors/);
+});
+for (const extra of ["0.8 0.2", "a b c", "nan nan nan", "90 90 90", "some lines"]) {
   await check(`bad OBJ colours leave the whole shape intact: ${extra}`, "npm package", async () => {
     const cube = extra === "some lines" ? CUBE.replace("\n", " 1 0 0\n") : CUBE.replace(/^v .+/gm, "$& " + extra);
     const load = content => inProcess({ code: 'block = load("cube.obj")', files: { "cube.obj": content }, strict: true, out: "block.png" });
@@ -849,6 +864,24 @@ for (const extra of ["a b c", "nan nan nan", "90 90 90", "some lines"]) {
     assert.equal(back.error, undefined);
     assert.match(back.text, /vertex colors/);
     assert.ok(back.file.equals((await load(CUBE)).file));
+  });
+}
+async function paintsAfter(code, name, files = {}) {
+  const { file } = await inProcess({ code, files, out: name, strict: false });
+  const { file: glb, error } = await inProcess({ code: `back = load("${name}")`, files: { [name]: file }, strict: false, out: "back.glb" });
+  assert.equal(error, undefined);
+  const { materials } = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+  return materials.map(m => m.pbrMetallicRoughness.baseColorFactor);
+}
+await check("all 300 flat colours survive a trip from OBJ through 3MF", "npm package", async () => {
+  const paints = await paintsAfter('tiles = load("tiles.obj")', "tiles.3mf", { "tiles.obj": tiles });
+  assert.equal(new Set(paints.map(p => p.join())).size, 300);
+});
+for (const format of ["3mf", "usda"]) {
+  await check(`uniform corner colour and alpha multiply the material in ${format}`, "npm package", async () => {
+    const [paint] = await paintsAfter("block = box(1,1,1) | color(1,1,1,0.5) | vcolor(color=(1,0,0,0.6))", "block." + format);
+    assert.deepEqual(paint.slice(0, 3), [1, 0, 0]);
+    assert.ok(Math.abs(paint[3] - 0.3) < 0.003, paint);
   });
 }
 await check("USD uses the red paint on the faces instead of the old glass", "npm package", async () => {

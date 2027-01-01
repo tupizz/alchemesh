@@ -6,7 +6,7 @@ use crate::glb::{object, Numbers};
 use crate::formats::table::{write_glb_part, Format, List, PartInput};
 use crate::image_places::with_places;
 use crate::math::Vec3;
-use crate::mesh::{AlphaRule, Material, PolyMesh, TangentMode, Texture};
+use crate::mesh::{AlphaRule, Face, Material, PolyMesh, TangentMode, Texture};
 use crate::units::Unit;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -1752,6 +1752,25 @@ fn has_paint(mesh: &PolyMesh) -> bool {
     !mesh.materials.is_empty() || mesh.faces.iter().any(|face| !face.colors.is_empty())
 }
 
+/// The colour at one corner. RGB multiplies in linear light, opacity directly.
+pub(crate) fn corner_color(mesh: &PolyMesh, face: &Face, corner: usize) -> [f32; 4] {
+    let mut rgba = mesh.materials.get(usize::from(face.mat_id)).map_or([1.0; 4], |m| {
+        let [r, g, b, _] = m.color;
+        [r, g, b, m.display_opacity()]
+    });
+    if let Some(paint) = face.colors.get(corner) {
+        for k in 0..3 {
+            if rgba[k] == 1.0 {
+                rgba[k] = paint[k];
+            } else if paint[k] != 1.0 {
+                rgba[k] = linear_to_srgb(srgb_to_linear(rgba[k]) * srgb_to_linear(paint[k]));
+            }
+        }
+        rgba[3] *= paint[3];
+    }
+    rgba
+}
+
 /// One colour per position, or none when a split would open the surface.
 fn obj_colors(mesh: &PolyMesh) -> Option<Vec<Option<[f32; 3]>>> {
     if !has_paint(mesh) {
@@ -1759,14 +1778,9 @@ fn obj_colors(mesh: &PolyMesh) -> Option<Vec<Option<[f32; 3]>>> {
     }
     let mut colors = vec![None; mesh.verts.len()];
     for face in &mesh.faces {
-        let [r, g, b, _] = mesh.materials.get(usize::from(face.mat_id)).map_or([1.0; 4], |m| m.color);
         for (ci, &vi) in face.verts.iter().enumerate() {
-            let mut color = [r, g, b];
-            if let Some(paint) = face.colors.get(ci) {
-                for k in 0..3 {
-                    color[k] = linear_to_srgb(srgb_to_linear(color[k]) * srgb_to_linear(paint[k]));
-                }
-            }
+            let [r, g, b, _] = corner_color(mesh, face, ci);
+            let color = [r, g, b];
             if colors[vi].replace(color).is_some_and(|old| old != color) {
                 return None;
             }
@@ -1775,14 +1789,40 @@ fn obj_colors(mesh: &PolyMesh) -> Option<Vec<Option<[f32; 3]>>> {
     Some(colors)
 }
 
-/// OBJ needs one colour per shared corner. USD needs one colour for the whole part.
-pub fn color_losses(mesh: &PolyMesh) -> (bool, bool) {
+/// OBJ needs one colour per position, even where two faces meet.
+pub fn obj_conflict(mesh: &PolyMesh) -> bool {
+    (mesh.materials.len() > 1 || mesh.faces.iter().any(|f| !f.colors.is_empty())) && obj_colors(mesh).is_none()
+}
+
+/// A 3MF face and a USD part each get one colour and opacity.
+#[derive(Default)]
+pub struct ColorLosses {
+    pub gradient: bool,
+    pub colors: bool,
+    pub opacity: bool,
+}
+
+pub fn color_losses(mesh: &PolyMesh) -> ColorLosses {
+    let mut loss = ColorLosses::default();
     if mesh.materials.len() < 2 && mesh.faces.iter().all(|face| face.colors.is_empty()) {
-        return (false, false);
+        return loss;
     }
-    let Some(colors) = obj_colors(mesh) else { return (true, true) };
-    let mut colors = colors.into_iter().flatten();
-    (false, colors.next().is_some_and(|first| colors.any(|color| color != first)))
+    let Some(first) = mesh.faces.first() else { return loss };
+    let first = corner_color(mesh, first, 0);
+    for face in &mesh.faces {
+        let flat = corner_color(mesh, face, 0);
+        loss.colors |= flat[..3] != first[..3];
+        loss.opacity |= flat[3] != first[3];
+        for i in 1..face.colors.len() {
+            if face.colors[i] != face.colors[0] {
+                let other = corner_color(mesh, face, i);
+                loss.gradient |= other != flat;
+                loss.colors |= other[..3] != flat[..3];
+                loss.opacity |= other[3] != flat[3];
+            }
+        }
+    }
+    loss
 }
 
 /// Write one OBJ object's `v`, optional `vt`, `vn`, and `f` records using the same smoothing
@@ -1947,7 +1987,7 @@ pub fn write_scene_obj_bytes_with_yup(
     writeln!(out, "# up: {}", if yup { "Y" } else { "Z" }).map_err(|e| e.to_string())?;
     let (mut v_offset, mut vt_offset, mut vn_offset) = (0usize, 0usize, 0usize);
     // Mixed files need RGB on every line. Give unpainted parts the normal display colour.
-    let fallback = (parts.len() > 1 && parts.iter().any(|(_, mesh)| has_paint(mesh) && !color_losses(mesh).0))
+    let fallback = (parts.len() > 1 && parts.iter().any(|(_, mesh)| has_paint(mesh) && !obj_conflict(mesh)))
         .then(|| { let [r, g, b, _] = Material::default().color; [r, g, b] });
     for &(name, mesh) in parts {
         if mesh.verts.is_empty() || mesh.faces.is_empty() {
@@ -2148,75 +2188,73 @@ pub fn write_scene_3mf_bytes_with_unit(
     Ok(write_3mf_objects(&non_empty, unit))
 }
 
-/// The color group of each material of an object, and the one that covers most of it.
+/// One group per material, or per face when paint varies within a material.
 struct ObjectColors {
-    of_material: Vec<usize>,
+    groups: Vec<usize>,
+    by_face: bool,
     main: usize,
 }
 
-/// Which material of the mesh a face has. A mesh without materials has one, the default.
-fn material_slot(mesh: &PolyMesh, face: usize) -> usize {
-    (mesh.faces[face].mat_id as usize).min(mesh.materials.len().saturating_sub(1))
+fn color_slot(mesh: &PolyMesh, face: usize, by_face: bool) -> usize {
+    if by_face { face } else { (mesh.faces[face].mat_id as usize).min(mesh.materials.len().saturating_sub(1)) }
 }
 
-/// Finds the colors that the faces use. Each one gets a group of its own, because some slicers
-/// keep a single color of each group and give a part the filament of that group.
-fn threemf_colors(meshes: &[(Option<&str>, &PolyMesh)], first_id: usize) -> (Vec<String>, Vec<ObjectColors>) {
-    let mut colors: Vec<String> = Vec::new();
-    let plain = [Material::default()];
-    let objects = meshes
-        .iter()
-        .map(|(_, mesh)| {
-            let materials = if mesh.materials.is_empty() { &plain[..] } else { &mesh.materials[..] };
-            let mut areas: Vec<Option<f64>> = vec![None; materials.len()];
-            for face in 0..mesh.faces.len() {
-                *areas[material_slot(mesh, face)].get_or_insert(0.0) += mesh.face_area(face);
+/// Each colour gets a group of its own because some slicers keep just one filament per group.
+fn threemf_colors(meshes: &[(Option<&str>, &PolyMesh)], first_id: usize) -> (Vec<[u8; 4]>, Vec<ObjectColors>) {
+    let mut colors = Vec::new();
+    let mut palette = FastMap::default();
+    let mut covered = Vec::new();
+    let plain = Material::default();
+    let objects = meshes.iter().map(|(_, mesh)| {
+        // Keep the order of the materials for files without corner paint.
+        let by_face = mesh.faces.iter().any(|face| !face.colors.is_empty());
+        let slots = if by_face { mesh.faces.len() } else { mesh.materials.len().max(1) };
+        let mut areas = vec![None; slots];
+        for i in 0..mesh.faces.len() {
+            *areas[color_slot(mesh, i, by_face)].get_or_insert(0.0) += mesh.face_area(i);
+        }
+        let mut groups = vec![0; slots];
+        for (slot, area) in areas.into_iter().enumerate() {
+            let Some(area) = area else { continue };
+            let rgba = if by_face {
+                corner_color(mesh, &mesh.faces[slot], 0)
+            } else {
+                let material = mesh.materials.get(slot).unwrap_or(&plain);
+                let [r, g, b, _] = material.color;
+                [r, g, b, material.display_opacity()]
+            };
+            let bytes = rgba.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
+            let index = *palette.entry(u32::from_le_bytes(bytes)).or_insert_with(|| {
+                colors.push(bytes);
+                covered.push(0.0);
+                colors.len() - 1
+            });
+            groups[slot] = first_id + index;
+            covered[index] += area;
+        }
+        // The palette is shared by all parts, but each one has its own largest area.
+        let (mut main, mut most) = (first_id, -1.0);
+        for &id in &groups {
+            if id == 0 { continue; }
+            let area = std::mem::take(&mut covered[id - first_id]);
+            if area > most {
+                (main, most) = (id, area);
             }
-            let mut covered: Vec<(usize, f64)> = Vec::new();
-            let of_material = materials
-                .iter()
-                .zip(areas)
-                .map(|(material, area)| {
-                    let Some(area) = area else { return 0 };
-                    let mut rgba = material.color;
-                    rgba[3] = material.display_opacity();
-                    let color = threemf_color(rgba);
-                    let at = colors.iter().position(|known| *known == color).unwrap_or_else(|| {
-                        colors.push(color);
-                        colors.len() - 1
-                    });
-                    let id = first_id + at;
-                    match covered.iter_mut().find(|(group, _)| *group == id) {
-                        Some((_, sum)) => *sum += area,
-                        None => covered.push((id, area)),
-                    }
-                    id
-                })
-                .collect();
-            let main = covered.iter().copied().reduce(|best, next| if next.1 > best.1 { next } else { best });
-            ObjectColors { of_material, main: main.map_or(first_id, |(id, _)| id) }
-        })
-        .collect();
+        }
+        ObjectColors { groups, by_face, main }
+    }).collect();
     (colors, objects)
-}
-
-fn threemf_color(color: [f32; 4]) -> String {
-    let [r, g, b, a] = color.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8);
-    if a == 255 {
-        format!("#{r:02X}{g:02X}{b:02X}")
-    } else {
-        format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
-    }
 }
 
 /// Objects with faces, in one model. A scene where nothing has a material says nothing about colors.
 fn write_3mf_objects(objects: &[(Option<&str>, &PolyMesh)], unit: Unit) -> Vec<u8> {
-    let is_colored = objects.iter().any(|(_, mesh)| !mesh.materials.is_empty());
+    use std::fmt::Write as _;
+    let is_colored = objects.iter().any(|(_, mesh)| has_paint(mesh));
     // Objects have the first numbers, and the colors come after them.
     let (colors, colors_of) = if is_colored { threemf_colors(objects, objects.len() + 1) } else { Default::default() };
     let est_v: usize = objects.iter().map(|(_, m)| m.verts.len()).sum();
     let est_f: usize = objects.iter().map(|(_, m)| m.faces.len()).sum();
-    let mut model = String::with_capacity(est_v * 48 + est_f * 40 + 512 + objects.len() * 128);
+    let mut model = String::with_capacity(est_v * 52 + est_f * 40 + colors.len() * 80 + 512 + objects.len() * 128);
     model.push_str(&format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><model unit="{}" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02""#,
         unit.threemf_name()
@@ -2225,9 +2263,13 @@ fn write_3mf_objects(objects: &[(Option<&str>, &PolyMesh)], unit: Unit) -> Vec<u
         model.push_str(r#" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02""#);
     }
     model.push_str("><resources>");
-    for (at, color) in colors.iter().enumerate() {
+    for (at, [r, g, b, a]) in colors.into_iter().enumerate() {
         let id = objects.len() + 1 + at;
-        model.push_str(&format!(r#"<m:colorgroup id="{id}"><m:color color="{color}"/></m:colorgroup>"#));
+        let _ = write!(model, r##"<m:colorgroup id="{id}"><m:color color="#{r:02X}{g:02X}{b:02X}"##);
+        if a != 255 {
+            let _ = write!(model, "{a:02X}");
+        }
+        model.push_str(r#""/></m:colorgroup>"#);
     }
     for (at, &(name, mesh)) in objects.iter().enumerate() {
         let colors = colors_of.get(at);
@@ -2240,20 +2282,17 @@ fn write_3mf_objects(objects: &[(Option<&str>, &PolyMesh)], unit: Unit) -> Vec<u
         }
         model.push_str(r#" type="model"><mesh><vertices>"#);
         for v in &mesh.verts {
-            model.push_str(&format!(
-                r#"<vertex x="{:.6}" y="{:.6}" z="{:.6}"/>"#,
-                v.x, v.y, v.z
-            ));
+            let _ = write!(model, r#"<vertex x="{:.6}" y="{:.6}" z="{:.6}"/>"#, v.x, v.y, v.z);
         }
         model.push_str("</vertices><triangles>");
         for fi in 0..mesh.faces.len() {
             let own = colors
-                .map(|colors| (colors.of_material[material_slot(mesh, fi)], colors.main))
+                .map(|colors| (colors.groups[color_slot(mesh, fi, colors.by_face)], colors.main))
                 .filter(|(group, main)| group != main)
                 .map(|(group, _)| format!(r#" pid="{group}" p1="0""#))
                 .unwrap_or_default();
             for [a, b, c] in mesh.triangulate_face(fi) {
-                model.push_str(&format!(r#"<triangle v1="{a}" v2="{b}" v3="{c}"{own}/>"#));
+                let _ = write!(model, r#"<triangle v1="{a}" v2="{b}" v3="{c}"{own}/>"#);
             }
         }
         model.push_str("</triangles></mesh></object>");

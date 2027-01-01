@@ -35,9 +35,9 @@ fn usd_ident(raw: &str, used: &mut HashSet<String>) -> String {
 }
 
 /// The material that most faces wear. A part can keep a material that no face uses any more.
-fn main_material(mesh: &PolyMesh) -> Option<&Material> {
+fn main_material(mesh: &PolyMesh) -> usize {
     if mesh.materials.len() < 2 {
-        return mesh.materials.first();
+        return 0;
     }
     let mut faces = vec![0usize; mesh.materials.len()];
     for face in &mesh.faces {
@@ -45,8 +45,7 @@ fn main_material(mesh: &PolyMesh) -> Option<&Material> {
             *count += 1;
         }
     }
-    let most = faces.iter().copied().max()?;
-    mesh.materials.get(faces.iter().position(|count| *count == most)?)
+    faces.iter().enumerate().rev().max_by_key(|(_, count)| *count).map_or(0, |(i, _)| i)
 }
 
 /// Export a multi-part scene to OpenUSD ASCII (`.usda`) bytes.
@@ -94,10 +93,16 @@ pub fn write_scene_usda_bytes_with_unit(
     let _ = writeln!(out, "    def Scope \"Materials\"");
     let _ = writeln!(out, "    {{");
     let materials: Vec<_> = non_empty.iter().map(|(_, mesh)| {
-        main_material(mesh).cloned().unwrap_or_else(|| Material {
+        let slot = main_material(mesh);
+        let mut mat = mesh.materials.get(slot).cloned().unwrap_or_else(|| Material {
             color: representative_color(mesh),
             ..Default::default()
-        })
+        });
+        // Take a corner of a face that actually wears this material. If they differ the caller names the loss.
+        if let Some(face) = mesh.faces.iter().find(|f| usize::from(f.mat_id) == slot).filter(|f| !f.colors.is_empty()) {
+            mat.color = crate::export::corner_color(mesh, face, 0);
+        }
+        mat
     }).collect();
     for (idx, mat) in materials.iter().enumerate() {
         let r = crate::export::srgb_to_linear(mat.color[0]);

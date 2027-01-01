@@ -152,9 +152,9 @@ impl ObjVertices {
             return Err("OBJ contains non-finite vertex coordinate".into());
         }
         // A fourth field alone is the homogeneous weight.
-        if let (Some(r), Some(g), Some(b)) = (words.next(), words.next(), words.next()) {
+        if let (Some(r), Some(g)) = (words.next(), words.next()) {
             self.has_rgb = true;
-            if self.colors.len() == self.points.len() {
+            if let Some(b) = words.next().filter(|_| self.colors.len() == self.points.len()) {
                 let channel = |v: &str| v.parse::<f32>().ok().filter(|x| (0.0..=1.0).contains(x));
                 if let [Some(r), Some(g), Some(b)] = [r, g, b].map(channel) {
                     self.colors.push([r, g, b, 1.0]);
