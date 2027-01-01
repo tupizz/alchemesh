@@ -84,6 +84,14 @@ jobs:
         run: npm run build:wasm && npm run build:rig && npm run build:person && npm test
       - name: Check WASM size budget
         run: python3 scripts/check_budgets.py --wasm wasm/alchemesh.wasm --rig-wasm wasm/alchemesh-rig.wasm --person-wasm wasm/alchemesh-person.wasm --person assets/person/person.bin
+      # Tear runs TypeScript hosts in Bun, against the module built above.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.6
+      - name: Run the model-based tests
+        run: |
+          npm ci --workspaces=false --ignore-scripts
+          npm run test:tear -- --seed 1 --jobs 4
 
   playground:
     name: Playground
