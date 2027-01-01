@@ -3,7 +3,7 @@
 use super::OrthoCam;
 use crate::math::Vec3;
 use crate::mesh::{Material, Texture};
-use alchemesh_raster::{to_linear, Eye, Image, Studio, Surface, Wrap};
+use alchemesh_raster::{to_linear, Eye, Image, Lamp, Studio, Surface, Wrap};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -11,9 +11,37 @@ pub(super) fn array(v: Vec3) -> [f32; 3] {
     [v.x as f32, v.y as f32, v.z as f32]
 }
 
+/// The eight brightest lights, as in the editor. Each one costs work at every visible pixel.
+/// Positions use model units, but a point light's intensity is measured at one metre.
+pub(super) fn lamps(scene: Option<&crate::Scene>, center: Vec3) -> Vec<Lamp> {
+    use crate::SceneLightKind::{Directional, Spot};
+    // A script with a sun is about the day, as in the editor.
+    let Some(scene) = scene.filter(|s| !s.lights().iter().any(|light| light.kind == Directional)) else { return Vec::new() };
+    let metre = scene.unit.meters_per_unit().recip();
+    let mut lamps = Vec::new();
+    for source in scene.lights().iter().filter(|light| light.intensity > 0.0) {
+        let at = lamps.partition_point(|other: &&crate::SceneLight| other.intensity >= source.intensity);
+        if at < 8 {
+            lamps.insert(at, source);
+            lamps.truncate(8);
+        }
+    }
+    lamps.into_iter().map(|source| {
+        // Keep this factor in sync with CANDELA in apps/playground/src/viewer/lighting/lamps.ts.
+        let power = source.intensity * 0.07 * metre * metre;
+        Lamp {
+            at: Some(array(source.pos - center)),
+            to: array((source.pos - source.target).normalized()),
+            power: source.color.map(|c| to_linear(c as f32) * power.min(1e18) as f32),
+            cone: (source.kind == Spot).then(|| [source.inner_cone_deg, source.outer_cone_deg].map(|angle| angle.to_radians().cos() as f32)),
+        }
+    }).collect()
+}
+
 /// The studio, as one camera sees it. Places are measured from `center`.
-pub(super) fn studio(cam: &OrthoCam, eye: Option<Vec3>, center: Vec3) -> Studio {
+pub(super) fn studio<'a>(cam: &OrthoCam, eye: Option<Vec3>, center: Vec3, lamps: &'a [Lamp]) -> Studio<'a> {
     Studio {
+        lamps,
         eye: eye.map_or(Eye::Far(array(-cam.fwd)), |eye| Eye::At(array(eye - center))),
         up: [0.0, 0.0, 1.0],
         key: array((cam.right * 0.45 + cam.up * 0.65 - cam.fwd * 0.62).normalized()),

@@ -1,5 +1,5 @@
 use alchemesh_app::Selection;
-use alchemesh_core::render::{render_camera_png_bytes, Camera};
+use alchemesh_core::render::{render_camera_with_lights, Camera};
 use alchemesh_core::{Scene, SceneError};
 use std::fs;
 use std::path::Path;
@@ -11,7 +11,7 @@ pub fn render(scene: &Scene, what: Selection<'_>, path: &Path, png: &Path) -> Re
     )
     .map_err(|e| SceneError::OpFailed(format!("camera {}: {e}", path.display())))?;
     let mesh = what.mesh(scene)?;
-    let image = render_camera_png_bytes(&mesh, &camera).map_err(SceneError::OpFailed)?;
+    let image = render_camera_with_lights(&mesh, &camera, Some(scene)).map_err(SceneError::OpFailed)?;
     fs::write(png, image).map_err(|e| SceneError::OpFailed(format!("write {}: {e}", png.display())))
 }
 
@@ -55,7 +55,7 @@ pub fn render_turntable(
             ortho_height: None,
             fov_y_degrees: Some(35.0),
         };
-        let png = render_camera_png_bytes(&mesh, &cam).map_err(SceneError::OpFailed)?;
+        let png = render_camera_with_lights(&mesh, &cam, Some(scene)).map_err(SceneError::OpFailed)?;
         let frame_path = out_dir.join(format!("frame_{i:04}.png"));
         fs::write(&frame_path, png)
             .map_err(|e| SceneError::OpFailed(format!("write {}: {e}", frame_path.display())))?;

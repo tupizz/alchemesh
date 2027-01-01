@@ -3077,7 +3077,7 @@ impl Evaluator<'_> {
                         }
                         inst_bbs.push(ibb);
                     }
-                    combined.placement_count = inst_bbs.len();
+                    combined.placement_count = base.placement_count.max(1).saturating_mul(inst_bbs.len());
                     mesh = combined;
                 }
             }
