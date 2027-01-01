@@ -11,8 +11,8 @@ const preview = host<AlchemeshSession, Action, boolean>({
       s.eval("block = box(1,1,1)\nball = sphere(0.5, at=(3,0,0))", { strict: true });
       const at = pixels(s.exportViewPngBytes({ scene: true, size: 512, view: "quad", transparent: true }));
       // From the right the sphere fits inside the square face of the box. Count every
-      // opaque pixel below the label. The thin outline outside the face can be partly
-      // transparent where the sphere hides it, but the square itself must be full.
+      // opaque pixel below the label. The thin outline outside the face has a fully
+      // transparent pixel at (384, 240), but the square itself must be full.
       let left = 512, right = 0, top = 256, bottom = 0, area = 0;
       for (let y = 20; y < 256; y++) {
         for (let x = 257; x < 512; x++) {
