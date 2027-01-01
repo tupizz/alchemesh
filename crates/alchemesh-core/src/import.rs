@@ -1427,14 +1427,14 @@ impl GlbImportWarnings {
         }
     }
 
-    fn material(&mut self, mat: &Value) {
+    fn material(&mut self, mat: &Value, kept_finish: bool) {
         if mat.get("normalTexture").is_some() {
             self.record("normal maps");
         }
         if mat.get("occlusionTexture").is_some() {
             self.record("occlusion maps");
         }
-        if mat["pbrMetallicRoughness"]
+        if !kept_finish && mat["pbrMetallicRoughness"]
             .get("metallicRoughnessTexture")
             .is_some()
         {
@@ -2186,7 +2186,6 @@ fn read_gltf_document(
                     if out.materials.is_empty() {
                         out.materials.push(Material::default());
                     }
-                    warnings.material(mval);
                     let base_info = pbr.and_then(|p| p.get("baseColorTexture"));
                     let emissive_info = mval.get("emissiveTexture");
                     let base_color_tex = read_texture(
@@ -2202,6 +2201,20 @@ fn read_gltf_document(
                     let base_xf = base_color_tex
                         .as_ref()
                         .map(|_| texture_transform(base_info));
+                    // A label exports one finish map on the colour image's coordinates.
+                    // Do not read unrelated maps as a shared mask for glass.
+                    let finish_info = pbr.and_then(|p| p.get("metallicRoughnessTexture"));
+                    let glass_info = mval["extensions"]["KHR_materials_transmission"].get("transmissionTexture");
+                    let finish_tex = if finish_info.is_some_and(|info| info["extras"] == crate::export::INK_MAP)
+                        && roughness == 1.0 && (transmission == 0.0 || glass_info == finish_info)
+                        && base_xf == Some(texture_transform(finish_info)) {
+                        read_texture(finish_info, gltf, buffer_views, buffers, folder, &mut images)
+                            .filter(|t| t.mime == "image/png" && base_color_tex.as_ref().is_some_and(|base| base.sampler == t.sampler))
+                            .map(Arc::new)
+                    } else {
+                        None
+                    };
+                    warnings.material(mval, finish_tex.is_some());
                     let emissive_xf = texture_transform(emissive_info);
                     let emissive_tex = if base_xf.is_none_or(|xf| xf == emissive_xf) {
                         read_texture(
@@ -2238,6 +2251,7 @@ fn read_gltf_document(
                         alpha_rule,
                         base_color_tex,
                         emissive_tex,
+                        finish_tex,
                         pattern: None,
                         label: false,
                     });

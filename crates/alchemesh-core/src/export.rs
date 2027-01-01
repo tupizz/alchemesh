@@ -134,6 +134,20 @@ pub(crate) fn build_gltf_material(
     obj
 }
 
+/// Distinguishes our shared map from independent metallic-roughness maps on import.
+pub(crate) const INK_MAP: &str = "Alchemesh ink";
+
+/// Both glTF inputs can use the same RGB image. The green channel already has the final roughness.
+pub(crate) fn attach_finish(obj: &mut Value, mut texture: Value) {
+    texture["extras"] = INK_MAP.into();
+    if let Some(glass) = obj.get_mut("extensions").and_then(|ext| ext.get_mut("KHR_materials_transmission")) {
+        glass["transmissionTexture"] = texture.clone();
+    }
+    let pbr = &mut obj["pbrMetallicRoughness"];
+    pbr["roughnessFactor"] = 1.0.into();
+    pbr["metallicRoughnessTexture"] = texture;
+}
+
 /// The glTF `images`, `samplers` and `textures` of one GLB. Each distinct image is written once,
 /// as its stored PNG or JPEG bytes.
 #[derive(Default)]
@@ -145,19 +159,27 @@ struct GlbTextures<'a> {
 }
 
 impl<'a> GlbTextures<'a> {
-    /// Point `obj` (a glTF material) at the material's images. A primitive without `TEXCOORD_0`
+    /// Build a glTF material with its image references. A primitive without `TEXCOORD_0`
     /// has nothing to sample them with, so it gets the material without them.
-    fn attach(&mut self, obj: &mut Value, mat: &'a Material, has_uvs: bool) {
-        if !has_uvs {
-            return;
+    fn material(&mut self, mat: &'a Material, used: &mut BTreeSet<&'static str>, has_uvs: bool, blend: bool) -> Value {
+        let mut obj = build_gltf_material(mat, used);
+        if blend && obj.get("alphaMode").is_none() {
+            obj["alphaMode"] = "BLEND".into();
         }
+        if !has_uvs {
+            return obj;
+        }
+        let mut info = |t: &'a Texture| object(&mut [("index", self.index(t).into())]);
         if let Some(t) = &mat.base_color_tex {
-            obj["pbrMetallicRoughness"]["baseColorTexture"] =
-                object(&mut [("index", self.index(t).into())]);
+            obj["pbrMetallicRoughness"]["baseColorTexture"] = info(t);
+        }
+        if let Some(t) = &mat.finish_tex {
+            attach_finish(&mut obj, info(t));
         }
         if let Some(t) = &mat.emissive_tex {
-            obj["emissiveTexture"] = object(&mut [("index", self.index(t).into())]);
+            obj["emissiveTexture"] = info(t);
         }
+        obj
     }
 
     fn index(&mut self, t: &'a Texture) -> usize {
@@ -226,21 +248,6 @@ impl<'a> GlbTextures<'a> {
             textures.collect::<Vec<_>>().into(),
         ]
     }
-}
-
-fn gltf_material_dedup_key(mat: &Material) -> String {
-    format!(
-        "{}:{:?}:{}:{}:{:?}:{}:{}:{}:{}",
-        mat.name,
-        mat.color,
-        mat.metallic,
-        mat.roughness,
-        mat.emissive,
-        mat.emissive_strength,
-        mat.transmission,
-        mat.ior,
-        mat.double_sided,
-    )
 }
 
 #[inline]
@@ -1150,16 +1157,31 @@ pub(crate) fn write_named_glb_bytes(
     }
     let (mesh_extras, prim_extras) = build_glb_topology_extras(mesh, &prims, yup, scale);
 
+    use std::fmt::Write as _;
     let mut numbers = Numbers::default();
-    let mut prims_json = Vec::with_capacity(prims.len());
+    let mut prims_json = String::new();
     for (k, p) in prims.iter().enumerate() {
         let (attributes, triangles) = numbers.primitive(p);
-        let attributes: Vec<String> = attributes.iter().map(|(name, list)| format!(r#""{name}":{list}"#)).collect();
+        if k > 0 {
+            prims_json.push(',');
+        }
+        prims_json.push_str(r#"{"attributes":{"#);
+        for (i, (name, list)) in attributes.iter().enumerate() {
+            if i > 0 {
+                prims_json.push(',');
+            }
+            let _ = write!(prims_json, r#""{name}":{list}"#);
+        }
+        let _ = write!(prims_json, r#"}},"indices":{triangles}"#);
         let material = if has_mats { Some(p.gid) } else { prim_has_translucent_vcolor(p).then_some(0) };
-        let material = material.map_or_else(String::new, |material| format!(r#","material":{material}"#));
-        let extras = prim_extras.get(k).and_then(Option::as_ref);
-        let extras = extras.map_or_else(String::new, |extras| format!(r#","extras":{extras}"#));
-        prims_json.push(format!(r#"{{"attributes":{{{}}},"indices":{triangles}{material},"mode":4{extras}}}"#, attributes.join(",")));
+        if let Some(material) = material {
+            let _ = write!(prims_json, r#","material":{material}"#);
+        }
+        prims_json.push_str(r#","mode":4"#);
+        if let Some(Some(extras)) = prim_extras.get(k) {
+            let _ = write!(prims_json, r#","extras":{extras}"#);
+        }
+        prims_json.push('}');
     }
     let (mut views, accessors) = numbers.as_text();
 
@@ -1173,29 +1195,16 @@ pub(crate) fn write_named_glb_bytes(
     let any_vcolor_blend = !has_mats && prims.iter().any(prim_has_translucent_vcolor);
     let mats_json = if has_mats {
         // A material samples its images only if every primitive drawn with it has TEXCOORD_0.
-        let mut gid_uvs: Vec<Option<bool>> = vec![None; mesh.materials.len()];
-        let mut gid_vcolor_blend: Vec<bool> = vec![false; mesh.materials.len()];
+        let mut usage = vec![(None, false); mesh.materials.len()];
         for p in &prims {
-            let e = &mut gid_uvs[p.gid];
-            *e = Some(e.unwrap_or(true) && !p.uvs.is_empty());
-            if prim_has_translucent_vcolor(p) {
-                gid_vcolor_blend[p.gid] = true;
-            }
+            let (uvs, blend) = &mut usage[p.gid];
+            *uvs = Some(uvs.unwrap_or(true) && !p.uvs.is_empty());
+            *blend |= prim_has_translucent_vcolor(p);
         }
-        let mats: Vec<Value> = mesh
-            .materials
-            .iter()
-            .zip(&gid_uvs)
-            .zip(&gid_vcolor_blend)
-            .map(|((mat, uvs), &vcolor_blend)| {
-                let mut obj = build_gltf_material(mat, &mut used_extensions);
-                if vcolor_blend && obj.get("alphaMode").is_none() {
-                    obj["alphaMode"] = "BLEND".into();
-                }
-                textures.attach(&mut obj, mat, uvs.unwrap_or(false));
-                obj
-            })
-            .collect();
+        let mut mats = Vec::with_capacity(usage.len());
+        for (mat, (uvs, blend)) in mesh.materials.iter().zip(usage) {
+            mats.push(textures.material(mat, &mut used_extensions, uvs.unwrap_or(false), blend));
+        }
         let mut json = format!(r#","materials":{}"#, Value::Array(mats));
         if !textures.images.is_empty() {
             let [own, images, samplers, texs] = textures.write(&mut numbers);
@@ -1245,7 +1254,7 @@ pub(crate) fn write_named_glb_bytes(
     };
     Ok(numbers.file(format!(
         r#"{{"asset":{{"version":"2.0","generator":"alchemesh-core 0.4","extras":{{"alchemesh_yup":{yup}{asset_decals_json}}}}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0,"name":{name_json}{node_extras_json}}}],"meshes":[{{"name":{name_json},"primitives":[{}]{mesh_ext}}}]{mats_json}{exts_json},"buffers":[{{"byteLength":{}}}],"bufferViews":[{}],"accessors":[{}]}}"#,
-        prims_json.join(","),
+        prims_json,
         numbers.bin.len(),
         views.join(","),
         accessors.join(","),
@@ -1377,20 +1386,13 @@ pub(crate) fn write_grouped_scene_glb(
             let vcolor_blend = prim_has_translucent_vcolor(p);
             if has_mats {
                 let mat = &mesh.materials[p.gid];
-                let mut obj = build_gltf_material(mat, &mut used_extensions);
-                if vcolor_blend && obj.get("alphaMode").is_none() {
-                    obj["alphaMode"] = "BLEND".into();
-                }
-                textures.attach(&mut obj, mat, !p.uvs.is_empty());
-                // Same factors but different alpha mode or images (or none) must stay separate materials.
-                let key = format!(
-                    "{}:{}:{}:{}:{}",
-                    gltf_material_dedup_key(mat),
-                    obj["alphaMode"],
-                    obj["alphaCutoff"],
-                    obj["pbrMetallicRoughness"]["baseColorTexture"],
-                    obj["emissiveTexture"]
-                );
+                let obj = textures.material(mat, &mut used_extensions, !p.uvs.is_empty(), vcolor_blend);
+                // Keep distinct source factors even when glTF rounds or omits them.
+                // The object also distinguishes the alpha rule and every image.
+                let [r, g, b, a] = mat.color;
+                let [er, eg, eb] = mat.emissive;
+                let factors = [r, g, b, a, er, eg, eb, mat.metallic, mat.roughness, mat.emissive_strength, mat.transmission, mat.ior];
+                let key = format!("{obj}:{factors:?}");
                 let mslot = *mat_dedup.entry(key).or_insert_with(|| {
                     let idx = gltf_materials.len();
                     gltf_materials.push(obj);

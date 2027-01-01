@@ -220,6 +220,9 @@ pub struct Material {
     /// glTF `emissiveTexture`, sampled with the faces' `uvs` (`TEXCOORD_0`).
     #[serde(skip)]
     pub emissive_tex: Option<Texture>,
+    /// A label's glTF map. Red scales transmission, green gives roughness and blue scales metal.
+    #[serde(skip)]
+    pub finish_tex: Option<Arc<Texture>>,
     /// The engine drew `base_color_tex`, and this is how the image lies on the part.
     #[serde(skip)]
     pub pattern: Option<Pattern>,
@@ -251,6 +254,7 @@ impl std::fmt::Debug for Pattern {
 }
 
 impl Default for Material {
+    #[inline(never)]
     fn default() -> Self {
         Self {
             name: "default".into(),
@@ -265,6 +269,7 @@ impl Default for Material {
             alpha_rule: None,
             base_color_tex: None,
             emissive_tex: None,
+            finish_tex: None,
             pattern: None,
             label: false,
         }

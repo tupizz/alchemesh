@@ -3,7 +3,7 @@
 use crate::formats::svg_paint;
 use crate::mesh::{Drawing, Material, Paint, Pattern, Texture};
 use crate::pattern::Draw;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 /// One material: its names, the first of which is the one that a hint shows, its colour on a screen, how much of a metal
 /// it is, how rough, how much light goes through it, and what a person sees on it.
@@ -158,6 +158,52 @@ pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate:
     texture.under = Some(Paint { color: paint.map(f32::to_bits), pattern: None, clear: false });
 }
 
+/// A label's gaps do not depend on the paint. Reuse the answer across surfaces,
+/// and the finish map across repeated labels. Neither file stays alive for this.
+struct Label {
+    file: Weak<Vec<u8>>,
+    clear: bool,
+    roughness: Option<f32>,
+    map: Weak<Texture>,
+}
+
+fn label_image(image: &Texture, roughness: Option<f32>) -> (bool, Option<Arc<Texture>>) {
+    thread_local! {
+        static SEEN: std::cell::RefCell<Vec<Label>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    SEEN.with_borrow_mut(|seen| {
+        seen.retain(|label| label.file.strong_count() > 0 && (label.roughness.is_none() || label.map.strong_count() > 0));
+        for label in &*seen {
+            if !label.file.upgrade().is_some_and(|bytes| Arc::ptr_eq(&bytes, &image.data) || bytes == image.data) {
+                continue;
+            }
+            if roughness.is_none() {
+                return (label.clear, None);
+            }
+            if roughness != label.roughness {
+                continue;
+            }
+            if let Some(map) = label.map.upgrade().filter(|map| map.sampler == image.sampler) {
+                return (label.clear, Some(map));
+            }
+        }
+        let (clear, map) = if let Some(r) = roughness {
+            let (clear, data) = alchemesh_raster::ink_finish(&image.data, r);
+            let texture = Texture { name: String::new(), mime: "image/png", data: data.into(), under: None, sampler: image.sampler };
+            (clear, Some(Arc::new(texture)))
+        } else {
+            (alchemesh_raster::png_has_clear(&image.data), None)
+        };
+        seen.push(Label {
+            file: Arc::downgrade(&image.data),
+            clear,
+            roughness,
+            map: map.as_ref().map_or_else(Weak::new, Arc::downgrade),
+        });
+        (clear, map)
+    })
+}
+
 /// Put an image on each selected finish. Keep the coordinates the caller chose for
 /// the label, even when the surface used to have its own pattern coordinates.
 /// Returns whether the label replaces an image file on any of those faces.
@@ -183,6 +229,8 @@ pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Te
                 let pattern = surface.pattern.map(|p| p.drawing).or_else(|| surface.base_color_tex.as_ref()?.under.as_ref()?.pattern);
                 label.under = Some(Paint { color: [r, g, b].map(f32::to_bits), pattern, clear: false });
             }
+            let coat = surface.metallic > 0.0 || surface.transmission > 0.0 || surface.roughness < 0.5;
+            surface.finish_tex = if coat { label_image(image, Some(surface.roughness)).1 } else { None };
             surface.base_color_tex = Some(label);
             surface.pattern = None;
             surface.label = true;
@@ -234,23 +282,8 @@ pub fn keep_clear(mesh: &mut crate::PolyMesh) {
 
 /// The paint that shows through an image. An opaque one is the same image on every paint.
 pub(crate) fn under(texture: &Texture) -> Option<&Paint> {
-    type Entry = (Weak<Vec<u8>>, Arc<OnceLock<bool>>);
-    static SEEN: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
     let paint = texture.under.as_ref().filter(|paint| !paint.clear)?;
-    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
-    seen.retain(|(file, _)| file.strong_count() > 0);
-    // Each `mat` line can read the same bytes into a different allocation.
-    let known = seen.iter().find(|(file, _)| file.upgrade().is_some_and(|file| Arc::ptr_eq(&file, &texture.data) || file == texture.data));
-    let clear = if let Some((_, clear)) = known {
-        Arc::clone(clear)
-    } else {
-        let clear = Arc::new(OnceLock::new());
-        seen.push((Arc::downgrade(&texture.data), Arc::clone(&clear)));
-        clear
-    };
-    // Only requests for this image should wait for its pixels.
-    drop(seen);
-    clear.get_or_init(|| alchemesh_raster::png_has_clear(&texture.data)).then_some(paint)
+    label_image(texture, None).0.then_some(paint)
 }
 
 /// Only the preview, the GLB writer and the editor need pixels. The script shares the original file.

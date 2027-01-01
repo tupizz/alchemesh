@@ -4200,6 +4200,7 @@ impl Evaluator<'_> {
                     alpha_rule: None,
                     base_color_tex,
                     emissive_tex,
+                    finish_tex: None,
                     pattern: None,
                     label: false,
                 };

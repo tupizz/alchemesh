@@ -329,7 +329,13 @@ pub(super) fn single_plane_slab_cut(
             .materials
             .iter()
             // A label takes its name and colour from the material it covers.
-            .position(|m| if m.label || b_mat.label { m == b_mat } else { m.name == b_mat.name && m.color == b_mat.color })
+            .position(|m| {
+                if m.label || b_mat.label || m.finish_tex.is_some() || b_mat.finish_tex.is_some() {
+                    m == b_mat
+                } else {
+                    m.name == b_mat.name && m.color == b_mat.color
+                }
+            })
         {
             pos as u16
         } else {
