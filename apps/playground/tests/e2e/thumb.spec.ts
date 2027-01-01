@@ -145,3 +145,38 @@ test("the compass gives each point to the closest end of an axis", async ({ page
   });
   expect(misses).toBe(0);
 });
+
+test("the sheet switches do not take the first playback buttons or the first track", async ({ page }) => {
+  const editor = new Playground(page);
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Script" }).tap();
+  await editor.replaceScript("go = animate(keys=[(0, 1), (2, 9)])\nplate = box(10, 20, 30) | move(go, 0, 0)\n");
+  await page.getByRole("slider", { name: "Time" }).fill("1");
+  await reaches(page.getByRole("slider", { name: "Time" }));
+  // Chromium on Linux has no system menu for a long touch. Ask whether the browser may show one.
+  const allowsMenu = await page.getByRole("group", { name: "Motion" }).getByRole("status").evaluate((time) =>
+    time.dispatchEvent(new PointerEvent("contextmenu", { pointerType: "touch", bubbles: true, cancelable: true })),
+  );
+  expect.soft(allowsMenu).toBe(false);
+  await page.getByRole("button", { name: "Download", exact: true }).tap();
+  await page.getByRole("menuitem", { name: "Video" }).tap();
+  const video = page.getByRole("region", { name: "Video" });
+  await reaches(video.getByRole("radio", { name: "16:9" }));
+  await reaches(video.getByRole("button", { name: "Make video" }));
+  await video.getByRole("button", { name: "Close" }).tap();
+  await page.getByRole("button", { name: "Dope Sheet" }).tap();
+  const first = page.getByRole("button", { name: "First frame" });
+  const { x, y, width, height } = (await first.boundingBox())!;
+  const frame = page.getByRole("region", { name: "Dope Sheet" }).getByRole("textbox");
+  await expect(frame).toHaveValue("30");
+  const summary = page.getByRole("button", { name: "Summary" }).last();
+  expect.soft(await summary.evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    return row.contains(document.elementFromPoint(box.x + box.width / 2, box.y + 3));
+  })).toBe(true);
+  await page.touchscreen.tap(x + width / 2, y + height / 2 + 14);
+  await expect.soft(frame).toHaveValue("0", { timeout: 3000 });
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await reaches(first);
+  await reaches(page.getByRole("button", { name: "Insert key" }));
+});

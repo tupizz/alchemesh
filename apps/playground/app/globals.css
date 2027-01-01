@@ -4282,3 +4282,76 @@ kbd {
     inset: -7px -8px;
   }
 }
+
+@media (pointer: coarse) {
+  /* The time bar and the shading buttons share the space between them. */
+  .time input {
+    height: 40px;
+  }
+
+  .viewport:has(.time) .view-tools button::after {
+    inset-block: -4px;
+  }
+
+  .video .choice,
+  .video .primary,
+  .video select {
+    flex: none;
+  }
+
+  .video .choice button {
+    position: relative;
+    height: 28px;
+  }
+
+  .video .choice button::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+
+  .video .primary,
+  .video select {
+    min-height: 40px;
+  }
+
+  .dope .bar {
+    height: 40px;
+  }
+
+  .dope .transport button,
+  .dope .frame,
+  .dope .edits .icon,
+  .dope .glide select {
+    height: 40px;
+  }
+
+  @container sheet (min-width: 640px) {
+    .dope .transport button,
+    .dope .edits .icon {
+      width: 40px;
+    }
+  }
+
+  @container sheet (max-width: 480px) {
+    /* One row has to fit nine icons and the frame number. Share what is left equally. */
+    .dope .bar {
+      gap: 2px;
+      --button: clamp(28px, (100cqw - 64px) / 9, 40px);
+    }
+
+    .dope .transport {
+      flex-basis: calc(5 * var(--button) + 4px);
+    }
+
+    .dope .edits .icon,
+    .dope .glide select {
+      width: var(--button);
+    }
+
+    /* The old invisible edges extended into Play above and Summary below. */
+    .dope .editors button::after {
+      inset-block: -2px;
+    }
+  }
+}
