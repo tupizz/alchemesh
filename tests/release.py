@@ -17,7 +17,9 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 ARCHS = {"aarch64": "arm64", "x86_64": "x86_64"}
@@ -242,6 +244,17 @@ class Release(unittest.TestCase):
 
         self.state(send="works")
         self.assertEqual(self.sign().returncode, 0)
+
+    def test_the_archive_records_utc_even_in_hawaii(self) -> None:
+        self.state(send="refused")
+        # The plist stores whole seconds and plistlib reads them as naive UTC.
+        before = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+        with patch.dict(os.environ, TZ="HST10"):
+            self.assert_stops(self.sign(), "no Apple account")
+        after = datetime.now(timezone.utc).replace(tzinfo=None)
+        created = plistlib.loads((self.archive() / "Info.plist").read_bytes())["CreationDate"]
+        self.assertLessEqual(before, created)
+        self.assertLessEqual(created, after)
 
     def test_the_archive_is_signed_for_the_team_as_the_window_of_xcode_asks(self) -> None:
         self.sign()
