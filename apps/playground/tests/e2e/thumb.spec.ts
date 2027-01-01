@@ -103,3 +103,45 @@ test("the person on the landing page answers beside the narrow figure", async ({
   await page.touchscreen.tap(beside, middle);
   await expect(person).toHaveAttribute("data-lit");
 });
+
+test("each camera button owns its half of the gap and a finger there never orbits the scene", async ({ page }) => {
+  await page.goto("/");
+  const frame = page.getByRole("button", { name: "Frame all" });
+  const perspective = page.getByRole("button", { name: "Perspective" });
+  await reaches(frame);
+  await reaches(perspective);
+  const { x, y, width, height } = (await perspective.boundingBox())!;
+  const axis = page.getByRole("button", { name: "Top view" });
+  const before = await axis.boundingBox();
+  const pressed = await page.evaluateHandle(() => {
+    const targets: string[] = [];
+    document.addEventListener("pointerdown", (event) => targets.push((event.target as Element).closest("button")?.ariaLabel ?? "scene"));
+    return targets;
+  });
+  await page.touchscreen.tap(x + width / 2, y + height / 2 - 19);
+  await page.touchscreen.tap(x + width / 2, y + height / 2 - 23);
+  expect(await pressed.jsonValue()).toEqual(["Perspective", "Frame all"]);
+  expect(await axis.boundingBox()).toEqual(before);
+});
+
+test("the compass gives each point to the closest end of an axis", async ({ page }) => {
+  await page.goto("/");
+  const directions = page.getByRole("group", { name: "View direction" }).getByRole("button");
+  await expect(directions).toHaveCount(6);
+  const misses = await directions.evaluateAll((ends) => {
+    const points = ends.map((end) => {
+      const { x, y, width, height } = end.getBoundingClientRect();
+      return { end, x: x + width / 2, y: y + height / 2 };
+    });
+    const compass = ends[0].closest("svg")!.getBoundingClientRect();
+    const missed = [];
+    for (let x = compass.left + 2; x < compass.right; x += 4)
+      for (let y = compass.top + 2; y < compass.bottom; y += 4) {
+        const distances = points.map((point) => ({ end: point.end, d: Math.hypot(point.x - x, point.y - y) })).sort((a, b) => a.d - b.d);
+        const [first, second] = distances;
+        if (first.d < 19 && second.d - first.d > 2 && !first.end.contains(document.elementFromPoint(x, y))) missed.push([x, y]);
+      }
+    return missed.length;
+  });
+  expect(misses).toBe(0);
+});

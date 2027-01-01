@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { wholeOf } from "../engine/chosen.ts";
 import { DIVIDES } from "../engine/engine.ts";
 import type { ViewName } from "../viewer/viewer.ts";
@@ -45,7 +45,17 @@ export function Viewport({ studio, state }: { studio: Studio | null; state: Stat
   const parts = wholeOf(state.parts).length;
   const triangles = state.parts.reduce((sum, { triangles }) => sum + triangles, 0);
   return (
-    <section className="viewport area" aria-label="3D view" tabIndex={0} data-films={isFilmed} data-poses={isPosing}>
+    <section
+      className="viewport area"
+      aria-label="3D view"
+      tabIndex={0}
+      data-films={isFilmed}
+      data-poses={isPosing}
+      onContextMenu={({ nativeEvent }) => {
+        if (nativeEvent instanceof PointerEvent && nativeEvent.pointerType === "mouse") return;
+        if (matchMedia("(pointer: coarse)").matches) nativeEvent.preventDefault();
+      }}
+    >
       <div className="canvas" ref={container} data-ready={state.ready} />
       {(state.gesture ?? state.stuck) ? (
         <p className="stats" role="status">
@@ -188,9 +198,39 @@ const AXES: { axis: "x" | "y" | "z"; label: string; at: number; plus: Axial; min
 const VIEWS = AXES.flatMap(({ plus, minus }) => [plus, minus]);
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
+const ARM = 30;
+const REACH = 22;
+type End = { x: number; y: number };
+
+/** The part of a 44px circle closer to this end than to any other.
+ * Cut its bounding box at the perpendicular bisector to each neighbour, in local pixels.
+ * Coincident ends keep their drawing order, so the one facing us wins. */
+function touchClip(end: End, ends: End[]): string {
+  let points = [[-REACH, -REACH], [REACH, -REACH], [REACH, REACH], [-REACH, REACH]];
+  for (const other of ends) {
+    const dx = (other.x - end.x) * ARM;
+    const dy = (end.y - other.y) * ARM;
+    const squared = dx * dx + dy * dy;
+    if (squared < 1) continue;
+    const side = ([x, y]: number[]) => x * dx + y * dy - squared / 2;
+    const kept = [];
+    for (const [i, a] of points.entries()) {
+      const b = points[(i + 1) % points.length];
+      const from = side(a);
+      const to = side(b);
+      if (from <= 0) kept.push(a);
+      if ((from <= 0) === (to <= 0)) continue;
+      const t = from / (from - to);
+      kept.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+    }
+    points = kept;
+  }
+  return `polygon(${points.map(([x, y]) => `${x + REACH}px ${y + REACH}px`).join(", ")}) fill-box`;
+}
+
 /** The axes as they lie on the screen. A click looks along one of them, and Tab comes to the one that was used last. Hidden, it keeps its place, so that the buttons under it do not move. */
 function Compass({ rotation, studio, isHidden }: { rotation: number[] | null; studio: Studio | null; isHidden: boolean }) {
-  const ends = useCallback(() => {
+  const directions = useMemo(() => {
     if (!rotation) return [];
     return AXES.flatMap(({ axis, label, at, plus, minus }) => {
       const [x, y, z] = [rotation[at], rotation[at + 1], rotation[at + 2]];
@@ -200,6 +240,14 @@ function Compass({ rotation, studio, isHidden }: { rotation: number[] | null; st
       ];
     }).sort((a, b) => a.z - b.z);
   }, [rotation]);
+  const [touch, setTouch] = useState(false);
+  useEffect(() => {
+    const pointer = matchMedia("(pointer: coarse)");
+    const update = () => setTouch(pointer.matches);
+    update();
+    pointer.addEventListener("change", update);
+    return () => pointer.removeEventListener("change", update);
+  }, []);
   const [last, setLast] = useState<Axial>(VIEWS[0]);
   const walk = (event: KeyboardEvent<SVGSVGElement>) => {
     const step = STEP[event.key];
@@ -211,10 +259,11 @@ function Compass({ rotation, studio, isHidden }: { rotation: number[] | null; st
 
   return (
     <svg className="compass" onKeyDown={walk} visibility={isHidden ? "hidden" : undefined} width="84" height="84" viewBox="-42 -42 84 84" role="group" aria-label="View direction">
-      {ends().map(({ key, axis, label, x, y, z, view, positive }) => (
+      {directions.map(({ key, axis, label, x, y, z, view, positive }) => (
         <g key={key} className={`axis ${axis}`} style={{ opacity: 0.72 + z * 0.28 }}>
           {positive && <line x1="0" y1="0" x2={x * 21} y2={-y * 21} />}
-          <g role="button" tabIndex={view === last ? 0 : -1} data-command={view} aria-label={COMMANDS[view].name} onFocus={() => setLast(view)} transform={`translate(${x * 30} ${-y * 30})`} onClick={() => studio?.perform(view)}>
+          <g role="button" tabIndex={view === last ? 0 : -1} data-command={view} aria-label={COMMANDS[view].name} onFocus={() => setLast(view)} transform={`translate(${x * ARM} ${-y * ARM})`} onClick={() => studio?.perform(view)}>
+            {touch && <circle r={REACH} fill="transparent" style={{ clipPath: touchClip({ x, y }, directions) }} />}
             <circle r="11" className="hit" />
             <circle r={positive ? 8.5 : 6.5} className={positive ? "ball" : "ball hollow"} />
             {label && (

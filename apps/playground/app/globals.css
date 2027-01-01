@@ -4253,3 +4253,32 @@ kbd {
     margin-block: -6px;
   }
 }
+
+@media (pointer: coarse) {
+  .studio {
+    touch-action: manipulation;
+  }
+
+  .viewport {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .compass {
+    overflow: visible;
+  }
+
+  .compass :is(line, .ball, .hit) {
+    pointer-events: none;
+  }
+
+  .view-side {
+    gap: 14px;
+  }
+
+  /* The centres are 42px apart. Each button gets half of the gap. */
+  .round::after {
+    inset: -7px -8px;
+  }
+}
