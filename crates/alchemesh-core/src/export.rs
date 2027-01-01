@@ -1769,7 +1769,10 @@ pub(crate) fn corner_color(mesh: &PolyMesh, face: &Face, corner: usize) -> [f32;
                 rgba[k] = linear_to_srgb(srgb_to_linear(rgba[k]) * srgb_to_linear(paint[k]));
             }
         }
-        rgba[3] *= paint[3];
+        // In a cut-out the alpha says which pixels are there, and those are solid.
+        if !matches!(mesh.materials.get(usize::from(face.mat_id)), Some(Material { alpha_rule: Some(AlphaRule::Mask(_)), .. })) {
+            rgba[3] *= paint[3];
+        }
     }
     rgba
 }

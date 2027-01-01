@@ -910,6 +910,17 @@ await check("all 300 flat colours survive a trip from OBJ through 3MF", "npm pac
   const paints = await paintsAfter('tiles = load("tiles.obj")', "tiles.3mf", { "tiles.obj": tiles });
   assert.equal(new Set(paints.map(p => p.join())).size, 300);
 });
+for (const format of ["3mf", "usda"]) {
+  await check(`a cut-out stays solid in ${format}, whatever the alpha of its corners`, "npm package", async () => {
+    const { file } = await inProcess({ code: "leaf = box(1,1,1) | color(1,1,1) | vcolor(color=(1,1,1,0.6))", files: {}, out: "leaf.glb" });
+    // The same length, so that the sizes in the file still hold.
+    const cutOut = Buffer.from(file.toString("latin1").replaceAll('"BLEND"', '"MASK" '), "latin1");
+    for (const [leaf, alpha] of [[cutOut, 1], [file, 0.6]]) {
+      const [paint] = await paintsAfter('leaf = load("leaf.glb")', "back." + format, { "leaf.glb": leaf });
+      assert.ok(Math.abs(paint[3] - alpha) < 0.003, `${paint} instead of ${alpha}`);
+    }
+  });
+}
 await check("paint on one face leaves the others in the normal grey in a 3MF", "npm package", async () => {
   const paints = await paintsAfter("block = box(1,1,1) | vcolor(color=(1,0,0), faces=top)", "block.3mf");
   const isRed = ([r, g, b]) => r > 0.9 && g < 0.1 && b < 0.1;
