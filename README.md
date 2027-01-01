@@ -32,7 +32,7 @@ The [drawing test](https://github.com/tupizz/alchemesh/pull/316) compared versio
 The first move took 3.3 s and 1.8 s of CPU time, respectively.
 The table shows the median of the next five moves in the same run.
 
-The npm package for 0.4.10 is 2.1 MB to download and 4.4 MB unpacked.
+The npm package for 0.4.11 is 2.1 MB to download and 4.4 MB unpacked.
 Alchemesh opens 17 file formats and saves 19.
 
 ## What you can do
