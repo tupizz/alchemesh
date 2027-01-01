@@ -17,8 +17,7 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image" },
 };
 
-// The keyboard of Android makes the page lower instead of covering it. Safari does not know the word: see `src/studio/keyboard.ts`.
-export const viewport: Viewport = { themeColor: "#161616", width: "device-width", initialScale: 1, interactiveWidget: "resizes-content" };
+export const viewport: Viewport = { themeColor: "#161616", width: "device-width", initialScale: 1 };
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
