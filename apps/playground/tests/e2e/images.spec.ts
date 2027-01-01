@@ -57,7 +57,7 @@ test("a label on brick keeps its coordinates and the brick colour", async ({ pla
   await showWall(playground, 'wall = box(2, 0.2, 2, z0=0) | mat("brick")\n');
   const body = png(64, 64, (x) => x < 32 ? [0, 180, 0, 255] : [255, 0, 255, 0]);
   await (await holdAt(page, await playground.middle(), { name: "label.png", body }))();
-  await expect(playground.script).toContainText('mat("brick") | mat("label", texture="label.png", roughness=0.9) | box_uv(size=2)');
+  await expect(playground.script).toContainText('mat("brick") | mat(label="label.png") | box_uv(size=2)');
   await expect.poll(() => quarters(page)).toBe("green red green red");
 });
 

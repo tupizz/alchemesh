@@ -1,7 +1,7 @@
 /** Puts an image on a part by writing its statement: `box_uv` says how large it is, and `mat` which one. */
 import { facesOf, insert, makerOf, PAINT, paintsAll, splice, stepsOf, write } from "./change.ts";
 import { copiedIn, setNameIn } from "./copies.ts";
-import { underLabel } from "./material.ts";
+import { TEXTURES } from "./coat.ts";
 import { type Argument, call, closing, NUMBER, type Step, tuple } from "./reading.ts";
 
 export interface Image {
@@ -14,12 +14,7 @@ export interface Image {
   label?: boolean;
 }
 
-const TEXTURE = new Set(["texture", "map", "base_color_texture"]);
-/** Paper, brick and wood shine less than the plastic that a script gets without a number. */
-const ROUGHNESS = 0.9;
-
-const named = (args: Argument[], names: Set<string>) => args.find(({ name }) => name !== null && names.has(name));
-const textureOf = (step: Step) => named(step.args, TEXTURE);
+const textureOf = (step: Step) => step.args.find(({ name }) => name !== null && TEXTURES.has(name));
 const wordOf = (argument: Argument | undefined) => argument?.text.replace(/^["']|["']$/g, "");
 const isMaterial = ({ name }: Step) => name === "mat" || name === "material";
 const sizeText = ([width, height]: readonly [number, number]) => (write(width) === write(height) ? write(width) : `(${write(width)}, ${write(height)})`);
@@ -31,19 +26,11 @@ export function paintImage(script: string, part: string, image: Image): string |
   if (!steps) return null;
   if (image.faces) return paintFaces(script, steps, image, image.faces);
   const last = steps.findLastIndex(paintsAll);
-  // Before the images that some of the faces have.
-  const keep = last < 0 || (image.label && !textureOf(steps[last]));
-  const under = keep && last >= 0 && isMaterial(steps[last]) ? underLabel(script, steps[last].args, ROUGHNESS) : null;
-  // Right on the paint that it covers, as the image took its place before. What comes later stays on top.
+  // The label belongs just above its paint and below the colours of individual faces.
+  const add = last < 0 || (image.label && textureOf(steps[last])?.name !== "label");
   const at = last < 0 ? topOf(steps) : last + 1;
-  const text = keep ? insert(script, steps, at, material(image, under?.finish)) : give(script, steps[last], image);
-  const updated = read(text)!;
-  // Replacing a patterned material removes the coordinates it made, unless a later step makes them again.
-  const isMapped = updated.slice(at + 1).some(({ name, args }) => name === "unwrap" || (name === "box_uv" && !facesOf(args)));
-  if (under?.patterned && !isMapped) {
-    return insert(text, updated, topOf(updated), `box_uv(size=${sizeText(image.size)})`);
-  }
-  return measureOut(text, updated, image.size);
+  const text = add ? insert(script, steps, at, material(image)) : give(script, steps[last], image);
+  return measureOut(text, read(text)!, image);
 }
 
 /** The step where those start that paint only faces, up to the end. */
@@ -53,13 +40,16 @@ function topOf(steps: Step[]): number {
   return top;
 }
 
-const material = ({ file, faces }: Image, finish = `roughness=${ROUGHNESS}`) =>
-  `mat("${file.replace(/\.[^.]+$/, "")}", texture="${file}", ${finish}${faces ? `, faces="${faces}"` : ""})`;
+function material({ file, faces, label }: Image): string {
+  const image = label ? `label="${file}"` : `"${file.replace(/\.[^.]+$/, "")}", texture="${file}", roughness=0.9`;
+  return `mat(${image}${faces ? `, faces="${faces}"` : ""})`;
+}
 
 /** The same material with the image. A colour would tint it. */
 function give(script: string, step: Step, image: Image): string {
   if (!isMaterial(step)) return splice(script, step, material(image));
   const texture = textureOf(step);
+  if (texture?.name === "label" && !image.label) return splice(script, step, material(image));
   if (texture) return splice(script, texture, `"${image.file}"`);
   const { args } = step;
   const word = `texture="${image.file}"`;
@@ -73,19 +63,20 @@ function give(script: string, step: Step, image: Image): string {
 }
 
 /** After all that gives the part its shape, so that the size is one in the scene. */
-function measureOut(script: string, steps: Step[], size: Image["size"]): string {
+function measureOut(script: string, steps: Step[], { size, label }: Image): string {
   const words = `box_uv(size=${sizeText(size)})`;
   const own = steps.findLast(({ name, args }) => name === "box_uv" && !facesOf(args));
   if (own) return splice(script, own, words);
   if (steps.some(({ name }) => name === "unwrap")) return script;
   let at = topOf(steps);
-  while (at > 1 && paintsAll(steps[at - 1])) at--;
+  while (!label && at > 1 && paintsAll(steps[at - 1])) at--;
   return insert(script, steps, at, words);
 }
 
 function paintFaces(script: string, steps: Step[], image: Image, faces: string): string {
-  const own = steps.findLast((step) => isMaterial(step) && wordOf(facesOf(step.args)) === faces && textureOf(step));
-  if (own) return splice(script, textureOf(own)!, `"${image.file}"`);
+  const own = steps.findLast((step) => paintsAll(step) || wordOf(facesOf(step.args)) === faces && PAINT.has(step.name ?? ""));
+  const texture = own && !paintsAll(own) && textureOf(own);
+  if (own && texture && (!image.label || texture.name === "label")) return give(script, own, image);
   return insert(script, steps, steps.length, `box_uv(rect=(0, 0, 1, 1), faces="${faces}") | ${material(image)}`);
 }
 

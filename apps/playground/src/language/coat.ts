@@ -1,9 +1,9 @@
 /** The colour of some sides of a part: `color(1, 1, 1, faces=top)`, after what gives the part its shape. */
 import type { Coated, Vec3 } from "../engine/types.ts";
-import { facesOf, insert, makerOf, PAINT, painting, paintsAll, remove, repaint, splice, stepsOf } from "./change.ts";
+import { facesOf, insert, makerOf, PAINT, painting, paintsAll, remove, removeArgument, repaint, splice, stepsOf } from "./change.ts";
 import { NUMBER, type Step, tuple } from "./reading.ts";
 
-const TEXTURES = new Set(["texture", "map", "base_color_texture"]);
+export const TEXTURES = new Set(["texture", "map", "base_color_texture", "label"]);
 /** What people call the sides that the language has a short word for. */
 const SPOKEN: Record<string, string> = {
   top: "Top", bottom: "Bottom", front: "Front", back: "Back", left: "Left", right: "Right", sides: "Sides",
@@ -15,8 +15,9 @@ const wordOf = (text: string) => text.replace(/^["']|["']$/g, "");
 export const paintsSome = ({ name, args }: Step) => !!name && (PAINT.has(name) || name === "box_uv") && !!facesOf(args);
 /** The same sides wherever the part is, but not when it is turned. */
 export const isAnywhere = ({ args }: Step) => wordOf(facesOf(args)?.text ?? "") in SPOKEN;
-/** Whether it gives them only a colour. An image is on its face for another reason. */
-const isColor = (step: Step) => paintsSome(step) && step.name !== "box_uv" && !isImage(step);
+const isLabel = (step: Step) => step.args.some(({ name }) => name === "label");
+/** A label can change its background. Ordinary textures keep their own tint. */
+const isColor = (step: Step) => paintsSome(step) && step.name !== "box_uv" && (!isImage(step) || isLabel(step));
 export const isImage = ({ args }: Step): boolean => args.some(({ name }) => TEXTURES.has(name ?? ""));
 
 /** The material that a trial paints with. */
@@ -62,8 +63,11 @@ export function coatOf(script: string, part: string, faces: string): number | nu
 
 /** `null` takes the colour away, and the sides have that of the part again. */
 export function coat(script: string, steps: Step[], { faces, step, at = steps.length }: Coated, color: Vec3 | null, name?: string | null): string {
+  const own = step ?? ownOf(steps, faces, at);
+  if (own >= 0 && isLabel(steps[own]) && name === undefined) {
+    return color ? repaint(script, steps[own], color) : removeArgument(script, steps[own], "color") ?? script;
+  }
   if (step !== undefined) return color ? repaint(script, steps[step], color, name) : remove(script, steps, step);
-  const own = ownOf(steps, faces, at);
   if (!color) return own < 0 ? script : remove(script, steps, own);
   if (own >= 0 && own === at - 1) return repaint(script, steps[own], color, name);
   // Later paint is on top. What it covers goes away, and is before it in the text.
