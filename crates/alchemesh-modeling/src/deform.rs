@@ -263,12 +263,10 @@ fn shell_displacements(
     }
 
     // Scale by the smallest projection onto an incident face normal, with a bounded miter.
-    let mut v_disp = vec![Vec3::ZERO; nv];
-    for vi in 0..nv {
-        let n = v_norm[vi].normalized();
-        if n.len_sq() < 1e-12 {
-            continue;
-        }
+    const MAX_MITER: f64 = 2.2;
+    let mut v_disp = v_norm;
+    for (vi, movement) in v_disp.iter_mut().enumerate() {
+        let n = movement.normalized();
         let mut min_dot = 1.0f64;
         for &fnrm in &v_face_normals[vi] {
             let d = n.dot(fnrm);
@@ -276,9 +274,9 @@ fn shell_displacements(
                 min_dot = min_dot.min(d);
             }
         }
-        let miter = (1.0 / min_dot.max(0.45)).clamp(1.0, 2.2);
+        let miter = (1.0 / min_dot).min(MAX_MITER);
         let delta = n * (thickness * miter);
-        v_disp[vi] = delta;
+        *movement = delta;
         let Some(rim) = open_rim else { continue };
         if delta.z == 0.0 {
             continue;
@@ -306,11 +304,11 @@ fn shell_displacements(
         for &normal in &v_face_normals[vi] {
             let d = radial.dot(normal);
             if d > 1e-9 {
-                projection = projection.min(d.max(normal.x.hypot(normal.y) / 2.2));
+                projection = projection.min(d.max(Vec3::new(normal.x, normal.y, 0.0).len() / MAX_MITER));
             }
         }
         let planar = radial * (thickness / projection);
-        v_disp[vi] = delta.lerp(planar, weight);
+        *movement = delta.lerp(planar, weight);
     }
     v_disp
 }
