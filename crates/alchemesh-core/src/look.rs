@@ -158,6 +158,17 @@ pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate:
     texture.under = Some(paint.map(f32::to_bits));
 }
 
+/// A face that `vcolor()` makes see-through shows what is behind it, so its image keeps its clear pixels.
+pub fn keep_clear(mesh: &mut crate::PolyMesh) {
+    for face in &mesh.faces {
+        if face.colors.iter().any(|color| color[3] < 1.0) {
+            if let Some(image) = mesh.materials.get_mut(usize::from(face.mat_id)).and_then(|m| m.base_color_tex.as_mut()) {
+                image.under = None;
+            }
+        }
+    }
+}
+
 /// The paint that shows through an image. An opaque one is the same image on every paint.
 pub(crate) fn under(texture: &Texture) -> Option<[u32; 3]> {
     type Entry = (Weak<Vec<u8>>, Arc<OnceLock<bool>>);

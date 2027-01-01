@@ -741,9 +741,9 @@ async function runEach(rows, programs) {
 await runEach(COMMANDS, COMMAND_LINES);
 await runEach(CONVERSIONS, CONVERTERS);
 const glbJson = file => JSON.parse(file.toString("utf8", 20, 20 + file.readUInt32LE(12)));
+// Green on the left and transparent magenta on the right.
+const half = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZUlEQVR4nO3QAQkAAAjAsPcvrTFEGA9wWM1tx/sCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/gMsQ4jh0pheIrEAAAAASUVORK5CYII=", "base64");
 await check("a label on a loaded clip keeps the paint in the exported GLB", "npm package", async () => {
-  // Green on the left and transparent magenta on the right.
-  const half = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZUlEQVR4nO3QAQkAAAjAsPcvrTFEGA9wWM1tx/sCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/gMsQ4jh0pheIrEAAAAASUVORK5CYII=", "base64");
   const code = 'units("m")\ncard = box(2,0.1,2) | color(1,1,0) | box_uv(rect=(0,0,1,1), faces=front) | move(animate(0,1,seconds=1),0,0)';
   const clip = await inProcess({ code, files: {}, scene: true, out: "go.glb" });
   const labelled = await inProcess({
@@ -756,6 +756,17 @@ await check("a label on a loaded clip keeps the paint in the exported GLB", "npm
   const [r, g, b] = pixels(back.file)(0.35, 0.25);
   assert.ok(r > 100 && g > 100 && b < 60, `expected yellow paint, got ${r},${g},${b}`);
 });
+for (const [when, steps] of Object.entries({
+  "after the image": 'mat("leaf", texture="half.png") | vcolor(color=(1,1,1,0.5))',
+  "before the image": 'vcolor(color=(1,1,1,0.5)) | mat("leaf", texture="half.png")',
+})) {
+  await check(`a leaf keeps its clear pixels with see-through paint ${when}`, "npm package", async () => {
+    const code = `leaf = box(2,0.01,2) | box_uv(rect=(0,0,1,1), faces=front) | ${steps}`;
+    const { file, error } = await inProcess({ code, files: { "half.png": half }, out: "leaf.glb", strict: false });
+    assert.equal(error, undefined);
+    assert.ok(file.includes(half), "the file has the image as it was");
+  });
+}
 await check("one opaque PNG on two paints makes one GLB image", "npm package", async () => {
   const opaque = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNg+M/wHwAEAQH/U7xMcQAAAABJRU5ErkJggg==", "base64");
   const code = [1, 2].map(i => `tile${i} = box(1,0.1,1) | color(${i}/10,0.75,0.1) | box_uv(size=1) | mat("label", texture="x.png") | move(${i}*1.2,0,0)`).join("\n");
