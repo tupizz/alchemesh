@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { prepareEngine } from "../engine/engine.ts";
 import type { Material } from "../engine/types.ts";
 import type { Row } from "../language/operations.ts";
 import { HOME } from "../addresses.ts";
@@ -33,6 +34,7 @@ export function Editor({ operations, engine }: { operations: Row[]; engine: stri
   const [studio, setStudio] = useState<Studio | null>(null);
   const [opened, setOpened] = useState<{ wanted: Wanted; before: Studio | null }>({ wanted: null, before: null });
   useEffect(() => {
+    prepareEngine();
     let made: Studio | null = null;
     let left = false;
     const { wanted, before } = opened;

@@ -34,7 +34,7 @@ function isDrawnByHand(context: WebGL2RenderingContext): boolean {
 }
 
 /** Shows the scene when it is ready. Fails without WebGL. */
-export async function openTour(root: HTMLElement): Promise<Tour> {
+export async function openTour(root: HTMLElement, signal: AbortSignal): Promise<Tour> {
   const canvas = root.querySelector("canvas")!;
   const wish: WebGLContextAttributes = { antialias: true, powerPreference: "high-performance" };
   // The first one can fail without a graphics card. There the scene is light from the start, because one picture with everything takes seconds.
@@ -43,6 +43,7 @@ export async function openTour(root: HTMLElement): Promise<Tour> {
   if (!context) throw new Error("This browser has no WebGL.");
   const renderer = new WebGLRenderer({ canvas, context });
   const stop = new AbortController();
+  signal.addEventListener("abort", () => stop.abort(), { once: true });
   const close = () => {
     stop.abort();
     renderer.setAnimationLoop(null);
@@ -59,7 +60,7 @@ export async function openTour(root: HTMLElement): Promise<Tour> {
 async function start(root: HTMLElement, renderer: WebGLRenderer, isWeak: boolean, signal: AbortSignal): Promise<Tour["replace"]> {
   const page = root.closest("main")!;
   const view = renderer.domElement.parentElement!;
-  const [lampFile, ...models] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id)));
+  const [lampFile, ...models] = await Promise.all([LAMP, ...TABLE].map(({ id }) => loadGlb(id, signal)));
 
   keepColors();
   renderer.toneMapping = CustomToneMapping;

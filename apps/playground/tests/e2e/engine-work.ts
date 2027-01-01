@@ -42,7 +42,7 @@ export const withWholeShapes = (page: Page) =>
   page.addInitScript(() => {
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message, ...rest) {
-      if ("request" in message || "gift" in message) Reflect.apply(post, this, [message, ...rest]);
+      if ("request" in message || "gift" in message || "module" in message) Reflect.apply(post, this, [message, ...rest]);
     };
   });
 

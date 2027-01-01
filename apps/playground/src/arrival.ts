@@ -3,13 +3,19 @@
 /** How long to wait before each new try. */
 export const WAITS_MS = [500, 2000, 6000];
 
-/** Gets something, and asks again when it gets lost. */
-export async function persist<T>(get: () => Promise<T>): Promise<T> {
+/** A file with a signal can wait out a disconnection. Leaving the page or stopping a demo ends that wait. */
+export async function persist<T>(get: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   for (const wait of WAITS_MS) {
     try {
       return await get();
     } catch {
+      signal?.throwIfAborted();
       await new Promise((resolve) => setTimeout(resolve, wait));
+      signal?.throwIfAborted();
+      if (signal && !navigator.onLine) {
+        const back = new Promise<void>((resolve) => addEventListener("online", () => resolve(), { once: true, signal }));
+        await unlessStopped(back, signal);
+      }
     }
   }
   return get();
@@ -48,6 +54,23 @@ export const FIRST_FILES = `(${askAgain})(${JSON.stringify(WAITS_MS)},${JSON.str
 function askAgain(waits: number[], draft: string): void {
   const tries: Record<string, number> = {};
   let isOver = false;
+  addEventListener("online", () => {
+    // A failed FontFace stays failed, even after another load(). Recreate just its rule.
+    const failed = [...document.fonts].filter((font) => font.status === "error");
+    if (!failed.length) return;
+    for (const sheet of document.styleSheets) {
+      if (!sheet.href || new URL(sheet.href).origin !== location.origin) continue;
+      const rules = sheet.cssRules;
+      for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i];
+        if (!(rule instanceof CSSFontFaceRule) || !rule.style.getPropertyValue("src").includes("url(")) continue;
+        const family = rule.style.fontFamily.replace(/["']/g, "");
+        if (!failed.some((font) => font.family === family && font.unicodeRange === rule.style.getPropertyValue("unicode-range"))) continue;
+        sheet.insertRule(rule.cssText, i);
+        sheet.deleteRule(i + 1);
+      }
+    }
+  });
   addEventListener("pagehide", () => {
     // An empty field takes nothing away: the page may not be awake yet, and still have the message of before.
     const text = document.querySelector("textarea")?.value;
@@ -70,10 +93,14 @@ function askAgain(waits: number[], draft: string): void {
       const address = (lost.getAttribute("src") ?? lost.getAttribute("href"))!;
       const wait = waits[(tries[address] = (tries[address] ?? 0) + 1) - 1];
       if (wait) {
-        setTimeout(() => {
+        const replace = () => {
           const next = document.createElement(lost.tagName);
           for (const { name, value } of lost.attributes) next.setAttribute(name, value);
           lost.replaceWith(next);
+        };
+        setTimeout(() => {
+          if (navigator.onLine) replace();
+          else addEventListener("online", replace, { once: true });
         }, wait);
       } else if (!isOver) {
         isOver = true;

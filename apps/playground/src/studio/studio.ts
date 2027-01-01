@@ -524,6 +524,7 @@ export class Studio {
     clearTimeout(this.#latePicture);
     this.#forgetUnkept();
     void this.#project?.leave();
+    this.#onReturn?.abort();
     this.#engine.dispose();
     this.#calculation.dispose();
     this.#viewer?.dispose();
@@ -3029,9 +3030,14 @@ export class Studio {
     this.#recorder = this.#newRecorder();
     const agent = this.#newAgent();
     let demo: Demo | null = null;
-    const first = async () => {
-      ({ demo } = await persist(listed.load));
-      for (const [name, text] of Object.entries(demo.files ?? {})) await this.#give(name, new TextEncoder().encode(text));
+    const first = async (signal: AbortSignal) => {
+      // A download interrupted in flight can continue. A demo chosen without a connection
+      // still offers "Try again", so the person can go on editing.
+      ({ demo } = await persist(listed.load, navigator.onLine ? signal : undefined));
+      for (const [name, text] of Object.entries(demo.files ?? {})) {
+        signal.throwIfAborted();
+        await this.#give(name, new TextEncoder().encode(text));
+      }
       return demoLine(replay(demo.first.answers, DEMO_PACE));
     };
     if (!(await this.#converse({ text: listed.ask, pictures: [] }, first, agent, "claude-opus-5-6", null))) return;
@@ -3055,7 +3061,7 @@ export class Studio {
     return agent;
   }
 
-  async #converse({ text, pictures }: Message, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<boolean> {
+  async #converse({ text, pictures }: Message, line: (signal: AbortSignal) => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<boolean> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
@@ -3079,7 +3085,7 @@ export class Studio {
     const recorder = this.#recorder;
     let error: unknown = null;
     try {
-      await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal, references);
+      await agent.send(await unlessStopped(line(abort.signal), abort.signal), model, text, abort.signal, references);
     } catch (thrown) {
       error = thrown;
     }
@@ -3367,8 +3373,13 @@ export class Studio {
     if (this.#state.parts.length && !this.#state.isEarlier) this.#set({ isEarlier: true });
   }
 
+  /** Only the latest script may wait for the connection. */
+  #onReturn: AbortController | null = null;
+
   /** `isWhole` says that a scene without parts is what the script is meant to give, and not a text that broke off. */
   async #run(script: string, isNew = true, isLimited = isNew, isWhole = true): Promise<RunResult | null> {
+    this.#onReturn?.abort();
+    this.#onReturn = null;
     this.#lastLive = "";
     clearTimeout(this.#typing);
     this.#typing = 0;
@@ -3384,7 +3395,16 @@ export class Studio {
     clearTimeout(this.#lateError);
     const wasWaiting = this.#isWaiting;
     this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
-    if (!result.ok && !result.trouble && !this.#isWaiting) this.#broken = script;
+    if (!result.ok && (result.trouble === "missing" || result.download)) {
+      // A failed download says nothing about the script. Keep its original time limit and never
+      // restart a conversation, a partial script or a project that the person left.
+      if (isWhole && !this.#running && !this.#state.busy && script === this.document.text) {
+        this.#onReturn = new AbortController();
+        addEventListener("online", () => {
+          if (!this.#state.busy && script === this.document.text) void this.#run(script, isNew, isLimited);
+        }, { once: true, signal: this.#onReturn.signal });
+      }
+    } else if (!result.ok && !result.trouble && !this.#isWaiting) this.#broken = script;
     else if (result.ok && this.#broken === script) this.#broken = null;
     // Only when it begins, so that a person who moves the camera in the meantime keeps it.
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
