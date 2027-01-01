@@ -441,6 +441,7 @@ pub fn solidify_mesh(
     open_top: bool,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
+    let refused = |why: &str| format!("solidify thickness ({thickness}) {why}");
     if thickness.abs() < 1e-9 {
         return Err("solidify thickness must be non-zero".into());
     }
@@ -489,27 +490,15 @@ pub fn solidify_mesh(
     out.weighted_normals = mesh.weighted_normals;
     out.pivot = mesh.pivot;
 
-    // Precompute exact offset analytic surfaces for outer (`outer_fac`) and inner (`inner_fac`) shells.
-    let mut outer_surf_map: Vec<Option<u32>> = vec![None; mesh.surfaces.len()];
-    let mut inner_surf_map: Vec<Option<u32>> = vec![None; mesh.surfaces.len()];
-    let mut outer_surf_neg_map: Vec<Option<u32>> = vec![None; mesh.surfaces.len()];
-    let mut inner_surf_neg_map: Vec<Option<u32>> = vec![None; mesh.surfaces.len()];
-    if !mesh.surfaces.is_empty() {
-        for (idx, s) in mesh.surfaces.iter().enumerate() {
-            if let Some(os) = s.offset(thickness * outer_fac) {
-                outer_surf_map[idx] = Some(out.add_surface(os));
-            }
-            if let Some(is) = s.offset(thickness * inner_fac) {
-                inner_surf_map[idx] = Some(out.add_surface(is));
-            }
-            if let Some(os_n) = s.offset(-thickness * outer_fac) {
-                outer_surf_neg_map[idx] = Some(out.add_surface(os_n));
-            }
-            if let Some(is_n) = s.offset(-thickness * inner_fac) {
-                inner_surf_neg_map[idx] = Some(out.add_surface(is_n));
-            }
-        }
-    }
+    // The exact round surfaces, moved with the outer and the inner skin, for both senses.
+    let moved_surfaces: Vec<[Option<u32>; 4]> = mesh
+        .surfaces
+        .iter()
+        .map(|s| [outer_fac, inner_fac, -outer_fac, -inner_fac].map(|by| s.offset(thickness * by).map(|s| out.add_surface(s))))
+        .collect();
+    let moved_surface = |sr: SurfaceRef, skin: usize| {
+        moved_surfaces.get(sr.id as usize).and_then(|s| s[skin + if sr.same_sense { 0 } else { 2 }])
+    };
 
     let mut outer_map: Vec<Option<usize>> = vec![None; nv];
     let mut inner_map: Vec<Option<usize>> = vec![None; nv];
@@ -544,12 +533,7 @@ pub fn solidify_mesh(
         out.faces[ofi].mat_id = f.mat_id;
         for t in &f.tags { out.faces[ofi].add_tag(t.clone()); }
         if let Some(sr) = f.surface {
-            let oid = if sr.same_sense {
-                outer_surf_map.get(sr.id as usize).copied().flatten()
-            } else {
-                outer_surf_neg_map.get(sr.id as usize).copied().flatten()
-            };
-            if let Some(id) = oid {
+            if let Some(id) = moved_surface(sr, 0) {
                 out.faces[ofi].surface = Some(SurfaceRef::new(id, sr.same_sense));
             }
         }
@@ -559,12 +543,7 @@ pub fn solidify_mesh(
         let ifi = out.add_face(iv, op_id, Some("cavity"));
         out.faces[ifi].mat_id = f.mat_id;
         if let Some(sr) = f.surface {
-            let iid = if sr.same_sense {
-                inner_surf_map.get(sr.id as usize).copied().flatten()
-            } else {
-                inner_surf_neg_map.get(sr.id as usize).copied().flatten()
-            };
-            if let Some(id) = iid {
+            if let Some(id) = moved_surface(sr, 1) {
                 out.faces[ifi].surface = Some(SurfaceRef::new(id, !sr.same_sense));
             }
         }
@@ -575,9 +554,7 @@ pub fn solidify_mesh(
             let out_n = out.face_normal(ofi);
             let in_n = out.face_normal(ifi);
             if out_n.dot(orig_n) <= 1e-4 {
-                return Err(format!(
-                    "solidify thickness ({thickness}) inverts outer offset faces / self-intersects; reduce thickness"
-                ));
+                return Err(refused("inverts outer offset faces / self-intersects; reduce thickness"));
             }
             if in_n.len_sq() < 1e-12 {
                 has_pinched_face = true;
@@ -601,9 +578,7 @@ pub fn solidify_mesh(
                         return Ok(trimmed);
                     }
                 }
-                return Err(format!(
-                    "solidify thickness ({thickness}) inverts offset faces / self-intersects; reduce thickness"
-                ));
+                return Err(refused("inverts offset faces / self-intersects; reduce thickness"));
             }
         }
 
@@ -645,14 +620,10 @@ pub fn solidify_mesh(
 
     out.ensure_outward_winding();
     if out.faces.len() <= 8_000 && alchemesh_geometry::boolean::has_self_intersections(&out) {
-        return Err(format!(
-            "solidify thickness ({thickness}) produces a self-intersecting shell; reduce thickness"
-        ));
+        return Err(refused("produces a self-intersecting shell; reduce thickness"));
     }
     if turned_inside_out {
-        return Err(format!(
-            "solidify thickness ({thickness}) turns the inner wall inside out. Reduce the thickness"
-        ));
+        return Err(refused("turns the inner wall inside out. Reduce the thickness"));
     }
     Ok(out)
 }
