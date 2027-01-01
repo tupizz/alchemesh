@@ -112,3 +112,49 @@ fn a_shallow_lid_has_only_a_ceiling_to_offset() {
     )
     .expect("the opening leaves 0.9 mm of cavity below the ceiling");
 }
+
+#[test]
+fn a_bottom_that_was_turned_and_turned_back_gets_the_same_floor() {
+    // 1e-5 degrees is what is left after a turn in a 32-bit file. The cavity starts 1.2 mm up,
+    // so a cut just below it is the whole disk and a cut just above it is a ring.
+    for turn in ["", " | rot(0,1e-5,0)", " | rot(0,-1e-7,0)"] {
+        let mut scene = Scene::new();
+        scene.strict_manifold = true;
+        let script = format!(
+            "units(\"mm\")\np = cone(50,10,10,z0=0){turn} | shell(1.2)
+assert section_loops(p,1.199) == 1\nassert section_loops(p,1.201) == 2"
+        );
+        eval_script(&mut scene, Dialect::Pipe, &script).expect(&script);
+    }
+}
+
+#[test]
+fn a_cavity_that_a_file_cannot_hold_is_refused() {
+    for script in [
+        "p = box(30,20,1.2000001,z0=0) | shell(1.2)",
+        "p = box(30,20,2.4000001,z0=0) | shell(1.2,open_top=false)",
+        "p = cone(20,15,1.2000001,z0=0) | shell(1.2)",
+    ] {
+        let mut scene = Scene::new();
+        scene.strict_manifold = true;
+        let error = eval_script(&mut scene, Dialect::Pipe, &format!("units(\"mm\")\n{script}")).expect_err(script);
+        assert!(error.contains("no room for a cavity"), "{script}: {error}");
+    }
+}
+
+#[test]
+fn a_chamfer_narrower_than_the_wall_keeps_the_floor_and_the_wall() {
+    // The offset chamfer ends under the floor, so the cavity is a plain box.
+    for (width, wall) in [(0.5, 1.0), (0.5, 1.2), (0.8, 2.0), (1.0, 2.0)] {
+        let mut scene = Scene::new();
+        scene.strict_manifold = true;
+        let (below, above) = (wall - 0.01, wall + 0.01);
+        let ring = 60.0 * 40.0 - (60.0 - 2.0 * wall) * (40.0 - 2.0 * wall);
+        let script = format!(
+            "units(\"mm\")\np = box(60,40,30,z0=0) | bevel(bottom_rim,{width}) | shell({wall})
+assert section_loops(p,{below}) == 1\nassert section_loops(p,{above}) == 2
+assert abs(section_area(p,{wall}+1) - {ring}) < 0.01"
+        );
+        eval_script(&mut scene, Dialect::Pipe, &script).expect(&script);
+    }
+}

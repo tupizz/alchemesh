@@ -230,8 +230,9 @@ fn subdivide_triangulated_at_planes(
 }
 
 pub(super) fn check_floor_depth(height: f64, depth: f64) -> Result<(), String> {
-    // At a nonzero origin the subtraction that gives the height can round up.
-    if depth >= height - 1e-9 {
+    // An STL or a 3MF keeps about seven digits. A cavity of a few nanometres is rounding, and it
+    // closes again in the file.
+    if depth >= height - (1e-4 * height).max(1e-9) {
         return Err("the floor would leave no room for a cavity. Reduce the thickness or increase the height".into());
     }
     Ok(())
@@ -250,6 +251,13 @@ fn shell_displacements(
     let mut v_norm = vec![Vec3::ZERO; nv];
     let mut v_face_normals: Vec<Vec<Vec3>> = vec![Vec::new(); nv];
 
+    // An end face is flat within the tolerance that finds a flat top to open. A part read from
+    // a file, or turned and turned back, is not flat to the last digit. All the corners of a
+    // face get the same answer, or the floor would end up with two heights.
+    let z_tol = (1e-4 * bb.size().z).max(1e-9);
+    let mut caps = vec![0.0_f64; nv];
+    let mut floor = false;
+    let mut ceiling = false;
     for &fi in faces {
         let f = &mesh.faces[fi];
         let fnrm = mesh.face_normal(fi);
@@ -257,6 +265,21 @@ fn shell_displacements(
             continue;
         }
         let k = f.verts.len();
+        let at = |end: f64| f.verts.iter().all(|&vi| (mesh.verts[vi].z - end).abs() < z_tol);
+        let cap = if fnrm.z < -0.85 && at(bb.min.z) {
+            floor = true;
+            -1.0
+        } else if fnrm.z > 0.85 && at(bb.max.z) {
+            ceiling = true;
+            1.0
+        } else {
+            0.0
+        };
+        if cap != 0.0 {
+            for &vi in &f.verts {
+                caps[vi] = cap;
+            }
+        }
         for ci in 0..k {
             let vi = f.verts[ci];
             let p = mesh.verts[vi];
@@ -272,9 +295,13 @@ fn shell_displacements(
 
     // Scale by the smallest projection onto an incident face normal, with a bounded miter.
     const MAX_MITER: f64 = 2.2;
+    // The last step of a rounded edge is almost level, within 27 degrees. Its offset meets the
+    // lid only far across the mouth, where it would close a good part of the opening.
+    const LEVEL: f64 = 0.89;
+    let rounded = open_rim.is_some_and(|rim| {
+        rim.iter().zip(&v_face_normals).any(|(&rim, normals)| rim && normals.iter().any(|n| n.z > LEVEL))
+    });
     let mut v_disp = v_norm;
-    let mut floor = false;
-    let mut ceiling = false;
     for (vi, movement) in v_disp.iter_mut().enumerate() {
         let n = movement.normalized();
         let mut min_dot = 1.0f64;
@@ -291,15 +318,7 @@ fn shell_displacements(
         // an open mesh, or a ledge halfway up the wall, is not a floor.
         let z = mesh.verts[vi].z;
         let normals = &v_face_normals[vi];
-        let cap = if (z - bb.min.z).abs() < 1e-9 && normals.iter().any(|n| n.z < -1.0 + 1e-12) {
-            floor = true;
-            -1.0
-        } else if (z - bb.max.z).abs() < 1e-9 && normals.iter().any(|n| n.z > 1.0 - 1e-12) {
-            ceiling = true;
-            1.0
-        } else {
-            0.0
-        };
+        let cap = caps[vi];
         let weight = if cap != 0.0 {
             if (delta.z - cap * thickness).abs() < 1e-12 * thickness.abs() {
                 continue;
@@ -312,10 +331,43 @@ fn shell_displacements(
             }
             // Let a nearby ring travel up by at most half its distance to the opening.
             let rise = (delta.z * outer_fac).max(delta.z * (outer_fac - 1.0));
+            // The walls that lean over a rounded opening keep their normal offset, all of them,
+            // and so does an almost level wall when neither of its sides rises above the lid.
+            if (rounded && n.z > 0.0) || (rise <= 0.0 && normals.iter().any(|n| n.z.abs() > LEVEL)) {
+                continue;
+            }
             let gap = bb.max.z - z;
             if rim[vi] {
                 1.0
-            } else if gap > 0.0 && gap < 2.0 * rise && !normals.iter().any(|n| n.z.abs() > 1.0 - 1e-9) {
+            } else if gap > 0.0 && gap < 2.0 * rise {
+                // A floor or ledge has its own offset plane, even in a shallow tray.
+                let (mut low, mut high) = (1.0_f64, -1.0_f64);
+                for normal in normals {
+                    low = low.min(normal.z);
+                    high = high.max(normal.z);
+                }
+                if low < -1.0 + 1e-9 || high > 1.0 - 1e-9 {
+                    continue;
+                }
+                // So has the edge of a chamfer or of a lip, where two walls of very different slope
+                // meet. Only hold it under the lid, at the width that both walls need there.
+                if high - low > 0.5 {
+                    if rise > 0.9 * gap {
+                        let z = delta.z * 0.9 * gap / rise;
+                        let along = Vec3::new(delta.x, delta.y, 0.0);
+                        let radial = along.normalized();
+                        let mut width = along.len();
+                        for &normal in normals {
+                            let d = radial.dot(normal);
+                            if d > 1e-9 {
+                                let projection = d.max(Vec3::new(normal.x, normal.y, 0.0).len() / MAX_MITER);
+                                width = width.max((thickness - z * normal.z) / projection);
+                            }
+                        }
+                        *movement = radial * width + Vec3::new(0.0, 0.0, z);
+                    }
+                    continue;
+                }
                 1.0 - gap / (2.0 * rise)
             } else {
                 continue;
@@ -340,6 +392,35 @@ fn shell_displacements(
         }
         let planar = radial * width.copysign(thickness) + Vec3::new(0.0, 0.0, cap * thickness);
         *movement = delta.lerp(planar, weight);
+    }
+    // A chamfer narrower than the wall ends before it reaches the floor. The floor then stops at
+    // the wall above it, or the inner face of the chamfer would turn inside out.
+    let inside = 1.0 - outer_fac;
+    if thickness > 0.0 && inside > 1e-9 {
+        let mut wider = vec![0.0_f64; nv];
+        for &fi in faces {
+            if mesh.face_normal(fi).z > -1e-9 {
+                continue;
+            }
+            let ring = &mesh.faces[fi].verts;
+            for (i, &u) in ring.iter().enumerate() {
+                let v = ring[(i + 1) % ring.len()];
+                for (low, high) in [(u, v), (v, u)] {
+                    if caps[low] >= 0.0 || caps[high] < 0.0 {
+                        continue;
+                    }
+                    let radial = Vec3::new(v_disp[low].x, v_disp[low].y, 0.0).normalized();
+                    let edge = mesh.verts[high] - mesh.verts[low];
+                    let inner = edge - (v_disp[high] - v_disp[low]) * inside;
+                    if inner.z > 0.0 && radial.dot(edge) > 0.0 {
+                        wider[low] = wider[low].max(-radial.dot(inner) / inside);
+                    }
+                }
+            }
+        }
+        for (movement, wider) in v_disp.iter_mut().zip(wider) {
+            *movement += Vec3::new(movement.x, movement.y, 0.0).normalized() * wider;
+        }
     }
     // A centred offset consumes half the thickness inside the original part.
     let inward = (thickness * (1.0 - outer_fac)).max(-thickness * outer_fac);
