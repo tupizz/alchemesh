@@ -3985,7 +3985,7 @@ pub fn array_linear_bounded(
         }
         inst_bbs.push(ibb);
     }
-    if !union_all {
+    if !union_all || (mesh.is_person() && csg_unions == 0) {
         acc.placement_count = mesh.placement_count.max(1).saturating_mul(count);
     }
     Ok(acc)

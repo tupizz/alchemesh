@@ -447,7 +447,9 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
             scene.strict_manifold = arguments::boolean(args, "strict").map_err(refused)?.unwrap_or(true);
             let obs = eval_script(scene, Dialect::Pipe, code).map_err(|e| format!("ERR: {e}"))?;
             let mut lines = vec![obs.text];
-            if let Some(crit) = scene.lint(alchemesh_core::LintOptions::default()).critique_text() {
+            let mut rep = scene.lint(alchemesh_core::LintOptions::default());
+            scene.summarize_lint(&mut rep);
+            if let Some(crit) = rep.critique_text() {
                 lines.push(crit);
             }
             if out_paths.is_empty() {
@@ -464,7 +466,8 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
                     .map(|text| ToolOk::text(with_limits(text)))
                     .map_err(|e| format!("ERR: {e}"))
             } else if lint {
-                let rep = scene.lint(alchemesh_core::LintOptions::default());
+                let mut rep = scene.lint(alchemesh_core::LintOptions::default());
+                scene.summarize_lint(&mut rep);
                 Ok(ToolOk::text(rep.full_text()))
             } else if let Some(part) = part {
                 let mut text = scene.observe_part(part).map_err(|e| format!("ERR: {e}"))?;

@@ -381,6 +381,33 @@ table = box(400, 400, 500, z0=0)
 mug = cyl(40, 95, z0=500, at=(660, 0, 0))
 mug_handle = torus(22, 5, at=(702, 0, 547), rot=(90, 0, 0))`;
 const CALLS = {
+  "a person keeps their separate shells, and a stray piece still gets a warning": {
+    input: [
+      toolCall("eval", { code: 'units("m")\nwalker = person(moves=[("run", 2)])' }),
+      toolCall("inspect", { lint: true }),
+      toolCall("eval", { code: "loose = person() | add(box(0.1,0.1,0.1,at=(5,0,0))) | move(10,0,0)" }),
+    ].join("\n"),
+    out: /^(?![^]*FLOATING_SHELL[^\n]*walker:)[^]*OK lint: 0 findings[^]*FLOATING_SHELL[^\n]*loose:/,
+  },
+  ...Object.fromEntries(["person(at=[(0,0,0),(1,0,0),(2,0,0)])", "person() | array(3, step=(1,0,0))"].map(code => [
+    `three people keep their shells with ${code}`,
+    { input: [toolCall("eval", { code: `units("m")\nwalkers = ${code}` }), toolCall("inspect", { lint: true })].join("\n"),
+      out: /^(?![^]*FLOATING_SHELL)[^]*walkers:[^]*OK lint: 0 findings/ },
+  ])),
+  "gaps of the same set give the two ends of the range": {
+    input: [
+      toolCall("eval", { code: "_pin=cyl(0.5,1,z0=0)\nrow=inst(_pin, at=[(1.5*i,0,0.00001*i) for i in range(60)])\nfloor=box(95,2,0.5,at=(45,0,-0.25))" }),
+      toolCall("inspect", { lint: true }),
+    ].join("\n"),
+    out: /LINT: 2 finding[^]*GRAZING_GAP[^]*floor<->pin \(50 pairs: floor<->pin_10,[^]*min_dist=1\.00e-4\.\.5\.90e-4/,
+  },
+  "five overlapping copies give ten clashes with each other and five with the wall": {
+    input: [
+      toolCall("eval", { code: '_pin = cyl(0.5,1)\nrow = inst(_pin, at=[(0.22*i,0,0) for i in range(5)], name="row")\nwall = box(5,0.4,0.5)' }),
+      toolCall("inspect", { lint: true }),
+    ].join("\n"),
+    out: /^(?![^]*row_4<->)(?![^]*row_4=INTERSECTING)[^]*row<->row \(10 pairs: row_0<->row_1, row_0<->row_2, row_0<->row_3, \.\.\.\)[^]*row<->wall \(5 pairs: row_0<->wall,[^]*LINT: 2 finding[^]*row<->row \(10 pairs: row_0<->row_1, row_0<->row_2, row_0<->row_3, \.\.\.\)[^]*row<->wall \(5 pairs: row_0<->wall,/,
+  },
   "a round part that is flat facets in a STEP file has its name told, by eval and by export": {
     input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"], scene: true })}\n${toolCall("export", { path: "b.stp", part: "body" })}`,
     out: new RegExp(`NOTE: ${FACETED}[^]*NOTE: ${FACETED}`),
