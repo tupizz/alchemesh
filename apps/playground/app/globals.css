@@ -4144,6 +4144,16 @@ kbd {
     background-clip: padding-box;
   }
 
+  .chat {
+    container: chat / size;
+  }
+
+  @container chat (max-height: 148px) {
+    .chat > :is(.start, .log) {
+      padding-block: 0;
+    }
+  }
+
   /* Keep the last line and the actions together above the keyboard. Pictures and the
      selected part can scroll independently when they no longer fit above that line. */
   .composer {
@@ -4151,12 +4161,13 @@ kbd {
     flex-direction: column;
     flex: 0 1 auto;
     min-height: 82px;
+    margin-block: 5px;
     padding-block: 0;
   }
 
   .composer .references:not(:empty) {
     display: block;
-    min-height: 40px;
+    min-height: min(40px, 100cqh - 92px);
     overflow: auto;
     padding-top: 8px;
   }

@@ -32,6 +32,19 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
     field.current.style.height = `${field.current.scrollHeight}px`;
   }, [draft]);
 
+  // The keyboard can shorten the field without a keystroke. Keep the caret at the end in view,
+  // but leave a person editing earlier lines where they are.
+  useEffect(() => {
+    const box = field.current;
+    if (!box) return;
+    const pointer = matchMedia("(pointer: coarse)");
+    const observer = new ResizeObserver(() => {
+      if (pointer.matches && document.activeElement === box && box.selectionStart === box.value.length) box.scrollTop = box.scrollHeight;
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
+
   const { attached, attachProblem } = state;
   const isWaiting = attached.some(({ reference }) => !reference);
   /** The message goes out once its pictures are ready. It has the problem that the person knew when they sent it. */
