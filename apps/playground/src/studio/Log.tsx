@@ -4,6 +4,7 @@ import { diff, shorten } from "../language/diff.ts";
 import { Ways } from "./Connect.tsx";
 import { Check, Chevron, Cross, Part } from "./icons.tsx";
 import { blocksOf, type List } from "./lists.ts";
+import { lost } from "./problems.ts";
 import { Picture } from "./Picture.tsx";
 import type { Entry, Scene, State } from "./state.ts";
 import { fold, type Outcome, type StepEntry, weigh } from "./weigh.ts";
@@ -66,7 +67,9 @@ export function Log({ studio, state }: { studio: Studio | null; state: State }) 
           </button>
         );
       })}
-      {waits && (
+      {state.demoMissing ? (
+        <p className="problem" role="alert">{lost("Alchemesh").text}</p>
+      ) : waits && (
         <p className="waiting" role="status">
           <i />
           <span>{(last?.kind === "thinking" && last.seconds === null && nowOn(last.text)) || "Thinking"}</span>

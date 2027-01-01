@@ -31,6 +31,50 @@ export function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise
   });
 }
 
+/** After the first few tries, leave more time between requests on a connection that only looks live. */
+const RETRIES_MS = [...WAITS_MS, 12_000, 24_000, 60_000];
+const NOTICE_MS = WAITS_MS.reduce((total, wait) => total + wait, 0);
+
+/** The first of a timer, the connection returning or the tab becoming visible. Also runs in the page head. */
+export function tryLater(retry: () => void, wait: number, signal?: AbortSignal): void {
+  if (signal?.aborted) return;
+  const events = new AbortController();
+  const stop = () => {
+    clearTimeout(timer);
+    events.abort();
+    signal?.removeEventListener("abort", stop);
+  };
+  const ready = () => {
+    if (!navigator.onLine || document.hidden) return;
+    stop();
+    retry();
+  };
+  const timer = setTimeout(ready, wait);
+  addEventListener("online", ready, { signal: events.signal });
+  document.addEventListener("visibilitychange", ready, { signal: events.signal });
+  signal?.addEventListener("abort", stop, { once: true });
+}
+
+/** For a download that still matters until it succeeds or the person leaves. A slow first answer alone is no loss. */
+export async function untilDelivered<T>(get: () => Promise<T>, signal: AbortSignal, missing?: () => void): Promise<T> {
+  let notice: number | undefined;
+  try {
+    for (let attempt = 0; ; attempt++) {
+      signal.throwIfAborted();
+      try {
+        return await unlessStopped(get(), signal);
+      } catch {
+        signal.throwIfAborted();
+        if (missing) notice ??= window.setTimeout(missing, NOTICE_MS);
+        const wait = RETRIES_MS[attempt] ?? RETRIES_MS.at(-1)!;
+        await unlessStopped(new Promise<void>((resolve) => tryLater(resolve, wait, signal)), signal);
+      }
+    }
+  } finally {
+    clearTimeout(notice);
+  }
+}
+
 const DRAFT = "alchemesh.draft";
 
 /** The message that was not sent when the person loaded the page again. It comes back once. */
@@ -49,11 +93,26 @@ export function takeDraft(): string {
  * the page as text and runs before them, so it uses nothing from outside, not even the styles. Later
  * files are asked for again by who needs them.
  */
-export const FIRST_FILES = `(${askAgain})(${JSON.stringify(WAITS_MS)},${JSON.stringify(DRAFT)})`;
+export const FIRST_FILES = `(${askAgain})(${JSON.stringify(RETRIES_MS)},${NOTICE_MS},${JSON.stringify(DRAFT)},${tryLater})`;
 
-function askAgain(waits: number[], draft: string): void {
-  const tries: Record<string, number> = {};
-  let isOver = false;
+function askAgain(waits: number[], notice: number, draft: string, later: typeof tryLater): void {
+  const missing = new Map<string, { attempts: number; timer: number }>();
+  let words: HTMLParagraphElement | null = null;
+  const reload = (event: MouseEvent) => {
+    // Before React holds the click for a file that does not come.
+    if (!words?.querySelector("a")!.contains(event.target as Node)) return;
+    event.preventDefault();
+    location.reload();
+  };
+  const warn = () => {
+    if (words) return;
+    words = document.createElement("p");
+    words.setAttribute("role", "alert");
+    words.style.cssText = "position:fixed;z-index:9;inset:30% 12px auto;width:fit-content;margin:0 auto;padding:7px 12px;border-radius:8px;background:#3a2523;color:#ffc4b8";
+    words.innerHTML = 'Part of this page did not arrive. <a href="" style="color:inherit">Load it again</a>';
+    document.body.append(words);
+    addEventListener("click", reload, true);
+  };
   addEventListener("online", () => {
     // A failed FontFace stays failed, even after another load(). Recreate just its rule.
     // WebKit calls a file that was lost on its way through a preload "unloaded", and not "error".
@@ -92,31 +151,21 @@ function askAgain(waits: number[], draft: string): void {
       // The loader of Next.js would take the tag away, try once and break the page.
       event.stopImmediatePropagation();
       const address = (lost.getAttribute("src") ?? lost.getAttribute("href"))!;
-      const wait = waits[(tries[address] = (tries[address] ?? 0) + 1) - 1];
-      if (wait) {
-        const replace = () => {
-          const next = document.createElement(lost.tagName);
-          for (const { name, value } of lost.attributes) next.setAttribute(name, value);
-          lost.replaceWith(next);
-        };
-        setTimeout(() => {
-          if (navigator.onLine) replace();
-          else addEventListener("online", replace, { once: true });
-        }, wait);
-      } else if (!isOver) {
-        isOver = true;
-        const words = document.createElement("p");
-        words.setAttribute("role", "alert");
-        words.style.cssText = "position:fixed;z-index:9;inset:30% 12px auto;width:fit-content;margin:0 auto;padding:7px 12px;border-radius:8px;background:#3a2523;color:#ffc4b8";
-        words.innerHTML = 'Part of this page did not arrive. <a href="" style="color:inherit">Load it again</a>';
-        document.body.append(words);
-        // On the way down to the link, before React holds the click for a file that does not come.
-        addEventListener("click", (event) => {
-          if (!words.querySelector("a")!.contains(event.target as Node)) return;
-          event.preventDefault();
-          location.reload();
-        }, true);
-      }
+      const file = missing.get(address) ?? { attempts: 0, timer: window.setTimeout(warn, notice) };
+      missing.set(address, file);
+      later(() => {
+        const next = document.createElement(lost.tagName);
+        for (const { name, value } of lost.attributes) next.setAttribute(name, value);
+        next.addEventListener("load", () => {
+          clearTimeout(file.timer);
+          missing.delete(address);
+          if (missing.size) return;
+          words?.remove();
+          words = null;
+          removeEventListener("click", reload, true);
+        }, { once: true });
+        lost.replaceWith(next);
+      }, waits[file.attempts++] ?? waits.at(-1)!);
     },
     true,
   );

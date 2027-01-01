@@ -15,7 +15,7 @@ import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/
 import { replay } from "../agent/replay.ts";
 import type { Demo } from "../demo/demo.ts";
 import type { Listed } from "../demo/demos.ts";
-import { persist, unlessStopped } from "../arrival.ts";
+import { persist, unlessStopped, untilDelivered } from "../arrival.ts";
 import { nextDay } from "../next-day.ts";
 import { apart, copyAt, gather, instantApart, placesApart, wholeOf } from "../engine/chosen.ts";
 import { Engine } from "../engine/engine.ts";
@@ -596,6 +596,7 @@ export class Studio {
 
   /** Opens another project in this tab. `null` is the last one that changed. */
   go(wanted: Wanted): void {
+    if (this.#state.demoMissing) this.stop();
     this.disconnectMcp();
     void this.paint().then(() => this.#go(wanted));
   }
@@ -3031,9 +3032,9 @@ export class Studio {
     const agent = this.#newAgent();
     let demo: Demo | null = null;
     const first = async (signal: AbortSignal) => {
-      // A download interrupted in flight can continue. A demo chosen without a connection
-      // still offers "Try again", so the person can go on editing.
-      ({ demo } = await persist(listed.load, navigator.onLine ? signal : undefined));
+      ({ demo } = await untilDelivered(listed.load, signal, () => this.#set({ demoMissing: true })));
+      signal.throwIfAborted();
+      if (this.#state.demoMissing) this.#set({ demoMissing: false });
       for (const [name, text] of Object.entries(demo.files ?? {})) {
         signal.throwIfAborted();
         await this.#give(name, new TextEncoder().encode(text));
@@ -3105,6 +3106,7 @@ export class Studio {
     if (this.#disposed) return false;
     this.#set({
       busy: false,
+      demoMissing: false,
       log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : timed(entry))),
     });
     this.#together?.show({ builds: false });
@@ -3119,7 +3121,7 @@ export class Studio {
       this.#hasTrial = false;
       this.askToConnect("ways", this.#takeBackLast());
     }
-    return !error;
+    return !error && !isStopped;
   }
 
   /** Ends an answer that changed the scene with a picture of it, which costs nothing. The one that the model looked at last takes its place when the card is too slow for another. */

@@ -120,7 +120,7 @@ test.describe("the network falls right after the first scene", () => {
     await expect(playground.conversation.getByRole("alert")).toContainText("The connection to Alchemesh was lost.");
 
     await page.context().setOffline(false);
-    await playground.conversation.getByRole("button", { name: "Try again" }).click();
+    await expect(playground.stop).toBeVisible();
     await expect(playground.script).toContainText("wheel_r");
     expect(claude.received).toHaveLength(0);
   });

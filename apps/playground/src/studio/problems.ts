@@ -54,7 +54,7 @@ const TRIAL_FIXES: Record<TrialError, Problem["fix"]> = {
 /** By the type of its error. */
 const TRIAL: Record<string, Problem> = Object.fromEntries(Object.entries(SENTENCES).map(([type, text]) => [type, { text, fix: TRIAL_FIXES[type as TrialError] }]));
 
-const lost = (service: string): Problem => ({ text: `The connection to ${service} was lost.`, fix: "retry" });
+export const lost = (service: string): Problem => ({ text: `The connection to ${service} was lost.`, fix: "retry" });
 
 /** The words about a file of this page that the network lost, or `null` for another error. */
 export function explainLostFile(error: unknown, next = "Copy the link to your scene to keep it, then reload the page."): Problem | null {
