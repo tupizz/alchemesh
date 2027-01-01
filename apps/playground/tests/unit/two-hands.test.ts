@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ChangeSet, EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
+import { ChangeDesc, ChangeSet, EditorState, Transaction, type TransactionSpec } from "@codemirror/state";
 import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { differences } from "../../src/language/diff.ts";
 import { Binding } from "../../src/room/client/binding.ts";
@@ -422,25 +422,41 @@ for (const [what, make, few, many] of [
   });
 }
 
-test("undo and what a friend writes over eight times as many places take no more than in proportion", () => {
-  const time = (count: number) => {
-    let state = EditorState.create({ doc: lines(count, 1), extensions: steps(() => false) });
+test("undo and what a friend writes over eight times as many places take no more than in proportion", (t) => {
+  const ranges = ChangeDesc.prototype.iterChangedRanges;
+  const scans = [
+    t.mock.method(ChangeDesc.prototype, "iterChangedRanges"),
+    t.mock.method(ChangeSet.prototype, "iterChanges"),
+    t.mock.method(ChangeDesc.prototype, "mapPos"),
+  ];
+  const work = (count: number) => {
+    const original = lines(count, 1);
+    const mine = lines(count, 2);
+    let state = EditorState.create({ doc: original, extensions: steps(() => false) });
     const write = (next: string, isMine: boolean) => {
       state = state.update({ changes: differences(state.doc.toString(), next), annotations: isMine ? turn.of(1) : Transaction.addToHistory.of(false) }).state;
     };
     const theirs = lines(count, 3).replaceAll("box", "ball");
-    write(lines(count, 2), true);
-    const start = performance.now();
+    write(mine, true);
+    for (const scan of scans) scan.mock.resetCalls();
     state = travel(state, "undo").at(-1)!.state;
+    assert.equal(state.doc.toString(), original);
     state = travel(state, "redo").at(-1)!.state;
+    assert.equal(state.doc.toString(), mine);
     write(theirs, false);
     state = travel(state, "undo").at(-1)!.state;
-    const taken = performance.now() - start;
     assert.equal(state.doc.toString(), theirs);
-    return taken;
+
+    // Charge each traversal for the ranges it can visit. Calling mapPos on the
+    // entire change set for every place would make this grow quadratically.
+    let visits = 0;
+    for (const scan of scans) for (const call of scan.mock.calls) {
+      ranges.call(call.this as ChangeDesc, () => visits++);
+    }
+    return visits;
   };
-  time(1_000);
-  const best = (count: number) => Math.min(...[1, 2, 3].map(() => time(count)));
-  const [small, large] = [best(1_000), best(8_000)];
-  assert.ok(large < small * 24, `${small.toFixed(1)} ms and ${large.toFixed(1)} ms`);
+  const [small, large] = [work(1_000), work(8_000)];
+  const measured = `${small} and ${large} change ranges`;
+  t.diagnostic(measured);
+  assert.ok(small > 0 && large > 0 && large < small * 24, measured);
 });
