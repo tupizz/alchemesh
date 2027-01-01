@@ -103,6 +103,8 @@ test("the demo goes on after a long gap in the connection", async ({ page, conte
   await failed;
   // More than the whole series of tries, also for a browser that repeats a lost import itself.
   for (let i = 0; i < 12; i++) await page.clock.runFor(2000);
+  const lost = page.getByRole("log").getByText("The connection to Alchemesh was lost.");
+  await expect(lost).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByRole("log")).toContainText("Wrote the script", { timeout: 40_000 });
 });
@@ -145,10 +147,13 @@ test("the first scripts wait out an outage without losing a draft", async ({ pag
   await context.setOffline(true);
   offline.resolve();
   for (let i = 0; i < 12; i++) await page.clock.runFor(2000);
+  const words = page.getByRole("alert").filter({ hasText: "Part of this page did not arrive." });
+  await expect(words).toBeVisible();
   await page.unroute("**/*.js");
   await context.setOffline(false);
   await expect(page.locator(".stats")).toContainText("5 parts");
   await expect(message).toHaveValue("A small lamp");
+  await expect(words).toHaveCount(0);
 });
 
 test("a machine keeps a new number when its engine loses the connection", async ({ page, context }) => {

@@ -1,9 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { recovery } from "./recovery.ts";
 import { firstVisit } from "./first.ts";
 import { Playground } from "./playground.ts";
 import { pose, turn } from "./wheel.ts";
 
 test.use({ browserName: "firefox", channel: "firefox" });
+
+for (const [name, run] of Object.entries(recovery)) test(name, run);
 
 test("the presentation and the editor open without console errors in Firefox", firstVisit);
 

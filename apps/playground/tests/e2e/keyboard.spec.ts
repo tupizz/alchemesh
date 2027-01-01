@@ -106,9 +106,8 @@ test.describe("a finger on the message box", () => {
     const message = page.getByRole("textbox", { name: "Message" });
     const draft = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}`).join("\n");
     await message.fill(draft);
-    await message.press("Control+Home");
-    for (let i = 0; i < 4; i++) await message.press("ArrowDown");
-    await message.press("End");
+    const at = draft.indexOf("Line 5") + "Line 5".length;
+    await message.evaluate((field: HTMLTextAreaElement, at) => field.setSelectionRange(at, at), at);
     await page.setViewportSize({ width: 844, height: 165 });
     await expectInside(page, ".composer", 0, 165);
     await expect.poll(() => message.evaluate((field) => {

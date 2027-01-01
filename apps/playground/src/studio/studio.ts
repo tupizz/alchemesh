@@ -15,7 +15,7 @@ import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/
 import { replay } from "../agent/replay.ts";
 import type { Demo } from "../demo/demo.ts";
 import type { Listed } from "../demo/demos.ts";
-import { persist, unlessStopped } from "../arrival.ts";
+import { persist, tryLater, unlessStopped, untilDelivered } from "../arrival.ts";
 import { nextDay } from "../next-day.ts";
 import { apart, copyAt, gather, instantApart, placesApart, wholeOf } from "../engine/chosen.ts";
 import { Engine } from "../engine/engine.ts";
@@ -405,6 +405,20 @@ export class Studio {
     return () => this.#listeners.delete(listener);
   };
 
+  /** Wait for a choice or a conversation to end. A newer request cancels the wait. */
+  #when(ready: () => boolean, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        unsubscribe();
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const unsubscribe = this.subscribe(() => ready() && done());
+      if (signal.aborted || ready()) done();
+      else signal.addEventListener("abort", done, { once: true });
+    });
+  }
+
   get state(): State {
     return this.#state;
   }
@@ -515,6 +529,7 @@ export class Studio {
     this.disconnectMcp();
     this.#disposed = true;
     this.#filming?.abort();
+    this.#roomCheck.abort();
     this.#abort?.abort();
     void this.#signIn?.then(({ leave }) => leave());
     this.#together?.leave();
@@ -596,6 +611,7 @@ export class Studio {
 
   /** Opens another project in this tab. `null` is the last one that changed. */
   go(wanted: Wanted): void {
+    if (this.#state.demoMissing) this.stop();
     this.disconnectMcp();
     void this.paint().then(() => this.#go(wanted));
   }
@@ -3031,9 +3047,11 @@ export class Studio {
     const agent = this.#newAgent();
     let demo: Demo | null = null;
     const first = async (signal: AbortSignal) => {
-      // A download interrupted in flight can continue. A demo chosen without a connection
-      // still offers "Try again", so the person can go on editing.
-      ({ demo } = await persist(listed.load, navigator.onLine ? signal : undefined));
+      ({ demo } = await untilDelivered(listed.load, signal, () => this.#set({ demoMissing: true })));
+      // Do not start behind Projects. Choosing another project stops this demo.
+      if (this.#state.listing) await this.#when(() => !this.#state.listing, signal);
+      signal.throwIfAborted();
+      if (this.#state.demoMissing) this.#set({ demoMissing: false });
       for (const [name, text] of Object.entries(demo.files ?? {})) {
         signal.throwIfAborted();
         await this.#give(name, new TextEncoder().encode(text));
@@ -3105,6 +3123,7 @@ export class Studio {
     if (this.#disposed) return false;
     this.#set({
       busy: false,
+      demoMissing: false,
       log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : timed(entry))),
     });
     this.#together?.show({ builds: false });
@@ -3119,7 +3138,7 @@ export class Studio {
       this.#hasTrial = false;
       this.askToConnect("ways", this.#takeBackLast());
     }
-    return !error;
+    return !error && !isStopped;
   }
 
   /** Ends an answer that changed the scene with a picture of it, which costs nothing. The one that the model looked at last takes its place when the card is too slow for another. */
@@ -3398,11 +3417,12 @@ export class Studio {
     if (!result.ok && (result.trouble === "missing" || result.download)) {
       // A failed download says nothing about the script. Keep its original time limit and never
       // restart a conversation, a partial script or a project that the person left.
-      if (isWhole && !this.#running && !this.#state.busy && script === this.document.text) {
-        this.#onReturn = new AbortController();
-        addEventListener("online", () => {
-          if (!this.#state.busy && script === this.document.text) void this.#run(script, isNew, isLimited);
-        }, { once: true, signal: this.#onReturn.signal });
+      if (isWhole && !this.#running && script === this.document.text) {
+        const { signal } = (this.#onReturn = new AbortController());
+        tryLater(async () => {
+          if (this.#state.busy) await this.#when(() => !this.#state.busy, signal);
+          if (!signal.aborted && !this.#typing && script === this.document.text) void this.#run(script, isNew, isLimited);
+        }, 60_000, signal, true);
       }
     } else if (!result.ok && !result.trouble && !this.#isWaiting) this.#broken = script;
     else if (result.ok && this.#broken === script) this.#broken = null;
@@ -3576,9 +3596,18 @@ export class Studio {
     if (this.#bending) void this.#bend(this.#bending);
   }
 
+  readonly #roomCheck = new AbortController();
+
   async #askForRooms(): Promise<void> {
-    const { open } = (await persist(async () => (await fetch("/api/rooms")).json())) as { open: boolean };
-    this.#set({ canInvite: open });
+    const { signal } = this.#roomCheck;
+    const canInvite = await untilDelivered(async () => {
+      const response = await fetch("/api/rooms", { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+      const answer = await response.json();
+      // An explicit false is final. A broken answer says nothing about this site.
+      if (!response.ok || typeof answer?.open !== "boolean") throw new Error("Invalid response from /api/rooms");
+      return answer.open;
+    }, signal);
+    if (!signal.aborted) this.#set({ canInvite });
   }
 
   #selectAt(at: number): void {
