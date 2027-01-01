@@ -347,7 +347,7 @@ test.describe("a browser without H.264", () => {
       await page.getByRole("button", { name: "Download", exact: true }).click();
       await page.getByRole("menuitem", { name: "Video" }).click();
       const alert = panel(page).getByRole("alert");
-      await expect(alert).toContainText(/cannot .*H\.264 video/i);
+      await expect(alert).toHaveText("Video needs Chrome, Edge or Safari.");
       expect(await alert.evaluate((line) => line.clientHeight <= Math.ceil(parseFloat(getComputedStyle(line).lineHeight)))).toBe(true);
       await expect(make(page)).toBeDisabled();
     });
