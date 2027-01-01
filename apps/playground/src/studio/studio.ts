@@ -405,6 +405,20 @@ export class Studio {
     return () => this.#listeners.delete(listener);
   };
 
+  /** Wait for a choice or a conversation to end. A newer request cancels the wait. */
+  #when(ready: () => boolean, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        unsubscribe();
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const unsubscribe = this.subscribe(() => ready() && done());
+      if (signal.aborted || ready()) done();
+      else signal.addEventListener("abort", done, { once: true });
+    });
+  }
+
   get state(): State {
     return this.#state;
   }
@@ -3034,6 +3048,8 @@ export class Studio {
     let demo: Demo | null = null;
     const first = async (signal: AbortSignal) => {
       ({ demo } = await untilDelivered(listed.load, signal, () => this.#set({ demoMissing: true })));
+      // Do not start behind Projects. Choosing another project stops this demo.
+      if (this.#state.listing) await this.#when(() => !this.#state.listing, signal);
       signal.throwIfAborted();
       if (this.#state.demoMissing) this.#set({ demoMissing: false });
       for (const [name, text] of Object.entries(demo.files ?? {})) {
@@ -3403,13 +3419,9 @@ export class Studio {
       // restart a conversation, a partial script or a project that the person left.
       if (isWhole && !this.#running && script === this.document.text) {
         const { signal } = (this.#onReturn = new AbortController());
-        const resume = () => {
-          if (!this.#state.busy && !this.#typing && script === this.document.text) void this.#run(script, isNew, isLimited);
-        };
-        tryLater(() => {
-          // If the answer writes a script, its run cancels this subscription too.
-          if (this.#state.busy) signal.addEventListener("abort", this.subscribe(resume), { once: true });
-          else resume();
+        tryLater(async () => {
+          if (this.#state.busy) await this.#when(() => !this.#state.busy, signal);
+          if (!signal.aborted && !this.#typing && script === this.document.text) void this.#run(script, isNew, isLimited);
         }, 30_000, signal);
       }
     } else if (!result.ok && !result.trouble && !this.#isWaiting) this.#broken = script;

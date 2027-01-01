@@ -13,9 +13,14 @@ export const recovery: Record<string, (args: { page: Page }) => Promise<void>> =
     await expect(editor.conversation.getByRole("alert")).toContainText("The connection to Alchemesh was lost.");
     await expect(editor.stop).toBeVisible();
     await page.getByRole("button", { name: /^Projects: / }).click();
-    await page.getByRole("button", { name: "New project" }).click();
-    await expect(editor.conversation).toHaveCount(0);
+    const blank = page.getByRole("button", { name: "New project" });
+    await blank.waitFor();
     await page.unroute("**/*.js");
+    const back = page.waitForResponse("**/*.js");
+    await page.evaluate(() => dispatchEvent(new Event("online")));
+    await back;
+    await blank.click();
+    await expect(editor.conversation).toHaveCount(0);
     await editor.replaceScript("mine = box(3, 2, 1)");
     await page.evaluate(() => dispatchEvent(new Event("online")));
     await expect(editor.partNames).toHaveText(["mine"]);

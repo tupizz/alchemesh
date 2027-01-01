@@ -68,7 +68,7 @@ export function Log({ studio, state }: { studio: Studio | null; state: State }) 
         );
       })}
       {state.demoMissing ? (
-        <p className="problem" role="alert">{lost("Alchemesh").text}</p>
+        <div className="problem" role="alert">{lost("Alchemesh").text}</div>
       ) : waits && (
         <p className="waiting" role="status">
           <i />
