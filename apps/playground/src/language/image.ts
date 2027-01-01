@@ -33,7 +33,7 @@ export function paintImage(script: string, part: string, image: Image): string |
   const last = steps.findLastIndex(paintsAll);
   // Before the images that some of the faces have.
   const keep = last < 0 || (image.label && !textureOf(steps[last]));
-  const under = keep && last >= 0 && isMaterial(steps[last]) ? underLabel(script, steps[last].args) : null;
+  const under = keep && last >= 0 && isMaterial(steps[last]) ? underLabel(script, steps[last].args, ROUGHNESS) : null;
   const text = keep ? insert(script, steps, topOf(steps), material(image, under?.finish)) : give(script, steps[last], image);
   const updated = read(text)!;
   // Replacing a patterned material removes the coordinates it made.

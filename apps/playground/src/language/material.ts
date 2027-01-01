@@ -24,11 +24,13 @@ const PATTERNED = new Set([...["Brushed steel", "Leather", "Fabric"], ...[...KIN
 /** These change nothing about what the name gives. */
 const ASIDE = new Set([null, "name", "double_sided", "faces", "tag"]);
 const GLASS_TRANSMISSION = "0.9";
+/** A part that glows, or has two sides, still does under a label. */
+const KEPT = new Set(["emissive", "emissive_strength", "emissive_texture", "emissive_map", "ior", "double_sided"]);
 type Value = Pick<Argument, "name" | "text">;
 const knownIn = (args: readonly Value[]) => materialNamed((args.find(({ name }) => name === null || name === "name")?.text ?? "").replace(/^["']|["']$/g, ""));
 
-/** A label replaces a pattern, but must let as much light through as the material it covers. */
-export function underLabel(script: string, args: Argument[]) {
+/** A label replaces a pattern, but must glow and let as much light through as the material it covers. `paper` is how rough it is on an opaque one. */
+export function underLabel(script: string, args: Argument[], paper: number) {
   const places = args.filter(({ name }) => name === null);
   const field = (...names: string[]) => args.find(({ name }) => name && names.includes(name));
   const color = field("color") ?? places[1];
@@ -41,9 +43,12 @@ export function underLabel(script: string, args: Argument[]) {
   const roughness = field("roughness", "r")?.text ?? places[3]?.text ?? (known ? ROUGHNESS[known] : 0.5);
   return {
     patterned: !!known && PATTERNED.has(known),
-    finish: alpha || transmission
-      ? [`roughness=${roughness}`, alpha && `alpha=${alpha}`, transmission && `transmission=${transmission}`].filter(Boolean).join(", ")
-      : undefined,
+    finish: [
+      `roughness=${alpha || transmission ? roughness : paper}`,
+      alpha && `alpha=${alpha}`,
+      transmission && `transmission=${transmission}`,
+      ...args.filter(({ name }) => name && KEPT.has(name)).map(({ name, text }) => `${name}=${text}`),
+    ].filter(Boolean).join(", "),
   };
 }
 

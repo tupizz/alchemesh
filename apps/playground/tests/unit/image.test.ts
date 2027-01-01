@@ -73,6 +73,15 @@ for (const material of ['mat("glass")', 'mat("old", color=(1,0,0), alpha=0.5, tr
   });
 }
 
+test("a glowing sign still glows under a clear label", () => {
+  const start = 'wall = box(2, 0.2, 1) | mat("sign", color=(0.2,0.2,0.2), emissive=(1,0,0), double_sided=true)';
+  const before = surface(start);
+  const after = surface(put(start, "wall", LABEL)!);
+  assert.ok(before.emissive.some((channel) => channel > 0));
+  assert.deepEqual(after.emissive, before.emissive);
+  assert.equal(after.doubleSided, before.doubleSided);
+});
+
 test("a label over paint keeps the chosen unwrap or resizes the existing box projection", () => {
   const start = 'wall = cyl(1,2) | mat("paint", color=(1,0,0))';
   const label = 'mat("label", texture="label.png", roughness=0.9)';
