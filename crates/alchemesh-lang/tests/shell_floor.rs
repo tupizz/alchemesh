@@ -91,3 +91,24 @@ fn the_floor_must_leave_room_for_the_cavity() {
     strict("p=box(40,30,1,z0=0) | solidify(1.2,offset=1)\nassert section_loops(p,0.5)==2")
         .expect("an outward offset leaves the entire cavity");
 }
+
+#[test]
+fn a_shallow_lid_has_only_a_ceiling_to_offset() {
+    // A 2.1 mm high box with its lower face missing.
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    scene.insert_asset(
+        "lid.obj",
+        b"v -14 -14 0\nv 14 -14 0\nv 14 14 0\nv -14 14 0\n\
+          v -14 -14 2.1\nv 14 -14 2.1\nv 14 14 2.1\nv -14 14 2.1\n\
+          f 1 2 6 5\nf 2 3 7 6\nf 3 4 8 7\nf 4 1 5 8\nf 5 6 7 8\n"
+            .to_vec(),
+    );
+    eval_script(
+        &mut scene,
+        Dialect::Pipe,
+        "p=load(\"lid.obj\") | shell(1.2,open_top=false)\n\
+         assert section_loops(p,0.899)==2\nassert section_loops(p,0.901)==1",
+    )
+    .expect("the opening leaves 0.9 mm of cavity below the ceiling");
+}
