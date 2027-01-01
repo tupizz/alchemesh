@@ -413,11 +413,20 @@ const CALLS = {
     ].join("\n"),
     out: /^(?![^]*FLOATING_SHELL[^\n]*walker:)[^]*OK lint: 0 findings[^]*FLOATING_SHELL[^\n]*loose:/,
   },
-  ...Object.fromEntries(["person(at=[(0,0,0),(1,0,0),(2,0,0)])", "person() | array(3, step=(1,0,0))"].map(code => [
-    `three people keep their shells with ${code}`,
+  ...Object.fromEntries([
+    "person(at=[(0,0,0),(1,0,0),(2,0,0)])",
+    "person() | array(3, step=(1,0,0))",
+    "person() | radial(4, r=2)",
+    "person(at=(2,0,0)) | radial(4)",
+  ].map(code => [
+    `people keep their shells with ${code}`,
     { input: [toolCall("eval", { code: `units("m")\nwalkers = ${code}` }), toolCall("inspect", { lint: true })].join("\n"),
       out: /^(?![^]*FLOATING_SHELL)[^]*walkers:[^]*OK lint: 0 findings/ },
   ])),
+  "a loose box among people in a circle still gets a warning": {
+    input: toolCall("eval", { code: "walkers = person() | radial(4, r=2) | add(box(0.1,0.1,0.1, at=(5,0,0)))" }),
+    out: /FLOATING_SHELL[^\n]*walkers:/,
+  },
   "gaps of the same set give the two ends of the range": {
     input: [
       toolCall("eval", { code: "_pin=cyl(0.5,1,z0=0)\nrow=inst(_pin, at=[(1.5*i,0,0.00001*i) for i in range(60)])\nfloor=box(95,2,0.5,at=(45,0,-0.25))" }),
