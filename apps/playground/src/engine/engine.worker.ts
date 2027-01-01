@@ -24,8 +24,12 @@ function whyBroken(error: WebAssembly.RuntimeError): Error {
   }
 }
 
-const start = Promise.withResolvers<WebAssembly.Module | null>();
-const session = start.promise.then((module) => module ? loadAlchemesh(module) : persist(() => loadAlchemesh())).then((engine) => {
+// File gifts can arrive before the editor finishes compiling the module.
+let start: (module: WebAssembly.Module | null) => void;
+const prepared = new Promise<WebAssembly.Module | null>((resolve) => (start = resolve));
+// Some browsers report that they cannot copy a module only at the receiving end.
+self.onmessageerror = () => start(null);
+const session = prepared.then((module) => module ? loadAlchemesh(module) : persist(() => loadAlchemesh())).then((engine) => {
   engine.setImportLimits({ maxBytes: LARGEST_FILE });
   memory = engine.memory;
   return new Session(engine as never);
@@ -137,7 +141,7 @@ function take(on: Session, { name, bytes }: Gift): void {
 }
 
 self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request } | { gift: Gift } | { module: WebAssembly.Module | null }>) => {
-  if ("module" in data) return start.resolve(data.module);
+  if ("module" in data) return start(data.module);
   if ("gift" in data) return void session.then((on) => take(on, data.gift), () => {});
   let reply: Reply;
   try {
