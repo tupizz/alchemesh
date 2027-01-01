@@ -57,6 +57,14 @@ ana = person(height=1.7, hair=(0.2, 0.13, 0.08), haircut="bob", at=(0, 1.6, 0),
              moves=[("walk", (0, 0.5, 0)), ("take", "cup"), ("walk", (2, 0.5, 0))])
 ```
 
+Save the script as `ana.alchemesh` and export the whole scene.
+
+```bash
+npx -y alchemesh eval ana.alchemesh --scene --out ana.glb
+```
+
+The cup returns to the table when the animation loops.
+
 ### Animate with keys and curves
 
 ![A red ball jumps through a brass hoop, a hand pulls the first top of its curve down, and the first jump gets lower](https://raw.githubusercontent.com/tupizz/alchemesh/main/docs/assets/animation.webp)
