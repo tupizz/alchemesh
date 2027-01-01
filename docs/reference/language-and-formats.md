@@ -346,8 +346,10 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 
 A single OBJ file can carry color in the common `v x y z r g b` extension.
 Alchemesh reads and writes these sRGB values from 0 to 1.
-A face of one color gets a material that `color()` or `mat()` can replace.
-Only gradients keep colors at the corners.
+If each face has a single color and the part has at most 256 colors, Alchemesh makes one material per color.
+A later `color()` or `mat()` replaces that paint.
+If any face has a gradient or the part has more than 256 colors, the whole part uses one white material and keeps the colors at the corners.
+A later paint then tints every face.
 If any RGB value is missing, unreadable or outside 0 to 1, Alchemesh opens the shape without the colors and warns.
 With four values after the position, it reads the first three as RGB.
 Programs that read only the standard OBJ fields ignore the color.

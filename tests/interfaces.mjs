@@ -806,6 +806,41 @@ await check("a new paint replaces the solid colour of an OBJ", "npm package", as
     assert.ok(COLORS[colour](pixels(back.file)(0.25, 0.25)), colour);
   }
 });
+await check("an OBJ with 300 colours makes one GLB material", "npm package", async () => {
+  const tiles = Array.from({ length: 300 }, (_, i) => {
+    const x = 2 * (i % 20), z = 2 * Math.floor(i / 20), v = 4 * i + 1;
+    const rgb = `${i / 300} 0.5 0`;
+    return `v ${x} 0 ${z} ${rgb}
+v ${x + 1} 0 ${z} ${rgb}
+v ${x + 1} 0 ${z + 1} ${rgb}
+v ${x} 0 ${z + 1} ${rgb}
+f ${v} ${v + 1} ${v + 2} ${v + 3}`;
+  }).join("\n");
+  const { file, error } = await inProcess({ code: 'tiles = load("tiles.obj")', files: { "tiles.obj": tiles }, strict: false, out: "tiles.glb" });
+  assert.equal(error, undefined);
+  const { materials, meshes } = JSON.parse(file.toString("utf8", 20, 20 + file.readUInt32LE(12)));
+  assert.equal(materials.length, 1);
+  assert.equal(meshes[0].primitives.length, 1);
+  assert.ok("COLOR_0" in meshes[0].primitives[0].attributes);
+});
+await check("a blue wash tints flat and shaded triangles of an OBJ scan evenly", "npm package", async () => {
+  // The two left triangles are flat grey. The right edge is one shade lighter.
+  const scan = `v 0 0 0 0.5 0.5 0.5
+v 1 0 0 0.5 0.5 0.5
+v 2 0 0 0.504 0.504 0.504
+v 0 0 1 0.5 0.5 0.5
+v 1 0 1 0.5 0.5 0.5
+v 2 0 1 0.504 0.504 0.504
+f 1 2 5
+f 1 5 4
+f 2 3 6
+f 2 6 5`;
+  const { file, error } = await inProcess({ code: 'q = load("scan.obj") | color(0.2,0.4,0.9)', files: { "scan.obj": scan }, strict: false, out: "scan.png" });
+  assert.equal(error, undefined);
+  const sample = pixels(file);
+  const left = sample(0.16, 0.22), right = sample(0.34, 0.22);
+  assert.ok(left[2] > left[0] + 40 && Math.abs(left[2] - right[2]) < 8, `flat ${left}, shaded ${right}`);
+});
 for (const extra of ["a b c", "nan nan nan", "90 90 90", "some lines"]) {
   await check(`bad OBJ colours leave the whole shape intact: ${extra}`, "npm package", async () => {
     const cube = extra === "some lines" ? CUBE.replace("\n", " 1 0 0\n") : CUBE.replace(/^v .+/gm, "$& " + extra);

@@ -130,6 +130,9 @@ pub(crate) fn obj_maker_with_y_up(text: &str) -> Option<&'static str> {
     MAKERS.iter().find(|(start, _)| first.starts_with(start)).map(|(_, maker)| *maker)
 }
 
+/// Each material is one more piece to draw, in the page and in a GLB.
+const MOST_OBJ_MATERIALS: usize = 256;
+
 /// Both OBJ readers weld positions, but the RGB extension belongs to the original
 /// corners. Two colours at one vertex must stay separate across a paint boundary.
 #[derive(Default)]
@@ -174,24 +177,32 @@ impl ObjVertices {
             }
             return;
         }
+        // Flat paint becomes materials, which color() and mat() replace. With a gradient or too many
+        // colours the whole part keeps its corners, so a later paint changes every face in the same way.
+        let mut looks: Vec<[f32; 4]> = Vec::new();
         let mut slots = FastMap::default();
-        for face in &mut mesh.faces {
+        let mut of_faces = Vec::with_capacity(mesh.faces.len());
+        for face in &mesh.faces {
             let first = face.colors[0];
-            // Solid paint can be replaced by color() or mat(). A gradient needs a white base.
-            let color = if face.colors.iter().all(|&c| c == first) && slots.len() < usize::from(u16::MAX) {
-                face.colors = Vec::new();
-                first
-            } else {
-                [1.0; 4]
-            };
-            // Reuse the same map type as the vertex weld. The key keeps every RGB bit.
-            let [r, g, b, _] = color.map(|v| i64::from(v.to_bits()));
-            face.mat_id = *slots.entry((r, g, b)).or_insert_with(|| {
-                let id = mesh.materials.len();
-                mesh.materials.push(Material { color, ..Default::default() });
-                id
-            }) as u16;
+            if looks.len() > MOST_OBJ_MATERIALS || face.colors.iter().any(|&c| c != first) {
+                break;
+            }
+            let [r, g, b, _] = first.map(|v| i64::from(v.to_bits()));
+            of_faces.push(*slots.entry((r, g, b)).or_insert_with(|| {
+                looks.push(first);
+                looks.len() - 1
+            }) as u16);
         }
+        let is_flat = of_faces.len() == mesh.faces.len() && looks.len() <= MOST_OBJ_MATERIALS;
+        if is_flat {
+            for (face, look) in mesh.faces.iter_mut().zip(of_faces) {
+                face.colors = Vec::new();
+                face.mat_id = look;
+            }
+        } else {
+            looks = vec![[1.0; 4]];
+        }
+        mesh.materials = looks.into_iter().map(|color| Material { color, ..Default::default() }).collect();
     }
 
     pub(crate) fn face(&self, raw: SmallVec<[usize; 4]>, mesh: &mut PolyMesh, weld: &mut VertexWeld, tags: &[crate::mesh::Tag]) {
