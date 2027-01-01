@@ -3,7 +3,7 @@
 use crate::formats::svg_paint;
 use crate::mesh::{Material, Pattern, Texture};
 use crate::pattern::Drawing;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 /// One material: its names, the first of which is the one that a hint shows, its colour on a screen, how much of a metal
 /// it is, how rough, how much light goes through it, and what a person sees on it.
@@ -113,7 +113,7 @@ fn image(drawing: Drawing, base: [f32; 3]) -> Texture {
         return image.clone();
     }
     // It repeats both ways, and is smooth from near and from far.
-    let image = Texture { name: format!("{drawing:?}").to_lowercase(), mime: "image/png", data: drawing.png(base).into(), sampler: [9729, 9987, 10497, 10497] };
+    let image = Texture { under: None, name: format!("{drawing:?}").to_lowercase(), mime: "image/png", data: drawing.png(base).into(), sampler: [9729, 9987, 10497, 10497] };
     if drawn.len() == KEPT {
         drawn.remove(0);
     }
@@ -136,4 +136,52 @@ pub fn plain_name(name: &str) -> String {
 #[must_use]
 pub fn written_color(text: &str) -> Option<[f32; 4]> {
     svg_paint::color(&text.replace(' ', ""))
+}
+
+/// An image painted on a part is a label. Use the same opaque pixels for the screen,
+/// the preview and glTF. An explicit tint already multiplies the whole image.
+pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate::FaceSelector, tinted: bool) {
+    if texture.mime != "image/png" {
+        return;
+    }
+    let paint = if tinted {
+        [1.0; 3]
+    } else {
+        let before = if mesh.materials.len() < 2 {
+            mesh.materials.first()
+        } else {
+            faces.select(mesh).first().and_then(|&i| mesh.materials.get(usize::from(mesh.faces[i].mat_id)))
+        };
+        let [r, g, b, _] = before.map_or_else(|| Material::default().color, |m| m.color);
+        [r, g, b]
+    };
+    texture.under = Some(paint.map(f32::to_bits));
+}
+
+/// The paint that shows through an image. An opaque one is the same image on every paint.
+pub(crate) fn under(texture: &Texture) -> Option<[u32; 3]> {
+    type Entry = (Weak<Vec<u8>>, Arc<OnceLock<bool>>);
+    static SEEN: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+    let paint = texture.under?;
+    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    seen.retain(|(file, _)| file.strong_count() > 0);
+    // Each `mat` line can read the same bytes into a different allocation.
+    let known = seen.iter().find(|(file, _)| file.upgrade().is_some_and(|file| Arc::ptr_eq(&file, &texture.data) || file == texture.data));
+    let clear = if let Some((_, clear)) = known {
+        Arc::clone(clear)
+    } else {
+        let clear = Arc::new(OnceLock::new());
+        seen.push((Arc::downgrade(&texture.data), Arc::clone(&clear)));
+        clear
+    };
+    // Only requests for this image should wait for its pixels.
+    drop(seen);
+    clear.get_or_init(|| alchemesh_raster::png_has_clear(&texture.data)).then_some(paint)
+}
+
+/// Only the preview, the GLB writer and the editor need pixels. The script shares the original file.
+pub fn pixels(texture: &Texture) -> crate::mesh::FileBytes {
+    under(texture)
+        .and_then(|paint| alchemesh_raster::png_over(&texture.data, || paint.map(f32::from_bits)))
+        .map_or_else(|| Arc::clone(&texture.data), Into::into)
 }

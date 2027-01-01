@@ -1,7 +1,7 @@
 /** An image that a person drops goes on what is under the pointer, and the script says so. */
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { drop, filesOnDisk, holdAt, squares } from "./dropping.ts";
+import { drop, filesOnDisk, holdAt, png, squares } from "./dropping.ts";
 import { Picture } from "./picture.ts";
 import { expect, Playground, test } from "./playground.ts";
 
@@ -44,6 +44,21 @@ test("an image goes on the part under the pointer the right way up, and undo giv
   await expect.poll(() => quarters(page)).toBe("grey grey grey grey");
   await page.keyboard.press("ControlOrMeta+Shift+Z");
   await expect.poll(() => quarters(page)).toBe("red green blue yellow");
+});
+
+test("the clear half of a PNG lets the paint of the wall show through", async ({ playground, page }) => {
+  await showWall(playground, "wall = box(2, 0.2, 2, z0=0) | color(1, 0, 0)\n");
+  const body = png(64, 64, (x) => x < 32 ? [0, 180, 0, 255] : [0, 0, 0, 0]);
+  await (await holdAt(page, await playground.middle(), { name: "label.png", body }))();
+  await expect.poll(() => quarters(page)).toBe("green red green red");
+});
+
+test("a label on brick keeps its coordinates and the brick colour", async ({ playground, page }) => {
+  await showWall(playground, 'wall = box(2, 0.2, 2, z0=0) | mat("brick")\n');
+  const body = png(64, 64, (x) => x < 32 ? [0, 180, 0, 255] : [255, 0, 255, 0]);
+  await (await holdAt(page, await playground.middle(), { name: "label.png", body }))();
+  await expect(playground.script).toContainText('mat("brick") | mat("label", texture="label.png", roughness=0.9) | box_uv(size=2)');
+  await expect.poll(() => quarters(page)).toBe("green red green red");
 });
 
 test("one number in the panel is the width of the image, and a smaller one repeats it", async ({ playground, page }) => {

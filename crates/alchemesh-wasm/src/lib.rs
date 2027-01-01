@@ -31,6 +31,8 @@ struct WasmState {
     sessions: BTreeMap<u32, WasmSession>,
     /// The triangles that JavaScript reads now
     mesh: ScreenMesh,
+    /// Hold the last image until JavaScript copies it.
+    image: Option<alchemesh_core::mesh::FileBytes>,
     /// Where everything goes in the last scene that moves
     motion: Vec<f32>,
     cuts: Vec<f32>,
@@ -48,6 +50,7 @@ impl WasmState {
             next_id: 1,
             sessions: BTreeMap::new(),
             mesh: ScreenMesh::default(),
+            image: None,
             motion: Vec::new(),
             cuts: Vec::new(),
             instant: Vec::new(),
@@ -607,8 +610,9 @@ pub unsafe extern "C" fn alchemesh_session_image(id: u32, image_ptr: *const u8, 
         let Some(image) = name.ok().and_then(|name| s.sessions.get(&id)?.screen.image(&name)) else {
             return s.set_err("no such image in the last run");
         };
-        // The session holds the bytes, and they do not move.
-        let answer = json!({"type": image.mime, "bytes": [image.data.as_ptr() as usize, image.data.len()]});
+        let data = alchemesh_core::look::pixels(image);
+        let answer = json!({"type": image.mime, "bytes": [data.as_ptr() as usize, data.len()]});
+        s.image = Some(data);
         s.set_ok_str(answer.to_string())
     })
 }

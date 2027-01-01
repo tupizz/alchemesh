@@ -170,7 +170,7 @@ impl<'a> GlbTextures<'a> {
         let image = match self
             .images
             .iter()
-            .position(|e| e.mime == t.mime && e.data == t.data)
+            .position(|e| e.mime == t.mime && crate::look::under(e) == crate::look::under(t) && e.data == t.data)
         {
             Some(i) => i,
             None => {
@@ -190,8 +190,9 @@ impl<'a> GlbTextures<'a> {
         let mut images = Vec::with_capacity(self.images.len());
         for (i, t) in self.images.iter().enumerate() {
             numbers.align();
-            views.push(object(&mut [("buffer", 0.into()), ("byteOffset", numbers.bin.len().into()), ("byteLength", t.data.len().into())]));
-            numbers.bin.extend_from_slice(&t.data);
+            let data = crate::look::pixels(t);
+            views.push(object(&mut [("buffer", 0.into()), ("byteOffset", numbers.bin.len().into()), ("byteLength", data.len().into())]));
+            numbers.bin.extend_from_slice(&data);
             let mut img = object(&mut [("bufferView", (first_bv + i).into()), ("mimeType", t.mime.into())]);
             if !t.name.is_empty() {
                 img["name"] = t.name.as_str().into();

@@ -24,7 +24,7 @@ import { hasCamera, type ScriptCamera } from "../engine/cameras.ts";
 import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
-import { sidesOf } from "../files/image.ts";
+import { showsPaint, sidesOf } from "../files/image.ts";
 import { isPicture, PICTURES, toReference } from "../files/reference.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
@@ -2508,12 +2508,13 @@ export class Studio {
       throw new Error("it is damaged, and nobody can read it. Save it again.");
     });
     const { width, height } = seen;
+    const label = !!spot && spot !== "beside" && showsPaint(seen, bytes);
     seen.close();
     const { name, isWanted } = this.#nameFor(file.name, bytes);
     const on = spot && spot !== "beside" && !isWanted ? this.#paintable(spot) : null;
     if (!(await this.#isNew(name, bytes, isWanted))) return null;
     if (on) {
-      const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], faces: on.faces });
+      const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], label, faces: on.faces });
       if (script === null) throw new Error(`${on.part} is no longer in the script.`);
       this.#viewer?.follow("nothing");
       this.#add(script);

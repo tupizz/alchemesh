@@ -1,6 +1,7 @@
 /** Puts an image on a part by writing its statement: `box_uv` says how large it is, and `mat` which one. */
 import { facesOf, insert, makerOf, PAINT, paintsAll, splice, stepsOf, write } from "./change.ts";
 import { copiedIn, setNameIn } from "./copies.ts";
+import { underLabel } from "./material.ts";
 import { type Argument, call, closing, NUMBER, type Step, tuple } from "./reading.ts";
 
 export interface Image {
@@ -9,6 +10,8 @@ export interface Image {
   size: readonly [number, number];
   /** Only these faces, and each time the whole image on them. */
   faces?: string;
+  /** A clear background leaves the colour of the part visible. */
+  label?: boolean;
 }
 
 const TEXTURE = new Set(["texture", "map", "base_color_texture"]);
@@ -29,8 +32,15 @@ export function paintImage(script: string, part: string, image: Image): string |
   if (image.faces) return paintFaces(script, steps, image, image.faces);
   const last = steps.findLastIndex(paintsAll);
   // Before the images that some of the faces have.
-  const text = last < 0 ? insert(script, steps, topOf(steps), material(image)) : give(script, steps[last], image);
-  return measureOut(text, read(text)!, image.size);
+  const keep = last < 0 || (image.label && !textureOf(steps[last]));
+  const under = keep && last >= 0 && isMaterial(steps[last]) ? underLabel(script, steps[last].args, ROUGHNESS) : null;
+  const text = keep ? insert(script, steps, topOf(steps), material(image, under?.finish)) : give(script, steps[last], image);
+  const updated = read(text)!;
+  // Replacing a patterned material removes the coordinates it made.
+  if (under?.patterned) {
+    return insert(text, updated, topOf(updated), `box_uv(size=${sizeText(image.size)})`);
+  }
+  return measureOut(text, updated, image.size);
 }
 
 /** The step where those start that paint only faces, up to the end. */
@@ -40,8 +50,8 @@ function topOf(steps: Step[]): number {
   return top;
 }
 
-const material = ({ file, faces }: Image) =>
-  `mat("${file.replace(/\.[^.]+$/, "")}", texture="${file}", roughness=${ROUGHNESS}${faces ? `, faces="${faces}"` : ""})`;
+const material = ({ file, faces }: Image, finish = `roughness=${ROUGHNESS}`) =>
+  `mat("${file.replace(/\.[^.]+$/, "")}", texture="${file}", ${finish}${faces ? `, faces="${faces}"` : ""})`;
 
 /** The same material with the image. A colour would tint it. */
 function give(script: string, step: Step, image: Image): string {
