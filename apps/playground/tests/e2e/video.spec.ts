@@ -346,7 +346,9 @@ test.describe("a browser without H.264", () => {
       await expect(playground.partNames).toHaveText(PARTS);
       await page.getByRole("button", { name: "Download", exact: true }).click();
       await page.getByRole("menuitem", { name: "Video" }).click();
-      await expect(panel(page).getByRole("alert")).toContainText("cannot make H.264 video");
+      const alert = panel(page).getByRole("alert");
+      await expect(alert).toContainText(/cannot .*H\.264 video/i);
+      expect(await alert.evaluate((line) => line.clientHeight <= Math.ceil(parseFloat(getComputedStyle(line).lineHeight)))).toBe(true);
       await expect(make(page)).toBeDisabled();
     });
 });

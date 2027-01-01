@@ -18,7 +18,7 @@ export function VideoPanel({ studio, state, video }: { studio: Studio; state: St
   useEffect(() => panel.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus({ preventScroll: true }), []);
   const [width, height] = sizeOf(setup.shape, setup.lines);
   const reason = COMMANDS["download-video"].blocked!(state);
-  const trouble = isPossible === false ? "This browser cannot make H.264 video. Try the latest Chrome, Edge or Safari." : (reason ?? (hasFailed ? "The video could not be made. Try again, or a smaller size." : null));
+  const trouble = isPossible === false ? "Cannot export H.264 video." : (reason ?? (hasFailed ? "The video could not be made. Try again, or a smaller size." : null));
   const close = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
