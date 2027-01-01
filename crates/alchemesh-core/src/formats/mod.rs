@@ -311,6 +311,12 @@ pub fn read_obj_parts_with_opts(
     bytes: &[u8],
     yup: Option<bool>,
 ) -> Result<Vec<(String, PolyMesh)>, String> {
+    read_obj_parts_with_warnings(bytes, yup, &mut GlbImportWarnings::of("OBJ"))
+}
+
+fn read_obj_parts_with_warnings(
+    bytes: &[u8], yup: Option<bool>, left_out: &mut GlbImportWarnings,
+) -> Result<Vec<(String, PolyMesh)>, String> {
     check_file_size("OBJ", bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|e| format!("OBJ invalid UTF-8: {e}"))?;
     let convert_yup = yup
@@ -434,6 +440,7 @@ pub fn read_obj_parts_with_opts(
             vertices.face(ring, &mut mesh, &mut weld, &imported_tag);
         }
         if !mesh.faces.is_empty() {
+            vertices.paint(&mut mesh, left_out);
             ensure_outward_winding_if_closed(&mut mesh);
             let unique = push_unique_name(&raw_name, &mut used_names);
             parts.push((unique, mesh));

@@ -241,7 +241,7 @@ fn test_native_cli_multipart_scene_ergonomics_and_spec() {
         "expected --scene hint on stderr, got: {stderr}"
     );
 
-    // 2. With --scene the only note is about opacity, and only for translucent steam.
+    // 2. The wood always loses its image and roughness. Only translucent steam loses opacity.
     let scene_obj = dir.join("scene.obj");
     let scene_png = dir.join("scene.png");
     let mut command = Command::new(bin);
@@ -260,8 +260,8 @@ fn test_native_cli_multipart_scene_ergonomics_and_spec() {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for (code, note) in [
-        (script.to_owned(), "NOTE: OBJ omits opacity for steam (use GLB)"),
-        (script.replace("alpha=0.25", "alpha=1"), ""),
+        (script.to_owned(), "NOTE: OBJ omits images for floor, opacity for steam, roughness for floor (use GLB)"),
+        (script.replace("alpha=0.25", "alpha=1"), "NOTE: OBJ omits images for floor, roughness for floor (use GLB)"),
     ] {
         let mut child = command.spawn().expect("spawn alchemesh --scene");
         child.stdin.as_mut().unwrap().write_all(code.as_bytes()).unwrap();

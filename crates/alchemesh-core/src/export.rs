@@ -1748,6 +1748,43 @@ pub fn write_glb_with_unit(
     std::fs::write(path, bytes).map_err(|e| format!("create {}: {e}", path.display()))
 }
 
+fn has_paint(mesh: &PolyMesh) -> bool {
+    !mesh.materials.is_empty() || mesh.faces.iter().any(|face| !face.colors.is_empty())
+}
+
+/// One colour per position, or none when a split would open the surface.
+fn obj_colors(mesh: &PolyMesh) -> Option<Vec<Option<[f32; 3]>>> {
+    if !has_paint(mesh) {
+        return Some(Vec::new());
+    }
+    let mut colors = vec![None; mesh.verts.len()];
+    for face in &mesh.faces {
+        let [r, g, b, _] = mesh.materials.get(usize::from(face.mat_id)).map_or([1.0; 4], |m| m.color);
+        for (ci, &vi) in face.verts.iter().enumerate() {
+            let mut color = [r, g, b];
+            if let Some(paint) = face.colors.get(ci) {
+                for k in 0..3 {
+                    color[k] = linear_to_srgb(srgb_to_linear(color[k]) * srgb_to_linear(paint[k]));
+                }
+            }
+            if colors[vi].replace(color).is_some_and(|old| old != color) {
+                return None;
+            }
+        }
+    }
+    Some(colors)
+}
+
+/// OBJ needs one colour per shared corner. USD needs one colour for the whole part.
+pub fn color_losses(mesh: &PolyMesh) -> (bool, bool) {
+    if mesh.materials.len() < 2 && mesh.faces.iter().all(|face| face.colors.is_empty()) {
+        return (false, false);
+    }
+    let Some(colors) = obj_colors(mesh) else { return (true, true) };
+    let mut colors = colors.into_iter().flatten();
+    (false, colors.next().is_some_and(|first| colors.any(|color| color != first)))
+}
+
 /// Write one OBJ object's `v`, optional `vt`, `vn`, and `f` records using the same smoothing
 /// angle and corner-normal policy as GLB export (#897).
 fn write_obj_mesh_records(
@@ -1757,43 +1794,20 @@ fn write_obj_mesh_records(
     v_offset: &mut usize,
     vt_offset: &mut usize,
     vn_offset: &mut usize,
+    fallback: Option<[f32; 3]>,
 ) -> Result<(), String> {
     let base_v = *v_offset;
-    let mut painted = Vec::new();
-    let xyz = |v: Vec3| if yup { (v.x, v.z, -v.y) } else { (v.x, v.y, v.z) };
-    if mesh.materials.is_empty() && mesh.faces.iter().all(|f| f.colors.is_empty()) {
-        for &v in &mesh.verts {
-            let (x, y, z) = xyz(v);
+    let colors = obj_colors(mesh).unwrap_or_default();
+    let fallback = fallback.or_else(|| (!colors.is_empty()).then_some([1.0; 3]));
+    for (i, &v) in mesh.verts.iter().enumerate() {
+        let (x, y, z) = if yup { (v.x, v.z, -v.y) } else { (v.x, v.y, v.z) };
+        if let Some([r, g, b]) = colors.get(i).copied().flatten().or(fallback) {
+            writeln!(out, "v {x:.6} {y:.6} {z:.6} {r:.6} {g:.6} {b:.6}").map_err(|e| e.to_string())?;
+        } else {
             writeln!(out, "v {x:.6} {y:.6} {z:.6}").map_err(|e| e.to_string())?;
         }
-        *v_offset += mesh.verts.len();
-    } else {
-        // The single-file RGB extension has one colour per position index.
-        // Split the index only where two faces disagree, keeping the original normals.
-        let mut indices = FastMap::default();
-        for face in &mesh.faces {
-            let material = mesh.materials.get(face.mat_id as usize);
-            for (ci, &vi) in face.verts.iter().enumerate() {
-                let mut color = material.map_or([1.0; 4], |m| m.color);
-                if let Some(paint) = face.colors.get(ci) {
-                    for k in 0..3 {
-                        color[k] = linear_to_srgb(srgb_to_linear(color[k]) * srgb_to_linear(paint[k]));
-                    }
-                }
-                let [r, g, b, _] = color;
-                let key = (vi, [r, g, b].map(f32::to_bits));
-                let next = indices.len();
-                let index = *indices.entry(key).or_insert(next);
-                if index == next {
-                    let (x, y, z) = xyz(mesh.verts[vi]);
-                    writeln!(out, "v {x:.6} {y:.6} {z:.6} {r:.6} {g:.6} {b:.6}").map_err(|e| e.to_string())?;
-                }
-                painted.push(index);
-            }
-        }
-        *v_offset += indices.len();
     }
-    let mut painted = painted.into_iter();
+    *v_offset += mesh.verts.len();
 
     let has_uvs = mesh
         .faces
@@ -1879,7 +1893,7 @@ fn write_obj_mesh_records(
     for (fi, face) in mesh.faces.iter().enumerate() {
         write!(out, "f").map_err(|e| e.to_string())?;
         for (ci, &vi) in face.verts.iter().enumerate() {
-            let v1 = base_v + painted.next().unwrap_or(vi) + 1;
+            let v1 = base_v + vi + 1;
             let vn1 = base_vn + face_vn_idx[fi][ci] + 1;
             if has_uvs {
                 let vt1 = base_vt + face_vt_idx[fi][ci] + 1;
@@ -1905,7 +1919,7 @@ pub fn write_obj_bytes_with_yup(mesh: &PolyMesh, yup: bool) -> Result<Vec<u8>, S
     writeln!(out, "# Exported by alchemesh-core 0.4").map_err(|e| e.to_string())?;
     writeln!(out, "# up: {}", if yup { "Y" } else { "Z" }).map_err(|e| e.to_string())?;
     let (mut v_off, mut vt_off, mut vn_off) = (0usize, 0usize, 0usize);
-    write_obj_mesh_records(&mut out, mesh, yup, &mut v_off, &mut vt_off, &mut vn_off)?;
+    write_obj_mesh_records(&mut out, mesh, yup, &mut v_off, &mut vt_off, &mut vn_off, None)?;
     Ok(out)
 }
 
@@ -1932,6 +1946,9 @@ pub fn write_scene_obj_bytes_with_yup(
         .map_err(|e| e.to_string())?;
     writeln!(out, "# up: {}", if yup { "Y" } else { "Z" }).map_err(|e| e.to_string())?;
     let (mut v_offset, mut vt_offset, mut vn_offset) = (0usize, 0usize, 0usize);
+    // Mixed files need RGB on every line. Give unpainted parts the normal display colour.
+    let fallback = (parts.len() > 1 && parts.iter().any(|(_, mesh)| has_paint(mesh) && !color_losses(mesh).0))
+        .then(|| { let [r, g, b, _] = Material::default().color; [r, g, b] });
     for &(name, mesh) in parts {
         if mesh.verts.is_empty() || mesh.faces.is_empty() {
             continue;
@@ -1957,6 +1974,7 @@ pub fn write_scene_obj_bytes_with_yup(
             &mut v_offset,
             &mut vt_offset,
             &mut vn_offset,
+            fallback,
         )?;
     }
     Ok(out)

@@ -122,7 +122,7 @@ pub fn faceted_in_files(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<
     if paths.iter().any(|path| is_step(path.as_ref())) { faceted_in_step(scene, what, &[]) } else { None }
 }
 
-/// Tell the caller once per batch about glass in the selected geometry. A part
+/// Tell the caller once per batch about material losses in the selected geometry. A part
 /// can still have unused materials from earlier edits, so check its faces.
 pub fn material_note(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<Path>]) -> Option<String> {
     let has = |ext| paths.iter().any(|p| has_extension(p.as_ref(), ext));
@@ -138,28 +138,87 @@ pub fn material_note(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<Pat
     };
     let mut glass = Vec::new();
     let mut alpha = Vec::new();
+    let mut images = Vec::new();
+    let mut seams = Vec::new();
+    let mut multiple = Vec::new();
+    let mut metal = Vec::new();
+    let mut rough = Vec::new();
+    let mut both = Vec::new();
     for node in scene.placed_nodes().filter(|n| one.is_none_or(|name| name == n.name)) {
         let mesh = node.mesh;
-        if mesh.materials.iter().any(|m| m.transmission > 0.0)
-            && mesh.faces.iter().any(|f| mesh.materials.get(f.mat_id as usize).is_some_and(|m| m.transmission > 0.0)) {
+        let (mut clear, mut translucent, mut image, mut metallic, mut roughness) = (false, false, false, false, false);
+        for face in &mesh.faces {
+            if let Some(m) = mesh.materials.get(usize::from(face.mat_id)) {
+                clear |= m.transmission > 0.0;
+                translucent |= m.color[3] < 1.0;
+                image |= m.base_color_tex.is_some() || m.emissive_tex.is_some();
+                metallic |= m.metallic > 0.0;
+                // mat() and color() use 0.5. The default mesh material uses 0.55.
+                roughness |= m.roughness != 0.5 && m.roughness != 0.55;
+            }
+            translucent |= face.colors.iter().any(|c| c[3] < 1.0);
+        }
+        if clear {
             glass.push(node.name.to_owned());
-        } else if obj && mesh.faces.iter().any(|f| {
-            mesh.materials.get(f.mat_id as usize).is_some_and(|m| m.color[3] < 1.0) || f.colors.iter().any(|c| c[3] < 1.0)
-        }) {
+        } else if obj && translucent {
             alpha.push(node.name.to_owned());
+        }
+        if image {
+            images.push(node.name.to_owned());
+        }
+        if obj || usd {
+            let (conflict, varied) = alchemesh_core::export::color_losses(mesh);
+            if usd && varied {
+                multiple.push(node.name.to_owned());
+            }
+            if obj && conflict {
+                seams.push(node.name.to_owned());
+            }
+        }
+        if obj {
+            match (metallic, roughness) {
+                (true, true) => both.push(node.name.to_owned()),
+                (true, false) => metal.push(node.name.to_owned()),
+                (false, true) => rough.push(node.name.to_owned()),
+                _ => {}
+            }
         }
     }
     let mut notes = Vec::new();
-    if let Some(who) = in_words(glass) {
-        let formats: Vec<_> = [(obj, "OBJ"), (print, "3MF"), (usd, "USD")].into_iter()
-            .filter(|(has, _)| *has).map(|(_, name)| name.to_owned()).collect();
-        let verb = if formats.len() == 1 { "omits" } else { "omit" };
-        notes.push(format!("{} {verb} light transmission for {who}", in_words(formats)?));
+    let mut obj_losses = Vec::new();
+    for (parts, loss) in [(glass, "light transmission"), (images, "images")] {
+        if let Some(who) = in_words(parts) {
+            if obj && !print && !usd {
+                obj_losses.push(format!("{loss} for {who}"));
+                continue;
+            }
+            let formats: Vec<_> = [(obj, "OBJ"), (print, "3MF"), (usd, "USD")].into_iter()
+                .filter(|(has, _)| *has).map(|(_, name)| name.to_owned()).collect();
+            let verb = if formats.len() == 1 { "omits" } else { "omit" };
+            notes.push(format!("{} {verb} {loss} for {who}", in_words(formats)?));
+        }
     }
-    if let Some(who) = in_words(alpha) {
-        notes.push(format!("OBJ omits opacity for {who}"));
+    let has_seams = !seams.is_empty();
+    if let Some(who) = in_words(seams) {
+        obj_losses.push(format!("colors for {who} (3MF keeps them)"));
     }
-    in_words(notes).map(|what| format!("{what} (use GLB)"))
+    for (parts, loss) in [(alpha, "opacity"), (both, "metal and roughness"), (metal, "metal"), (rough, "roughness")] {
+        if let Some(who) = in_words(parts) {
+            obj_losses.push(format!("{loss} for {who}"));
+        }
+    }
+    let only_seams = has_seams && obj_losses.len() == 1 && notes.is_empty() && multiple.is_empty();
+    if !obj_losses.is_empty() {
+        notes.push(format!("OBJ omits {}", obj_losses.join(", ")));
+    }
+    if let Some(who) = in_words(multiple) {
+        notes.push(format!("USD keeps one color for {who}"));
+    }
+    if notes.is_empty() {
+        return None;
+    }
+    let hint = if only_seams { "" } else { " (use GLB)" };
+    Some(format!("{}{hint}", notes.join(", ")))
 }
 
 fn in_words(mut names: Vec<String>) -> Option<String> {

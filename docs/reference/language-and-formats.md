@@ -346,13 +346,23 @@ Import and export support are tracked separately below for core Alchemesh (`alch
 
 A single OBJ file can carry color in the common `v x y z r g b` extension.
 Alchemesh reads and writes these sRGB values from 0 to 1.
+A face of one color gets a material that `color()` or `mat()` can replace.
+Only gradients keep colors at the corners.
+If any RGB value is missing, unreadable or outside 0 to 1, Alchemesh opens the shape without the colors and warns.
+With four values after the position, it reads the first three as RGB.
 Programs that read only the standard OBJ fields ignore the color.
+The writer keeps corners shared so the surface stays closed.
+If two faces need different colors at a shared corner, OBJ leaves out the part's colors.
+Use 3MF for those faces.
 This export writes no separate MTL file, so glass looks opaque.
 
-3MF stores opacity in the color group.
+Alchemesh reads back the opacity it writes in a 3MF color group.
+Other programs may treat that group as opaque.
+USD uses the material on the most faces of each part.
 USDA and USDZ store it in both the preview material and the mesh's display opacity.
 For glass with no explicit alpha, these files use the same opacity as the PNG preview.
 Use GLB to keep light transmission.
+OBJ, 3MF and USD leave out images, and OBJ also loses metal and roughness.
 The CLI and MCP name the affected parts once per export.
 
 ### What is exact in a STEP file

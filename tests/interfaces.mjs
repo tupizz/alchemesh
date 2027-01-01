@@ -369,7 +369,16 @@ floor = box(2000, 1600, 10, z0=-10)
 table = box(400, 400, 500, z0=0)
 mug = cyl(40, 95, z0=500, at=(660, 0, 0))
 mug_handle = torus(22, 5, at=(702, 0, 547), rot=(90, 0, 0))`;
+const TWO_COLOURS = 'block = box(1,1,1) | color(1,0,0) | mat("top", color=(0,0,1), faces=top)';
 const CALLS = {
+  "one note names both colour losses and the format that keeps the colours": {
+    input: toolCall("eval", { code: TWO_COLOURS, out: ["a.obj", "a.usda"] }),
+    out: /NOTE: OBJ omits colors for block .*3MF keeps them.*USD keeps one color for block/,
+  },
+  "the note names an image and the surface properties OBJ drops": {
+    input: toolCall("eval", { code: 'block = box(1,1,1) | box_uv(size=1) | mat("photo", texture="red_blue.png", metallic=1, roughness=0.2)', out: ["a.obj", "a.3mf", "a.usda"] }),
+    out: /NOTE: OBJ, 3MF and USD omit images for block.*OBJ omits metal and roughness for block/,
+  },
   "a round part that is flat facets in a STEP file has its name told, by eval and by export": {
     input: `${toolCall("eval", { code: ROUND_BODY, out: ["a.step"], scene: true })}\n${toolCall("export", { path: "b.stp", part: "body" })}`,
     out: new RegExp(`NOTE: ${FACETED}[^]*NOTE: ${FACETED}`),
@@ -681,6 +690,7 @@ for (const [name, [options, refusal]] of Object.entries(REFUSED_OPTIONS)) {
 }
 
 const FOLDER = {
+  "red_blue.png": RED_BLUE,
   "cube.obj": CUBE,
   "part.alchemesh": "p = box(1, 2, 3)\n",
   "sign.alchemesh": SIGN,
@@ -738,14 +748,36 @@ await check("a session says which parts are flat facets in a STEP file", "npm pa
   assert.equal(session.facetedInStep({ scene: true, without: ["body"] }), null);
   session.free();
 });
-await check("OBJ keeps the two colours of a block across a shared edge", "npm package", async () => {
-  const code = 'block = box(1,1,1) | color(1,0,0) | mat("top", color=(0,0,1), faces=top)';
-  const { file } = await inProcess({ code, files: {}, out: "block.obj" });
-  const back = await inProcess({ code: 'block = load("block.obj")', files: { "block.obj": file }, out: "back.png" });
+await check("OBJ leaves a shared corner closed when its faces need two colours", "npm package", async () => {
+  const { file } = await inProcess({ code: TWO_COLOURS, files: {}, out: "block.obj" });
+  const vertices = file.toString().split("\n").filter(line => line.startsWith("v "));
+  assert.equal(vertices.length, 8, "each corner has just one index");
+  assert.ok(vertices.every(line => line.split(" ").length === 4), "no partial colour");
+  const back = await inProcess({ code: 'block = load("block.obj")', files: { "block.obj": file }, strict: true });
   assert.equal(back.error, undefined);
-  const at = pixels(back.file);
-  assert.ok(COLORS.red(at(0.25, 0.1)), "the front stays red right up to the edge");
-  assert.ok(COLORS.blue(at(0.25, 0.75)), "the top stays blue");
+});
+await check("a new paint replaces the solid colour of an OBJ", "npm package", async () => {
+  const { file } = await inProcess({ code: 'block = box(1,1,1) | color(1,0,0)', files: {}, out: "block.obj" });
+  for (const [change, colour] of [["", "red"], [" | color(0,0,1)", "blue"], [' | mat("steel", color=(0,0,1))', "blue"]]) {
+    const back = await inProcess({ code: 'block = load("block.obj")' + change, files: { "block.obj": file }, out: "back.png" });
+    assert.ok(COLORS[colour](pixels(back.file)(0.25, 0.25)), colour);
+  }
+});
+for (const extra of ["a b c", "nan nan nan", "90 90 90", "some lines"]) {
+  await check(`bad OBJ colours leave the whole shape intact: ${extra}`, "npm package", async () => {
+    const cube = extra === "some lines" ? CUBE.replace("\n", " 1 0 0\n") : CUBE.replace(/^v .+/gm, "$& " + extra);
+    const load = content => inProcess({ code: 'block = load("cube.obj")', files: { "cube.obj": content }, strict: true, out: "block.png" });
+    const back = await load(cube);
+    assert.equal(back.error, undefined);
+    assert.match(back.text, /vertex colors/);
+    assert.ok(back.file.equals((await load(CUBE)).file));
+  });
+}
+await check("USD uses the red paint on the faces instead of the old glass", "npm package", async () => {
+  const code = 'b = box(2,2,2) | mat("glass") | color(0.9,0.1,0.1)';
+  const { file } = await inProcess({ code, files: {}, out: "block.usda" });
+  const back = await inProcess({ code: 'b = load("block.usda")', files: { "block.usda": file }, out: "back.png" });
+  assert.ok(COLORS.red(pixels(back.file)(0.25, 0.25)));
 });
 for (const format of ["3mf", "usda", "usdz"]) {
   await check(`glass stays translucent after a trip through ${format}`, "npm package", async () => {

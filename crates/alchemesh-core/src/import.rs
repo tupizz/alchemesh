@@ -136,6 +136,7 @@ pub(crate) fn obj_maker_with_y_up(text: &str) -> Option<&'static str> {
 pub(crate) struct ObjVertices {
     pub(crate) points: Vec<Vec3>,
     colors: Vec<[f32; 4]>,
+    has_rgb: bool,
 }
 
 impl ObjVertices {
@@ -148,18 +149,49 @@ impl ObjVertices {
             return Err("OBJ contains non-finite vertex coordinate".into());
         }
         // A fourth field alone is the homogeneous weight.
-        if let Some(r) = words.next() {
-            if let (Some(g), Some(b)) = (words.next(), words.next()) {
-                let mut color = [1.0; 4];
-                for (channel, value) in color.iter_mut().zip([r, g, b]) {
-                    *channel = value.parse::<f32>().ok().filter(|v| v.is_finite()).ok_or("OBJ invalid vertex color")?.clamp(0.0, 1.0);
+        if let (Some(r), Some(g), Some(b)) = (words.next(), words.next(), words.next()) {
+            self.has_rgb = true;
+            if self.colors.len() == self.points.len() {
+                let channel = |v: &str| v.parse::<f32>().ok().filter(|x| (0.0..=1.0).contains(x));
+                if let [Some(r), Some(g), Some(b)] = [r, g, b].map(channel) {
+                    self.colors.push([r, g, b, 1.0]);
                 }
-                self.colors.resize(self.points.len(), [1.0; 4]);
-                self.colors.push(color);
             }
         }
         self.points.push(if yup { Vec3::new(x, -z, y) } else { Vec3::new(x, y, z) });
         Ok(())
+    }
+
+    // Faces may precede the last vertex. Only trust the colours once the entire file is known.
+    pub(crate) fn paint(&self, mesh: &mut PolyMesh, left_out: &mut GlbImportWarnings) {
+        if !self.has_rgb {
+            return;
+        }
+        if self.colors.len() != self.points.len() {
+            left_out.record("vertex colors");
+            for face in &mut mesh.faces {
+                face.colors.clear();
+            }
+            return;
+        }
+        let mut slots = FastMap::default();
+        for face in &mut mesh.faces {
+            let first = face.colors[0];
+            // Solid paint can be replaced by color() or mat(). A gradient needs a white base.
+            let color = if face.colors.iter().all(|&c| c == first) && slots.len() < usize::from(u16::MAX) {
+                face.colors = Vec::new();
+                first
+            } else {
+                [1.0; 4]
+            };
+            // Reuse the same map type as the vertex weld. The key keeps every RGB bit.
+            let [r, g, b, _] = color.map(|v| i64::from(v.to_bits()));
+            face.mat_id = *slots.entry((r, g, b)).or_insert_with(|| {
+                let id = mesh.materials.len();
+                mesh.materials.push(Material { color, ..Default::default() });
+                id
+            }) as u16;
+        }
     }
 
     pub(crate) fn face(&self, raw: SmallVec<[usize; 4]>, mesh: &mut PolyMesh, weld: &mut VertexWeld, tags: &[crate::mesh::Tag]) {
@@ -169,8 +201,8 @@ impl ObjVertices {
             let vi = weld.vertex(mesh, self.points[index]);
             if mapped.last() != Some(&vi) {
                 mapped.push(vi);
-                if !self.colors.is_empty() {
-                    colors.push(self.colors.get(index).copied().unwrap_or([1.0; 4]));
+                if let Some(&color) = self.colors.get(index) {
+                    colors.push(color);
                 }
             }
         }
@@ -195,6 +227,10 @@ pub fn read_obj_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 /// Defaults to Z-up (`false`) unless `# up: Y` appears in the header comments or `yup = Some(true)`.
 /// When Y-up conversion is active, coordinates are mapped `(x, y, z) -> (x, -z, y)` to match GLB import.
 pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyMesh, String> {
+    read_obj_mesh(bytes, yup, &mut GlbImportWarnings::of("OBJ"))
+}
+
+pub(crate) fn read_obj_mesh(bytes: &[u8], yup: Option<bool>, left_out: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
     let max_faces = max_import_faces();
     check_file_size("OBJ", bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|e| format!("OBJ invalid UTF-8: {e}"))?;
@@ -265,6 +301,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
     if mesh.faces.is_empty() {
         return Err("OBJ contained no valid faces".into());
     }
+    vertices.paint(&mut mesh, left_out);
     ensure_outward_winding_if_closed(&mut mesh);
     Ok(mesh)
 }
