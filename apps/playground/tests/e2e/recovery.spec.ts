@@ -42,3 +42,13 @@ test("a connection that returns during a demo brings the missing scene back afte
   await expect(editor.parts).toHaveCount(5);
   await expect(editor.conversation).not.toContainText("Wrote the script");
 });
+
+test("Invite comes back after broken JSON even without an online event", async ({ page }) => {
+  let tries = 0;
+  await page.route("**/api/rooms", (route) => {
+    expect(route.request().method()).toBe("GET");
+    return ++tries <= 4 ? route.fulfill({ body: "{" }) : route.fulfill({ json: { open: true } });
+  });
+  await new Playground(page).open();
+  await expect(page.getByRole("button", { name: "Invite" })).toBeVisible({ timeout: 35_000 });
+});

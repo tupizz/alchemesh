@@ -515,6 +515,7 @@ export class Studio {
     this.disconnectMcp();
     this.#disposed = true;
     this.#filming?.abort();
+    this.#roomCheck.abort();
     this.#abort?.abort();
     void this.#signIn?.then(({ leave }) => leave());
     this.#together?.leave();
@@ -3583,9 +3584,18 @@ export class Studio {
     if (this.#bending) void this.#bend(this.#bending);
   }
 
+  readonly #roomCheck = new AbortController();
+
   async #askForRooms(): Promise<void> {
-    const { open } = (await persist(async () => (await fetch("/api/rooms")).json())) as { open: boolean };
-    this.#set({ canInvite: open });
+    const { signal } = this.#roomCheck;
+    const canInvite = await untilDelivered(async () => {
+      const response = await fetch("/api/rooms", { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+      const answer = await response.json();
+      // An explicit false is final. A broken answer says nothing about this site.
+      if (!response.ok || typeof answer?.open !== "boolean") throw new Error("Invalid response from /api/rooms");
+      return answer.open;
+    }, signal);
+    if (!signal.aborted) this.#set({ canInvite });
   }
 
   #selectAt(at: number): void {
