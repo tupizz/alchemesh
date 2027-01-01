@@ -53,3 +53,31 @@ export function whenDone<T>(transaction: IDBTransaction, request: IDBRequest<T>)
     transaction.onabort = () => reject(transaction.error);
   });
 }
+
+/** In a private WebKit window IndexedDB aborts writes that contain a Blob, but accepts the same bytes in a buffer. */
+let needsBuffers = false;
+
+/** Retry the whole transaction together. Leave quota and other disk errors to the caller. */
+export async function writeWithBlobs(write: () => Promise<unknown>, withBuffers: () => Promise<unknown>): Promise<void> {
+  if (!needsBuffers) {
+    try {
+      await write();
+      return;
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "UnknownError" && error.message.includes("Blob"))) throw error;
+    }
+  }
+  await withBuffers();
+  needsBuffers = true;
+}
+
+export type StoredPicture = Blob | { data: ArrayBuffer; type: string };
+
+/** Read the bytes before opening the next transaction, or it can close while we wait. */
+export function writePicture(picture: Blob, write: (value: StoredPicture) => Promise<unknown>): Promise<void> {
+  return writeWithBlobs(() => write(picture), async () => write({ data: await picture.arrayBuffer(), type: picture.type }));
+}
+
+export function asPicture(value: StoredPicture | undefined): Blob | undefined {
+  return !value || value instanceof Blob ? value : new Blob([value.data], { type: value.type });
+}
