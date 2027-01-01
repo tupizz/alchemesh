@@ -1,6 +1,7 @@
 import type { Environment } from "./environment.ts";
 
 /** How much of its light a room keeps: the lamps are the brightest there, and one still reads the shape of what is far from them. */
+// Keep in sync with ROOM_WITH_LAMPS in crates/alchemesh-raster/src/look.rs.
 export const LEFT = 0.38;
 /** The last light of the sky. Without a sun nothing else reaches what faces up, and from above a thing would look like the floor. */
 export const SKY = 0.5;
