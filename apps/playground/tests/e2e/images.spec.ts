@@ -247,3 +247,19 @@ test("an image for the selected person stands beside them too", async ({ playgro
   await expect(playground.partNames).toHaveText(["ana", "brick"]);
   await expect(playground.script).toContainText("ana = person()");
 });
+
+for (const kind of ["brass", "glass"]) {
+  test(`white ink on ${kind} hides the surface only where the sticker is opaque`, async ({ playground, page }) => {
+    await showWall(playground, `wall = box(2, 0.3, 2, z0=0) | bevel(all, 0.05, segs=4) | mat("${kind}")
+back = box(2, 0.1, 2, z0=0) | move(0, 0.28, 0) | color(0.06, 0.19, 0.82)\n`);
+    const before = (await Picture.take(page)).colour(0.65, 0.38);
+    const body = png(64, 64, (x) => x < 32 ? [255, 255, 255, 255] : [255, 0, 255, 0]);
+    await (await holdAt(page, await playground.middle(), { name: "mark.png", body }))();
+    await expect(playground.script).toContainText('label="mark.png"');
+    await expect.poll(async () => {
+      const picture = await Picture.take(page);
+      const gap = picture.colour(0.65, 0.38);
+      return Math.min(...picture.colour(0.35, 0.38)) > 210 && gap.every((c, i) => Math.abs(c - before[i]) < 6);
+    }).toBe(true);
+  });
+}

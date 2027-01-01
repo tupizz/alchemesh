@@ -164,7 +164,7 @@ export class Session {
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));
       const had = new Set([...this.#images.values()].flat());
-      const imagesOf = ({ materials }: Geometry) => materials.flatMap(({ image, glow }) => [image, glow]).flatMap((one) => one?.id ?? []);
+      const imagesOf = ({ materials }: Geometry) => materials.flatMap(({ image, glow, finish }) => [image, glow, finish]).flatMap((one) => one?.id ?? []);
       const images = new Map([...this.#images].filter(([id]) => used.has(id)));
       for (const geometry of geometries) images.set(geometry.id, imagesOf(geometry));
       const next = new Set([...images.values()].flat());
@@ -227,7 +227,7 @@ export class Session {
       const other = nodes.filter(({ name, mesh }) => before.get(name)!.mesh !== mesh);
       const geometries = [...new Set(other.map(({ mesh }) => mesh))].map((id) => ({ id, ...scene.mesh(id) }));
       const known = new Set([...this.#images.values()].flat());
-      const isKnown = ({ image, glow }: Material) => [image, glow].every((one) => !one || known.has(one.id));
+      const isKnown = ({ image, glow, finish }: Material) => [image, glow, finish].every((one) => !one || known.has(one.id));
       // The colour of a corner can be mixed from the one of the material.
       if (geometries.some(({ colors, materials }) => colors || !materials.every(isKnown))) return "scene";
       return { parts: [...new Map(other.map(({ name, copy_of, mesh }) => [copy_of === null ? name : copy_of + COPIES, mesh]))].map(([name, geometry]) => ({ name, geometry })), geometries };
