@@ -2,6 +2,7 @@
 import { facesOf, insert, makerOf, PAINT, paintsAll, splice, stepsOf, write } from "./change.ts";
 import { copiedIn, setNameIn } from "./copies.ts";
 import { TEXTURES } from "./coat.ts";
+import { materialNamed, PATTERNED } from "./material.ts";
 import { type Argument, call, closing, NUMBER, type Step, tuple } from "./reading.ts";
 
 export interface Image {
@@ -12,6 +13,8 @@ export interface Image {
   faces?: string;
   /** A clear background leaves the colour of the part visible. */
   label?: boolean;
+  /** Whether the evaluated material put its own drawing on the part. */
+  patterned?: boolean;
 }
 
 const textureOf = (step: Step) => step.args.find(({ name }) => name !== null && TEXTURES.has(name));
@@ -63,11 +66,20 @@ function give(script: string, step: Step, image: Image): string {
 }
 
 /** After all that gives the part its shape, so that the size is one in the scene. */
-function measureOut(script: string, steps: Step[], { size, label }: Image): string {
+function measureOut(script: string, steps: Step[], { size, label, patterned }: Image): string {
   const words = `box_uv(size=${sizeText(size)})`;
-  // A material can draw its own pattern, even when its name comes from a variable.
-  // Only the projections after that material still control the size of the label.
-  const finish = label ? steps.findLastIndex((step) => isMaterial(step) && paintsAll(step) && textureOf(step)?.name !== "label") : -1;
+  // The engine knows the result of a variable. Without a scene we only
+  // know the names written directly in the script.
+  const finish = label ? steps.findLastIndex((step) => {
+    if (!isMaterial(step) || !paintsAll(step)) return false;
+    const texture = textureOf(step);
+    if (texture?.name === "label") return false;
+    if (patterned !== undefined) return patterned;
+    const name = texture ?? step.args.find(({ name }) => name === "name" || name === null);
+    if (!name) return false;
+    if (!/^["']/.test(name.text)) return true;
+    return PATTERNED.has(materialNamed(wordOf(name)!) ?? "");
+  }) : -1;
   const mapped = steps.slice(finish + 1);
   const own = mapped.findLast(({ name, args }) => name === "box_uv" && !facesOf(args));
   if (own) return splice(script, own, words);

@@ -256,6 +256,14 @@ test("painting the selected face after a drop keeps its logo and its own finish"
   assert.equal(edit(script, "wall", { kind: "color", on, color: null }), first);
 });
 
+test("a plain material after an unwrap leaves the label on the chosen coordinates", () => {
+  for (const finish of ['mat("glass")', 'mat("paint",color=(1,0,0))']) {
+    const script = put("wall = cyl(1,2) | unwrap() | " + finish, "wall", LABEL)!;
+    assert.ok(script.includes("unwrap()") && !script.includes("box_uv"), script);
+    assert.deepEqual(surface(script).pixels, surface(put("wall = cyl(1,2) | " + finish + " | unwrap()", "wall", LABEL)!).pixels);
+  }
+});
+
 test("the clear half stays clear on just the faces with translucent vertex paint", () => {
   const paint = "vcolor(color=(1,1,1,0.5),faces=top)";
   const label = 'mat(label="label.png")';
@@ -273,4 +281,10 @@ test("the clear half stays clear on just the faces with translucent vertex paint
     };
     assert.deepEqual([alpha(true), alpha(false)], [0, 255], steps);
   }
+});
+
+test("a variable that supplies glass after unwrap keeps that mapping during a drop", () => {
+  const text = 'kind = "glass"\nwall = cyl(1,2) | unwrap() | mat(kind)';
+  const labeled = put(text, "wall", { ...LABEL, patterned: false })!;
+  assert.ok(!labeled.includes("box_uv"), labeled);
 });

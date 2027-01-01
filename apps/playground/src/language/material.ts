@@ -20,7 +20,7 @@ const ROUGHNESS: Record<string, number> = {
   Brick: 0.9, Concrete: 0.9, Granite: 0.35, Marble: 0.2, Stone: 0.85, Tile: 0.2,
   Ceramic: 0.15, Fabric: 0.95, Glass: 0.05, Leather: 0.6, Paper: 0.9, Plastic: 0.4, Rubber: 0.85,
 };
-const PATTERNED = new Set([...["Brushed steel", "Leather", "Fabric"], ...[...KINDS.Wood, ...KINDS["Stone and building"]].map(([name]) => name)]);
+export const PATTERNED = new Set([...["Brushed steel", "Leather", "Fabric"], ...[...KINDS.Wood, ...KINDS["Stone and building"]].map(([name]) => name)]);
 /** These change nothing about what the name gives. */
 const ASIDE = new Set([null, "name", "double_sided", "faces", "tag"]);
 const GLASS_TRANSMISSION = "0.9";

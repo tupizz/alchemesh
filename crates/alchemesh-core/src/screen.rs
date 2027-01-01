@@ -128,6 +128,9 @@ pub struct ScreenMaterial {
     pub double_sided: bool,
     /// It multiplies the colour.
     pub image: Option<ScreenImage>,
+    /// A built-in drawing has set its own texture coordinates.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub patterned: bool,
     /// The colour that a person gave it, when that is in the image and `color` is white
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tone: Option<[f32; 3]>,
@@ -154,6 +157,7 @@ impl ScreenMaterial {
             ior: material.ior.clamp(1.0, 3.0),
             double_sided: material.double_sided,
             image: material.base_color_tex.as_ref().map(|texture| images.of(texture)),
+            patterned: pattern.is_some(),
             tone: (material.label || pattern.is_some_and(|its| its.drawing.has_color())).then(|| [0, 1, 2].map(|channel| srgb_to_linear(material.color[channel]))),
             glow: material.emissive_tex.as_ref().map(|texture| images.of(texture)),
         }
@@ -174,6 +178,7 @@ impl ScreenMaterial {
             ior: 1.5,
             double_sided: false,
             image: None,
+            patterned: false,
             tone: None,
             glow: None,
         }
