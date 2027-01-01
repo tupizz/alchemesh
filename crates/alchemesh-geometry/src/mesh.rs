@@ -28,12 +28,40 @@ pub struct Texture {
     pub sampler: [u16; 4],
 }
 
+/// What an image shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Drawing {
+    /// The side of a board, whose grain goes up
+    Grain,
+    /// The end of a board, with the heart of the tree in the corner of the image
+    Rings,
+    /// Four bricks in each of eight rows, a joint over and before each
+    Brick,
+    /// Two tiles in each of two rows
+    Tile,
+    Marble,
+    Leather,
+    Fabric,
+    /// The others have only spots.
+    Concrete,
+    Stone,
+    Granite,
+    Brushed,
+}
+
+impl Drawing {
+    /// Brick and tile carry the colour in the drawing, beside the mortar.
+    pub fn has_color(self) -> bool {
+        matches!(self, Self::Brick | Self::Tile)
+    }
+}
+
 /// What shows through a label. A drawn pattern shares the label's coordinates.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Paint {
     /// The bits of the three sRGB components.
     pub color: [u32; 3],
-    pub pattern: Option<FileBytes>,
+    pub pattern: Option<Drawing>,
 }
 
 /// Without the bytes, which can be millions. Of the images that the engine draws, the name says what is in them.
@@ -209,8 +237,8 @@ pub struct Pattern {
     pub end: Option<f64>,
     /// This is the material of those ends.
     pub is_end: bool,
-    /// The colour of the material is in the image already, beside others such as the one of the joints.
-    pub has_color: bool,
+    /// Which drawing to repeat, including when the person changes the paint.
+    pub drawing: Drawing,
 }
 
 /// The names of the material and of its image say the rest. The code for each field took 2,400 bytes of the page module.
@@ -549,7 +577,7 @@ impl Material {
     #[must_use]
     pub fn tint(&self) -> [f32; 4] {
         let [r, g, b, a] = self.color;
-        if self.label || self.pattern.is_some_and(|its| its.has_color) { [1.0, 1.0, 1.0, a] } else { [r, g, b, a] }
+        if self.label || self.pattern.is_some_and(|its| its.drawing.has_color()) { [1.0, 1.0, 1.0, a] } else { [r, g, b, a] }
     }
 
     /// True when a file says that it blends, or when it says nothing and `color[3] < 1.0`.

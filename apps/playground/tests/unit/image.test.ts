@@ -69,8 +69,14 @@ for (const material of ['mat("glass")', 'mat("old", color=(1,0,0), alpha=0.5, tr
     const after = surface(put(start, "wall", LABEL)!);
     assert.equal(after.opacity, before.opacity);
     assert.equal(after.transmission, before.transmission);
-    if (before.transmission) assert.equal(after.roughness, before.roughness);
-    assert.deepEqual(Buffer.from(after.pixels), PNG);
+    if (before.transmission) {
+      assert.equal(after.roughness, before.roughness);
+      const picture = Picture.read(Buffer.from(after.pixels));
+      assert.deepEqual(picture.point(0, 0), [0, 255, 0, 255]);
+      assert.deepEqual(picture.point(1, 0), material === 'mat("glass")' ? [238, 246, 244, 255] : [255, 0, 0, 255]);
+    } else {
+      assert.deepEqual(Buffer.from(after.pixels), PNG);
+    }
   });
 }
 
@@ -83,7 +89,12 @@ for (const step of ["color(1,0,0,0.5)", 'mat("film",color="#ff000080")', 'mat("f
       const after = surface(script);
       assert.equal(after.opacity, before.opacity, script);
       assert.equal(after.transmission, before.transmission, script);
-      assert.deepEqual(Buffer.from(after.pixels), PNG);
+      if (before.transmission) {
+        const picture = Picture.read(Buffer.from(after.pixels));
+        assert.deepEqual(picture.point(1, 0), script === labeled ? [238, 246, 244, 255] : [0, 0, 255, 255]);
+      } else {
+        assert.deepEqual(Buffer.from(after.pixels), PNG);
+      }
     }
   });
 }
@@ -91,6 +102,7 @@ for (const step of ["color(1,0,0,0.5)", 'mat("film",color="#ff000080")', 'mat("f
 function labeledFace(script: string) {
   const session = new Session(engine as never);
   session.give(LABEL.file, PNG);
+  session.give("old.png", PNG);
   const scene = session.run(put(script, "wall", { ...LABEL, faces: "front" })!);
   assert.ok(scene.ok, script);
   const bytes = Buffer.from(session.export("glb"));
@@ -105,9 +117,21 @@ function labeledFace(script: string) {
 }
 
 test("the chosen face keeps its own glass in the download", () => {
-  const { mat } = labeledFace('wall = box(2,1,1) | mat("steel") | mat("glass", faces=front)');
+  const { mat, pixels } = labeledFace('wall = box(2,1,1) | mat("steel") | mat("glass", faces=front)');
+  assert.deepEqual(pixels.point(0, 0), [0, 255, 0, 255]);
+  assert.deepEqual(pixels.point(1, 0), [238, 246, 244, 255]);
   assert.equal(mat.extensions?.KHR_materials_transmission?.transmissionFactor, 0.9);
   assert.equal(mat.pbrMetallicRoughness.roughnessFactor, 0.05);
+});
+
+test("a label on one side replaces the ink on the wall and keeps the mortar", () => {
+  const wall = 'wall = box(2,1,1) | mat("x", texture="brick")';
+  const previous = put(wall, "wall", { ...LABEL, file: "old.png" })!;
+  const front = labeledFace(previous);
+  const expected = labeledFace(wall).pixels;
+  assert.deepEqual([front.pixels.width, front.pixels.height], [expected.width, expected.height]);
+  const x = Math.floor(expected.width * 0.7);
+  for (let y = 0; y < expected.height; y++) assert.deepEqual(front.pixels.point(x, y), expected.point(x, y));
 });
 
 for (const step of ['mat("brick")', 'mat("x", texture="brick")']) {

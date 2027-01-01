@@ -88,13 +88,8 @@ impl ImageIds {
         match crate::look::under(texture) {
             Some(paint) => {
                 let [r, g, b] = paint.color;
-                let mut name = format!("{id}{r:08x}{g:08x}{b:08x}");
-                if let Some(pattern) = &paint.pattern {
-                    let mut key = OpKeyBuilder::default();
-                    key.bytes(pattern);
-                    name.push_str(&format!("{:032x}", key.content()));
-                }
-                name
+                let pattern = paint.pattern.map_or(0, |drawing| drawing as u8 + 1);
+                format!("{id}{r:08x}{g:08x}{b:08x}{pattern:02x}")
             }
             None => id.to_owned(),
         }
@@ -159,7 +154,7 @@ impl ScreenMaterial {
             ior: material.ior.clamp(1.0, 3.0),
             double_sided: material.double_sided,
             image: material.base_color_tex.as_ref().map(|texture| images.of(texture)),
-            tone: (material.label || pattern.is_some_and(|its| its.has_color)).then(|| [0, 1, 2].map(|channel| srgb_to_linear(material.color[channel]))),
+            tone: (material.label || pattern.is_some_and(|its| its.drawing.has_color())).then(|| [0, 1, 2].map(|channel| srgb_to_linear(material.color[channel]))),
             glow: material.emissive_tex.as_ref().map(|texture| images.of(texture)),
         }
     }

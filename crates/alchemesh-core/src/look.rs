@@ -1,8 +1,8 @@
 //! The materials that people know by name. The name gives what a script leaves out.
 
 use crate::formats::svg_paint;
-use crate::mesh::{Material, Paint, Pattern, Texture};
-use crate::pattern::Drawing;
+use crate::mesh::{Drawing, Material, Paint, Pattern, Texture};
+use crate::pattern::Draw;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 /// One material: its names, the first of which is the one that a hint shows, its colour on a screen, how much of a metal
@@ -22,13 +22,13 @@ enum Look {
 
 impl Look {
     /// The drawing on the sides of a part and on the ends of its grain, and how it lies on a part, in metres.
-    fn drawings(&self) -> Option<(Drawing, Option<Drawing>, Pattern)> {
-        let pattern = |size, step, end, has_color| Pattern { size, step, end, is_end: false, has_color };
+    fn drawings(&self) -> Option<(Option<Drawing>, Pattern)> {
+        let pattern = |size, step, end, drawing| Pattern { size, step, end, is_end: false, drawing };
         match *self {
             Self::Plain => None,
-            Self::Wood => Some((Drawing::Grain, Some(Drawing::Rings), pattern([0.4, 1.6], 0.4, Some(0.3), false))),
+            Self::Wood => Some((Some(Drawing::Rings), pattern([0.4, 1.6], 0.4, Some(0.3), Drawing::Grain))),
             // Joints have a colour of their own.
-            Self::Drawn(drawing, size, step) => Some((drawing, None, pattern(size, step, None, matches!(drawing, Drawing::Brick | Drawing::Tile)))),
+            Self::Drawn(drawing, size, step) => Some((None, pattern(size, step, None, drawing))),
         }
     }
 }
@@ -86,18 +86,18 @@ pub fn has_pattern(name: &str) -> bool {
 /// Draws the pattern of the material that people call `name` in the colour of `material`, for a model whose unit has this
 /// many metres. Gives the material of the ends of its grain, if it has one.
 pub fn draw_pattern(material: &mut Material, name: &str, metres: f64) -> Option<Material> {
-    let (side, end, mut pattern) = known(name)?.3.drawings()?;
+    let (end, mut pattern) = known(name)?.3.drawings()?;
     pattern.size = pattern.size.map(|size| size / metres);
     pattern.step /= metres;
     pattern.end = pattern.end.map(|size| size / metres);
     material.pattern = Some(pattern);
     let [r, g, b, _] = material.color;
-    let base = if pattern.has_color { [r, g, b] } else { [1.0; 3] };
-    material.base_color_tex = Some(image(side, base));
+    let base = if pattern.drawing.has_color() { [r, g, b] } else { [1.0; 3] };
+    material.base_color_tex = Some(image(pattern.drawing, base));
     let end = end.map(|end| Material {
         name: format!("{}{END}", material.name),
         base_color_tex: Some(image(end, base)),
-        pattern: Some(Pattern { is_end: true, ..pattern }),
+        pattern: Some(Pattern { is_end: true, drawing: end, ..pattern }),
         ..material.clone()
     });
     end
@@ -173,17 +173,11 @@ pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Te
                 surface.color[..3].copy_from_slice(&rgb.map(|v| v.clamp(0.0, 1.0))[..3]);
             }
             let mut label = image.clone();
-            let [r, g, b, _] = if surface.label { surface.color } else { surface.tint() };
-            if !surface.is_alpha_blended() && surface.transmission == 0.0 && label.mime == "image/png" {
-                let pattern = surface.pattern.and_then(|pattern| {
-                    let texture = surface.base_color_tex.as_ref()?;
-                    // Brick and tile carry their colour in the drawing itself, beside the mortar.
-                    if color.is_some() && pattern.has_color {
-                        let name = texture.name.clone();
-                        draw_pattern(&mut surface, &name, 1.0);
-                    }
-                    Some(Arc::clone(&surface.base_color_tex.as_ref()?.data))
-                });
+            // Transmission passes light through the glass. A clear pixel should reveal
+            // that glass, even in a viewer that ignores the alpha of a transmitting map.
+            if label.mime == "image/png" && (surface.transmission > 0.0 || !surface.is_alpha_blended()) {
+                let [r, g, b, _] = surface.color;
+                let pattern = surface.pattern.map(|p| p.drawing).or_else(|| surface.base_color_tex.as_ref()?.under.as_ref()?.pattern);
                 label.under = Some(Paint { color: [r, g, b].map(f32::to_bits), pattern });
             }
             surface.base_color_tex = Some(label);
@@ -193,14 +187,13 @@ pub fn label(mesh: &mut crate::PolyMesh, faces: &crate::FaceSelector, image: &Te
         });
         mesh.faces[at].mat_id = *slot;
     }
-    keep_clear(mesh);
 }
 
 /// A face that `vcolor()` makes see-through shows what is behind it, so its image keeps its clear pixels.
 pub fn keep_clear(mesh: &mut crate::PolyMesh) {
     for face in &mesh.faces {
         if face.colors.iter().any(|color| color[3] < 1.0) {
-            if let Some(image) = mesh.materials.get_mut(usize::from(face.mat_id)).and_then(|m| m.base_color_tex.as_mut()) {
+            if let Some(image) = mesh.materials.get_mut(usize::from(face.mat_id)).filter(|m| !m.label).and_then(|m| m.base_color_tex.as_mut()) {
                 image.under = None;
             }
         }
@@ -231,6 +224,11 @@ pub(crate) fn under(texture: &Texture) -> Option<&Paint> {
 /// Only the preview, the GLB writer and the editor need pixels. The script shares the original file.
 pub fn pixels(texture: &Texture) -> crate::mesh::FileBytes {
     under(texture)
-        .and_then(|paint| alchemesh_raster::png_over(&texture.data, paint.color.map(f32::from_bits), paint.pattern.as_deref().map(Vec::as_slice)))
+        .and_then(|paint| {
+            let color = paint.color.map(f32::from_bits);
+            let (base, tint) = if paint.pattern.is_some_and(Drawing::has_color) { (color, [1.0; 3]) } else { ([1.0; 3], color) };
+            let pattern = paint.pattern.map(|drawing| image(drawing, base).data);
+            alchemesh_raster::png_over(&texture.data, tint, pattern.as_deref().map(Vec::as_slice))
+        })
         .map_or_else(|| Arc::clone(&texture.data), Into::into)
 }

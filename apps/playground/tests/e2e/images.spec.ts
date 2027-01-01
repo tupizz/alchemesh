@@ -53,6 +53,14 @@ test("the clear half of a PNG lets the paint of the wall show through", async ({
   await expect.poll(() => quarters(page)).toBe("green red green red");
 });
 
+test("the clear half of a label shows glass even when the PNG hides magenta there", async ({ playground, page }) => {
+  await showWall(playground, 'wall = box(2, 0.2, 2, z0=0) | mat("glass")\n');
+  await expect.poll(() => quarters(page)).toBe("grey grey grey grey");
+  const body = png(64, 64, (x) => x < 32 ? [0, 180, 0, 255] : [255, 0, 255, 0]);
+  await (await holdAt(page, await playground.middle(), { name: "label.png", body }))();
+  await expect.poll(() => quarters(page)).toBe("green grey green grey");
+});
+
 test("a label on brick keeps its coordinates and the brick colour", async ({ playground, page }) => {
   await showWall(playground, 'wall = box(2, 0.2, 2, z0=0) | mat("brick")\n');
   const body = png(64, 64, (x) => x < 32 ? [0, 180, 0, 255] : [255, 0, 255, 0]);

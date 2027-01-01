@@ -513,7 +513,8 @@ jar = box(60, 60, 90) | mat("glass") | box_uv(rect=(0, 0, 1, 1), faces="front") 
 
 Use `mat(label="logo.png")` to put a logo on the finish each face already has.
 On a solid part the clear pixels show the paint or the built-in pattern, which repeats with the logo.
-On glass or translucent paint the PNG keeps its transparency.
+On glass, clear pixels show the glass color and keep its transmission.
+On translucent paint the PNG keeps its transparency.
 In this step `color=(r,g,b)` changes the paint under the ink.
 Set the other material properties in the preceding step.
 
