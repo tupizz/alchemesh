@@ -3422,7 +3422,7 @@ export class Studio {
         tryLater(async () => {
           if (this.#state.busy) await this.#when(() => !this.#state.busy, signal);
           if (!signal.aborted && !this.#typing && script === this.document.text) void this.#run(script, isNew, isLimited);
-        }, 30_000, signal);
+        }, 60_000, signal, true);
       }
     } else if (!result.ok && !result.trouble && !this.#isWaiting) this.#broken = script;
     else if (result.ok && this.#broken === script) this.#broken = null;

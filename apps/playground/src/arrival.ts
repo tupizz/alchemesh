@@ -35,9 +35,14 @@ export function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise
 const RETRIES_MS = [...WAITS_MS, 12_000, 24_000, 60_000];
 const NOTICE_MS = WAITS_MS.reduce((total, wait) => total + wait, 0);
 
-/** The first of a timer, the connection returning or the tab becoming visible. Also runs in the page head. */
-export function tryLater(retry: () => void, wait: number, signal?: AbortSignal): void {
+/**
+ * Tries again after a while, or as soon as the connection returns. A tab that nobody looks at waits
+ * until somebody does, and changing tabs never asks sooner than the timer. With `isLast` there is no
+ * timer: a server that keeps failing hears nothing more from a page that stays open. Also runs in the page head.
+ */
+export function tryLater(retry: () => void, wait: number, signal?: AbortSignal, isLast = false): void {
   if (signal?.aborted) return;
+  const due = Date.now() + wait;
   const events = new AbortController();
   const stop = () => {
     clearTimeout(timer);
@@ -49,13 +54,23 @@ export function tryLater(retry: () => void, wait: number, signal?: AbortSignal):
     stop();
     retry();
   };
-  const timer = setTimeout(ready, wait);
-  addEventListener("online", ready, { signal: events.signal });
-  document.addEventListener("visibilitychange", ready, { signal: events.signal });
+  const timer = isLast ? undefined : setTimeout(ready, wait);
+  let isBack = false;
+  addEventListener("online", () => {
+    isBack = true;
+    ready();
+  }, { signal: events.signal });
+  document.addEventListener("visibilitychange", () => {
+    if (isBack || Date.now() >= due) ready();
+  }, { signal: events.signal });
   signal?.addEventListener("abort", stop, { once: true });
 }
 
-/** For a download that still matters until it succeeds or the person leaves. A slow first answer alone is no loss. */
+/**
+ * For a download that still matters after the first tries. A slow first answer alone is no loss.
+ * With `missing` somebody waits for it: the wait goes on only without a network, and `missing` says so.
+ * With a network the file is gone, as in an old tab after a new version, and the error comes out.
+ */
 export async function untilDelivered<T>(get: () => Promise<T>, signal: AbortSignal, missing?: () => void): Promise<T> {
   let notice: number | undefined;
   try {
@@ -63,11 +78,16 @@ export async function untilDelivered<T>(get: () => Promise<T>, signal: AbortSign
       signal.throwIfAborted();
       try {
         return await unlessStopped(get(), signal);
-      } catch {
+      } catch (error) {
         signal.throwIfAborted();
-        if (missing) notice ??= window.setTimeout(missing, NOTICE_MS);
+        if (missing) {
+          if (navigator.onLine && attempt >= WAITS_MS.length) throw error;
+          notice ??= window.setTimeout(() => navigator.onLine || missing(), NOTICE_MS);
+          // The connection that returns gets all the tries again.
+          if (!navigator.onLine) attempt = -1;
+        }
         const wait = RETRIES_MS[attempt] ?? RETRIES_MS.at(-1)!;
-        await unlessStopped(new Promise<void>((resolve) => tryLater(resolve, wait, signal)), signal);
+        await unlessStopped(new Promise<void>((resolve) => tryLater(resolve, wait, signal, attempt >= RETRIES_MS.length)), signal);
       }
     }
   } finally {
@@ -188,7 +208,7 @@ function askAgain(waits: number[], notice: number, draft: string, later: typeof 
           removeEventListener("click", reload, true);
         }, { once: true });
         lost.replaceWith(next);
-      }, waits[file.attempts++] ?? waits.at(-1)!);
+      }, waits[file.attempts] ?? waits.at(-1)!, undefined, file.attempts++ >= waits.length);
     },
     true,
   );
