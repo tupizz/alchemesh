@@ -401,7 +401,7 @@ export interface Gift {
  * worker cannot take it again, and one that is broken by it cannot go on. While a request is
  * `isFetching`, it waits for the network and not for the engine.
  */
-export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string } | { id: number; isFetching: boolean };
+export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string } | { id: number; isFetching: boolean; needsPerson?: boolean };
 
 /** What a worker says when it broke because the engine could get no more memory. */
 export const NO_MEMORY = "The engine has no memory left";
