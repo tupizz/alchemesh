@@ -34,10 +34,13 @@ export function paintImage(script: string, part: string, image: Image): string |
   // Before the images that some of the faces have.
   const keep = last < 0 || (image.label && !textureOf(steps[last]));
   const under = keep && last >= 0 && isMaterial(steps[last]) ? underLabel(script, steps[last].args, ROUGHNESS) : null;
-  const text = keep ? insert(script, steps, topOf(steps), material(image, under?.finish)) : give(script, steps[last], image);
+  // Right on the paint that it covers, as the image took its place before. What comes later stays on top.
+  const at = last < 0 ? topOf(steps) : last + 1;
+  const text = keep ? insert(script, steps, at, material(image, under?.finish)) : give(script, steps[last], image);
   const updated = read(text)!;
-  // Replacing a patterned material removes the coordinates it made.
-  if (under?.patterned) {
+  // Replacing a patterned material removes the coordinates it made, unless a later step makes them again.
+  const isMapped = updated.slice(at + 1).some(({ name, args }) => name === "unwrap" || (name === "box_uv" && !facesOf(args)));
+  if (under?.patterned && !isMapped) {
     return insert(text, updated, topOf(updated), `box_uv(size=${sizeText(image.size)})`);
   }
   return measureOut(text, updated, image.size);

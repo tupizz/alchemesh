@@ -37,12 +37,15 @@ export function underLabel(script: string, args: Argument[], paper: number) {
   // With a colour and more settings the name is only a label, even if it says "glass".
   const described = color && (places.length > 2 || args.some(({ name }) => name !== "color" && !ASIDE.has(name)));
   const known = described ? null : knownIn(args);
+  // A name from a variable can be a pattern. Then the label needs coordinates of its own, or it does not show.
+  const name = field("name") ?? places[0];
+  const isUnread = !!name && !/^["']/.test(name.text);
   const fourth = color && tuple(script, color)?.[3];
   const alpha = field("alpha", "opacity", "a")?.text ?? places[4]?.text ?? (fourth && script.slice(fourth.from, fourth.to));
   const transmission = field("transmission")?.text ?? (known === "Glass" ? GLASS_TRANSMISSION : undefined);
   const roughness = field("roughness", "r")?.text ?? places[3]?.text ?? (known ? ROUGHNESS[known] : 0.5);
   return {
-    patterned: !!known && PATTERNED.has(known),
+    patterned: known ? PATTERNED.has(known) : !described && isUnread,
     finish: [
       `roughness=${alpha || transmission ? roughness : paper}`,
       alpha && `alpha=${alpha}`,

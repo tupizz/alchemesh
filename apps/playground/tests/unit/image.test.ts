@@ -85,8 +85,11 @@ test("a glowing sign still glows under a clear label", () => {
 test("a label over paint keeps the chosen unwrap or resizes the existing box projection", () => {
   const start = 'wall = cyl(1,2) | mat("paint", color=(1,0,0))';
   const label = 'mat("label", texture="label.png", roughness=0.9)';
-  assert.equal(put(`${start} | unwrap()`, "wall", LABEL), `${start} | unwrap() | ${label}`);
-  assert.equal(put(`${start} | box_uv(size=3)`, "wall", LABEL), `${start} | box_uv(size=(2, 1)) | ${label}`);
+  assert.equal(put(`${start} | unwrap()`, "wall", LABEL), `${start} | ${label} | unwrap()`);
+  assert.equal(put(`${start} | box_uv(size=3)`, "wall", LABEL), `${start} | ${label} | box_uv(size=(2, 1))`);
+  assert.equal(put('wall = cyl(1,2) | mat("brick") | unwrap()', "wall", LABEL), `wall = cyl(1,2) | mat("brick") | ${label} | unwrap()`);
+  assert.equal(put('kind = "brick"\nwall = box(1,1,1) | mat(kind)', "wall", LABEL), `kind = "brick"\nwall = box(1,1,1) | mat(kind) | ${label} | box_uv(size=(2, 1))`);
+  assert.equal(put(`${start} | color(0,0,1, faces=top) | move(1,0,0)`, "wall", LABEL), `${start} | ${label} | color(0,0,1, faces=top) | move(1,0,0) | box_uv(size=(2, 1))`);
   const red = put("wall = cyl(1,2) | color(1,0,0) | unwrap()", "wall", LABEL)!;
   assert.deepEqual(surface(put(`${start} | unwrap()`, "wall", LABEL)!).pixels, surface(red).pixels);
 });
