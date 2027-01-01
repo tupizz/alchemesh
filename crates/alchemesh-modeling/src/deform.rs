@@ -441,7 +441,18 @@ pub fn solidify_mesh(
     open_top: bool,
     op_id: u32,
 ) -> Result<PolyMesh, String> {
-    let refused = |why: &str| format!("solidify thickness ({thickness}) {why}");
+    let refused = |why: &str| {
+        // Near a hole the wall can be too thick with or without the bevel. V - E + F is 2 when the
+        // part has none.
+        let corners: usize = mesh.faces.iter().map(|f| f.verts.len()).sum();
+        let no_hole = 2 * (mesh.verts.len() + mesh.faces.len()) == corners + 4;
+        let advice = if no_hole && mesh.faces.iter().any(|f| f.has_tag("bevel")) {
+            ", or hollow the part before the bevel"
+        } else {
+            ""
+        };
+        format!("solidify thickness ({thickness}) {why}{advice}")
+    };
     if thickness.abs() < 1e-9 {
         return Err("solidify thickness must be non-zero".into());
     }
