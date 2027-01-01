@@ -740,6 +740,28 @@ async function runEach(rows, programs) {
 }
 await runEach(COMMANDS, COMMAND_LINES);
 await runEach(CONVERSIONS, CONVERTERS);
+const glbJson = file => JSON.parse(file.toString("utf8", 20, 20 + file.readUInt32LE(12)));
+await check("a label on a loaded clip keeps the paint in the exported GLB", "npm package", async () => {
+  // Green on the left and transparent magenta on the right.
+  const half = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAZUlEQVR4nO3QAQkAAAjAsPcvrTFEGA9wWM1tx/sCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/gMsQ4jh0pheIrEAAAAASUVORK5CYII=", "base64");
+  const code = 'units("m")\ncard = box(2,0.1,2) | color(1,1,0) | box_uv(rect=(0,0,1,1), faces=front) | move(animate(0,1,seconds=1),0,0)';
+  const clip = await inProcess({ code, files: {}, scene: true, out: "go.glb" });
+  const labelled = await inProcess({
+    code: 'units("m")\ncard = load("go.glb", clip="motion") | mat("label", texture="half.png")',
+    files: { "go.glb": clip.file, "half.png": half }, scene: true, out: "label.glb",
+  });
+  assert.equal(labelled.error, undefined);
+  assert.equal(glbJson(labelled.file).animations.length, 1);
+  const back = await inProcess({ code: 'card = load("label.glb")', files: { "label.glb": labelled.file }, out: "back.png" });
+  const [r, g, b] = pixels(back.file)(0.35, 0.25);
+  assert.ok(r > 100 && g > 100 && b < 60, `expected yellow paint, got ${r},${g},${b}`);
+});
+await check("one opaque PNG on two paints makes one GLB image", "npm package", async () => {
+  const opaque = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNg+M/wHwAEAQH/U7xMcQAAAABJRU5ErkJggg==", "base64");
+  const code = [1, 2].map(i => `tile${i} = box(1,0.1,1) | color(${i}/10,0.75,0.1) | box_uv(size=1) | mat("label", texture="x.png") | move(${i}*1.2,0,0)`).join("\n");
+  const { file } = await inProcess({ code, files: { "x.png": opaque }, scene: true, out: "tiles.glb" });
+  assert.equal(glbJson(file).images.length, 1);
+});
 await check("a session gives the scene laid flat, without the parts that it is told to leave out", "npm package", async () => {
   const session = (await loadAlchemesh()).createSession();
   session.eval(SIGN);

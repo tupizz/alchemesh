@@ -49,6 +49,11 @@ pub(super) fn studio<'a>(cam: &OrthoCam, eye: Option<Vec3>, center: Vec3, lamps:
     }
 }
 
+/// Whether two textures show the same pixels.
+fn same(a: &Texture, b: &Texture) -> bool {
+    a.data == b.data && crate::look::under(a) == crate::look::under(b)
+}
+
 /// An image that was read, from which file and how large at most.
 type Known = (Texture, usize, Rc<Image>);
 
@@ -73,10 +78,10 @@ impl Images {
             let mut last = last.borrow_mut();
             let mut now: Vec<Known> = Vec::new();
             for texture in textures {
-                if now.iter().any(|(file, ..)| file == texture) {
+                if now.iter().any(|(file, ..)| same(file, texture)) {
                     continue;
                 }
-                let known = last.iter().find(|(file, size, _)| *size == side && file == texture).cloned();
+                let known = last.iter().find(|(file, size, _)| *size == side && same(file, texture)).cloned();
                 // An image that cannot be read is magenta, which nobody takes for the real one.
                 now.push(known.unwrap_or_else(|| {
                     let image = Image::read(&crate::look::pixels(texture), side)
@@ -94,7 +99,7 @@ impl Images {
 
     fn get(&self, texture: Option<&Texture>) -> Option<&Image> {
         let texture = texture?;
-        self.0.iter().find(|(file, ..)| file == texture).map(|(.., image)| &**image)
+        self.0.iter().find(|(file, ..)| same(file, texture)).map(|(.., image)| &**image)
     }
 
     pub fn surface(&self, material: &Material) -> Surface<'_> {

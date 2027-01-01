@@ -3,7 +3,7 @@
 use crate::formats::svg_paint;
 use crate::mesh::{Material, Pattern, Texture};
 use crate::pattern::Drawing;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 /// One material: its names, the first of which is the one that a hint shows, its colour on a screen, how much of a metal
 /// it is, how rough, how much light goes through it, and what a person sees on it.
@@ -158,9 +158,30 @@ pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate:
     texture.under = Some(paint.map(f32::to_bits));
 }
 
+/// The paint that shows through an image. An opaque one is the same image on every paint.
+pub(crate) fn under(texture: &Texture) -> Option<[u32; 3]> {
+    type Entry = (Weak<Vec<u8>>, Arc<OnceLock<bool>>);
+    static SEEN: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+    let paint = texture.under?;
+    let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
+    seen.retain(|(file, _)| file.strong_count() > 0);
+    // Each `mat` line can read the same bytes into a different allocation.
+    let known = seen.iter().find(|(file, _)| file.upgrade().is_some_and(|file| Arc::ptr_eq(&file, &texture.data) || file == texture.data));
+    let clear = if let Some((_, clear)) = known {
+        Arc::clone(clear)
+    } else {
+        let clear = Arc::new(OnceLock::new());
+        seen.push((Arc::downgrade(&texture.data), Arc::clone(&clear)));
+        clear
+    };
+    // Only requests for this image should wait for its pixels.
+    drop(seen);
+    clear.get_or_init(|| alchemesh_raster::png_has_clear(&texture.data)).then_some(paint)
+}
+
 /// Only the preview, the GLB writer and the editor need pixels. The script shares the original file.
 pub fn pixels(texture: &Texture) -> crate::mesh::FileBytes {
-    texture.under
+    under(texture)
         .and_then(|paint| alchemesh_raster::png_over(&texture.data, || paint.map(f32::from_bits)))
-        .map_or_else(|| std::sync::Arc::clone(&texture.data), Into::into)
+        .map_or_else(|| Arc::clone(&texture.data), Into::into)
 }

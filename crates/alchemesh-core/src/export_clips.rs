@@ -189,8 +189,9 @@ fn add_look(root: &mut Value, added: &mut Added, look: &Material, before: Option
             texture = root["materials"][old.unwrap_or(usize::MAX)].pointer(path).cloned().unwrap_or_default();
         }
         if texture.is_null() {
-            let start = added.raw(&image.data);
-            let view = push(root, "bufferViews", &format!(r#"{{"buffer":0,"byteOffset":{start},"byteLength":{}}}"#, image.data.len()));
+            let data = crate::look::pixels(image);
+            let start = added.raw(&data);
+            let view = push(root, "bufferViews", &format!(r#"{{"buffer":0,"byteOffset":{start},"byteLength":{}}}"#, data.len()));
             let at = push(root, "images", &format!(r#"{{"bufferView":{view},"mimeType":"{}"}}"#, image.mime));
             texture["index"] = push(root, "textures", &format!(r#"{{"source":{at}}}"#)).into();
         }

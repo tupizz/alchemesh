@@ -176,6 +176,29 @@ impl Wrap {
 /// A PNG label on a solid colour, before filtering or shrinking can mix in the hidden RGB.
 /// Keep the original bytes when every pixel is opaque or the image cannot be read.
 pub fn png_over(file: &[u8], paint: impl FnOnce() -> [f32; 3]) -> Option<Vec<u8>> {
+    let (w, h, pixels) = clear_pixels(file)?;
+    let tones = Tones::get();
+    let base = paint().map(to_linear);
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for [r, g, b, alpha] in pixels {
+        let a = f32::from(alpha) / 255.0;
+        let ink = [r, g, b];
+        rgb.extend(if alpha == 255 {
+            ink
+        } else {
+            tones.write(std::array::from_fn(|i| a * tones.linear[usize::from(ink[i])] + (1.0 - a) * base[i]))
+        });
+    }
+    Some(crate::Framebuffer { w, h, rgb, ..crate::Framebuffer::new() }.to_png())
+}
+
+/// Whether something behind a PNG shows through it.
+pub fn png_has_clear(file: &[u8]) -> bool {
+    clear_pixels(file).is_some()
+}
+
+/// The pixels of a PNG, when one of them is not opaque.
+fn clear_pixels(file: &[u8]) -> Option<Pixels> {
     if !matches!(file.get(25), Some(4 | 6)) {
         // Other PNGs can mark a colour or palette entries transparent before the first IDAT.
         let mut chunks = file.get(8..)?;
@@ -194,17 +217,5 @@ pub fn png_over(file: &[u8], paint: impl FnOnce() -> [f32; 3]) -> Option<Vec<u8>
     if pixels.iter().all(|p| p[3] == 255) {
         return None;
     }
-    let tones = Tones::get();
-    let base = paint().map(to_linear);
-    let mut rgb = Vec::with_capacity(w * h * 3);
-    for [r, g, b, alpha] in pixels {
-        let a = f32::from(alpha) / 255.0;
-        let ink = [r, g, b];
-        rgb.extend(if alpha == 255 {
-            ink
-        } else {
-            tones.write(std::array::from_fn(|i| a * tones.linear[usize::from(ink[i])] + (1.0 - a) * base[i]))
-        });
-    }
-    Some(crate::Framebuffer { w, h, rgb, ..crate::Framebuffer::new() }.to_png())
+    Some((w, h, pixels))
 }

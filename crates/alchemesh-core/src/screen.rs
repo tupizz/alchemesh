@@ -85,7 +85,7 @@ struct ImageIds(Vec<(FileBytes, String)>);
 
 impl ImageIds {
     fn painted(id: &str, texture: &Texture) -> String {
-        match texture.under {
+        match crate::look::under(texture) {
             Some([r, g, b]) => format!("{id}{r:08x}{g:08x}{b:08x}"),
             None => id.to_owned(),
         }
