@@ -32,7 +32,8 @@ export function limitImports(engine, options = {}) {
 /** What to do with the error of the file system about `path`. */
 export function cannotRead(path) {
   return (err) => {
-    throw new Error(`cannot read '${path}': ${err.message}`);
+    const hint = err.code === "ENOENT" ? ". Check the path, including the file name and extension." : "";
+    throw new Error(`cannot read '${path}': ${err.message}${hint}`);
   };
 }
 

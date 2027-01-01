@@ -297,8 +297,8 @@ pub(crate) fn run(args: &[String]) {
     };
 
     let fail_runtime = |err: ConvertError| -> ! {
-        let msg = err.to_string();
-        say_error(as_json, &msg);
+        let missing = matches!(&err, ConvertError::Io { source, .. } if source.kind() == std::io::ErrorKind::NotFound);
+        say_error(as_json, &format!("{err}{}", crate::missing_file_hint(missing)));
         process::exit(1);
     };
 

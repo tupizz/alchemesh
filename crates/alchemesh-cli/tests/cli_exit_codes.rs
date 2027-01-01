@@ -188,6 +188,21 @@ fn issue_145_closed_stdout_pipe_exits_cleanly_without_panic() {
 }
 
 #[test]
+fn missing_inputs_suggest_checking_the_path() {
+    let missing = std::env::temp_dir().join(format!("alchemesh-missing-{}.glb", std::process::id()));
+    let path = missing.to_str().expect("path");
+    for args in [
+        vec!["inspect", path],
+        vec!["convert", path, "unused.obj"],
+        vec!["ledger", path],
+    ] {
+        let (code, _, err) = run_alchemesh(&args, "");
+        assert_eq!(code, 1, "{args:?}: {err}");
+        assert!(err.contains(path) && err.contains("Check the path"), "{err}");
+    }
+}
+
+#[test]
 fn missing_script_serializes_error_in_json_mode() {
     let bin = env!("CARGO_BIN_EXE_alchemesh");
     let missing = std::env::temp_dir().join(format!(
@@ -207,6 +222,7 @@ fn missing_script_serializes_error_in_json_mode() {
         let val: serde_json::Value =
             serde_json::from_slice(&out.stdout).expect("valid JSON error on stdout");
         assert_eq!(val["ok"], false);
+        assert!(val["error"].as_str().unwrap().contains("Check the path"), "{val}");
         assert!(
             val["error"]
                 .as_str()

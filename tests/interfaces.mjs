@@ -382,7 +382,10 @@ const COMMANDS = {
     flat: { beam: [-150, 150], board: [-45, 45], letter: [-10.94, 10.94] },
   },
   "a missing script says so": {
-    args: ["eval", "nothing.alchemesh"], status: 1, err: /cannot read 'nothing\.alchemesh': .*no such file or directory/i,
+    args: ["eval", "nothing.alchemesh"], status: 1, err: /cannot read 'nothing\.alchemesh': .*no such file or directory.*check the path/i,
+  },
+  "a missing mesh suggests checking the path": {
+    args: ["inspect", "nothing.glb"], status: 1, err: /nothing\.glb.*check the path/i,
   },
   "a missing file says so": {
     args: ["eval", "missing.alchemesh"],
