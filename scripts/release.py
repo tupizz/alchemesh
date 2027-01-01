@@ -133,7 +133,7 @@ def make_archive(packages: Path, archive: Path, team: str) -> None:
         "CFBundleSupportedPlatforms": ["MacOSX"], "LSMinimumSystemVersion": "11.0",
     }))
     (archive / "Info.plist").write_bytes(plistlib.dumps({
-        "ArchiveVersion": 2, "Name": "Alchemesh", "SchemeName": "Alchemesh", "CreationDate": datetime.datetime.now(),
+        "ArchiveVersion": 2, "Name": "Alchemesh", "SchemeName": "Alchemesh", "CreationDate": datetime.datetime.now(datetime.timezone.utc),
         "ApplicationProperties": {**IDENTITY, "ApplicationPath": f"Applications/{APP}", "Architectures": architectures,
                                   "SigningIdentity": signer, "Team": team},
     }))
