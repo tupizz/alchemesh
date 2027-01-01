@@ -7,27 +7,35 @@ For example, this plate should have one hole through its center.
 plate = box(4, 2, 0.4) | cut(cyl(0.5, 1))
 ```
 
-Run it with `alchemesh eval --strict --out plate.glb` and read the line for `plate`.
-The dimensions should be `size=[4.00,2.00,0.40]`.
-For this single closed shell, `g=1` means there is one tunnel.
-A shallower cut could leave a perfectly closed part with no tunnel.
-That is why it helps to check the shape as well as `WT=ok`.
+Save the line as `plate.alchemesh` and run `alchemesh eval --strict --out plate.glb plate.alchemesh`.
 
-## Changing a part
+## A face has a name
 
-A cut can split a face and change its index.
-A selector such as `top` lets the script refer to the face by its role.
-[The language reference](../reference/language-and-formats.md) describes the selectors for each operation.
+Cutting the hole splits the top of the plate into several faces.
+The index of a face can change when you change the cut.
+With [a selector](../reference/language-and-formats.md#semantic-selectors) such as `top`, you can give the whole top a steel finish by adding `| mat("steel", faces="top")` to the line.
 
-In a session, a failed strict edit restores the previous scene.
-A checkpoint also lets you go back after a successful edit.
-Snapshots keep references to unchanged meshes, so a change to the plate can leave the rest of an assembly in place.
+## Each edit checks the solid
 
-## Running from a terminal or an agent
+In strict mode the engine [checks the result](../reference/language-and-formats.md#invariant-metrics-meshinvariants) after each edit.
+For the plate, `WT=ok NM=0 B=0` means the hole has closed walls and the mesh has no non-manifold or open edges.
+A cut that stops halfway can pass those checks too.
+For this single shell, `g=1` confirms that the hole goes all the way through.
 
-The [CLI](../reference/cli.md) works with files and standard input.
-The [local MCP server](../how-to/connect-ai-agents.md) keeps the scene between calls.
-An agent can inspect one part, ask for the syntax of a group of operations or export a preview.
+## A failed edit leaves the previous plate in place
+
+In a session, if a new cut fails, you can correct it and try again on the same plate.
+Before the edit, the engine [saves the part map and scene settings](architecture.md#inside-the-transactional-kernel).
+Saving a step takes more work as you add parts, but the two steps share the vertex and face arrays of each mesh.
+Even a finely detailed plate needs only one entry in the map.
+
+## A text report after each edit
+
+The [CLI](../reference/cli.md) prints `size=[4.00,2.00,0.40]` alongside the checks for the plate.
+A person or an agent can read that line to confirm that the cut left the outside dimensions alone.
+The [local MCP server](../how-to/connect-ai-agents.md) also reports changes as text, so an agent can save the preview for when it needs to see the finish.
+
+## What a client loads
 
 A browser downloads the engine, and an MCP client loads the tool descriptions.
 The [size limits](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#budgets) apply to both.
