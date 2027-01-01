@@ -90,3 +90,16 @@ test("a vertical drag on a number scrolls, a horizontal drag edits once", async 
   await page.getByRole("button", { name: "Undo" }).tap();
   await expect(field).toHaveValue(String(before));
 });
+
+test("the person on the landing page answers beside the narrow figure", async ({ page }) => {
+  await page.goto("/about");
+  const person = page.getByRole("link", { name: "Open the person" });
+  await page.locator("section[data-live]").waitFor();
+  await expect(person).toBeInViewport();
+  const { x, y, width, height } = (await person.boundingBox())!;
+  const beside = x + width / 2 - 19;
+  const middle = y + height / 2;
+  expect(await person.evaluate((link, [x, y]) => link.contains(document.elementFromPoint(x, y)), [beside, middle])).toBe(true);
+  await page.touchscreen.tap(beside, middle);
+  await expect(person).toHaveAttribute("data-lit");
+});
