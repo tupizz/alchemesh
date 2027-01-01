@@ -9,18 +9,23 @@ const preview = host<AlchemeshSession, Action, boolean>({
   act(s, { op }) {
     if (op === "coverage") {
       s.eval("block = box(1,1,1)\nball = sphere(0.5, at=(3,0,0))", { strict: true });
-      const at = pixels(s.exportScenePngBytes(512, "quad"));
-      // The right view projects both solids onto a single convex silhouette.
-      // No background pixel can sit between two drawn pixels on the same row.
-      for (let y = 1; y < 255; y++) {
-        const background = at(511, y);
-        for (let x = 257; x < 511; x++) {
-          if (at(x, y) === background && at(x - 1, y) !== background && at(x + 1, y) !== background) {
-            return false;
-          }
+      const at = pixels(s.exportViewPngBytes({ scene: true, size: 512, view: "quad", transparent: true }));
+      // From the right the sphere fits inside the square face of the box. Count every
+      // opaque pixel below the label. The thin outline outside the face can be partly
+      // transparent where the sphere hides it, but the square itself must be full.
+      let left = 512, right = 0, top = 256, bottom = 0, area = 0;
+      for (let y = 20; y < 256; y++) {
+        for (let x = 257; x < 512; x++) {
+          if ((at(x, y) & 255) !== 255) continue;
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+          top = Math.min(top, y);
+          bottom = y;
+          area++;
         }
       }
-      return true;
+      const side = right - left + 1;
+      return side > 128 && side === bottom - top + 1 && area === side * side;
     }
 
     const shape = op === "translucent" ? 'box(1,1,1) | mat("white", color=(1,1,1), alpha=0.6)'

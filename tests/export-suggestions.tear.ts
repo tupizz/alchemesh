@@ -8,6 +8,10 @@ const exporter = host<AlchemeshSession, Action, boolean>({
   act(s, { ext, scene }) {
     s.eval("p = box(2,3,4)");
     const write = scene ? s.exportSceneBytes.bind(s) : s.exportBytes.bind(s);
+    if (ext === "vrml") {
+      const vrml = Buffer.from(write(ext));
+      return vrml.toString().startsWith("#VRML V2.0 utf8") && vrml.equals(Buffer.from(write(routes[ext])));
+    }
     try {
       // @ts-expect-error Deliberately exercise unsupported extensions.
       write(ext);
