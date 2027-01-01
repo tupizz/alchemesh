@@ -19,7 +19,7 @@ const TRIAL = {
 const server = (command: string, port: number, env: Record<string, string> = {}) => ({ command, url: `http://127.0.0.1:${port}`, env, reuseExistingServer: false });
 
 /** These use the names of the site, and other browsers. */
-const ADDRESSES = ["addresses*.spec.ts", "wheel-safari.spec.ts"];
+const ADDRESSES = ["addresses*.spec.ts", "wheel-safari.spec.ts", "editor-browsers.spec.ts"];
 
 /** Runs against the production build, because the security policy only exists there. */
 export default defineConfig({
