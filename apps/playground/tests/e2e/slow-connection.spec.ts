@@ -1,6 +1,7 @@
 /** A first visit on a train. Only the network stands in for something here. */
 import { expect, test } from "@playwright/test";
 import { toLink } from "../../src/studio/share.ts";
+import { moduleDownloads } from "./engine-work.ts";
 import { fontsReturn } from "./fonts.ts";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -11,32 +12,34 @@ test("the engine travels while the worker is still on its way, and only once", a
     await worker.promise;
     await route.continue();
   });
-  let requests = 0;
-  page.on("request", (request) => {
-    if (request.url().endsWith(".wasm")) requests++;
-  });
+  const requests = moduleDownloads(page);
   await page.goto("/");
-  await expect.poll(() => requests).toBe(1);
+  await expect.poll(() => requests.length).toBe(1);
   worker.resolve();
   await expect(page.locator(".stats")).toContainText("5 parts");
-  expect(requests).toBe(1);
+  expect(requests).toHaveLength(1);
 });
 
-test("an engine that gets no memory at the first try starts at the next one", async ({ page }) => {
-  await page.route(/turbopack-worker[^/]*\.js/, async (route) => {
-    const response = await route.fetch();
-    const once = `{
-      const { instantiate } = WebAssembly;
-      WebAssembly.instantiate = () => {
-        WebAssembly.instantiate = instantiate;
-        return Promise.reject(new RangeError("Out of memory"));
-      };
-    }`;
-    await route.fulfill({ response, body: once + await response.text() });
+for (const source of ["page", "worker"]) {
+  test(`an engine that gets no memory at the first try reuses the module from the ${source}`, async ({ page }) => {
+    if (source === "worker") await page.addInitScript(() => Object.defineProperty(WebAssembly, "compileStreaming", { value: undefined }));
+    const modules = moduleDownloads(page);
+    await page.route(/turbopack-worker[^/]*\.js/, async (route) => {
+      const response = await route.fetch();
+      const once = `{
+        const { instantiate } = WebAssembly;
+        WebAssembly.instantiate = () => {
+          WebAssembly.instantiate = instantiate;
+          return Promise.reject(new RangeError("Out of memory"));
+        };
+      }`;
+      await route.fulfill({ response, body: once + await response.text() });
+    });
+    await page.goto("/");
+    await expect(page.locator(".stats")).toContainText("5 parts");
+    expect(modules).toEqual([expect.stringMatching(/\/static\/br\//)]);
   });
-  await page.goto("/");
-  await expect(page.locator(".stats")).toContainText("5 parts");
-});
+}
 
 test("the film posters wait until someone goes down the page", async ({ page }) => {
   const asked: string[] = [];

@@ -2,26 +2,25 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
+import { engineModule, giveUpPerson, personModule } from "./modules.ts";
 import { NO_MEMORY } from "./types.ts";
 import type { Aimed, Bent, Coated, EdgePlace, Effects, Extent, Format, Instant, Limb, Measured, Origin, Picture, ToldFile, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
-/** The editor needs the engine on every visit. Compile it as the editor opens its project and loads
- * the worker. Only the code is shared: every worker still gets its own memory and scene. */
-let prepared: Promise<WebAssembly.Module | null> | undefined;
+const canShare = typeof document !== "undefined" && typeof WebAssembly.compileStreaming === "function";
+
+/** Start while the editor opens its project and loads the worker. The workshop waits for an edit. */
 export function prepareEngine(): void {
-  if (!WebAssembly.compileStreaming) return;
-  prepared ??= WebAssembly.compileStreaming(fetch(new URL("../../../../wasm/alchemesh.wasm", import.meta.url))).catch(() => null);
+  if (canShare) void engineModule().catch(() => {});
 }
 
-/** Without an early download, or if the browser cannot copy a module, the worker loads it as usual. */
-async function startEngine(worker: Worker): Promise<void> {
-  const module = await prepared;
-  if (module) {
+/** If a browser cannot share compiled code the worker gets its own copy. */
+async function sendModule(worker: Worker, load: () => Promise<WebAssembly.Module>): Promise<void> {
+  if (canShare) {
     try {
-      worker.postMessage({ module });
+      worker.postMessage({ module: await load() });
       return;
     } catch {
-      // Some browsers cannot clone WebAssembly.Module.
+      // Either the download failed or the browser cannot clone WebAssembly.Module.
     }
   }
   worker.postMessage({ module: null });
@@ -457,13 +456,15 @@ export class Engine {
 
   #start(): Worker {
     const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
-    void startEngine(worker);
+    void sendModule(worker, engineModule);
     worker.onmessage = ({ data }: MessageEvent<Reply>) => {
       if ("lost" in data) return this.#forget(data);
       if ("isLoaded" in data) return data.isLoaded ? this.#arrived(data.reference) : this.#missing();
       if (data.id !== this.#id || !this.#active) return;
-      if ("isFetching" in data) this.#fetches(data.isFetching);
-      else this.#answered(data);
+      if ("isFetching" in data) {
+        this.#fetches(data.isFetching);
+        if (data.needsPerson) void sendModule(worker, personModule);
+      } else this.#answered(data);
     };
     worker.onerror = (event) => {
       event.preventDefault();
@@ -549,6 +550,8 @@ export class Engine {
   }
 
   #finish(): Job | null {
+    // Stopped in the middle of a download. One that hangs must not hold the next script.
+    if (this.#isFetching) giveUpPerson();
     clearTimeout(this.#limit);
     this.#limit = 0;
     this.#isRestoring = this.#isReplaced = this.#isFetching = false;

@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 for (const name of ["alchemesh", "alchemesh-person"]) {
-  test(`the Brotli copy of ${name} streams as the same module and keeps the original available`, async ({ baseURL }) => {
+  test(`on the local server the Brotli copy of ${name} streams as the same module and keeps the original available`, async ({ baseURL }) => {
     const original = await readFile(new URL(`../../../../wasm/${name}.wasm`, import.meta.url));
     const root = new URL("../../.next/static/", import.meta.url);
     const folder = (await readdir(root)).includes("immutable") ? "immutable/media" : "media";

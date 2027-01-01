@@ -1,6 +1,15 @@
 /** What the page asks of the engine, and what comes back. */
 import type { Page } from "@playwright/test";
 
+export function moduleDownloads(page: Page, file = /\.wasm$/) {
+  const paths: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (file.test(path)) paths.push(path);
+  });
+  return paths;
+}
+
 interface Work {
   /** How many requests of each kind went out. */
   asked: Record<string, number>;

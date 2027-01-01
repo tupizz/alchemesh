@@ -25,7 +25,7 @@ export async function compressModules({ distDir }: { distDir: string }) {
   }
 }
 
-// Browsers list br as a token. Leave weighted preferences (including br;q=0) to the ordinary URL.
+// Match the bare br token browsers send. A host can normalize Accept-Encoding before this rule runs.
 const acceptsBrotli = [{ type: "header" as const, key: "accept-encoding", value: "^(?:.*,)?\\s*[bB][rR]\\s*(?:,.*)?$" }];
 const copies = folders.map((folder) => ({
   source: `/_next/static/br/${folder}/:file((?:${modules.join("|")})\\.[\\w-]+\\.wasm)`,
