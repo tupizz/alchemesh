@@ -13,6 +13,16 @@ export PATH="$PWD/target/release:$PATH"
 ```
 
 The examples move a bottle in `display.glb` 45 mm to the right.
+To make the sample file, run this in an empty folder with the `alchemesh` CLI on your path.
+
+```bash
+alchemesh eval --pivot center --scene --out display.glb <<'EOF'
+units("mm")
+body = cyl(40, 200, z0=0) | group("Display/BottleA")
+cap = cyl(20, 30, z0=200) | group("Display/BottleA")
+BottleB = cyl(40, 200, at=(200, 0, 0), z0=0) | group("Display")
+EOF
+```
 
 ## 1. Find the object
 
@@ -22,10 +32,11 @@ alchemesh-edit list --input display.glb --up y
 
 ```text
 pivots and sizes in mm, Y up; a size includes what hangs from the object
-Display  at (400, 0, 250)  size 802.176 x 402 x 650.134
-Display/BottleA  at (281.239, 60, 302.876)  size 92.368 x 200 x 92.368
-Display/BottleA/Cap  at (281.239, 230, 302.876)  size 43.985 x 30 x 43.985
-Display/BottleB  at (537.032, 60, 188.989)  size 92.228 x 200 x 92.228
+Display  at (0, 0, 0)  size 280 x 230 x 80
+Display/BottleB  at (200, 100, 0)  size 80 x 200 x 80
+Display/BottleA  at (0, 0, 0)  size 80 x 230 x 80
+Display/BottleA/body  at (0, 100, 0)  size 80 x 200 x 80
+Display/BottleA/cap  at (0, 215, 0)  size 40 x 30 x 40
 ```
 
 What stands below a path hangs from it and moves with it.
@@ -49,9 +60,9 @@ The answer has a `proposal` folder, an `id` and the finished `candidate`.
 ## 3. Review it
 
 ```text
-moves Display/BottleA from (281.239, 60, 302.876) to (326.239, 60, 302.876) mm
-with it: Cap
-stays: 7 other objects
+moves Display/BottleA from (0, 0, 0) to (45, 0, 0) mm
+with it: body, cap
+stays: 2 other objects
 ```
 
 Check the object, the distance and what goes with it, and open the `candidate` in a viewer.
@@ -63,6 +74,9 @@ It does not look for collisions either.
 The folder is hidden and sits next to the output: `ls -d .alchemesh-proposal-*` finds it.
 
 ## 4. Accept it or drop it
+
+Choose one command.
+Replace `<folder>` and `<id>` with the values from `prepare`.
 
 ```bash
 alchemesh-edit confirm --proposal <folder> --id <id>    # creates display-2.glb
@@ -82,10 +96,13 @@ With it you can prove which file is the good one, and refuse any other:
 
 ```bash
 shasum -a 256 display-2.glb
-alchemesh-edit prepare --input display-2.glb --expect-input <sha256> ...
+alchemesh-edit prepare --input display-2.glb --expect-input <sha256> \
+  --output display-3.glb --node Display/BottleA --move 45,0,0 --unit mm --up y
 ```
 
 ## Check a file that somebody else edited
+
+Use their file in place of `from-them.glb`, or try `display-2.glb` from step 4.
 
 ```bash
 alchemesh-verify --original display.glb --candidate from-them.glb \
