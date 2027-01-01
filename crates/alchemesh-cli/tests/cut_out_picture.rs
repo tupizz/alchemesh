@@ -184,15 +184,12 @@ fn a_mask_that_hides_nothing_changes_nothing() {
     }
 }
 
-fn label_pictures() -> Result<[Vec<[u8; 3]>; 2], Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!("alchemesh-label-{}", std::process::id()));
+fn label_pictures(script: &str) -> Result<[Vec<[u8; 3]>; 2], Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("alchemesh-label-{}-{:?}", std::process::id(), std::thread::current().id()));
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("label.png"), image(&COLUMNS))?;
     std::fs::write(dir.join("camera.json"), CAMERAS[0])?;
-    std::fs::write(dir.join("card.alchemesh"), r#"units("m")
-card = box(2, 0.1, 2, z0=0) | color(0.9, 0, 0)
-    | box_uv(rect=(0, 0, 1, 1), faces=front) | mat("label", texture="label.png", faces=front)
-"#)?;
+    std::fs::write(dir.join("card.alchemesh"), script)?;
     let run = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
         let result = Command::new(env!("CARGO_BIN_EXE_alchemesh")).args(args).current_dir(&dir).output()?;
         if !result.status.success() {
@@ -213,11 +210,28 @@ card = box(2, 0.1, 2, z0=0) | color(0.9, 0, 0)
 
 #[test]
 fn a_png_label_shows_the_paint_under_it_in_the_preview_and_the_glb() {
-    let pictures = label_pictures().expect("render the script and its GLB");
+    let pictures = label_pictures(r#"units("m")
+card = box(2, 0.1, 2, z0=0) | color(0.9, 0, 0)
+    | box_uv(rect=(0, 0, 1, 1), faces=front) | mat("label", texture="label.png", faces=front)
+"#).expect("render the script and its GLB");
     for (script, pixels) in ["card.alchemesh", "card.glb"].into_iter().zip(pictures) {
         let [ink, edge, paint] = [125, 175, 275].map(|x| pixels[SIZE / 2 * SIZE + x]);
         assert!(ink[1] / 2 > ink[0], "{script} opaque ink {ink:?}");
         assert!(paint[0] / 2 > paint[1], "{script} paint {paint:?}");
         assert!(edge[0] > ink[0] && edge[1] > paint[1] && edge[0] < paint[0] && edge[1] < ink[1], "{script} edge {edge:?}");
+    }
+}
+
+#[test]
+fn the_clear_part_of_a_translucent_leaf_still_shows_the_wall() {
+    for setting in ["alpha=0.99", "transmission=0.9"] {
+        let script = format!(r#"units("m")
+wall = box(3, 0.1, 3, z0=-0.5) | color(0.9, 0.1, 0.1) | move(0, 1, 0)
+leaf = box(2, 0.01, 2, z0=0) | box_uv(rect=(0,0,1,1), faces=front) | mat("leaf", texture="label.png", {setting})
+"#);
+        for pixels in label_pictures(&script).expect("leaf and wall") {
+            let [red, green, blue] = pixels[SIZE / 2 * SIZE + 275];
+            assert!(red / 2 > green.max(blue), "{setting} wall {red} {green} {blue}");
+        }
     }
 }

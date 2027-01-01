@@ -1240,6 +1240,7 @@ fn read_texture(
         .unwrap_or("")
         .to_string();
     Some(Texture {
+        under: None,
         name,
         mime,
         data,

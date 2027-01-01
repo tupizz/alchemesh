@@ -33,7 +33,12 @@ export function paintImage(script: string, part: string, image: Image): string |
   // Before the images that some of the faces have.
   const keep = last < 0 || (image.label && !textureOf(steps[last]));
   const text = keep ? insert(script, steps, topOf(steps), material(image)) : give(script, steps[last], image);
-  return measureOut(text, read(text)!, image.size);
+  const updated = read(text)!;
+  // Replacing a patterned material removes the coordinates it made.
+  if (image.label && keep && last >= 0 && isMaterial(steps[last])) {
+    return insert(text, updated, topOf(updated), `box_uv(size=${sizeText(image.size)})`);
+  }
+  return measureOut(text, updated, image.size);
 }
 
 /** The step where those start that paint only faces, up to the end. */

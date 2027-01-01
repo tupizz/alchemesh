@@ -113,7 +113,7 @@ fn image(drawing: Drawing, base: [f32; 3]) -> Texture {
         return image.clone();
     }
     // It repeats both ways, and is smooth from near and from far.
-    let image = Texture { name: format!("{drawing:?}").to_lowercase(), mime: "image/png", data: drawing.png(base).into(), sampler: [9729, 9987, 10497, 10497] };
+    let image = Texture { under: None, name: format!("{drawing:?}").to_lowercase(), mime: "image/png", data: drawing.png(base).into(), sampler: [9729, 9987, 10497, 10497] };
     if drawn.len() == KEPT {
         drawn.remove(0);
     }
@@ -144,10 +144,9 @@ pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate:
     if texture.mime != "image/png" {
         return;
     }
-    let paint = || {
-        if tinted {
-            return [1.0; 3];
-        }
+    let paint = if tinted {
+        [1.0; 3]
+    } else {
         let before = if mesh.materials.len() < 2 {
             mesh.materials.first()
         } else {
@@ -156,7 +155,12 @@ pub fn paint_label(texture: &mut Texture, mesh: &crate::PolyMesh, faces: &crate:
         let [r, g, b, _] = before.map_or_else(|| Material::default().color, |m| m.color);
         [r, g, b]
     };
-    if let Some(png) = alchemesh_raster::png_over(&texture.data, paint) {
-        texture.data = png.into();
-    }
+    texture.under = Some(paint.map(f32::to_bits));
+}
+
+/// Only the preview, the GLB writer and the editor need pixels. The script shares the original file.
+pub fn pixels(texture: &Texture) -> crate::mesh::FileBytes {
+    texture.under
+        .and_then(|paint| alchemesh_raster::png_over(&texture.data, || paint.map(f32::from_bits)))
+        .map_or_else(|| std::sync::Arc::clone(&texture.data), Into::into)
 }

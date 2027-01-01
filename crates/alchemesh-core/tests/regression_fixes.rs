@@ -525,12 +525,14 @@ fn textured_box() -> PolyMesh {
         color: [1.0; 4],
         emissive: [1.0; 3],
         base_color_tex: Some(Texture {
+            under: None,
             name: "albedo".into(),
             mime: "image/png",
             data: Arc::new(TINY_PNG.to_vec()),
             sampler: [9728, 9728, 33071, 33071],
         }),
         emissive_tex: Some(Texture {
+            under: None,
             name: String::new(),
             mime: "image/jpeg",
             data: Arc::new(vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F', 0x00, 0xFF, 0xD9]),

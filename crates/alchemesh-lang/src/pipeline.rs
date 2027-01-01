@@ -4154,7 +4154,9 @@ impl Evaluator<'_> {
                 let base_color_tex = if let Some(tv) = texture {
                     let tp = tv.as_str(&ctx)?;
                     let mut image = load_texture_asset(self.scene, tp, &ctx)?;
-                    look::paint_label(&mut image, &mesh, &painted, color.is_some());
+                    if rgba[3] >= 1.0 && transmission <= 0.0 {
+                        look::paint_label(&mut image, &mesh, &painted, color.is_some());
+                    }
                     Some(image)
                 } else {
                     None
@@ -5020,6 +5022,7 @@ fn load_texture_asset(
         .unwrap_or(path_or_key)
         .to_string();
     Ok(alchemesh_core::Texture {
+        under: None,
         name,
         mime,
         data: bytes,

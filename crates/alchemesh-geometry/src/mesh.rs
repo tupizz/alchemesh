@@ -23,6 +23,8 @@ pub struct Texture {
     /// `image/png` or `image/jpeg`, the two image formats glTF 2.0 core allows.
     pub mime: &'static str,
     pub data: FileBytes,
+    /// Paint behind a PNG label, as the bits of its three sRGB components.
+    pub under: Option<[u32; 3]>,
     /// glTF sampler `[magFilter, minFilter, wrapS, wrapT]`; `0` means the field is not set.
     pub sampler: [u16; 4],
 }
