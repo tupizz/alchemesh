@@ -1024,6 +1024,31 @@ pub unsafe extern "C" fn alchemesh_session_material_note(id: u32, is_scene: u32,
     unsafe { file_note(id, is_scene, (part_ptr, part_len), (paths_ptr, paths_len), alchemesh_app::material_note) }
 }
 
+/// The material note for a scene exported without the named parts or copies.
+///
+/// # Safety
+///
+/// Both ranges must be valid for reads of their given lengths.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_material_note_without(id: u32, paths_ptr: *const u8, paths_len: usize, names_ptr: *const u8, names_len: usize) -> u32 {
+    // SAFETY: The caller guarantees both ranges.
+    let paths = unsafe { read_utf8(paths_ptr, paths_len) };
+    // SAFETY: As above.
+    let names = unsafe { read_utf8(names_ptr, names_len) };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let told = paths.and_then(|paths| {
+            let paths: Vec<String> = serde_json::from_str(&paths).map_err(|e| e.to_string())?;
+            let files = alchemesh_app::material_files(&paths);
+            s.of_parts(id, names, |scene, without| Ok(files.note(scene, Selection::Scene, without)))
+        });
+        match told {
+            Ok(sentence) => s.set_ok_str(sentence.unwrap_or_default()),
+            Err(e) => s.set_err(e),
+        }
+    })
+}
+
 unsafe fn file_note(id: u32, is_scene: u32, part: (*const u8, usize), list: (*const u8, usize), note: fn(&Scene, Selection<'_>, &[String]) -> Option<String>) -> u32 {
     // SAFETY: The caller guarantees the part name range.
     let part = unsafe { read_utf8(part.0, part.1) };

@@ -58,3 +58,15 @@ test("the file for CAD comes with the names of the parts that are flat facets in
   const untold = without("facetedInStep", () => session.step([]));
   assert.deepEqual([untold.bytes, untold.warning], [bytes, null]);
 });
+
+test("both 3MF placements say which visible finish is lost, alongside the bed size", async () => {
+  const session = new Session((await loadAlchemesh()) as never);
+  assert.ok(session.run(SCRIPT + 'sign = box(20,10,5) | mat("red", metallic=1, roughness=0.2, emissive=(1,0,0))').ok);
+  for (const flat of [true, false]) {
+    const { warning } = session.print([], flat);
+    assert.match(warning!, /post is larger/);
+    assert.match(warning!, /3MF omits metal, roughness and glow for sign/);
+    assert.equal(session.print(["post", "sign"], flat).warning, null);
+    assert.match(session.print(["post"], flat).warning!, /^3MF omits/);
+  }
+});

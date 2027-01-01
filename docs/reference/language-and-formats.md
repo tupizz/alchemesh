@@ -370,8 +370,12 @@ USDA and USDZ store that color and opacity in both the preview material and the 
 The export note names parts that lose differences in color or opacity.
 For glass with no explicit alpha, these files use the same opacity as the PNG preview.
 Use GLB to keep light transmission.
-OBJ, 3MF and USD leave out images, and OBJ also loses metal and roughness.
+OBJ, 3MF and USD leave out images.
+OBJ and 3MF also lose metal, roughness and glow.
+USD keeps one value for each of those properties per part.
+Without `--scene`, a scene that contains only copies becomes one part.
 The CLI and MCP name the affected parts once per export.
+The editor shows the same note when you download a 3MF.
 
 ### What is exact in a STEP file
 
