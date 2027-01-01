@@ -115,7 +115,8 @@ class FakeWorker {
     return this.#timers.size > 0;
   }
 
-  postMessage(message: { id: number; request: Request } | { gift: { name: string } }): void {
+  postMessage(message: { id: number; request: Request } | { gift: { name: string } } | { module: WebAssembly.Module | null }): void {
+    if ("module" in message) return;
     if ("gift" in message) {
       const { name } = message.gift;
       const how = FakeWorker.hard.get(name);

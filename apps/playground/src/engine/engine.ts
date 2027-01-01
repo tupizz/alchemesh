@@ -5,6 +5,28 @@ import type { ScriptCamera } from "./cameras.ts";
 import { NO_MEMORY } from "./types.ts";
 import type { Aimed, Bent, Coated, EdgePlace, Effects, Extent, Format, Instant, Limb, Measured, Origin, Picture, ToldFile, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
 
+/** The editor needs the engine on every visit. Compile it as the editor opens its project and loads
+ * the worker. Only the code is shared: every worker still gets its own memory and scene. */
+let prepared: Promise<WebAssembly.Module | null> | undefined;
+export function prepareEngine(): void {
+  if (!WebAssembly.compileStreaming) return;
+  prepared ??= WebAssembly.compileStreaming(fetch(new URL("../../../../wasm/alchemesh.wasm", import.meta.url))).catch(() => null);
+}
+
+/** Without an early download, or if the browser cannot copy a module, the worker loads it as usual. */
+async function startEngine(worker: Worker): Promise<void> {
+  const module = await prepared;
+  if (module) {
+    try {
+      worker.postMessage({ module });
+      return;
+    } catch {
+      // Some browsers cannot clone WebAssembly.Module.
+    }
+  }
+  worker.postMessage({ module: null });
+}
+
 /** A script that needs longer than this is stopped, unless somebody let it take its time. */
 const TIME_LIMIT_MS = 20_000;
 /** What takes less than this needs no words. */
@@ -435,6 +457,7 @@ export class Engine {
 
   #start(): Worker {
     const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
+    void startEngine(worker);
     worker.onmessage = ({ data }: MessageEvent<Reply>) => {
       if ("lost" in data) return this.#forget(data);
       if ("isLoaded" in data) return data.isLoaded ? this.#arrived(data.reference) : this.#missing();

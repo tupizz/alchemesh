@@ -83,7 +83,7 @@ export function Chat({ studio, state }: { studio: Studio | null; state: State })
         <Log studio={studio} state={state} />
       ) : (
         <div className="start">
-          {!state.room && <Demos play={(demo) => studio?.play(demo)} />}
+          {!state.room && <Demos ready={state.ready} play={(demo) => studio?.play(demo)} />}
           {PROMPTS.map((prompt) => (
             <button key={prompt} type="button" className="prompt" onClick={() => send(prompt)}>
               {prompt}

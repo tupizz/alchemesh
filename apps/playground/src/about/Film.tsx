@@ -31,7 +31,8 @@ export function Film({ name, about, note, isSquare = false }: { name: string; ab
 
   return (
     <figure className={styles.film} data-square={isSquare || undefined}>
-      <video ref={film} src={`/about/${name}.mp4`} poster={`/about/${name}.webp`} width={isSquare ? 800 : 1600} height={isSquare ? 800 : 900} aria-label={about} preload="none" muted loop playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+      {/* preload controls the film itself. Lazy loading also defers its poster. */}
+      <video {...{ loading: "lazy" }} ref={film} src={`/about/${name}.mp4`} poster={`/about/${name}.webp`} width={isSquare ? 800 : 1600} height={isSquare ? 800 : 900} aria-label={about} preload="none" muted loop playsInline onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
       <button type="button" onClick={press}>
         {isPlaying ? "Pause" : "Play"}
       </button>
