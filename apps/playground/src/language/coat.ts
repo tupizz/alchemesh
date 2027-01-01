@@ -65,7 +65,16 @@ export function coatOf(script: string, part: string, faces: string): number | nu
 export function coat(script: string, steps: Step[], { faces, step, at = steps.length }: Coated, color: Vec3 | null, name?: string | null): string {
   const own = step ?? ownOf(steps, faces, at);
   if (own >= 0 && isLabel(steps[own]) && name === undefined) {
-    return color ? repaint(script, steps[own], color) : removeArgument(script, steps[own], "color") ?? script;
+    if (!color) return removeArgument(script, steps[own], "color") ?? script;
+    if (step !== undefined || own === at - 1) return repaint(script, steps[own], color);
+    // Different selectors can cover the same face. Bring the label and its own
+    // projection above the intervening coats, just as we do for plain paint.
+    const before = steps[own - 1];
+    const mapped = before.name === "box_uv" && wordOf(facesOf(before.args)?.text ?? "") === wordOf(faces);
+    const first = mapped ? own - 1 : own;
+    const painted = repaint(script.slice(0, steps[own].to), steps[own], color);
+    const text = insert(script, steps, at, painted.slice(steps[first].from));
+    return splice(text, { from: steps[first - 1].to, to: steps[own].to }, "");
   }
   if (step !== undefined) return color ? repaint(script, steps[step], color, name) : remove(script, steps, step);
   if (!color) return own < 0 ? script : remove(script, steps, own);

@@ -288,3 +288,20 @@ test("a variable that supplies glass after unwrap keeps that mapping during a dr
   const labeled = put(text, "wall", { ...LABEL, patterned: false })!;
   assert.ok(!labeled.includes("box_uv"), labeled);
 });
+
+test("repainting a label above a later overlapping coat keeps its original projection", () => {
+  const session = new Session(engine as never);
+  session.give(LABEL.file, PNG);
+  const labeled = put("wall = box(2,1,1)", "wall", { ...LABEL, faces: "top" })!;
+  const reference = session.run(labeled);
+  assert.ok(reference.ok);
+  const script = labeled + ' | color(1,0,0,faces="max_z") | box_uv(size=0.25,faces="max_z")';
+  const edited = edit(script, "wall", { kind: "color", on: { faces: "top" }, color: [0, 0, 1] })!;
+  const result = session.run(edited);
+  assert.ok(result.ok, edited);
+  const [{ groups, materials, uvs }] = result.geometries;
+  const top = materials[groups.find(({ count }) => count === 6)!.material];
+  assert.ok(top.image, edited);
+  assert.deepEqual(top.tone, [0, 0, 1]);
+  assert.deepEqual(uvs, reference.geometries[0].uvs);
+});
