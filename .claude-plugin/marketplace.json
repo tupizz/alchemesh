@@ -1,5 +1,6 @@
 {
   "name": "alchemesh",
+  "description": "Alchemesh for Claude Code: 3D models from a sentence, made on your computer.",
   "owner": { "name": "Tadeu Tupinambá" },
   "plugins": [
     {
