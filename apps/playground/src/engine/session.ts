@@ -12,6 +12,7 @@ import { isAlone, only, readersOf, withOneHole } from "../language/shape.ts";
 import { camerasIn, hasCamera, looking, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
+import { leftoversOf } from "./leftovers.ts";
 import { isSame, partOf, wordsOf } from "./coat.ts";
 import { Faces } from "./faces.ts";
 import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } from "./origin.ts";
@@ -287,14 +288,14 @@ export class Session {
   }
 
   /**
-   * What the last scene that worked has other than the one `before`, with what that did to the parts around it, and
-   * what nothing holds. What was already in the air before is no news.
+   * What the last scene that worked has other than the one `before`, with what that did to the parts around it,
+   * what nothing holds, and the pieces that stayed beside what they made. What was so before is no news.
    */
   effects(earlier: readonly string[]): Effects {
     const scene = this.#current();
     const { script, nodes } = this.#source;
     const before = this.#firstThatRuns(earlier);
-    if (before === script) return ["", ""];
+    if (before === script) return ["", "", ""];
     let known: AlchemeshSession | undefined;
     if (this.#earlier?.script !== before) {
       let shot: Shot | null = null;
@@ -311,7 +312,7 @@ export class Session {
       this.#earlier = { script: before, shot };
     }
     const { shot } = this.#earlier;
-    return [shot ? effectsOf(shot, shotOf(scene, nodes)) : "", scene.adrift({ before: known }) ?? ""];
+    return [shot ? effectsOf(shot, shotOf(scene, nodes)) : "", scene.adrift({ before: known }) ?? "", leftoversOf(scene, this.#source, shot?.nodes ?? [])];
   }
 
   /** Only the words of the target change, and nothing on the screen does. */

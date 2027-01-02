@@ -354,8 +354,8 @@ export interface Tint {
   geometries: Geometry[];
 }
 
-/** What the changes did to the scene, and what nothing holds now. Each is empty when there is nothing to say. */
-export type Effects = [changes: string, inTheAir: string];
+/** What the changes did to the scene, what nothing holds now, and which pieces of another part stayed beside it. Each is empty when there is nothing to say. */
+export type Effects = [changes: string, inTheAir: string, leftovers: string];
 
 export interface Replies {
   run: RunResult;

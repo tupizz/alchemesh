@@ -206,3 +206,86 @@ test("who asks what floats hears it each time", () => {
   page.run(TABLE_BACK);
   assert.doesNotMatch(page.check(""), /in the air/);
 });
+
+/** What the free trial wrote for a mug and a spoon: the tool that made the inside is a part too, so the mug is full. */
+const MUG = `units("mm")
+mug_r = 40
+mug_h = 95
+wall = 4
+glaze = "#f2efe8"
+body = cyl(mug_r, mug_h, z0=0, segs=96)
+  | bevel(top_rim, 2, segs=3)
+  | mat("ceramic", color=glaze, roughness=0.35)
+cavity = cyl(mug_r - wall, mug_h, z0=wall, segs=96)
+_handle_path = bezier([(mug_r - 4, 0, mug_h - 12), (mug_r + 30, 0, mug_h - 8), (mug_r + 34, 0, 30), (mug_r - 4, 0, 24)], segs=24)
+handle = tube(_handle_path, r=6)
+  | mat("ceramic", color=glaze, roughness=0.35)
+mug = body | cut(cavity) | add(handle)
+spoon = box(140, 12, 3, z0=0, at=(125, -30, 0)) | mat("steel", roughness=0.3)
+`;
+const leftovers = (before: string, after: string) => session(after).effects([before])[2];
+/** The names that the line has, each with the part that it cuts or is in. */
+const pieces = (after: string, before = "") => {
+  const [, list] = /^left in the scene: (.*?)\. /.exec(leftovers(before, after)) ?? [];
+  return list?.split("; ") ?? [];
+};
+
+test("what only cut a part, and what was joined to it, is named with what to write instead", () => {
+  assert.equal(
+    leftovers(FIRST_SCRIPT, MUG),
+    "left in the scene: cavity only cuts mug; body and handle are there twice, alone and in mug. Start each of these names with _ wherever the script has it, as in _cavity, and it leaves the scene. Leave what the person wrote, and what is meant to be seen, as a peg in its hole.",
+  );
+  const repaired = MUG.replace(/\b(body|cavity|handle)\b/g, "_$1");
+  assert.equal(leftovers(FIRST_SCRIPT, repaired), "");
+  assert.deepEqual(pieces(MUG.replace(/\b(body|handle)\b/g, "_$1")), ["cavity only cuts mug"]);
+});
+
+test("a piece is found however the script puts the part together", () => {
+  const start = 'units("mm")\nbody = cyl(40, 95, z0=0) | mat("ceramic")\nhole = cyl(36, 95, z0=4)\nknob = sphere(8, at=(42, 0, 50)) | mat("ceramic")\n';
+  const [cuts, joined] = ["hole only cuts mug", "body is there twice, alone and in mug"];
+  assert.deepEqual(pieces(`${start}mug = cut(body, hole)`), [cuts, joined]);
+  assert.deepEqual(pieces(`${start}mug = body | cut([hole, cyl(3, 200, at=(0, 0, 0))])`), [cuts, joined]);
+  assert.deepEqual(pieces(`${start}mug = body | cut(hole | move(0, 0, 1))`), [cuts, joined]);
+  assert.deepEqual(pieces(`${start}mug = body | cut(hole) # the inside\nassert size_x(hole) > 70`), [cuts, joined]);
+  assert.deepEqual(pieces(`${start}_open = body | cut(hole)\nmug = _open | add(knob)`), [cuts, "body and knob are there twice, alone and in mug"]);
+  // A part that goes on under its own name is there once.
+  assert.deepEqual(pieces(`${start}body = body | cut(hole)`), ["hole only cuts body"]);
+});
+
+test("a part that is there for itself is no leftover", () => {
+  const oak = '| mat("oak")';
+  const silent = {
+    "a lid that made its own seat": `box_ = box(60, 60, 40, z0=0) ${oak}\nlid = box(50, 50, 6, z0=36) ${oak}\nbox_ = box_ | cut(lid)`,
+    "a peg with its own colour": `plate = box(60, 60, 10) ${oak} | cut(cyl(3, 20))\npeg = cyl(5, 30, at=(20, 0, 0)) | mat("steel")\nplate = plate | cut(peg)`,
+    "a peg of a scene without materials": "peg = cyl(5, 30)\nplate = box(60, 60, 10) | cut(peg)",
+    "a cutter that the person wants to see": `tool = cyl(5, 30) | mat("ghost", color="red", alpha=0.3)\nplate = box(60, 60, 10) ${oak} | cut(tool)`,
+    "a tool that is a part in another place as well": `bolt = cyl(3, 30)\nplate = box(60, 60, 10) ${oak} | cut(bolt)\nspare = bolt | move(100, 0, 0) | mat("steel")`,
+    "a wheel that another wheel is made from": `wheel = cyl(20, 5) ${oak}\nother = wheel | move(0, 0, 30)\nturned = wheel | rot(90, 0, 0) | move(80, 0, 0)`,
+    "a leg that is copied": `leg = box(4, 4, 40, z0=0) ${oak}\nlegs = inst(leg, at=[(30, 0, 0), (60, 0, 0)])`,
+    "a cup that stands on the table that it was measured from": `table = box(90, 60, 4, z0=40) ${oak}\ncup = cyl(4, 9, z0=42 + size_z(table) / 2) | mat("ceramic")`,
+    "a tile under another one of the same shape": `low = box(60, 60, 2, z0=0) ${oak}\nhigh = low | move(0, 0, 2)`,
+    "a stripe of another colour on a body": `body = cyl(20, 60, z0=0) ${oak}\nstripe = body | intersect(cyl(30, 8, at=(0, 0, 30))) | mat("red", color="red")`,
+    "a door that opens in the place of its copy": `door = box(40, 2, 80, z0=0) ${oak}\nopening = door | rot(0, 0, animate(0, 90, seconds=2))`,
+  };
+  for (const [what, script] of Object.entries(silent)) assert.deepEqual([what, leftovers("", `units("mm")\n${script}`)], [what, ""]);
+});
+
+test("a follow-up names the pieces that it changed, and leaves the others to the person", () => {
+  const larger = MUG.replace("tube(_handle_path, r=6)", "tube(_handle_path, r=8)");
+  const blue = MUG.replace(/(r=6\)\n {2}\| mat\("ceramic", color=)glaze/, '$1"#2f4f8f"');
+  assert.notEqual(blue, MUG);
+  const all = ["cavity only cuts mug", "body and handle are there twice, alone and in mug"];
+  assert.deepEqual(pieces(larger, MUG), all);
+  assert.deepEqual(pieces(blue, MUG), all);
+  assert.deepEqual(pieces(MUG.replace("box(140, 12, 3", "box(150, 12, 3"), MUG), []);
+
+  const repaired = MUG.replace(/\b(body|cavity|handle)\b/g, "_$1");
+  for (const next of [larger, blue]) assert.deepEqual(pieces(next.replace(/\b(body|cavity|handle)\b/g, "_$1"), repaired), []);
+});
+
+test("many pieces share a short line", () => {
+  const rows = Array.from({ length: 30 }, (_, i) => `hole_${i} = cyl(1, 20, at=(${4 * i}, 0, 0))`).join("\n");
+  const line = leftovers("", `${rows}\nplate = box(200, 20, 4, at=(60, 0, 0)) | mat("oak")${Array.from({ length: 30 }, (_, i) => ` | cut(hole_${i})`).join("")}`);
+  assert.match(line, /^left in the scene: hole_0, .*, hole_19 and others only cut plate\. /);
+  assert.ok(line.length < 500, line);
+});

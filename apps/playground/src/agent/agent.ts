@@ -29,7 +29,7 @@ export interface Workspace {
   /** An empty name stands for the whole scene. */
   look: (view: View, part: string) => Promise<Sight>;
   check: (part: string | undefined, expected: readonly string[] | undefined) => Promise<string>;
-  /** What the changes since the message did to the scene, and what nothing holds and the model did not hear yet. */
+  /** What the changes since the message did to the scene, what nothing holds and the model did not hear yet, and which pieces of a part stayed beside it. */
   effects: () => Promise<Effects>;
 }
 
@@ -105,7 +105,7 @@ export class Agent {
 
     this.#isHeard = false;
     let isAnswered = false;
-    let told = "";
+    let told = { changes: "", leftovers: "" };
     for (let request = 0; request < MAX_REQUESTS; request++) {
       let message: Anthropic.Message;
       try {
@@ -135,9 +135,9 @@ export class Agent {
       // Several edits in one answer are one change, and the scene between them means nothing.
       const last = results.findLast((_, i) => isEdit(uses[i].name));
       if (last && !last.is_error) {
-        const [changes, inTheAir] = await unlessStopped(this.#workspace.effects(), signal).catch((): Effects => ["", ""]);
-        last.content = [last.content, changes !== told && changes, inTheAir].filter(Boolean).join("\n");
-        told = changes || told;
+        const [changes, inTheAir, leftovers] = await unlessStopped(this.#workspace.effects(), signal).catch((): Effects => ["", "", ""]);
+        last.content = [last.content, changes !== told.changes && changes, inTheAir, leftovers !== told.leftovers && leftovers].filter(Boolean).join("\n");
+        told = { changes: changes || told.changes, leftovers };
       }
       // The results go in even after a stop: the history must stay complete.
       this.#conversation.report(results, page(), limits);
