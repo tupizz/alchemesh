@@ -68,7 +68,7 @@ function visit(line: () => Promise<Line>, answers: ((Answer & { usage?: Usage })
       },
       look: async () => ({ picture: { type: "image/webp", bytes: new Uint8Array([1, 2, 3]) }, words: "" }),
       check: async (part) => session.check(part),
-      effects: async () => ["", ""],
+      effects: async () => ["", "", ""],
     },
     (event) => recorder.hear(event),
   );

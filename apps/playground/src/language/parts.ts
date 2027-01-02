@@ -231,7 +231,7 @@ function neededOf(script: string, parts: readonly string[]): Set<string> {
 }
 
 /** Where a script says the name of the part, and means the part. */
-const usesOf = (script: string, part: string): Use[] => statements(script).flatMap((statement) => usesIn(script, part, statement));
+export const usesOf = (script: string, part: string): Use[] => statements(script).flatMap((statement) => usesIn(script, part, statement));
 
 function usesIn(script: string, part: string, statement: Statement): Use[] {
   const text = script.slice(statement.from, statement.to);
