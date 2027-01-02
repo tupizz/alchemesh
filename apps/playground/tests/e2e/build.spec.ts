@@ -164,6 +164,81 @@ mug_handle = torus(22, 5, at=(702, -40, 572), rot=(90, 0, 0))`;
   expect(heard.map((report) => /in the air: nothing holds (.*?)\. /.exec(report)?.[1])).toEqual(["mug + mug_handle", undefined, undefined]);
 });
 
+/** What the free trial wrote on 1 January 2027 when somebody asked for a ceramic mug with a spoon beside it. */
+const FULL_MUG = `units("mm")
+
+# Caneca de cerâmica com colher ao lado. Mude os números e observe.
+mug_r = 40      # raio externo
+mug_h = 95      # altura
+wall = 4        # espessura da parede
+spoon_x = 125   # posição da colher
+spoon_y = -30
+
+glaze = "#f2efe8"
+
+body = cyl(mug_r, mug_h, z0=0, segs=96)
+  | bevel(top_rim, 2, segs=3)
+  | mat("ceramic", color=glaze, roughness=0.35)
+
+cavity = cyl(mug_r - wall, mug_h, z0=wall, segs=96)
+
+_handle_path = bezier([(mug_r - 4, 0, mug_h - 12), (mug_r + 30, 0, mug_h - 8), (mug_r + 34, 0, 30), (mug_r - 4, 0, 24)], segs=24)
+handle = tube(_handle_path, r=6)
+  | mat("ceramic", color=glaze, roughness=0.35)
+
+mug = body | cut(cavity) | add(handle)
+
+_bowl = ellipse2d(15, 22, at=(0, 0))
+_stem = slot2d(105, 12, at=(72, 0))
+spoon_profile = _bowl | union2d(_stem)
+
+spoon = extrude2d(spoon_profile, 0, 3, holes=[])
+  | move(spoon_x, spoon_y, 0)
+  | mat("steel", roughness=0.3)
+`;
+
+test("Claude hears which pieces of a mug stayed in the scene, and the follow-ups work on the one that it repaired", async ({ playground, claude }) => {
+  const edit = (from: string, to: string) => ({ tool: "edit_script", input: { old_text: from, new_text: to } });
+  claude.willAnswer(
+    write(FULL_MUG),
+    { blocks: [edit("body = cyl", "_body = cyl"), edit("cavity = cyl", "_cavity = cyl"), edit("handle = tube", "_handle = tube"), edit("mug = body | cut(cavity) | add(handle)", "mug = _body | cut(_cavity) | add(_handle)")] },
+    say("A mug with a spoon."),
+    { blocks: [edit("tube(_handle_path, r=6)", "tube(_handle_path, r=8)")] },
+    say("A larger handle."),
+    { blocks: [edit('r=8)\n  | mat("ceramic", color=glaze', 'r=8)\n  | mat("ceramic", color="#2f4f8f"')] },
+    say("A blue handle."),
+  );
+  await playground.ask("Faça uma caneca de cerâmica com uma colher ao lado. Comece a cena do zero.");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("A mug with a spoon.");
+  await expect(playground.partNames).toHaveText(["mug", "spoon"]);
+  await playground.ask("Aumenta só a alça");
+  await expect(playground.conversation).toContainText("A larger handle.");
+  await playground.ask("Muda só a cor dela");
+  await expect(playground.conversation).toContainText("A blue handle.");
+  await expect(playground.partNames).toHaveText(["mug", "spoon"]);
+
+  const heard = claude.received.map(({ body }) => body.messages.at(-1)!.content.map(({ content }) => String(content ?? "")).join("\n"));
+  expect(heard.map((report) => /left in the scene: (.*?)\. /.exec(report)?.[1])).toEqual([undefined, "cavity only cuts mug; body and handle are there twice, alone and in mug", ...Array(5).fill(undefined)]);
+});
+
+test("a follow-up on a mug that was already full says so when it changes the mug, and not when it changes the spoon", async ({ playground, claude }) => {
+  const edit = (from: string, to: string) => ({ blocks: [{ tool: "edit_script", input: { old_text: from, new_text: to } }] });
+  await playground.replaceScript(FULL_MUG);
+  await expect(playground.partNames).toHaveText(["body", "cavity", "handle", "mug", "spoon"]);
+  claude.willAnswer(edit("0, 3, holes", "0, 4, holes"), say("A thicker spoon."), edit("tube(_handle_path, r=6)", "tube(_handle_path, r=8)"), say("A larger handle."));
+  await playground.ask("Só a colher mais grossa");
+  await playground.giveKey();
+  await expect(playground.conversation).toContainText("A thicker spoon.");
+  await playground.ask("Aumenta só a alça");
+  await expect(playground.conversation).toContainText("A larger handle.");
+
+  const heard = claude.received.map(({ body }) => body.messages.at(-1)!.content.map(({ content }) => String(content ?? "")).join("\n"));
+  expect(heard.map((report) => report.includes("left in the scene: cavity only cuts mug; body and handle"))).toEqual([false, false, false, true]);
+  // The page itself changes nothing that the person wrote.
+  await expect(playground.partNames).toHaveText(["body", "cavity", "handle", "mug", "spoon"]);
+});
+
 test("the scene before is the one that the person sent the message about, also after a change by hand", async ({ playground, claude }) => {
   const check = { blocks: [{ tool: "check", input: { expect: ["abs(size_x(seat) - 120) < 1"] } }] };
   const edit = (from: string, to: string) => ({ blocks: [{ tool: "edit_script", input: { old_text: from, new_text: to } }] });
