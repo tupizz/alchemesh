@@ -34,14 +34,26 @@ export function straight(script: string, part: string): { script: string; isTurn
   return { script: without(script, away), isTurned: away.length > 0, turns: away.map(({ from, to }) => script.slice(from, to)).join() };
 }
 
+/** Tells the names of everything that a part is made from, its own among them. Each statement is read once, for all the parts that need it. */
+export function namesBehind(script: string): (part: string) => ReadonlySet<string> {
+  const byName = Map.groupBy(statements(script), ({ name }) => name);
+  const words = new Map<string, string[]>();
+  const wordsIn = (name: string) => {
+    let found = words.get(name);
+    if (!found) words.set(name, (found = (byName.get(name) ?? []).flatMap((statement) => codeOf(script, statement).match(/[A-Za-z_]\w*/g) ?? []).filter((word) => byName.has(word))));
+    return found;
+  };
+  return (part) => {
+    const known = new Set([part]);
+    for (const name of known) for (const word of wordsIn(name)) known.add(word);
+    return known;
+  };
+}
+
 /** The statements that the part is made from, its own among them, in the order of the text. */
 function sourcesOf(script: string, part: string): Statement[] {
-  const byName = Map.groupBy(statements(script), ({ name }) => name);
-  const known = new Set([part]);
-  for (const name of known) {
-    for (const statement of byName.get(name) ?? []) for (const word of codeOf(script, statement).match(/[A-Za-z_]\w*/g) ?? []) if (byName.has(word)) known.add(word);
-  }
-  return [...known].flatMap((name) => byName.get(name) ?? []).sort((a, b) => a.from - b.from);
+  const known = namesBehind(script)(part);
+  return statements(script).filter(({ name }) => name !== null && known.has(name));
 }
 const codeOf = (script: string, { from, to }: Range): string => script.slice(from, to).replace(/#[^\n]*|"[^"]*"|'[^']*'/g, "");
 

@@ -161,12 +161,17 @@ export function find(solid: Solid, { at, normal }: Spot, size = 0): Hold | null 
   for (const value of positions) size = Math.max(size, Math.abs(value));
   // The corners have the precision of 32 bits.
   const near = size * 2e-6;
+  const [nx, ny, nz] = normal;
   for (let triangle = 0; triangle < indices.length / 3; triangle++) {
-    const a = corner(solid, 3 * triangle);
-    const [b, c] = [corner(solid, 3 * triangle + 1), corner(solid, 3 * triangle + 2)];
-    const across = cross(minus(b, a), minus(c, a));
-    const area = Math.hypot(...across);
-    if (!area || dot(across, normal) < area * 0.9999) continue;
+    // Nearly all of them look another way, and a part can have a hundred thousand, so no lists until here.
+    const [i, j, k] = [3 * indices[3 * triangle], 3 * indices[3 * triangle + 1], 3 * indices[3 * triangle + 2]];
+    const ux = positions[j] - positions[i], uy = positions[j + 1] - positions[i + 1], uz = positions[j + 2] - positions[i + 2];
+    const vx = positions[k] - positions[i], vy = positions[k + 1] - positions[i + 1], vz = positions[k + 2] - positions[i + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    const area = Math.sqrt(x * x + y * y + z * z);
+    if (!area || x * nx + y * ny + z * nz < area * 0.9999) continue;
+    const across: Vec3 = [x, y, z];
+    const [a, b, c] = [0, 1, 2].map((k) => corner(solid, 3 * triangle + k));
     if (Math.abs(dot(minus(at, a), across)) > near * area) continue;
     const weights = [cross(minus(c, b), minus(at, b)), cross(minus(a, c), minus(at, c)), cross(minus(b, a), minus(at, a))].map((part) => dot(part, across) / area ** 2) as Vec3;
     if (weights.every((weight) => weight > -1e-4)) return { triangle, weights };
