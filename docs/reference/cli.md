@@ -1,6 +1,6 @@
 # CLI reference
 
-Alchemesh ships two command-line executables backed by the same `alchemesh-lang` and `alchemesh-core` crates (`v0.4.9`):
+Both command lines in 0.4.10 use the same Rust engine.
 
 - `alchemesh`, native: Rust binary compiled from `crates/alchemesh-cli/src/main.rs`.
 - `alchemesh` of the npm package: Node.js (`>=18.0.0`) WebAssembly wrapper at `bin/alchemesh.mjs`.
@@ -12,18 +12,24 @@ Alchemesh ships two command-line executables backed by the same `alchemesh-lang`
 | `eval` | Yes | Yes | Evaluate a script from a file path or stdin (`-` or omitted), print observation, and optionally export mesh, PNG, or SVG. |
 | `lint` | Yes | Yes | Evaluate a script and run deterministic Layer A craftsmanship lint + pairwise assembly contact graph. |
 | `render` | Yes | Yes | Evaluate a script and render a software PNG preview (`--out preview.png` required; pass `--scene` for all parts). |
-| `draw` | Yes | Yes | Evaluate a script and generate a 3-view orthographic SVG blueprint (`--out blueprint.svg` required; pass `--scene` for all parts). |
+| `draw` | Yes | Yes | Evaluate a script and draw a blueprint. Both accept SVG. Native also accepts PDF and DXF. Pass `--scene` for all parts. |
 | `inspect` | Yes | Yes, without features | Inspect invariants and features of a mesh or 2D profile file (`.glb`, `.gltf`, `.obj`, `.stl`, `.3mf`, `.ply`, `.off`, `.usda`, `.usdz`, `.dae`, `.amf`, `.x3d`, `.wrl`, `.fbx`, `.vox`, `.dxf`, `.svg`). |
 | `setup` | No | Yes | Put the MCP server in the settings of an assistant: `claude-desktop`, `codex`, `cursor`, `vscode`, `antigravity`, `grok`, `gemini` or `opencode`. It shows the file and the new lines, and changes nothing until it reads `y`. The old file stays beside it as `<file>.before-alchemesh`. [Every setup](../how-to/connect-ai-agents.md#paste-one-of-these). |
 | `convert` | Yes | No | Convert 3D/2D files and `.alchemesh` scripts across 21 formats with unit scaling, axis conversion, 2D↔3D extrude/section, voxelization, ASCII/binary encoding, pivot/smoothing, and multi-part preservation (use `alchemesh-cad convert` when input is `.step`/`.stp`). |
+| `doctor` | Yes | No | Check the local installation. |
+| `ledger` | Yes | No | Summarize an MCP session journal, including token estimates. |
 | `spec` | Yes | Yes | Print the compiled `Alchemesh-Pipe` or `Alchemesh-DSL` specification, a progressive `--topic` spec, or the `--gbnf` grammar. |
 | `mcp` | Separate binary (`alchemesh-mcp`) | Yes (`alchemesh mcp` / `alchemesh-mcp`) | Start the stdio JSON-RPC 2.0 MCP server. |
-| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.9`). |
+| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.10`). |
 | `help` / `--help` / `-h` | Yes | Yes | Print usage summary. |
 
 Run `alchemesh help <subcommand>` or `alchemesh <subcommand> --help` (also `-h`) for focused usage.
 Use `--` before filenames that start with a dash. For example, `alchemesh eval -- --help` reads a file named `--help`.
 Run `alchemesh spec` for the language reference.
+
+If the CLI cannot read a file, check the path from the directory where you ran the command, including case and extension.
+For an unknown command, run `alchemesh --help`.
+For a misspelled operation, check the line number and any suggested correction against `alchemesh spec`.
 
 ## `eval` options
 
@@ -31,6 +37,12 @@ Run `alchemesh spec` for the language reference.
 | --- | --- | --- | --- | --- |
 | `--dialect`, `-d <pipe\|compact>` | `pipe` | Yes | Yes | Select `Alchemesh-Pipe` (`pipe`) or `Alchemesh-DSL` (`compact`). |
 | `--unit`, `-u <m\|cm\|mm\|um\|in\|ft>` | `m` | Yes | Yes | Set initial scene model unit before evaluating script. |
+| `--chord-tol LEN` | Unset | Yes | No | Limit the radial error on circular features in model units. |
+| `--no-fs` | Off | Yes | No | Disable filesystem imports. |
+| `--allow-import-dir DIR`, `--fs-root DIR` | Unset | Yes | No | Restrict imports to the specified directory. |
+| `--raw-box` | Off | Yes | Yes | Report a lone unmodified box during lint. |
+| `--contact-tolerance LEN` | Profile | Yes | No | Set the near-gap threshold in model units. |
+| `--report-disjoint` | Off | Yes | No | Include disjoint pairs in the contact graph. |
 | `--strict` | Enabled | Yes | Yes | Enforce watertightness, zero non-manifold edges, finite vertices, and non-degenerate volume. |
 | `--no-strict` | Disabled | Yes | Yes | Disable strict invariant rejection and exit code `3`. |
 | `--critique` | Disabled | Yes | Yes | Append deterministic craftsmanship lint & assembly contact diagnostics. |
@@ -41,11 +53,11 @@ Run `alchemesh spec` for the language reference.
 | `--editor-link` | Disabled | Yes | Yes | Print `editor: <link>`, which opens a copy of the scene in the online editor. The link has the whole script, with the options of this command, so it works on any computer. `drop in the editor: <names>` follows when the scene uses files. A scene that cannot travel gets a stderr `NOTE:` with the reason. With `--json`, the field `editor` has `link` and `files`, or `why`. |
 | `--scene` | Disabled | Yes | Yes | Export/render/draw ALL named parts together (`.glb`/`.blend` nodes, multi-object `.obj`/`.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg`). Without `--scene`, only the last-modified part exports (a stderr `NOTE:` warns when `parts > 1`). |
 | `--laid-flat` | Disabled | Yes | Yes | For a 3D printer: ALL named parts, each on its best side, beside the others on z = 0. The files, the pictures and the drawings of the command show them there. A stderr `NOTE:` names a part that is larger than a common bed. [What it does with each kind of part](../how-to/units-and-mesh-processing.md#lay-the-parts-flat-for-a-3d-printer). |
-| `--out`, `-o <path>` | None | Yes | Yes | Export mesh (`.glb`, `.obj`, `.stl`, `.3mf`, `.step`, `.blend` via Blender bridge). |
+| `--out`, `-o <path>` | None | Yes | Yes | Export mesh (`.glb`, `.obj`, `.stl`, `.3mf`, `.step`, `.blend` via Blender bridge). After 0.4.10, a note names parts with faceted round faces in the `.step`. |
 | `--render <path.png>` | None | Yes | Yes | Render PNG preview alongside `eval`. |
 | `--view <view>` | `quad` | Yes | Yes | Camera view for `--render` / `render`: `quad`, `front`, `back`, `right`, `left`, `top`, `iso`. |
 | `--size <px>` | `512` | Yes | Yes | Output PNG dimension in pixels (`quad` renders 4-view preview at `size`). |
-| `--draw <path.svg>` | None | Yes | Yes | Emit 3-view orthographic SVG engineering drawing. |
+| `--draw <path.svg>` | None | Yes | Yes | Draw a three-view blueprint. Native also accepts PDF and DXF. |
 | `[file\|-]` | stdin | Yes | Yes | Script file path; reads stdin when omitted or `-`. |
 
 ## `render`, `draw`, and `spec` options
@@ -64,12 +76,17 @@ The default `quad` shows front, right, top and isometric views. When a projected
   the eye-to-target distance. These frames can be stored in a list for a camera path.
 - WASM: `alchemesh render [--dialect pipe|compact] [--unit m|cm|mm|um|in|ft] [--scene] [--view quad|front|back|right|left|top|iso] [--size 512] --out preview.png [file|-]`
 
+With the native CLI, `alchemesh render --turntable 36 --out frames scene.alchemesh` writes 36 numbered PNGs to the `frames` directory.
+The frame count can be 1 to 3,600.
+The 0.4.10 help omits this option and lists only SVG for drawings.
+
 ### `draw`
 
-- Native: `alchemesh draw [--dialect pipe|compact] [--unit m|cm|mm|um|in|ft] [--scene] [--callouts] [--fit SPEC] --out blueprint.svg|blueprint.pdf [file|-]`
+- Native: `alchemesh draw [--dialect pipe|compact] [--unit m|cm|mm|um|in|ft] [--scene] [--callouts] [--fit SPEC] --out blueprint.svg|blueprint.pdf|blueprint.dxf [file|-]`
 - WASM: `alchemesh draw [--dialect pipe|compact] [--unit m|cm|mm|um|in|ft] [--scene] --out blueprint.svg [file|-]`
 
-`--callouts` writes the diameter and the count of the holes (native only).
+The native CLI accepts `--callouts` and `--fit` with `draw` or `eval --draw`.
+For SVG and PDF, `--callouts` writes the diameter and count of the holes.
 A view with more than 8 different callouts has a number at each hole, and a table on a second sheet says what each number is.
 The second sheet is a second page of the PDF, and in the SVG it is below the first one.
 
@@ -104,7 +121,15 @@ Convert 3D/2D assets and `.alchemesh` scripts across 21 formats:
 ### `spec`
 
 - Both CLIs: `spec [--dialect pipe|compact] [--topic <deform|curves|uv|normals|remesh|scene|stdlib|person|limits>] [--gbnf]` (also accepts topic as a positional argument, e.g. `alchemesh spec stdlib`).
-- Preview render mode flag on `eval`/`render`/`lint`/`draw`: `--mode shaded|section|wire|scale` (`section` = mid-plane cutaway with hatched cap; `wire` = clay + full mesh edge overlay; `scale` = orthographic ruler ticks + scale bar); pass `--aa` for opt-in 2x supersampled antialiasing on PNG previews.
+- Native only. Preview render mode on `eval`/`render`/`lint`/`draw`: `--mode shaded|section|wire|scale` (`section` = mid-plane cutaway with hatched cap; `wire` = clay + full mesh edge overlay; `scale` = orthographic ruler ticks + scale bar); pass `--aa` for opt-in 2x supersampled antialiasing on PNG previews.
+
+### `ledger`
+
+Start the server with `alchemesh-mcp --log session.jsonl`.
+The journal starts with the first tool call.
+Then run `alchemesh ledger session.jsonl`.
+Pass `--json` for machine-readable output.
+See `alchemesh ledger --help` for the optional inputs to the estimates.
 
 ### `doctor`
 

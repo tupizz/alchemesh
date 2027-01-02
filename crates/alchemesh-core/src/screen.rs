@@ -84,16 +84,27 @@ pub struct ScreenImage {
 struct ImageIds(Vec<(FileBytes, String)>);
 
 impl ImageIds {
+    fn painted(id: &str, texture: &Texture) -> String {
+        match crate::look::under(texture) {
+            Some(paint) => {
+                let [r, g, b] = paint.color;
+                let pattern = paint.pattern.map_or(0, |drawing| drawing as u8 + 1);
+                format!("{id}{r:08x}{g:08x}{b:08x}{pattern:02x}")
+            }
+            None => id.to_owned(),
+        }
+    }
+
     fn of(&mut self, texture: &Texture) -> ScreenImage {
         let [_, _, u, v] = texture.sampler;
         if let Some((_, id)) = self.0.iter().find(|(data, _)| Arc::ptr_eq(data, &texture.data)) {
-            return ScreenImage { id: id.clone(), wrap: [u, v] };
+            return ScreenImage { id: Self::painted(id, texture), wrap: [u, v] };
         }
         let mut key = OpKeyBuilder::default();
         key.bytes(&texture.data);
         let id = format!("{:032x}", key.content());
         self.0.push((Arc::clone(&texture.data), id.clone()));
-        ScreenImage { id, wrap: [u, v] }
+        ScreenImage { id: Self::painted(&id, texture), wrap: [u, v] }
     }
 }
 
@@ -117,11 +128,17 @@ pub struct ScreenMaterial {
     pub double_sided: bool,
     /// It multiplies the colour.
     pub image: Option<ScreenImage>,
+    /// A built-in drawing has set its own texture coordinates.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub patterned: bool,
     /// The colour that a person gave it, when that is in the image and `color` is white
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tone: Option<[f32; 3]>,
     /// It multiplies `emissive`.
     pub glow: Option<ScreenImage>,
+    /// Linear RGB as in glTF, for transmission, roughness and metalness.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finish: Option<ScreenImage>,
 }
 
 impl ScreenMaterial {
@@ -143,7 +160,9 @@ impl ScreenMaterial {
             ior: material.ior.clamp(1.0, 3.0),
             double_sided: material.double_sided,
             image: material.base_color_tex.as_ref().map(|texture| images.of(texture)),
-            tone: pattern.filter(|its| its.has_color).map(|_| [0, 1, 2].map(|channel| srgb_to_linear(material.color[channel]))),
+            patterned: pattern.is_some(),
+            tone: (material.label || pattern.is_some_and(|its| its.drawing.has_color())).then(|| [0, 1, 2].map(|channel| srgb_to_linear(material.color[channel]))),
+            finish: material.finish_tex.as_ref().map(|texture| images.of(texture)),
             glow: material.emissive_tex.as_ref().map(|texture| images.of(texture)),
         }
     }
@@ -163,8 +182,10 @@ impl ScreenMaterial {
             ior: 1.5,
             double_sided: false,
             image: None,
+            patterned: false,
             tone: None,
             glow: None,
+            finish: None,
         }
     }
 }
@@ -295,9 +316,9 @@ impl Screen {
 
     /// An image of the last scene.
     pub fn image(&self, id: &str) -> Option<&Texture> {
-        let is_it = |texture: &&Texture| self.images.0.iter().any(|(data, known)| known == id && Arc::ptr_eq(data, &texture.data));
+        let is_it = |texture: &&Texture| self.images.0.iter().any(|(data, known)| Arc::ptr_eq(data, &texture.data) && ImageIds::painted(known, texture) == id);
         let materials = self.prepared.values().flat_map(|prepared| &prepared.mesh.materials);
-        materials.flat_map(|material| [&material.base_color_tex, &material.emissive_tex]).flatten().find(is_it)
+        materials.flat_map(|material| [material.base_color_tex.as_ref(), material.emissive_tex.as_ref(), material.finish_tex.as_deref()]).flatten().find(is_it)
     }
 
     /// The people and the files of the last scene that move, in its order.
@@ -395,7 +416,7 @@ impl ScreenMesh {
             material.blends |= material.cutoff.is_none() && prim_has_translucent_vcolor(&primitive);
             // As in a GLB, there is nothing to look an image up with.
             if primitive.uvs.is_empty() {
-                (material.image, material.glow) = (None, None);
+                (material.image, material.glow, material.finish) = (None, None, None);
             }
             let known = all.materials.iter().position(|other| *other == material);
             let first = all.positions.len() as u32;

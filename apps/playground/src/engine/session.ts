@@ -12,6 +12,7 @@ import { isAlone, only, readersOf, withOneHole } from "../language/shape.ts";
 import { camerasIn, hasCamera, looking, type ScriptCamera } from "./cameras.ts";
 import { compare, factsOf, markHeld, shorten } from "./check.ts";
 import { effectsOf, type Shot, shotOf } from "./effects.ts";
+import { leftoversOf } from "./leftovers.ts";
 import { isSame, partOf, wordsOf } from "./coat.ts";
 import { Faces } from "./faces.ts";
 import { find, originOf, placed, type Solid, spotBefore, spotThrough, unmoved } from "./origin.ts";
@@ -20,7 +21,7 @@ import { refusalOf } from "./refusal.ts";
 import { Bending } from "./bending.ts";
 import { boxOf, extentOf, hasCornerIn, resized, resizedTo, sizeAfter } from "./extent.ts";
 import { roundingOf } from "./rounding.ts";
-import type { Aimed, Bent, Box, Coated, EdgePlace, Effects, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, PrintFile, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Box, Coated, EdgePlace, Effects, Extent, Format, Geometry, Instant, Limb, Material, Measured, Measures, Origin, Part, Place, ToldFile, Pulled, Rounding, RunResult, Side, Sized, Spot, Standing, Tint, Vec3, View, WidthAnswer } from "./types.ts";
 
 /** `leg2` comes before `leg10`. */
 const ORDER = new Intl.Collator("en", { numeric: true });
@@ -28,13 +29,20 @@ const ORDER = new Intl.Collator("en", { numeric: true });
 const GREY = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNYAQAAqgCpFxm74wAAAABJRU5ErkJggg=="), (letter) => letter.charCodeAt(0));
 const TOPICS = ["deform", "curves", "uv", "remesh", "scene", "stdlib", "person", "limits"];
 
-/** Which parts are too large for a common bed, as they stand. The file is ready by then, and a problem here does not take it away. */
-function tooLarge(scene: AlchemeshSession, without: readonly string[] = []): string | null {
+/** What there is to know about a file. It is ready by then, and a problem here does not take it away. */
+function told(ask: () => string | null): string | null {
   try {
-    return scene.largerThanBed({ without });
+    return ask();
   } catch {
     return null;
   }
+}
+
+/** Each check can fail independently after the file is ready. */
+function printNote(scene: AlchemeshSession, without: readonly string[] = []): string | null {
+  const bed = told(() => scene.largerThanBed({ without }));
+  const finish = told(() => scene.materialNote(["scene.3mf"], { scene: true, without }));
+  return [bed, finish].filter(Boolean).join(". ") || null;
 }
 
 /** Ends a turn, and is no error. */
@@ -157,7 +165,7 @@ export class Session {
       const used = new Set(nodes.map(({ mesh }) => mesh));
       const geometries = [...used].filter((id) => !this.#known.has(id)).map((id) => ({ id, ...scene.mesh(id) }));
       const had = new Set([...this.#images.values()].flat());
-      const imagesOf = ({ materials }: Geometry) => materials.flatMap(({ image, glow }) => [image, glow]).flatMap((one) => one?.id ?? []);
+      const imagesOf = ({ materials }: Geometry) => materials.flatMap(({ image, glow, finish }) => [image, glow, finish]).flatMap((one) => one?.id ?? []);
       const images = new Map([...this.#images].filter(([id]) => used.has(id)));
       for (const geometry of geometries) images.set(geometry.id, imagesOf(geometry));
       const next = new Set([...images.values()].flat());
@@ -220,7 +228,7 @@ export class Session {
       const other = nodes.filter(({ name, mesh }) => before.get(name)!.mesh !== mesh);
       const geometries = [...new Set(other.map(({ mesh }) => mesh))].map((id) => ({ id, ...scene.mesh(id) }));
       const known = new Set([...this.#images.values()].flat());
-      const isKnown = ({ image, glow }: Material) => [image, glow].every((one) => !one || known.has(one.id));
+      const isKnown = ({ image, glow, finish }: Material) => [image, glow, finish].every((one) => !one || known.has(one.id));
       // The colour of a corner can be mixed from the one of the material.
       if (geometries.some(({ colors, materials }) => colors || !materials.every(isKnown))) return "scene";
       return { parts: [...new Map(other.map(({ name, copy_of, mesh }) => [copy_of === null ? name : copy_of + COPIES, mesh]))].map(([name, geometry]) => ({ name, geometry })), geometries };
@@ -280,14 +288,14 @@ export class Session {
   }
 
   /**
-   * What the last scene that worked has other than the one `before`, with what that did to the parts around it, and
-   * what nothing holds. What was already in the air before is no news.
+   * What the last scene that worked has other than the one `before`, with what that did to the parts around it,
+   * what nothing holds, and the pieces that stayed beside what they made. What was so before is no news.
    */
   effects(earlier: readonly string[]): Effects {
     const scene = this.#current();
     const { script, nodes } = this.#source;
     const before = this.#firstThatRuns(earlier);
-    if (before === script) return ["", ""];
+    if (before === script) return ["", "", ""];
     let known: AlchemeshSession | undefined;
     if (this.#earlier?.script !== before) {
       let shot: Shot | null = null;
@@ -304,7 +312,7 @@ export class Session {
       this.#earlier = { script: before, shot };
     }
     const { shot } = this.#earlier;
-    return [shot ? effectsOf(shot, shotOf(scene, nodes)) : "", scene.adrift({ before: known }) ?? ""];
+    return [shot ? effectsOf(shot, shotOf(scene, nodes)) : "", scene.adrift({ before: known }) ?? "", leftoversOf(scene, this.#source, shot?.nodes ?? [])];
   }
 
   /** Only the words of the target change, and nothing on the screen does. */
@@ -642,16 +650,21 @@ export class Session {
     return new Uint8Array(this.#current().exportSceneBytes(format, { without: this.#nodesOf(hidden) }));
   }
 
-  /** The .3mf, and a sentence about the parts that are too large as they are in it. */
-  print(hidden: readonly string[], isFlat: boolean): PrintFile {
+  /** The 3MF and any notes about bed size and lost materials. */
+  print(hidden: readonly string[], isFlat: boolean): ToldFile {
     const without = this.#nodesOf(hidden);
-    if (!isFlat) return { bytes: this.export("3mf", hidden), warning: tooLarge(this.#current(), without) };
+    if (!isFlat) return { bytes: this.export("3mf", hidden), warning: printNote(this.#current(), without) };
     const laid = this.#current().laidFlat({ without });
     try {
-      return { bytes: new Uint8Array(laid.exportSceneBytes("3mf")), warning: tooLarge(laid) };
+      return { bytes: new Uint8Array(laid.exportSceneBytes("3mf")), warning: printNote(laid) };
     } finally {
       laid.free();
     }
+  }
+
+  /** The .step, and a sentence about the parts whose round faces are flat facets in it. */
+  step(hidden: readonly string[]): ToldFile {
+    return { bytes: this.export("step", hidden), warning: told(() => this.#current().facetedInStep({ scene: true, without: this.#nodesOf(hidden) })) };
   }
 
   #nodesOf(parts: readonly string[]): string[] {

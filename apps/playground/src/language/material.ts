@@ -1,3 +1,5 @@
+import type { Argument } from "./reading.ts";
+
 /** The materials that the engine knows by name, for the list in the panel. Each has the name in the list first, and then its others. */
 export const KINDS: Record<string, readonly (readonly string[])[]> = {
   Metal: [["Aluminium", "aluminum"], ["Brass"], ["Bronze"], ["Chrome"], ["Copper"], ["Gold"], ["Iron", "cast iron", "wrought iron"], ["Silver"], ["Steel", "stainless steel"], ["Brushed steel"], ["Titanium"]],
@@ -18,23 +20,26 @@ const ROUGHNESS: Record<string, number> = {
   Brick: 0.9, Concrete: 0.9, Granite: 0.35, Marble: 0.2, Stone: 0.85, Tile: 0.2,
   Ceramic: 0.15, Fabric: 0.95, Glass: 0.05, Leather: 0.6, Paper: 0.9, Plastic: 0.4, Rubber: 0.85,
 };
-const PATTERNED = new Set([...["Brushed steel", "Leather", "Fabric"], ...[...KINDS.Wood, ...KINDS["Stone and building"]].map(([name]) => name)]);
+export const PATTERNED = new Set([...["Brushed steel", "Leather", "Fabric"], ...[...KINDS.Wood, ...KINDS["Stone and building"]].map(([name]) => name)]);
 /** These change nothing about what the name gives. */
 const ASIDE = new Set([null, "name", "double_sided", "faces", "tag"]);
+const GLASS_TRANSMISSION = "0.9";
+type Value = Pick<Argument, "name" | "text">;
+const knownIn = (args: readonly Value[]) => materialNamed((args.find(({ name }) => name === null || name === "name")?.text ?? "").replace(/^["']|["']$/g, ""));
 
 /**
  * What a known name gives a step that has more values but no colour, as the step would write it. With a
  * colour the name becomes a label, and the step has to say all of this itself.
  */
-export function givenBy(args: readonly { name: string | null; text: string }[]): string[] {
+export function givenBy(args: readonly Value[]): string[] {
   const words = new Set(args.map(({ name }) => name));
-  const known = materialNamed((args.find(({ name }) => name === null || name === "name")?.text ?? "").replace(/^["']|["']$/g, ""));
+  const known = knownIn(args);
   if (!known || [...words].every((word) => ASIDE.has(word)) || ["texture", "map", "base_color_texture"].some((word) => words.has(word))) return [];
   const has = (...names: string[]) => names.some((name) => words.has(name));
   return [
     ...(KINDS.Metal.some(([name]) => name === known) && !has("metallic", "m") ? ["metallic=1"] : []),
     ...(has("roughness", "r") ? [] : [`roughness=${ROUGHNESS[known]}`]),
-    ...(known === "Glass" && !has("transmission") ? ["transmission=0.9"] : []),
+    ...(known === "Glass" && !has("transmission") ? [`transmission=${GLASS_TRANSMISSION}`] : []),
     ...(PATTERNED.has(known) ? [`texture="${known.toLowerCase()}"`] : []),
   ];
 }

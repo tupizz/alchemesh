@@ -325,18 +325,9 @@ impl Trs {
             return mesh.clone();
         }
         let mut out = mesh.clone();
-        let l = self.linear_mat3();
-        let t = Vec3::new(
-            self.translation[0],
-            self.translation[1],
-            self.translation[2],
-        );
-        for v in &mut out.verts {
-            *v = v.mul_mat3(&l) + t;
-        }
-        if self.scale[0] * self.scale[1] * self.scale[2] < 0.0 {
-            out.flip_winding();
-        }
+        out.scale(Vec3::from_array(self.scale));
+        out.turn(&self.rotation_mat3());
+        out.translate(Vec3::from_array(self.translation));
         out
     }
 }

@@ -1,6 +1,6 @@
 //! alchemesh: Unix-composable headless 3D modeling CLI for AI agents.
 
-use alchemesh_app::{editor_link, export_file, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection};
+use alchemesh_app::{editor_link, export_file, faceted_in_files, has_extension, omitted_parts, unsupported_path, Omitted, Preview, Selection};
 use alchemesh_core::fs_roots::{parse_roots_from, root_env};
 use alchemesh_core::{Format, LintOptions, LintProfile, MeshInvariants, PreviewOptions, Scene, Unit};
 use alchemesh_lang::{
@@ -41,18 +41,19 @@ pub(crate) fn say_error(as_json: bool, why: &str) {
 const SCRIPT_OPTIONS: &str = "[--dialect|-d pipe|compact] [--unit|-u UNIT] [--chord-tol LEN] [--strict|--no-strict] [--no-fs] [--allow-import-dir|--fs-root DIR] [--json] [--critique] [--profile general|mechanical|print] [--raw-box] [--contact-tolerance LEN] [--report-disjoint] [--scene] [--laid-flat] [--pivot origin|center|base] [--smooth DEG] [--editor-link]";
 const PREVIEW_OPTIONS: &str =
     "[--size PX] [--view quad|front|back|right|left|top|iso] [--mode shaded|section|wire|scale] [--aa]";
+const DRAW_FORMATS: &str = "SVG|PDF|DXF";
 const DRAW_OPTIONS: &str = "[--callouts] [--fit SPEC]";
 
 fn command_usage(cmd: &str) -> Option<String> {
     let options = match cmd {
         "eval" | "lint" => format!(
-            "{SCRIPT_OPTIONS} [--out|-o FILE] [--render PNG] [--draw SVG] {DRAW_OPTIONS} {PREVIEW_OPTIONS} [file|-]"
+            "{SCRIPT_OPTIONS} [--out|-o FILE] [--render PNG] [--draw {DRAW_FORMATS}] {DRAW_OPTIONS} {PREVIEW_OPTIONS} [file|-]"
         ),
         "render" => format!(
-            "{SCRIPT_OPTIONS} (--out|-o|--render) PNG [--draw SVG] {DRAW_OPTIONS} [{PREVIEW_OPTIONS} | --camera FILE] [file|-]"
+            "{SCRIPT_OPTIONS} ((--out|-o|--render) PNG [{PREVIEW_OPTIONS} | --camera FILE] | --turntable N [--size PX] [--out DIR]) [--draw {DRAW_FORMATS}] {DRAW_OPTIONS} [file|-]"
         ),
         "draw" => format!(
-            "{SCRIPT_OPTIONS} (--out|-o|--draw) SVG {DRAW_OPTIONS} [--render PNG] {PREVIEW_OPTIONS} [file|-]"
+            "{SCRIPT_OPTIONS} (--out|-o|--draw) {DRAW_FORMATS} {DRAW_OPTIONS} [--render PNG] {PREVIEW_OPTIONS} [file|-]"
         ),
         "inspect" => format!(
             "[--unit|-u m|cm|mm|um|in|ft] [--yup|--no-yup] [--json] <file.({})>",
@@ -94,7 +95,8 @@ fn print_help() {
            --size PX             Preview PNG size in pixels (default: 512)\n\
            --camera FILE         Render one JSON camera frame (eye, target, up, width, height,\n\
                                  and ortho_height or fov_y_degrees)\n\
-           --draw SVG            Emit 3-view orthographic blueprint SVG (combine with --scene for full assembly)\n\
+           --turntable N         Render 1 to 3600 PNG frames in the --out directory (default: frames)\n\
+           --draw FILE           Write an SVG, PDF or DXF drawing (combine with --scene for all parts)\n\
            --callouts            Opt-in Ø bore and bolt-circle callouts on SVG and PDF blueprints\n\
            --fit SPEC            Attach designer-supplied fit designation (e.g. H7 or 20=H7; repeatable, implies --callouts)\n\
            --unit, -u UNIT       Model unit: m|cm|mm|um|in|ft (default: m)\n\
@@ -130,6 +132,19 @@ pub(crate) fn option_value(args: &[String], i: usize) -> Option<&str> {
         return None;
     }
     Some(value)
+}
+
+fn missing_file_hint(missing: bool) -> &'static str {
+    if missing {
+        ". Check the path, including the file name and extension."
+    } else {
+        ""
+    }
+}
+
+fn read_error(path: &str, error: &io::Error) -> String {
+    let hint = missing_file_hint(error.kind() == io::ErrorKind::NotFound);
+    format!("cannot read '{path}': {error}{hint}")
 }
 
 fn set_input_file(input: &mut Option<String>, arg: &str) {
@@ -454,7 +469,7 @@ fn main() {
                 Some(path) => match std::fs::read_to_string(path) {
                     Ok(s) => s,
                     Err(e) => {
-                        eprintln!("ERR: cannot read '{path}': {e}");
+                        say_error(as_json, &read_error(path, &e));
                         process::exit(1);
                     }
                 },
@@ -597,7 +612,9 @@ fn main() {
                     }
                 }
                 Err(e) => {
-                    say_error(as_json, &e);
+                    // The importer returns text, so check the input path only on failure.
+                    let hint = missing_file_hint(matches!(path.try_exists(), Ok(false)));
+                    say_error(as_json, &format!("{e}{hint}"));
                     process::exit(1);
                 }
             }
@@ -718,7 +735,7 @@ fn main() {
             }
             "--draw" => {
                 if option_value(&args, i).is_none() {
-                    eprintln!("ERR: --draw requires SVG path");
+                    eprintln!("ERR: --draw requires a .svg, .pdf, or .dxf path");
                     process::exit(2);
                 }
                 draw_paths.push(PathBuf::from(&args[i + 1]));
@@ -1003,7 +1020,7 @@ fn main() {
         }
         Some(path) => match std::fs::read_to_string(path) {
             Ok(s) => s,
-            Err(e) => fail_io(format!("cannot read '{path}': {e}")),
+            Err(e) => fail_io(read_error(path, &e)),
         },
     };
 
@@ -1054,13 +1071,15 @@ fn main() {
             }
             // The files and the pictures are of this scene. The answer and the link are about the script.
             let mut laid = laid_flat.then(|| scene.laid_flat());
-            if let Some(note) = laid.as_ref().and_then(|laid| alchemesh_app::larger_than_bed(laid, &[]).ok().flatten()) {
+            let too_large = laid.as_ref().and_then(|laid| alchemesh_app::larger_than_bed(laid, &[]).ok().flatten());
+            let shown = laid.as_mut().unwrap_or(&mut scene);
+            let what = if export_scene { Selection::Scene } else { Selection::Part(None) };
+            for note in [too_large, faceted_in_files(shown, what, &out_paths), alchemesh_app::material_note(shown, what, &out_paths)].into_iter().flatten() {
                 eprintln!("NOTE: {note}");
                 if as_json {
                     obs.warnings.push(note);
                 }
             }
-            let shown = laid.as_mut().unwrap_or(&mut scene);
             let fail_output = |msg: String| -> ! {
                 if as_json {
                     let mut payload = serde_json::json!({ "ok": false, "error": msg });
@@ -1079,7 +1098,6 @@ fn main() {
                 process::exit(1);
             };
             // Reject an unsupported later format before replacing any earlier output.
-            let what = if export_scene { Selection::Scene } else { Selection::Part(None) };
             if out_paths.len() > 1 {
                 if let Some((out, err)) = unsupported_path(&out_paths, what) {
                     fail_output(format!("{}: {err}", out.display()));
@@ -1179,7 +1197,11 @@ fn main() {
                 opts.include_raw_box = include_raw_box;
                 opts.contact_tolerance = contact_tolerance;
                 opts.report_disjoint = report_disjoint;
-                Some(scene.lint(opts))
+                let mut report = scene.lint(opts);
+                if !as_json {
+                    scene.summarize_lint(&mut report);
+                }
+                Some(report)
             } else {
                 None
             };
@@ -1258,7 +1280,7 @@ fn main() {
 }
 
 /// Exit with a usage error unless `path` ends in `.{ext}` (any case): the render path always
-/// gets PNG bytes and the draw path always gets SVG, whatever the file is called.
+/// gets PNG bytes and the draw path takes SVG, PDF or DXF.
 fn require_extension(flag: &str, path: &Path, ext: &str) {
     if !has_extension(path, ext) {
         eprintln!(

@@ -4,7 +4,7 @@
 
 use alchemesh_app::adrift::Told;
 use alchemesh_app::edit::{edit_script, numbers, points};
-use alchemesh_app::{export_bytes, export_without, laid_flat, larger_than_bed, render, sandboxed_scene, transaction, Preview, Selection};
+use alchemesh_app::{export_bytes, export_without, faceted_in_step, laid_flat, larger_than_bed, render, sandboxed_scene, transaction, Preview, Selection};
 use alchemesh_core::scene::MotionNumbers;
 use alchemesh_core::screen::{Screen, ScreenMesh};
 use alchemesh_core::{limits, Format, MeshInvariants, PreviewOptions, Scene, SceneError};
@@ -31,6 +31,8 @@ struct WasmState {
     sessions: BTreeMap<u32, WasmSession>,
     /// The triangles that JavaScript reads now
     mesh: ScreenMesh,
+    /// Hold the last image until JavaScript copies it.
+    image: Option<alchemesh_core::mesh::FileBytes>,
     /// Where everything goes in the last scene that moves
     motion: Vec<f32>,
     cuts: Vec<f32>,
@@ -48,6 +50,7 @@ impl WasmState {
             next_id: 1,
             sessions: BTreeMap::new(),
             mesh: ScreenMesh::default(),
+            image: None,
             motion: Vec::new(),
             cuts: Vec::new(),
             instant: Vec::new(),
@@ -73,7 +76,7 @@ impl WasmState {
     }
 
     /// What `ask` says about a scene without the parts of a JSON list of names.
-    fn of_parts<T>(&self, id: u32, names: Result<String, String>, ask: fn(&Scene, &[String]) -> Result<T, SceneError>) -> Result<T, String> {
+    fn of_parts<T>(&self, id: u32, names: Result<String, String>, ask: impl FnOnce(&Scene, &[String]) -> Result<T, SceneError>) -> Result<T, String> {
         let scene = self.scene(id).ok_or_else(|| format!("invalid session id {id}"))?;
         let names: Vec<String> = serde_json::from_str(&names?).map_err(|e| format!("the names of the parts: {e}"))?;
         ask(scene, &names).map_err(|e| e.to_string())
@@ -607,8 +610,9 @@ pub unsafe extern "C" fn alchemesh_session_image(id: u32, image_ptr: *const u8, 
         let Some(image) = name.ok().and_then(|name| s.sessions.get(&id)?.screen.image(&name)) else {
             return s.set_err("no such image in the last run");
         };
-        // The session holds the bytes, and they do not move.
-        let answer = json!({"type": image.mime, "bytes": [image.data.as_ptr() as usize, image.data.len()]});
+        let data = alchemesh_core::look::pixels(image);
+        let answer = json!({"type": image.mime, "bytes": [data.as_ptr() as usize, data.len()]});
+        s.image = Some(data);
         s.set_ok_str(answer.to_string())
     })
 }
@@ -758,16 +762,16 @@ pub extern "C" fn alchemesh_session_lint_profile(id: u32, include_raw_box: u32, 
         };
         let mut opts = alchemesh_core::LintOptions::for_profile(lint_profile);
         opts.include_raw_box = include_raw_box != 0;
-        let rep = scene.lint(opts);
-        let payload = json!({
+        let mut rep = scene.lint(opts);
+        let mut payload = json!({
             "clean": rep.clean,
             "findings": rep.findings,
             "contacts": rep.contacts,
-            "text": rep.full_text(),
-            "critique": rep.critique_text(),
-        })
-        .to_string();
-        s.set_ok_str(payload)
+        });
+        scene.summarize_lint(&mut rep);
+        payload["text"] = json!(rep.full_text());
+        payload["critique"] = json!(rep.critique_text());
+        s.set_ok_str(payload.to_string())
     })
 }
 
@@ -991,6 +995,72 @@ pub unsafe extern "C" fn alchemesh_session_larger_than_bed(id: u32, names_ptr: *
     STATE.with(|st| {
         let mut s = st.borrow_mut();
         match s.of_parts(id, names, larger_than_bed) {
+            Ok(sentence) => s.set_ok_str(sentence.unwrap_or_default()),
+            Err(e) => s.set_err(e),
+        }
+    })
+}
+
+/// A sentence about the parts whose round faces are flat facets in a STEP file, or nothing. `is_scene` asks about all of
+/// them without the ones of the list, and otherwise it is about one part, or the last one when it has no name.
+///
+/// # Safety
+///
+/// A non-empty pointer and length pair must be valid for reads of that many bytes.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_faceted_in_step(id: u32, is_scene: u32, part_ptr: *const u8, part_len: usize, names_ptr: *const u8, names_len: usize) -> u32 {
+    // SAFETY: The caller guarantees both ranges.
+    unsafe { file_note(id, is_scene, (part_ptr, part_len), (names_ptr, names_len), faceted_in_step) }
+}
+
+/// One note about the materials in a batch of exported files.
+///
+/// # Safety
+///
+/// Both ranges must be valid for reads of their given lengths.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_material_note(id: u32, is_scene: u32, part_ptr: *const u8, part_len: usize, paths_ptr: *const u8, paths_len: usize) -> u32 {
+    // SAFETY: The caller guarantees both ranges.
+    unsafe { file_note(id, is_scene, (part_ptr, part_len), (paths_ptr, paths_len), alchemesh_app::material_note) }
+}
+
+/// The material note for a scene exported without the named parts or copies.
+///
+/// # Safety
+///
+/// Both ranges must be valid for reads of their given lengths.
+#[no_mangle]
+pub unsafe extern "C" fn alchemesh_session_material_note_without(id: u32, paths_ptr: *const u8, paths_len: usize, names_ptr: *const u8, names_len: usize) -> u32 {
+    // SAFETY: The caller guarantees both ranges.
+    let paths = unsafe { read_utf8(paths_ptr, paths_len) };
+    // SAFETY: As above.
+    let names = unsafe { read_utf8(names_ptr, names_len) };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let told = paths.and_then(|paths| {
+            let paths: Vec<String> = serde_json::from_str(&paths).map_err(|e| e.to_string())?;
+            let files = alchemesh_app::material_files(&paths);
+            s.of_parts(id, names, |scene, without| Ok(files.note(scene, Selection::Scene, without)))
+        });
+        match told {
+            Ok(sentence) => s.set_ok_str(sentence.unwrap_or_default()),
+            Err(e) => s.set_err(e),
+        }
+    })
+}
+
+unsafe fn file_note(id: u32, is_scene: u32, part: (*const u8, usize), list: (*const u8, usize), note: fn(&Scene, Selection<'_>, &[String]) -> Option<String>) -> u32 {
+    // SAFETY: The caller guarantees the part name range.
+    let part = unsafe { read_utf8(part.0, part.1) };
+    // SAFETY: The caller guarantees the list range.
+    let names = unsafe { read_utf8(list.0, list.1) };
+    STATE.with(|st| {
+        let mut s = st.borrow_mut();
+        let told = part.and_then(|part| {
+            let what = if is_scene != 0 { Selection::Scene } else { Selection::Part(Some(part.as_str()).filter(|name| !name.is_empty())) };
+            s.of_parts(id, names, |scene, names| Ok(note(scene, what, names)))
+        });
+        match told {
             Ok(sentence) => s.set_ok_str(sentence.unwrap_or_default()),
             Err(e) => s.set_err(e),
         }

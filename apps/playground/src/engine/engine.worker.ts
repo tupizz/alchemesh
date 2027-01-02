@@ -3,6 +3,7 @@ import { lettersIn, loadLetters } from "../../../../lib/letters.mjs";
 import { loadPeople, personIn } from "../../../../lib/person.mjs";
 import { persist } from "../arrival.ts";
 import { LARGEST_FILE } from "../files/files.ts";
+import { engineModule, personModule } from "./modules.ts";
 import { lighten } from "./picture.ts";
 import { Session } from "./session.ts";
 import { type Gift, NO_MEMORY, type Replies, type Reply, type Request } from "./types.ts";
@@ -24,11 +25,18 @@ function whyBroken(error: WebAssembly.RuntimeError): Error {
   }
 }
 
-const session = persist(() => loadAlchemesh()).then((engine) => {
-  engine.setImportLimits({ maxBytes: LARGEST_FILE });
-  memory = engine.memory;
-  return new Session(engine as never);
-});
+// The page sends the engine first. Only a running session can ask for the person module.
+let receive: (module: WebAssembly.Module | null) => void;
+const fromPage = () => new Promise<WebAssembly.Module | null>((resolve) => (receive = resolve));
+// Some browsers report that they cannot copy a module only at the receiving end.
+self.onmessageerror = () => receive(null);
+const session = fromPage()
+  .then((module) => persist(async () => loadAlchemesh(module ?? (await engineModule()))))
+  .then((engine) => {
+    engine.setImportLimits({ maxBytes: LARGEST_FILE });
+    memory = engine.memory;
+    return new Session(engine as never);
+  });
 session.then(
   (on) => self.postMessage({ isLoaded: true, reference: on.reference() } satisfies Reply),
   () => self.postMessage({ isLoaded: false } satisfies Reply),
@@ -87,6 +95,8 @@ async function answer(on: Session, request: Request): Promise<Replies[keyof Repl
       return on.export(request.format, request.hidden);
     case "print":
       return on.print(request.hidden, request.isFlat);
+    case "step":
+      return on.step(request.hidden);
   }
 }
 
@@ -97,13 +107,18 @@ async function answerWithFiles(on: Session, { id, request }: { id: number; reque
   } catch (error) {
     const letters = lettersIn(error);
     if (!letters && (on.people || !personIn(error))) throw error;
-    self.postMessage({ id, isFetching: true } satisfies Reply);
+    const person = letters ? null : fromPage();
+    self.postMessage({ id, isFetching: true, needsPerson: !!person } satisfies Reply);
     try {
       if (letters) on.letters.set(letters, await persist(() => loadLetters(letters)));
-      else on.people = await persist(() => loadPeople());
+      if (person) {
+        // Pass the promise so the body still travels in parallel with the module.
+        const code = () => person.then((module) => module ?? personModule());
+        on.people = await persist(() => loadPeople({ module: code() }));
+      }
     } catch {
       const message = `The ${letters ? "letters of this font" : "body of a person"} did not arrive. Check the connection, then change the script to try again.`;
-      if (request.kind === "run") return { ok: false, line: null, message };
+      if (request.kind === "run") return { ok: false, line: null, message, download: true };
       throw new Error(message);
     }
     self.postMessage({ id, isFetching: false } satisfies Reply);
@@ -133,7 +148,8 @@ function take(on: Session, { name, bytes }: Gift): void {
   }
 }
 
-self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request } | { gift: Gift }>) => {
+self.onmessage = async ({ data }: MessageEvent<{ id: number; request: Request } | { gift: Gift } | { module: WebAssembly.Module | null }>) => {
+  if ("module" in data) return receive(data.module);
   if ("gift" in data) return void session.then((on) => take(on, data.gift), () => {});
   let reply: Reply;
   try {

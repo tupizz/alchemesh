@@ -12,6 +12,7 @@ import { type Admission, type Limits, Meter, type Refusal } from "./meter.ts";
 import { TRIAL_MODEL } from "./model.ts";
 import { report } from "./report.ts";
 import { allowanceOf, type Counters } from "../allowance.ts";
+import { untilNextDay } from "../next-day.ts";
 import { SENTENCES, type TrialError } from "./sentences.ts";
 import { metered } from "./usage.ts";
 
@@ -91,10 +92,12 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
   // Before anything is counted: a server that ends with the visit of a person still has to give back their lock.
   const over = Promise.withResolvers<void>();
   after(over.promise);
+  // The day can end while the store counts.
+  const now = Date.now();
   const outcome = await ask();
   if (typeof outcome !== "string") return new Response(outcome, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
   over.resolve();
-  return REFUSALS[outcome]();
+  return REFUSALS[outcome](now);
 
   /** The answer of Claude as it arrives, or why there is none. */
   async function ask(): Promise<ReadableStream<Uint8Array> | keyof typeof REFUSALS> {
@@ -110,7 +113,7 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
     try {
       const meter = new Meter(store, limits(env), fetch, after);
       const address = request.headers.get("x-real-ip");
-      admission = await meter.admit(address, allowanceOf(address, counters), mostExpensive.dollars, request.headers.has(GOES_ON));
+      admission = await meter.admit(address, allowanceOf(address, counters), mostExpensive.dollars, request.headers.has(GOES_ON), now);
     } catch (error) {
       report("counter", error);
       return "unavailable";
@@ -139,28 +142,27 @@ export async function trial(request: Request, env: TrialEnv, { token, reference,
 const OF_THE_OWNER = [401, 402, 403];
 
 /** A limit that is not a number closes the trial instead of opening it. */
-const limit = (value: string | undefined, otherwise: number) => (value === undefined ? otherwise : Number(value) || 0);
+const limit = <T>(value: string | undefined, otherwise: T) => (value === undefined ? otherwise : Number(value) || 0);
 /**
  * 80 messages a day last for a month of 18 dollars when one costs up to 0.7 cents. In the last week of December
  * 2026 the gateway charged 0.11 cents for a request, as the mean of 648, and a message takes a few of them.
  */
 const limits = (env: TrialEnv): Limits => ({
-  perPerson: limit(env.FREE_TRIAL_PER_PERSON, 10),
+  perPerson: limit(env.FREE_TRIAL_PER_PERSON, null),
   perDay: limit(env.FREE_TRIAL_PER_DAY, 80),
   dollarsPerMonth: limit(env.FREE_TRIAL_DOLLARS_PER_MONTH, 18),
 });
 
-const DAY_SECONDS = 86_400;
 const refuse = (status: number, type: string, message: string, headers: Record<string, string> = {}) =>
   Response.json({ type: "error", error: { type, message } }, { status, headers: { "x-should-retry": "false", ...headers } });
 const trialError = (status: number, type: TrialError, headers?: Record<string, string>) => refuse(status, type, SENTENCES[type], headers);
 /** The counters start again at midnight in UTC. */
-const untilTomorrow = () => ({ "retry-after": String(Math.ceil(DAY_SECONDS - ((Date.now() / 1000) % DAY_SECONDS))) });
-const REFUSALS: Record<Refusal | "closed" | "unavailable" | "refused", () => Response> = {
+const untilTomorrow = (now: number) => ({ "retry-after": String(Math.ceil(untilNextDay(now) / 1000)) });
+const REFUSALS: Record<Refusal | "closed" | "unavailable" | "refused", (now: number) => Response> = {
   busy: () => trialError(429, "trial_busy"),
   network: () => trialError(429, "trial_too_many"),
-  person: () => trialError(429, "trial_person_used_up", untilTomorrow()),
-  day: () => trialError(429, "trial_day_used_up", untilTomorrow()),
+  person: (now) => trialError(429, "trial_person_used_up", untilTomorrow(now)),
+  day: (now) => trialError(429, "trial_day_used_up", untilTomorrow(now)),
   month: () => trialError(429, "trial_month_used_up"),
   closed: () => trialError(503, "trial_closed"),
   unavailable: () => trialError(503, "trial_unavailable"),

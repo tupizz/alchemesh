@@ -36,3 +36,19 @@ function jpeg(bytes: Uint8Array): Sides | null {
 }
 
 const some = (width: number, height: number): Sides | null => (width && height ? { width, height } : null);
+
+/** Keep the paint under a label only where it can show. Read a strip at a time, even on a large wall. */
+export function showsPaint(bitmap: ImageBitmap, bytes: Uint8Array): boolean {
+  if (!png(bytes)) return false;
+  const { width, height } = bitmap;
+  const rows = Math.min(128, height);
+  const ctx = new OffscreenCanvas(width, rows).getContext("2d", { willReadFrequently: true });
+  if (!ctx) return false;
+  ctx.globalCompositeOperation = "copy";
+  for (let y = 0; y < height; y += rows) {
+    ctx.drawImage(bitmap, 0, -y);
+    const { data } = ctx.getImageData(0, 0, width, Math.min(height - y, rows));
+    for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return true;
+  }
+  return false;
+}

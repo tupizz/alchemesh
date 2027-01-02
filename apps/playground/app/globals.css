@@ -2107,6 +2107,13 @@ summary.line::-webkit-details-marker {
     padding: 3px;
   }
 
+  /* The cross sits in the corner. Give it half the gap to the next picture. */
+  .composer .shot button::after {
+    content: "";
+    position: absolute;
+    inset: 0 -3px 0 0;
+  }
+
   .composer .shot button svg {
     width: 22px;
     height: 22px;
@@ -4119,5 +4126,269 @@ kbd {
 @container view (max-height: 220px) {
   .studio:has(:is(textarea, input:not([type]), input[type="text"], [contenteditable="true"]):focus) .viewport > :is(.add, .tools, .view-tools, .view-side) {
     display: none;
+  }
+}
+
+.composer .references {
+  display: contents;
+}
+
+@media (pointer: coarse) {
+  /* The painted field stays 32px high. Both transparent edges take a tap or a drag. */
+  .numbers div {
+    height: 40px;
+  }
+
+  .numbers div:has(.also, .refused) {
+    height: auto;
+    grid-template-rows: 40px auto;
+  }
+
+  .numbers .number {
+    height: 40px;
+    border-block: 4px solid transparent;
+    border-radius: 4px / 8px;
+    background-clip: padding-box;
+  }
+
+  .numbers dd:has(input[type="checkbox"]) {
+    margin-left: -13px;
+  }
+
+  .numbers label {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+  }
+
+  .refused button {
+    height: 40px;
+  }
+
+  .chat {
+    container: chat / size;
+  }
+
+  @container chat (max-height: 148px) {
+    .chat > :is(.start, .log) {
+      padding-block: 0;
+    }
+  }
+
+  /* Keep the last line and the actions together above the keyboard. Pictures and the
+     selected part can scroll independently when they no longer fit above that line. */
+  .composer {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 82px;
+    margin-block: 5px;
+    padding-block: 0;
+  }
+
+  .composer .references:not(:empty) {
+    display: block;
+    min-height: min(40px, 100cqh - 92px);
+    overflow: auto;
+    padding-top: 8px;
+  }
+
+  .composer .about {
+    margin: 0 0 8px;
+  }
+
+  .composer textarea {
+    min-height: 40px;
+    padding-block: 10px;
+  }
+
+  .composer .controls {
+    flex: none;
+    gap: 0;
+    margin: 0 -8px;
+    min-height: 40px;
+  }
+
+  .composer .controls > .icon {
+    flex: none;
+    width: 40px;
+    height: 40px;
+  }
+
+  .composer .controls > :is(.quiet, select) {
+    flex-shrink: 1;
+    min-width: 0;
+    height: 40px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .composer .controls .send {
+    flex: none;
+    margin-right: 8px;
+    margin-left: auto;
+  }
+
+  .composer .controls output {
+    margin-right: 8px;
+  }
+
+  /* Split the six pixels between suggestions, even when the list has to scroll. */
+  .prompt {
+    position: relative;
+    min-height: 34px;
+  }
+
+  .prompt::after {
+    content: "";
+    position: absolute;
+    inset: -3px 0;
+  }
+
+  .start > .privacy-link,
+  .sheet > .privacy-link {
+    padding-block: 11px;
+  }
+
+  .title > .icon {
+    position: relative;
+  }
+
+  .title > .icon::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+
+  .sheet .way {
+    position: relative;
+  }
+
+  .sheet .way::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+
+  .sheet label.keep,
+  .sheet .controls button,
+  .sheet > .quiet,
+  .key input:not([type="checkbox"]) {
+    min-height: 40px;
+  }
+
+  .key p a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    margin-block: -6px;
+  }
+}
+
+@media (pointer: coarse) {
+  .studio {
+    touch-action: manipulation;
+  }
+
+  .viewport {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .compass {
+    overflow: visible;
+  }
+
+  .compass :is(line, .ball, .hit) {
+    pointer-events: none;
+  }
+
+  .view-side {
+    gap: 14px;
+  }
+
+  /* The centres are 42px apart. Each button gets half of the gap. */
+  .round::after {
+    inset: -7px -8px;
+  }
+}
+
+@media (pointer: coarse) {
+  /* The time bar and the shading buttons share the space between them. */
+  .time input {
+    height: 40px;
+  }
+
+  .viewport:has(.time) .view-tools button::after {
+    inset-block: -4px;
+  }
+
+  .video .title {
+    margin: 0 -4px 0 0;
+  }
+
+  .video .choice,
+  .video .primary,
+  .video select {
+    flex: none;
+  }
+
+  .video .choice button {
+    position: relative;
+    height: 28px;
+  }
+
+  .video .choice button::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+
+  .video .primary,
+  .video select {
+    min-height: 40px;
+  }
+
+  .dope .bar {
+    height: 40px;
+  }
+
+  .dope .transport button,
+  .dope .frame,
+  .dope .edits .icon,
+  .dope .glide select {
+    height: 40px;
+  }
+
+  @container sheet (min-width: 640px) {
+    .dope .transport button,
+    .dope .edits .icon {
+      width: 40px;
+    }
+  }
+
+  @container sheet (max-width: 480px) {
+    /* One row has to fit nine icons and the frame number. Share what is left equally. */
+    .dope .bar {
+      gap: 2px;
+      --button: clamp(28px, (100cqw - 64px) / 9, 40px);
+    }
+
+    .dope .transport {
+      flex-basis: calc(5 * var(--button) + 4px);
+    }
+
+    .dope .edits .icon,
+    .dope .glide select {
+      width: var(--button);
+    }
+
+    /* The old invisible edges extended into Play above and Summary below. */
+    .dope .editors button::after {
+      inset-block: -2px;
+    }
   }
 }

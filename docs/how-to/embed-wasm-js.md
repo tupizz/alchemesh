@@ -14,7 +14,7 @@ The package contains the compiled WebAssembly module, so this needs no Rust comp
 
 | Runtime | Auto-selected entry | Notes |
 | --- | --- | --- |
-| **Cloudflare Workers (`workerd`)** | `lib/workerd.mjs` | Zero boilerplate; statically imports `../wasm/alchemesh.wasm` for Wrangler's `CompiledWasm` rule. |
+| **Cloudflare Workers (`workerd`)** | `lib/workerd.mjs` | Statically imports `../wasm/alchemesh.wasm` for Wrangler's `CompiledWasm` rule. |
 | **Vercel Edge / Netlify Edge / Fastly / Browsers** | `lib/edge.mjs` | Pure Web-standard loader with zero `node:*` references; accepts `WebAssembly.Module`, `Response`, `Uint8Array`, or URL. |
 | **Node.js / Bun / Deno** | `lib/index.mjs` | Lazy local-file loader for bundled `wasm/alchemesh.wasm`; zero top-level `node:*` imports. |
 
@@ -52,7 +52,7 @@ await Promise.all([
 
 `exportMesh` writes every format that `engine.formats()` marks with `write`, such as `"glb"`, `"step"`, `"3mf"`, `"usdz"` and `"pdf"`.
 
-## Cloudflare Workers (zero boilerplate)
+## Cloudflare Workers
 
 No `nodejs_compat` flag or manual `.wasm` wiring is required. Wrangler resolves `alchemesh` through the `workerd` condition to `lib/workerd.mjs`:
 
@@ -69,9 +69,9 @@ export default {
 
 If an isolate ever encounters a `WebAssembly.RuntimeError` (such as out-of-memory), `alchemesh` automatically evicts the poisoned WASM instance from its cache so the next request recovers cleanly on a fresh `WebAssembly.Instance`.
 
-## Vercel Edge, Netlify Edge, Fastly, and Browsers
+## Edge bundlers
 
-Import the `.wasm` asset using the `.wasm`-suffixed subpath (`alchemesh/alchemesh.wasm`, matching edge bundler rules) or pass a `fetch()` `Response`:
+Use this import with a bundler that turns a `.wasm` file into a `WebAssembly.Module`.
 
 ```js
 // Edge bundler (Vercel Edge / Netlify Edge / Fastly)
@@ -81,19 +81,51 @@ import { exportMesh } from "alchemesh";
 const glb = await exportMesh("a = box(1, 1, 1)", "glb", { wasm: alchemeshWasm, strict: true });
 ```
 
-```js
-// Browser / Web Worker (uses WebAssembly.instantiateStreaming when content-type is application/wasm)
-import { loadAlchemesh } from "alchemesh/edge";
+## A browser page without a bundler
 
-const engine = await loadAlchemesh(fetch("/alchemesh.wasm"));
-const session = engine.createSession();
-try {
-  session.eval("part = box(2, 2, 1) | bevel(vertical, 0.2)", { strict: true });
-  const glb = session.exportBytes("glb");
-} finally {
-  session.free();
-}
+In an empty folder, [install the package](#install-the-package) and save this as `index.html` beside `node_modules`.
+The browser needs a path to the JavaScript file.
+The loader finds `../wasm/alchemesh.wasm` relative to that file.
+
+```html
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Alchemesh part</title>
+<p id="status">Building the part...</p>
+<script type="module">
+  import { loadAlchemesh } from "./node_modules/alchemesh/lib/edge.mjs";
+
+  const status = document.querySelector("#status");
+  try {
+    const engine = await loadAlchemesh();
+    const session = engine.createSession();
+    try {
+      session.eval("part = box(2, 2, 1) | bevel(vertical, 0.2)", { strict: true });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([session.exportBytes("glb")], { type: "model/gltf-binary" }));
+      link.download = "part.glb";
+      link.textContent = "Download part.glb";
+      status.replaceChildren(link);
+    } finally {
+      session.free();
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  }
+</script>
+</html>
 ```
+
+Start a local server in that folder with Python 3.
+
+```bash
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open `http://127.0.0.1:8000/` and click **Download part.glb**.
+Stop the server with Ctrl+C.
+For a public page, serve just the module and the WASM file with the same relative paths, or pass the WASM URL to `loadAlchemesh()`.
 
 ## Run multi-step edits with a stateful `AlchemeshSession`
 
@@ -162,7 +194,7 @@ Z is up and lengths are in the unit of the script. The colours of the materials 
 
 ## Change a part in the script
 
-When a person drags a part, `session.edit()` writes the gesture into its statement and leaves the rest of the text as it is, comments included:
+When a person drags a part, `session.edit()` writes the gesture into its statement and leaves the rest of the text as it is, comments included.
 
 ```js
 import { loadAlchemesh } from "alchemesh";
@@ -232,7 +264,8 @@ Put the 16 numbers of a node in front of its matrix in the last run. That scene 
 ## Put people in a scene
 
 The engine knows the word `person(...)` and not the body, so a page without people downloads nothing more.
-`loadPeople()` gets a module and a file, about 400 KB together, and `during()` gives the engine every person that a script asks for:
+`loadPeople()` gets a module and a body file.
+Run the script inside `people.during()` to give the engine access to both.
 
 ```js
 import { loadAlchemesh } from "alchemesh";
@@ -289,6 +322,7 @@ const session = engine.createSession();
 const script = 'units("m")\nana = person(at=(1, 0, 0))';
 
 people.during(session, () => {
+  session.run(script);
   const { points } = session.points(script, "ana");
   const [x, y, z] = points.left_hand;
   const edited = session.edit(script, "ana", { point: "left_hand", at: [x, y - 0.3, z + 0.4] });
@@ -389,9 +423,9 @@ The first name is the joint of the elbow, and `from` is the one of the shoulder.
 `bend` is the side where the elbow goes when the arm is at rest, and it turns with the arm. Leave it out when the arm is already bent at rest.
 Change `tall`, and the hand stays on its target.
 
-Give the hand and what it holds the same variable, and they stay together:
+To move the ball with the hand, replace the `reach(...)` line in the script above with these three lines.
 
-```python
+```text
 goal = (3, 0, 6)
 ball = sphere(0.3, at=goal)
 reach("elbow", goal, from="shoulder", tip=(0, 0, tall - 7), bend=(-1, 0, 0))

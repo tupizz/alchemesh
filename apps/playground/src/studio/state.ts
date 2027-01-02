@@ -179,6 +179,8 @@ export interface State {
   log: Entry[];
   /** The conversation is the demo, which was written in advance. */
   scripted: boolean;
+  /** The chosen demo has not arrived. Stop and the other projects are still within reach. */
+  demoMissing: boolean;
   /** Something was said that a model can go on with. */
   spoken: boolean;
   /** The next message goes to another account or company than the ones before it. */
@@ -307,6 +309,7 @@ export const INITIAL: State = {
   canRedo: false,
   log: [],
   scripted: false,
+  demoMissing: false,
   spoken: false,
   moves: false,
   along: false,

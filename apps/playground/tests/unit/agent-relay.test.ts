@@ -961,6 +961,31 @@ for (const kind of ["memory", "Redis"]) {
           });
       }
 
+    test("a page that wakes up from a sleep comes back with one connection, and hears why its pairing ended meanwhile", async (t) => {
+      const store = open(t);
+      if (!store) return;
+      const { ready, pair, relay, ended } = await scene(t, { store, limits: { renew: 1500 } });
+      const agent = crypto.randomUUID();
+      relay.agent = () => agent;
+      await ready();
+      const send = await pair();
+      await send(ask("x"));
+      const overdue = performance.now() + 1600;
+      relay.isShut = true;
+      relay.cut();
+      await until(() => relay.open() === 0);
+      await use(store, SHARE, agent);
+      await budgetOf(relay.servers[1]).ask(agent);
+      await assert.rejects(send(ask("x")), /Agents from this network have reached their limit for today/);
+      const connections = relay.connections();
+      relay.isShut = false;
+      // Nothing runs in a sleep. After it all timers of the page are overdue, and go off together.
+      while (performance.now() < overdue);
+      await until(() => relay.connections() > connections);
+      await settle(1000);
+      assert.deepEqual([ended, relay.connections() - connections], [["share"], 1]);
+    });
+
     for (const isNear of [true, false])
       test(`an agent that is faster than its page waits for it (${isNear ? "one server" : "two servers"})`, async (t) => {
         const store = open(t);

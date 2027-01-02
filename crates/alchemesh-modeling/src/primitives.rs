@@ -2497,6 +2497,45 @@ pub fn make_text_3d(text: &str, height: f64, depth: f64, op_id: u32) -> Result<P
     if !height.is_finite() || !depth.is_finite() || height <= 1e-5 || depth <= 1e-5 {
         return Err("text3d height and depth must be positive".into());
     }
+    text_lines(text, 1.5 * height, None, &|line| block_line(line, height, depth, op_id))
+}
+
+/// Each font centers its lines on X. Stack them by baseline, then center
+/// the whole label on Y. Only capital-sized fonts need extra clearance.
+pub(crate) fn text_lines(
+    text: &str,
+    step: f64,
+    clearance: Option<f64>,
+    draw: &dyn Fn(&str) -> Result<PolyMesh, String>,
+) -> Result<PolyMesh, String> {
+    if !text.contains('\n') {
+        return draw(text);
+    }
+    let mut out = PolyMesh::new();
+    let mut y = 0.0_f64;
+    let mut bottom = f64::INFINITY;
+    for words in text.lines() {
+        if !words.trim().is_empty() {
+            let mut line = draw(words)?;
+            if let Some(gap) = clearance {
+                let bb = line.aabb();
+                y = y.min(bottom - gap - bb.max.y);
+                bottom = y + bb.min.y;
+            }
+            line.translate(Vec3::new(0.0, y, 0.0));
+            out.append_mesh(&line);
+        }
+        y -= step;
+    }
+    if out.faces.is_empty() {
+        return Err("text3d requires non-empty text".into());
+    }
+    let bb = out.aabb();
+    out.translate(Vec3::new(0.0, -0.5 * (bb.min.y + bb.max.y), 0.0));
+    Ok(out)
+}
+
+fn block_line(text: &str, height: f64, depth: f64, op_id: u32) -> Result<PolyMesh, String> {
     let glyph = |ch: char| -> [u8; 7] {
         match ch.to_ascii_uppercase() {
             'A' => [0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001],

@@ -167,7 +167,7 @@ async function until(enter: () => Promise<Visitor>, pass: (ms: number) => Promis
   throw new Error("The page never got in.");
 }
 
-test("a page that brings the line of somebody who comes back at the same moment gets in with it", async (t) => {
+test("a page that brings the line of somebody who comes back at the same moment gets in with it", { timeout: 30_000 }, async (t) => {
   const { hub, store, state, key, pass, ana, bo } = await scene(t);
   state.refuses = true;
   ana.write(0, "leg = 2\n");
@@ -182,8 +182,14 @@ test("a page that brings the line of somebody who comes back at the same moment 
   const back = new Visitor(next, key, ana);
   const { say } = back;
   const late: Parameters<Visitor["say"]>[] = [];
-  back.say = (...message) => void late.push(message);
-  await pass(500);
+  const waiting = Promise.withResolvers<void>();
+  back.say = (...message) => {
+    late.push(message);
+    if (message[0] === Kind.Change) waiting.resolve();
+  };
+  // Advancing the fake clock cannot finish the asynchronous handshake.
+  // Bo must arrive while Ana's reply is actually in transit.
+  await waiting.promise;
   assert.equal(back.closed, null);
   bo.write(bo.text.length, "arm = 3\n");
   const first = await Visitor.enter(next, key, bo);

@@ -2,9 +2,11 @@
 
 Alchemesh is a 3D modelling program in Rust that makes models from short scripts.
 You can use it from the command line, from an AI agent over MCP, over HTTP, from JavaScript with [the npm package](how-to/embed-wasm-js.md#install-the-package), from Python with [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py), and in the browser at [editor.alchemesh.dev](https://editor.alchemesh.dev).
-The [README](../README.md) has the first part, in one minute.
+The [README](../README.md) shows how to make a mug and export it.
 
-These pages describe the `main` branch. What says "after 0.4.9" is not in the npm package yet, and comes with its next version.
+These pages describe `main`.
+Features marked "after 0.4.10" are missing from the published package and binaries.
+For the exact list of arguments in 0.4.10, see the [operation table for that release](https://github.com/tupizz/alchemesh/blob/v0.4.10/docs/reference/operations.md).
 
 ```mermaid
 flowchart LR
@@ -48,6 +50,7 @@ flowchart LR
 | Embed `alchemesh` in Node.js, Cloudflare Workers, Edge, or browsers | [How to embed alchemesh in JS, Edge, and Browsers](how-to/embed-wasm-js.md) |
 | Deploy to AWS, Cloudflare, Docker, `boat.dev`, or air-gapped VMs | [How to deploy Alchemesh (HTTP, Docker, Cloud, and Sandboxes)](how-to/deploy-http-server.md) |
 | Model in millimeters/inches or clean up existing meshes | [How to work with units and process existing meshes](how-to/units-and-mesh-processing.md) |
+| Compare alpha blending and light transmission | [Export transparent materials to GLB](how-to/transparent-glb-materials.md) |
 | Make a machine, a character or a camera move, and save the animation | [How to make a scene move](how-to/animate-a-scene.md) |
 | Move one object in a GLB you already have, with a review before saving | [How to change one object in a GLB you already have](how-to/edit-existing-glb.md) |
 | Look up CLI flags, exit codes, and native vs WASM parity | [Reference: CLI](reference/cli.md) |
@@ -80,7 +83,10 @@ These root files are packaged inside the `alchemesh` npm tarball and tuned for c
 
 ## Archived benchmark and engineering reports
 
-Historical phase reports and verification records remain at their original paths:
+Alchemesh inherited the six reports below from [Sculta](../NOTICE).
+The project name changed in the text when the code was forked.
+The measurements and comparisons describe those earlier builds.
+For current size limits, see the [budgets](https://github.com/tupizz/alchemesh/blob/main/CONTRIBUTING.md#budgets).
 
 - [Extended Benchmark Report (12 models across 9 labs)](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md)
 - [Independent Automated Verification Report](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md)

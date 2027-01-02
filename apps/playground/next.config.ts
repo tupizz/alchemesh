@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
+import { brotliFallbacks, brotliHeaders, compressModules } from "./scripts/brotli.ts";
 import { EDITOR, HANDOVER, HOME, redirects, rewrites, unlisted } from "./src/addresses.ts";
 
 const repository = fileURLToPath(new URL("../..", import.meta.url));
@@ -42,6 +43,7 @@ const config: NextConfig = {
   env: { PAGE_VERSION: commit(), ENGINE_VERSION: JSON.parse(readFileSync(`${repository}/package.json`, "utf8")).version },
   // The page uses the engine from this repository, which is outside this folder.
   turbopack: { root: repository },
+  compiler: { runAfterProductionCompile: compressModules },
   outputFileTracingRoot: repository,
   outputFileTracingIncludes: { "/api/trial/v1/messages": ["../../wasm/alchemesh.wasm"] },
   adapterPath: fileURLToPath(new URL("scripts/lock-scripts.mjs", import.meta.url)),
@@ -61,11 +63,16 @@ const config: NextConfig = {
           // The later rule counts. Only the editor can have this page in a frame.
           { source: HANDOVER, headers: [{ key: "Content-Security-Policy", value: policyFor(EDITOR) }] },
           unlisted,
+          ...brotliHeaders,
         ]
       : [],
   redirects: async () => redirects,
   // Before the files, because `/` is one.
-  rewrites: async () => ({ beforeFiles: rewrites, afterFiles: [], fallback: [] }),
+  rewrites: async () => ({
+    beforeFiles: process.env.NODE_ENV === "production" ? [...rewrites, ...brotliFallbacks] : rewrites,
+    afterFiles: [],
+    fallback: [],
+  }),
 };
 
 export default config;

@@ -18,6 +18,7 @@ mod export_clips;
 mod export_motion;
 mod export_skin;
 pub mod export_opts;
+pub mod file_notes;
 pub(crate) mod formats;
 pub mod fs_roots;
 mod image_places;
@@ -39,6 +40,7 @@ pub mod render;
 pub mod scene;
 pub mod screen;
 pub mod step_brep;
+mod step_facets;
 pub mod written;
 
 // The two crates below this one, under the names they have always had here.

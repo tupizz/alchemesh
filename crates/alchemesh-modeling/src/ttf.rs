@@ -14,6 +14,7 @@ use std::collections::HashMap;
 struct FontTables<'a> {
     data: &'a [u8],
     units_per_em: f64,
+    glyph_span: f64,
     index_to_loc_format: i16,
     num_glyphs: u16,
     num_hmetrics: u16,
@@ -84,6 +85,9 @@ impl<'a> FontTables<'a> {
         Ok(Self {
             data,
             units_per_em,
+            // The font-wide yMax and yMin bound even accented glyphs.
+            glyph_span: f64::from(i16_be(head, 42).ok_or("font: truncated head")?)
+                - f64::from(i16_be(head, 38).ok_or("font: truncated head")?),
             index_to_loc_format,
             num_glyphs,
             num_hmetrics,
@@ -424,15 +428,18 @@ pub fn make_text_3d_ttf(
     }
     let font = FontTables::parse(font_bytes)?;
     let hz = depth * 0.5;
-    let mut combined = set_line(&font, text, height / font.units_per_em, [-hz, hz], op_id)?;
-    // Center horizontally in X around origin (matching built-in make_text_3d convention).
-    let bb = combined.aabb();
-    if bb.is_valid() {
-        let cx = 0.5 * (bb.min.x + bb.max.x);
-        let cy = 0.5 * (bb.min.y + bb.max.y);
-        combined.translate(Vec3::new(-cx, -cy, 0.0));
-    }
-    Ok(combined)
+    let scale = height / font.units_per_em;
+    let step = (1.5 * height).max(font.glyph_span * scale + 0.1 * height);
+    let multiline = text.contains('\n');
+    crate::primitives::text_lines(text, step, None, &|words| {
+        let mut line = set_line(&font, words, scale, [-hz, hz], op_id)?;
+        let bb = line.aabb();
+        // Preserve the single-line origin. In a block every line uses the
+        // font baseline, even when a row contains only punctuation.
+        let cy = if multiline { 0.0 } else { 0.5 * (bb.min.y + bb.max.y) };
+        line.translate(Vec3::new(-0.5 * (bb.min.x + bb.max.x), -cy, 0.0));
+        Ok(line)
+    })
 }
 
 /// Letters of a font that comes with Alchemesh, in the place of the built-in ones: a capital is `capital` high
@@ -449,7 +456,7 @@ pub fn make_letters(text: &str, name: &str, font_bytes: &[u8], capital: f64, dep
     }
     let font = FontTables::parse(font_bytes)?;
     let mut missing: Vec<char> = Vec::new();
-    for ch in text.chars().filter(|&ch| font.glyph_id(ch) == 0) {
+    for ch in text.lines().flat_map(str::chars).filter(|&ch| font.glyph_id(ch) == 0) {
         if !missing.contains(&ch) {
             missing.push(ch);
         }
@@ -471,10 +478,12 @@ pub fn make_letters(text: &str, name: &str, font_bytes: &[u8], capital: f64, dep
         return Err(format!("text3d: the font \"{name}\" has no capitals"));
     }
     let scale = capital / (head - foot);
-    let mut line = set_line(&font, text, scale, [0.0, depth], op_id)?;
-    let bb = line.aabb();
-    line.translate(Vec3::new(-0.5 * (bb.min.x + bb.max.x), -0.5 * capital - foot * scale, 0.0));
-    Ok(line)
+    crate::primitives::text_lines(text, 1.5 * capital, Some(0.1 * capital), &|text| {
+        let mut line = set_line(&font, text, scale, [0.0, depth], op_id)?;
+        let bb = line.aabb();
+        line.translate(Vec3::new(-0.5 * (bb.min.x + bb.max.x), -0.5 * capital - foot * scale, 0.0));
+        Ok(line)
+    })
 }
 
 /// One line of text from x = 0, on y = 0, between two heights in z.

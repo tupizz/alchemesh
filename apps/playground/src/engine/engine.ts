@@ -2,8 +2,29 @@ import { WAITS_MS } from "../arrival.ts";
 import type { Field } from "../language/change.ts";
 import { codeOf } from "../language/statements.ts";
 import type { ScriptCamera } from "./cameras.ts";
+import { engineModule, giveUpPerson, personModule } from "./modules.ts";
 import { NO_MEMORY } from "./types.ts";
-import type { Aimed, Bent, Coated, EdgePlace, Effects, Extent, Format, Instant, Limb, Measured, Origin, Picture, PrintFile, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+import type { Aimed, Bent, Coated, EdgePlace, Effects, Extent, Format, Instant, Limb, Measured, Origin, Picture, ToldFile, Pulled, Replies, Reply, Request, Rounding, RunResult, ScriptError, Side, Sized, Spot, Standing, Tint, Trouble, Vec3, View, WidthAnswer } from "./types.ts";
+
+const canShare = typeof document !== "undefined" && typeof WebAssembly.compileStreaming === "function";
+
+/** Start while the editor opens its project and loads the worker. The workshop waits for an edit. */
+export function prepareEngine(): void {
+  if (canShare) void engineModule().catch(() => {});
+}
+
+/** If a browser cannot share compiled code the worker gets its own copy. */
+async function sendModule(worker: Worker, load: () => Promise<WebAssembly.Module>): Promise<void> {
+  if (canShare) {
+    try {
+      worker.postMessage({ module: await load() });
+      return;
+    } catch {
+      // Either the download failed or the browser cannot clone WebAssembly.Module.
+    }
+  }
+  worker.postMessage({ module: null });
+}
 
 /** A script that needs longer than this is stopped, unless somebody let it take its time. */
 const TIME_LIMIT_MS = 20_000;
@@ -318,8 +339,13 @@ export class Engine {
   }
 
   /** The .3mf of the same parts. `isFlat` lays each one on its best side, beside the others. */
-  print(hidden: readonly string[], isFlat: boolean): Promise<PrintFile> {
+  print(hidden: readonly string[], isFlat: boolean): Promise<ToldFile> {
     return this.#ask({ kind: "print", hidden, isFlat });
+  }
+
+  /** The .step of the same parts. */
+  step(hidden: readonly string[]): Promise<ToldFile> {
+    return this.#ask({ kind: "step", hidden });
   }
 
   /** Gives up what it is doing. */
@@ -430,12 +456,15 @@ export class Engine {
 
   #start(): Worker {
     const worker = new Worker(new URL("./engine.worker.ts", import.meta.url), { type: "module" });
+    void sendModule(worker, engineModule);
     worker.onmessage = ({ data }: MessageEvent<Reply>) => {
       if ("lost" in data) return this.#forget(data);
       if ("isLoaded" in data) return data.isLoaded ? this.#arrived(data.reference) : this.#missing();
       if (data.id !== this.#id || !this.#active) return;
-      if ("isFetching" in data) this.#fetches(data.isFetching);
-      else this.#answered(data);
+      if ("isFetching" in data) {
+        this.#fetches(data.isFetching);
+        if (data.needsPerson) void sendModule(worker, personModule);
+      } else this.#answered(data);
     };
     worker.onerror = (event) => {
       event.preventDefault();
@@ -521,6 +550,8 @@ export class Engine {
   }
 
   #finish(): Job | null {
+    // Stopped in the middle of a download. One that hangs must not hold the next script.
+    if (this.#isFetching) giveUpPerson();
     clearTimeout(this.#limit);
     this.#limit = 0;
     this.#isRestoring = this.#isReplaced = this.#isFetching = false;

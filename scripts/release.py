@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Sign the Mac programs of a release, and make its draft. docs/how-to/publish-a-release.md has the whole order.
 
-  python3 scripts/release.py sign v0.4.9 --team TEAM   # or the number of a run of release-macos-windows.yml
-  python3 scripts/release.py draft v0.4.9
+  python3 scripts/release.py sign v0.4.10 --team TEAM   # or the number of a run of release-macos-windows.yml
+  python3 scripts/release.py draft v0.4.10
 
 `sign` runs on a Mac with Xcode and the "Apple Distribution" certificate of the team. It keeps each finished step in
 target/release-files/<run>, and the archive where the window of Xcode lists it, so the same command goes on after a
@@ -133,7 +133,7 @@ def make_archive(packages: Path, archive: Path, team: str) -> None:
         "CFBundleSupportedPlatforms": ["MacOSX"], "LSMinimumSystemVersion": "11.0",
     }))
     (archive / "Info.plist").write_bytes(plistlib.dumps({
-        "ArchiveVersion": 2, "Name": "Alchemesh", "SchemeName": "Alchemesh", "CreationDate": datetime.datetime.now(),
+        "ArchiveVersion": 2, "Name": "Alchemesh", "SchemeName": "Alchemesh", "CreationDate": datetime.datetime.now(datetime.timezone.utc),
         "ApplicationProperties": {**IDENTITY, "ApplicationPath": f"Applications/{APP}", "Architectures": architectures,
                                   "SigningIdentity": signer, "Team": team},
     }))

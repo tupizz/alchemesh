@@ -8,7 +8,7 @@
 
 use alchemesh_app::editor_link::{EditorLink, Mode, INSTRUCTIONS};
 use alchemesh_app::adrift::Told;
-use alchemesh_app::{arguments, has_extension, omitted_parts, tools, unsupported_path, Omitted, Preview, Selection, Written};
+use alchemesh_app::{arguments, faceted_in_files, has_extension, omitted_parts, tools, unsupported_path, Omitted, Preview, Selection, Written};
 use alchemesh_core::invariants::DisplayVolume;
 use alchemesh_core::{RenderMode, Scene};
 use alchemesh_lang::{eval_script, spec_topic, with_limits, Dialect, SPEC_PIPE};
@@ -427,6 +427,9 @@ fn export_paths(
     if let Some(note) = consumed_helper_export_note(scene, what) {
         lines.push(note);
     }
+    for note in [faceted_in_files(scene, what, paths), alchemesh_app::material_note(scene, what, paths)].into_iter().flatten() {
+        lines.push(format!("NOTE: {note}"));
+    }
     Ok(ToolOk::with_pngs(lines.join("\n"), pngs))
 }
 
@@ -444,7 +447,9 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
             scene.strict_manifold = arguments::boolean(args, "strict").map_err(refused)?.unwrap_or(true);
             let obs = eval_script(scene, Dialect::Pipe, code).map_err(|e| format!("ERR: {e}"))?;
             let mut lines = vec![obs.text];
-            if let Some(crit) = scene.lint(alchemesh_core::LintOptions::default()).critique_text() {
+            let mut rep = scene.lint(alchemesh_core::LintOptions::default());
+            scene.summarize_lint(&mut rep);
+            if let Some(crit) = rep.critique_text() {
                 lines.push(crit);
             }
             if out_paths.is_empty() {
@@ -461,7 +466,8 @@ fn handle_tool_call_result(scene: &mut Scene, name: &str, args: &Value) -> Resul
                     .map(|text| ToolOk::text(with_limits(text)))
                     .map_err(|e| format!("ERR: {e}"))
             } else if lint {
-                let rep = scene.lint(alchemesh_core::LintOptions::default());
+                let mut rep = scene.lint(alchemesh_core::LintOptions::default());
+                scene.summarize_lint(&mut rep);
                 Ok(ToolOk::text(rep.full_text()))
             } else if let Some(part) = part {
                 let mut text = scene.observe_part(part).map_err(|e| format!("ERR: {e}"))?;

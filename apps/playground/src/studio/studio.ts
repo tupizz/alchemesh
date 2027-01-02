@@ -15,7 +15,7 @@ import { demoLine, type Line, loadClient, PROVIDERS, trialLine } from "../agent/
 import { replay } from "../agent/replay.ts";
 import type { Demo } from "../demo/demo.ts";
 import type { Listed } from "../demo/demos.ts";
-import { persist, unlessStopped } from "../arrival.ts";
+import { persist, tryLater, unlessStopped, untilDelivered } from "../arrival.ts";
 import { nextDay } from "../next-day.ts";
 import { apart, copyAt, gather, instantApart, placesApart, wholeOf } from "../engine/chosen.ts";
 import { Engine } from "../engine/engine.ts";
@@ -24,13 +24,13 @@ import { hasCamera, type ScriptCamera } from "../engine/cameras.ts";
 import { Movement } from "../engine/movement.ts";
 import { ACCEPTED, kindOf, LARGEST_FILE, missingFrom, nameFor, type ShapeKind, TOO_LARGE } from "../files/files.ts";
 import { KeptFiles } from "../files/kept.ts";
-import { sidesOf } from "../files/image.ts";
+import { showsPaint, sidesOf } from "../files/image.ts";
 import { isPicture, PICTURES, toReference } from "../files/reference.ts";
 import { around, type Dropped, IN_A_METRE, write as lineFor, writePlate } from "../files/lines.ts";
 import { readTable, type Rows, writeTable } from "../files/table.ts";
 import { whole } from "../files/gltf.ts";
 import { hasSides } from "../engine/sides.ts";
-import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sight, Sized, Spot, Vec3, View } from "../engine/types.ts";
+import type { Picture, Aimed, Box, Coated, Extent, Format, Limb, Material, Points, Rig, RunResult, ScriptError, Side, Sight, Sized, Spot, ToldFile, Vec3, View } from "../engine/types.ts";
 import { another, type Change, clipIn, type Field, fields, fieldsOfCopy, find, isYUp, makerOf, patternOf, readsOf, setOf, splice, steps, stepsOf as stagesOf, write } from "../language/change.ts";
 import { merge, place } from "../language/merge.ts";
 import { type Ended, isOffered, LIMITS as PAIRING } from "../pairing/limits.ts";
@@ -405,6 +405,20 @@ export class Studio {
     return () => this.#listeners.delete(listener);
   };
 
+  /** Wait for a choice or a conversation to end. A newer request cancels the wait. */
+  #when(ready: () => boolean, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const done = () => {
+        unsubscribe();
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const unsubscribe = this.subscribe(() => ready() && done());
+      if (signal.aborted || ready()) done();
+      else signal.addEventListener("abort", done, { once: true });
+    });
+  }
+
   get state(): State {
     return this.#state;
   }
@@ -515,6 +529,7 @@ export class Studio {
     this.disconnectMcp();
     this.#disposed = true;
     this.#filming?.abort();
+    this.#roomCheck.abort();
     this.#abort?.abort();
     void this.#signIn?.then(({ leave }) => leave());
     this.#together?.leave();
@@ -524,6 +539,7 @@ export class Studio {
     clearTimeout(this.#latePicture);
     this.#forgetUnkept();
     void this.#project?.leave();
+    this.#onReturn?.abort();
     this.#engine.dispose();
     this.#calculation.dispose();
     this.#viewer?.dispose();
@@ -595,6 +611,7 @@ export class Studio {
 
   /** Opens another project in this tab. `null` is the last one that changed. */
   go(wanted: Wanted): void {
+    if (this.#state.demoMissing) this.stop();
     this.disconnectMcp();
     void this.paint().then(() => this.#go(wanted));
   }
@@ -2235,6 +2252,7 @@ export class Studio {
   }
 
   async #enter(rooms: typeof Together, key: Key, isMaker: boolean): Promise<void> {
+    const rest = this.#project?.rest && this.#project.room?.code === key.code ? fromBase64(this.#project.rest) : null;
     const host: RoomHost = {
       document: this.document,
       viewer: () => this.#viewer,
@@ -2255,11 +2273,12 @@ export class Studio {
       busy: (isDay) => {
         if (!isDay && this.#busy === BUSY) return;
         this.#hush();
-        this.#busy = !isDay ? BUSY : `Shared scenes have reached their limit for today. ${this.#state.opening ? "This page opens the scene" : "This page has your changes, and it connects again"} ${nextDay()}.`;
+        const opens = rest && key.access === "edit" ? "Your changes are kept, and this page opens the scene" : "This page opens the scene";
+        this.#busy = !isDay ? BUSY : `Shared scenes have reached their limit for today. ${this.#state.opening ? opens : "This page has your changes, and it connects again"} ${nextDay()}.`;
         this.#say(this.#busy, true);
         if (isDay && this.#state.opening) this.#set({ opening: "tomorrow" });
       },
-      rest: this.#project?.rest && this.#project.room?.code === key.code ? fromBase64(this.#project.rest) : null,
+      rest,
       keeps: (rest, isMine) => this.#keepsRest(rest, isMine),
       saved: (isSaved) => this.#saved(isSaved),
     };
@@ -2506,12 +2525,15 @@ export class Studio {
       throw new Error("it is damaged, and nobody can read it. Save it again.");
     });
     const { width, height } = seen;
+    const label = !!spot && spot !== "beside" && showsPaint(seen, bytes);
     seen.close();
     const { name, isWanted } = this.#nameFor(file.name, bytes);
     const on = spot && spot !== "beside" && !isWanted ? this.#paintable(spot) : null;
     if (!(await this.#isNew(name, bytes, isWanted))) return null;
     if (on) {
-      const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], faces: on.faces });
+      const geometry = this.#state.parts.find(({ name }) => name === on.part)?.geometry;
+      const patterned = this.materials.get(geometry ?? "")?.some((material) => material.patterned);
+      const script = paintImage(this.document.settled, on.source, { file: name, size: [on.size, (on.size * height) / width], label, faces: on.faces, patterned });
       if (script === null) throw new Error(`${on.part} is no longer in the script.`);
       this.#viewer?.follow("nothing");
       this.#add(script);
@@ -2623,9 +2645,19 @@ export class Studio {
 
   /** The file for a 3D printer. `isFlat` lays every part on its best side, beside the others. */
   async print(isFlat: boolean): Promise<boolean> {
+    return this.#saveTold((hidden) => this.#engine.print(hidden, isFlat), "3mf", isFlat ? "alchemesh-laid-flat" : undefined);
+  }
+
+  /** The file for a CAD program. */
+  async step(): Promise<boolean> {
+    return this.#saveTold((hidden) => this.#engine.step(hidden), "step");
+  }
+
+  /** Saves a file, and says what the person has to know about it. */
+  async #saveTold(make: (hidden: string[]) => Promise<ToldFile>, format: Format, name?: string): Promise<boolean> {
     const { hidden, parts } = this.#state;
-    const { bytes, warning } = await this.#engine.print([...hidden], isFlat);
-    save(new Blob([bytes]), "3mf", isFlat ? "alchemesh-laid-flat" : undefined);
+    const { bytes, warning } = await make([...hidden]);
+    save(new Blob([bytes]), format, name);
     // The scene can be another one by now.
     if (this.#state.parts === parts) this.#set({ aboutFile: warning });
     this.#noteStill();
@@ -3014,9 +3046,16 @@ export class Studio {
     this.#recorder = this.#newRecorder();
     const agent = this.#newAgent();
     let demo: Demo | null = null;
-    const first = async () => {
-      ({ demo } = await persist(listed.load));
-      for (const [name, text] of Object.entries(demo.files ?? {})) await this.#give(name, new TextEncoder().encode(text));
+    const first = async (signal: AbortSignal) => {
+      ({ demo } = await untilDelivered(listed.load, signal, () => this.#set({ demoMissing: true })));
+      // Do not start behind Projects. Choosing another project stops this demo.
+      if (this.#state.listing) await this.#when(() => !this.#state.listing, signal);
+      signal.throwIfAborted();
+      if (this.#state.demoMissing) this.#set({ demoMissing: false });
+      for (const [name, text] of Object.entries(demo.files ?? {})) {
+        signal.throwIfAborted();
+        await this.#give(name, new TextEncoder().encode(text));
+      }
       return demoLine(replay(demo.first.answers, DEMO_PACE));
     };
     if (!(await this.#converse({ text: listed.ask, pictures: [] }, first, agent, "claude-opus-5-6", null))) return;
@@ -3040,7 +3079,7 @@ export class Studio {
     return agent;
   }
 
-  async #converse({ text, pictures }: Message, line: () => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<boolean> {
+  async #converse({ text, pictures }: Message, line: (signal: AbortSignal) => Promise<Line>, agent: Agent, model: ModelId, provider: string | null, startsAnew = false): Promise<boolean> {
     const abort = (this.#abort = new AbortController());
     this.#turn++;
     this.cancelChange();
@@ -3064,7 +3103,7 @@ export class Studio {
     const recorder = this.#recorder;
     let error: unknown = null;
     try {
-      await agent.send(await unlessStopped(line(), abort.signal), model, text, abort.signal, references);
+      await agent.send(await unlessStopped(line(abort.signal), abort.signal), model, text, abort.signal, references);
     } catch (thrown) {
       error = thrown;
     }
@@ -3084,6 +3123,7 @@ export class Studio {
     if (this.#disposed) return false;
     this.#set({
       busy: false,
+      demoMissing: false,
       log: this.#state.log.map((entry) => (entry.kind === "step" && entry.state === "running" ? { ...entry, state: "failed" } : timed(entry))),
     });
     this.#together?.show({ builds: false });
@@ -3098,7 +3138,7 @@ export class Studio {
       this.#hasTrial = false;
       this.askToConnect("ways", this.#takeBackLast());
     }
-    return !error;
+    return !error && !isStopped;
   }
 
   /** Ends an answer that changed the scene with a picture of it, which costs nothing. The one that the model looked at last takes its place when the card is too slow for another. */
@@ -3277,7 +3317,7 @@ export class Studio {
         const findings = await this.#engine.check(part, expected, this.#asked);
         return this.#isCurrent ? findings : `${EARLIER}\n${findings}`;
       },
-      effects: async () => (this.#isCurrent ? this.#engine.effects(this.#asked) : ["", ""]),
+      effects: async () => (this.#isCurrent ? this.#engine.effects(this.#asked) : ["", "", ""]),
     };
   }
 
@@ -3352,8 +3392,13 @@ export class Studio {
     if (this.#state.parts.length && !this.#state.isEarlier) this.#set({ isEarlier: true });
   }
 
+  /** Only the latest script may wait for the connection. */
+  #onReturn: AbortController | null = null;
+
   /** `isWhole` says that a scene without parts is what the script is meant to give, and not a text that broke off. */
   async #run(script: string, isNew = true, isLimited = isNew, isWhole = true): Promise<RunResult | null> {
+    this.#onReturn?.abort();
+    this.#onReturn = null;
     this.#lastLive = "";
     clearTimeout(this.#typing);
     this.#typing = 0;
@@ -3369,7 +3414,17 @@ export class Studio {
     clearTimeout(this.#lateError);
     const wasWaiting = this.#isWaiting;
     this.#isWaiting = !result.ok && !result.trouble && missingFrom(script, this.#files).length > 0;
-    if (!result.ok && !result.trouble && !this.#isWaiting) this.#broken = script;
+    if (!result.ok && (result.trouble === "missing" || result.download)) {
+      // A failed download says nothing about the script. Keep its original time limit and never
+      // restart a conversation, a partial script or a project that the person left.
+      if (isWhole && !this.#running && script === this.document.text) {
+        const { signal } = (this.#onReturn = new AbortController());
+        tryLater(async () => {
+          if (this.#state.busy) await this.#when(() => !this.#state.busy, signal);
+          if (!signal.aborted && !this.#typing && script === this.document.text) void this.#run(script, isNew, isLimited);
+        }, 60_000, signal, true);
+      }
+    } else if (!result.ok && !result.trouble && !this.#isWaiting) this.#broken = script;
     else if (result.ok && this.#broken === script) this.#broken = null;
     // Only when it begins, so that a person who moves the camera in the meantime keeps it.
     if (this.#isWaiting && !wasWaiting && (this.#together?.following ?? null) === null) this.#viewer?.waitForScene();
@@ -3541,9 +3596,18 @@ export class Studio {
     if (this.#bending) void this.#bend(this.#bending);
   }
 
+  readonly #roomCheck = new AbortController();
+
   async #askForRooms(): Promise<void> {
-    const { open } = (await persist(async () => (await fetch("/api/rooms")).json())) as { open: boolean };
-    this.#set({ canInvite: open });
+    const { signal } = this.#roomCheck;
+    const canInvite = await untilDelivered(async () => {
+      const response = await fetch("/api/rooms", { signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) });
+      const answer = await response.json();
+      // An explicit false is final. A broken answer says nothing about this site.
+      if (!response.ok || typeof answer?.open !== "boolean") throw new Error("Invalid response from /api/rooms");
+      return answer.open;
+    }, signal);
+    if (!signal.aborted) this.#set({ canInvite });
   }
 
   #selectAt(at: number): void {

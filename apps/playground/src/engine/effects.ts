@@ -3,7 +3,7 @@ import type { AlchemeshPartContact, AlchemeshRun, AlchemeshSession } from "../..
 import { depthAt, depthOf } from "./depth.ts";
 import { placed, type Solid } from "./origin.ts";
 
-type Node = AlchemeshRun["nodes"][number];
+export type Node = AlchemeshRun["nodes"][number];
 
 /** A scene at one moment. */
 export interface Shot {
@@ -38,7 +38,7 @@ const BY = 0.05;
 const partOf = ({ name, copy_of }: Node) => copy_of ?? name;
 /** A scene can have tens of thousands of copies, and each is asked for more than once. */
 const looks = new WeakMap<Node, string>();
-const looksOf = (node: Node) => {
+export const looksOf = (node: Node) => {
   let seen = looks.get(node);
   if (seen === undefined) looks.set(node, (seen = `${node.mesh} ${node.matrix}`));
   return seen;

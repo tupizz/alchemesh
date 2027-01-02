@@ -154,7 +154,7 @@ fn four_squares() -> Texture {
             fb.set_px(x, y, r, g, b);
         }
     }
-    Texture { name: "squares.png".into(), mime: "image/png", data: fb.to_png().into(), sampler: [0; 4] }
+    Texture { under: None, name: "squares.png".into(), mime: "image/png", data: fb.to_png().into(), sampler: [0; 4] }
 }
 
 /// A box whose faces show the whole image, seen the right way up from the front.

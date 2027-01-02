@@ -15,7 +15,7 @@ use crate::uv_policy::{
 };
 use serde::Serialize;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct UvStats {
@@ -1070,7 +1070,7 @@ fn build_chart_from_face_corner_uvs(
     }
 
     let q_scale = 1e8 / max_coord;
-    let mut key_to_local: BTreeMap<(usize, i64, i64), usize> = BTreeMap::new();
+    let mut key_to_local: FastMap<(usize, i64, i64), usize> = FastMap::default();
     let mut uvs: Vec<[f64; 2]> = Vec::new();
     let mut face_local_verts: Vec<Vec<usize>> = Vec::with_capacity(faces.len());
     for (lfi, &fi) in faces.iter().enumerate() {
@@ -1178,7 +1178,6 @@ fn try_unroll_developable_patch(
         }
     };
 
-    let mut face_to_li: BTreeMap<usize, usize> = BTreeMap::new();
     let mut face_th = Vec::with_capacity(p_faces.len());
     let mut apex_vid_opt: Option<usize> = None;
     let mut z_min = f64::INFINITY;
@@ -1186,8 +1185,7 @@ fn try_unroll_developable_patch(
     let mut cs_all = 0.0f64;
     let mut sn_all = 0.0f64;
 
-    for (li, &fi) in p_faces.iter().enumerate() {
-        face_to_li.insert(fi, li);
+    for &fi in p_faces {
         let mut cs = 0.0f64;
         let mut sn = 0.0f64;
         let mut cnt = 0usize;
@@ -1283,8 +1281,8 @@ fn try_unroll_developable_patch(
 
     // Fast Path 2: Single-cut `360°` unpunctured Pointed Cone OR `360°` Cylinder Band / Cone Frustum!
     if hole_edge_ths.is_empty() {
-        let mut bot_verts: BTreeSet<usize> = BTreeSet::new();
-        let mut top_verts: BTreeSet<usize> = BTreeSet::new();
+        let mut bot_verts: FastSet<usize> = FastSet::default();
+        let mut top_verts: FastSet<usize> = FastSet::default();
         if let Some(v_ap) = apex_vid_opt {
             bot_verts.insert(v_ap);
             for &(u, v) in &bdy_edges {
@@ -1324,8 +1322,8 @@ fn try_unroll_developable_patch(
                     .unwrap_or(0)
             };
 
-            type SeamEdgeStep = (usize, (usize, usize), f64);
-            let mut v_adj: BTreeMap<usize, Vec<SeamEdgeStep>> = BTreeMap::new();
+            // The order of dual_edges fixes the order of neighbours. The heap breaks ties by vertex.
+            let mut v_adj: FastMap<usize, Vec<(usize, f64)>> = FastMap::default();
             for &(_, _, ek) in &dual_edges {
                 let len = (mesh.verts[ek.1] - mesh.verts[ek.0]).len();
                 let dth = match (vert_th_z(ek.0), vert_th_z(ek.1)) {
@@ -1337,20 +1335,20 @@ fn try_unroll_developable_patch(
                     _ => 0.0,
                 };
                 let cost = len * (1.0 + 12.0 * dth) + 1e-9;
-                v_adj.entry(ek.0).or_default().push((ek.1, ek, cost));
-                v_adj.entry(ek.1).or_default().push((ek.0, ek, cost));
+                v_adj.entry(ek.0).or_default().push((ek.1, cost));
+                v_adj.entry(ek.1).or_default().push((ek.0, cost));
             }
 
-            let mut dist_map: BTreeMap<usize, f64> = BTreeMap::new();
-            let mut prev_map: BTreeMap<usize, (usize, (usize, usize))> = BTreeMap::new();
+            // Shortest distance so far and the preceding vertex on that path.
+            let mut best = FastMap::default();
             let mut heap: BinaryHeap<(Reverse<u64>, Reverse<usize>)> = BinaryHeap::new();
-            dist_map.insert(start_v, 0.0);
+            best.insert(start_v, (0.0, start_v));
             heap.push((Reverse(0u64), Reverse(start_v)));
             let mut hit_top: Option<usize> = None;
 
             while let Some((Reverse(d_bits), Reverse(cur_v))) = heap.pop() {
                 let d_cur = f64::from_bits(d_bits);
-                if d_cur > dist_map.get(&cur_v).copied().unwrap_or(f64::INFINITY) + 1e-15 {
+                if d_cur > best[&cur_v].0 + 1e-15 {
                     continue;
                 }
                 if cur_v != start_v && top_verts.contains(&cur_v) {
@@ -1358,11 +1356,10 @@ fn try_unroll_developable_patch(
                     break;
                 }
                 if let Some(nbs) = v_adj.get(&cur_v) {
-                    for &(nxt_v, ek, w) in nbs {
+                    for &(nxt_v, w) in nbs {
                         let nd = d_cur + w;
-                        if nd + 1e-15 < dist_map.get(&nxt_v).copied().unwrap_or(f64::INFINITY) {
-                            dist_map.insert(nxt_v, nd);
-                            prev_map.insert(nxt_v, (cur_v, ek));
+                        if nd + 1e-15 < best.get(&nxt_v).map_or(f64::INFINITY, |step| step.0) {
+                            best.insert(nxt_v, (nd, cur_v));
                             heap.push((Reverse(nd.to_bits()), Reverse(nxt_v)));
                         }
                     }
@@ -1370,13 +1367,10 @@ fn try_unroll_developable_patch(
             }
 
             if let Some(mut cur_v) = hit_top {
-                let mut cut_edges: BTreeSet<(usize, usize)> = BTreeSet::new();
+                let mut cut_edges: FastSet<(usize, usize)> = FastSet::default();
                 while cur_v != start_v {
-                    let Some(&(pv, ek)) = prev_map.get(&cur_v) else {
-                        cut_edges.clear();
-                        break;
-                    };
-                    cut_edges.insert(ek);
+                    let pv = best[&cur_v].1;
+                    cut_edges.insert(edge_key(pv, cur_v));
                     cur_v = pv;
                 }
                 if !cut_edges.is_empty() {
@@ -1992,9 +1986,9 @@ fn try_unwrap_quad_grid_component(
     }
 
     // Check pure regular valence (`4` interior quads, `2` boundary-side quads, `1` corner quad)
-    let mut v_quads: BTreeMap<usize, usize> = BTreeMap::new();
-    let mut v_bdy_out: BTreeMap<usize, usize> = BTreeMap::new();
-    let mut v_bdy_in: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut v_quads: FastMap<usize, usize> = FastMap::default();
+    let mut v_bdy_out: FastMap<usize, usize> = FastMap::default();
+    let mut v_bdy_in: FastMap<usize, usize> = FastMap::default();
     let mut bdy_hes: Vec<usize> = Vec::new();
     let mut corners: Vec<usize> = Vec::new();
 

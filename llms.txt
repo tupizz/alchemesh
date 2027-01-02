@@ -1,13 +1,13 @@
 # Alchemesh
 
-> A pure-Rust headless 3D polyhedral modeling engine built for AI agents — Unix CLI, WASM library, and minimal-schema MCP server. Single static binary, zero GPU required, strict watertight solid verification, ~16.9 ms cold-start eval + export.
+> Alchemesh builds and checks 3D models from scripts. Run it from a terminal, JavaScript or an MCP client.
 
 ## Repository Map
 
 - [Cross-engine goal planner](https://github.com/tupizz/alchemesh/blob/main/examples/goal-planner/README.md): Request named products from one engine or combine compatible producers in any dependency order.
 - [skills/alchemesh/SKILL.md](skills/alchemesh/SKILL.md): Ready-to-use Agent Skill (`name: alchemesh`) with token-efficient workflow, full syntax cheat sheet, verified recipes, and troubleshooting
 - [docs/agent-setup.md](docs/agent-setup.md): Step-by-step agent-driven setup runbook (interactive install, MCP wiring, skill install, and verified smoke test)
-- [README.md](README.md): Overview, the first part in one minute, MCP setup, and JavaScript and HTTP examples
+- [README.md](README.md): Overview, the first part, MCP setup, and JavaScript and HTTP examples
 - [AGENTS.md](AGENTS.md): Step-by-step integration guide for AI agents (MCP, CLI, constrained decoding, feedback loop)
 - [grammar/alchemesh_pipe.gbnf](grammar/alchemesh_pipe.gbnf): Formal GBNF grammar for zero-syntax-error constrained decoding (llama.cpp, vLLM, XGrammar)
 - [crates/alchemesh-core](https://github.com/tupizz/alchemesh/tree/main/crates/alchemesh-core): Pure-Rust double-precision polyhedral mesh kernel, BVH booleans, bevel, shell, subsurf, gear, loft, thread, sweep, text3d, spatial queries, pure-Rust PNG/SVG renderer, and universal 21-format converter (GLB/glTF, analytic B-Rep STEP, 3MF, STL, OBJ, PLY, OFF, OpenUSD USDA/USDZ, Collada DAE, AMF, X3D, VRML WRL, FBX, MagicaVoxel VOX, 2D↔3D DXF/SVG, Blend bridge)
@@ -20,8 +20,8 @@
 - [lib/workerd.mjs](lib/workerd.mjs): Zero-boilerplate Cloudflare Workers entry (`workerd` condition, statically imports `../wasm/alchemesh.wasm`)
 - [sandbox/alchemesh.py](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py): Zero-dependency Python wrapper for air-gapped sandboxes (ChatGPT VM / Code Interpreter, AWS Lambda Python layers, Colab, Modal); auto-handles `noexec` mounts
 - [docs/README.md](docs/README.md): Diataxis onboarding hub ([tutorial](docs/tutorials/first-part.md), [how-to guides](docs/how-to/embed-wasm-js.md), [CLI/API/format references](docs/reference/apis.md), [why Alchemesh & architecture](docs/explanation/architecture.md))
-- [docs/VERIFICATION_REPORT.md](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md): Independent geometric, slicer, Blender import, fuzz, and MCP verification
-- [docs/EXTENDED_BENCHMARK_REPORT.md](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md): Full 12-model / 9-lab cross-lab & reasoning-effort scaling study
+- [docs/VERIFICATION_REPORT.md](https://github.com/tupizz/alchemesh/blob/main/docs/VERIFICATION_REPORT.md): Archived Sculta verification results
+- [docs/EXTENDED_BENCHMARK_REPORT.md](https://github.com/tupizz/alchemesh/blob/main/docs/EXTENDED_BENCHMARK_REPORT.md): Archived Sculta model comparisons
 
 ## Quick Commands
 
@@ -29,7 +29,7 @@
 # Build release binaries (stripped, native)
 cargo build --release
 
-# Print the concise language spec (~800 o200k tokens) or formal GBNF grammar
+# Print the concise language spec or formal GBNF grammar
 ./target/release/alchemesh spec
 ./target/release/alchemesh spec --gbnf
 
@@ -90,5 +90,5 @@ cargo build --release
 
 1. `eval({ code, strict?, out?, part?, scene?, size?, view?, mode?, inline? })` — Run transactional Alchemesh-Pipe code (auto-rollback on error; scalar variables persist across calls); returns compact ~100-token diff (`V`, `F`, `WT`, `NM`, `B`, `g` genus, `vol`, `bbox`, `size`, tags, query results).
 2. `inspect({ part?, topic?, lint? })` — Return current scene summary without mutating state, compiled CAD facts for `part` (planes, bores/bosses, symmetry, wall thickness), or an on-demand domain spec (`deform|curves|uv|remesh|scene|stdlib|limits`).
-3. `tx({ action: "checkpoint"|"rollback"|"undo"|"reset", tag? })` — Instant O(1) copy-on-write state control (snapshots both geometry and scalar variables).
+3. `tx({ action: "checkpoint"|"rollback"|"undo"|"reset", tag? })` - Save and restore scene state, including scalar variables. Snapshots share unchanged meshes.
 4. `export({ path?, paths?, part?, scene?, size?, view?, mode?, inline? })` — Export to `.glb` (PBR + UVs via `unwrap()`), `.step`, `.3mf`, `.stl`, `.obj`, `.svg` blueprint, `.blend` (via Blender bridge), or render a 4-view `.png` preview (`scene: true` exports/renders all named parts together for `.glb`, `.blend`, `.png`, and `.svg`).

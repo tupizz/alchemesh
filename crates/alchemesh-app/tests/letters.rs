@@ -1,6 +1,6 @@
 //! `text3d(..., font="round")` and `font="plain"`: letters that come with every program.
 //!
-//! The sizes come from the request in the script. Nothing here looks at how a font file is read.
+//! Check dimensions in the scene, including baseline spacing when a font is loaded as a file.
 
 use alchemesh_core::{LintOptions, Scene};
 use alchemesh_lang::{eval_script, Dialect};
@@ -118,4 +118,95 @@ fn a_letter_that_the_built_in_ones_do_not_have_says_what_each_font_does_with_acc
     assert!(error.contains('\u{15e}'), "{error}");
     assert!(error.contains("leave accents out"), "{error}");
     assert!(error.contains("font=\"round\" and font=\"plain\" have small letters and accents"), "{error}");
+}
+
+#[test]
+fn a_line_break_puts_the_second_word_below_the_first_without_adding_ink() {
+    for font in [r#",font="plain""#, r#",font="round""#, ""] {
+        let script = format!(r#"
+def label3(words) = text3d(words,10,2{font})
+a = label3("HH")
+b = label3("I")
+words = "HH\nI"
+both = label3(words)
+spaced = label3("HH\n\nI")
+"#);
+        let scene = run(&script).expect(&script);
+        let part = |name| scene.get_invariants(name).expect("label");
+        let (a, b, both) = (part("a"), part("b"), part("both"));
+        near(both.volume, a.volume + b.volume, font);
+        near(both.size[0], a.size[0], font);
+        near(both.size[2], 2.0, font);
+        assert!(both.watertight && both.size[1] > a.size[1] + b.size[1]);
+        assert!(part("spaced").size[1] > both.size[1] + 10.0);
+        assert!(scene.eval_warnings.is_empty(), "{font}: {:?}", scene.eval_warnings);
+        let mesh = scene.get_part("both").expect("two rows");
+        let row_width = |above| {
+            let mut x = 0.0_f64;
+            for p in &mesh.verts {
+                if (p.y > 0.0) == above {
+                    x = x.max(p.x.abs());
+                }
+            }
+            2.0 * x
+        };
+        near(row_width(true), a.size[0], font);
+        near(row_width(false), b.size[0], font);
+    }
+}
+
+#[test]
+fn a_new_line_does_not_reset_the_builtin_character_limit() {
+    let text = "H".repeat(33);
+    let error = run(&format!(r#"p = text3d("{text}\n{text}",10,1)"#)).expect_err("66 letters");
+    assert!(error.contains("64"), "{error}");
+}
+
+#[test]
+fn the_baseline_step_of_a_font_file_does_not_depend_on_the_letters() {
+    let mut scene = Scene::new();
+    scene.insert_asset("test.ttf", include_bytes!("../../../assets/letters/plain.ttf").to_vec());
+    // H and x have flat feet on the baseline. The first capital is always the same.
+    for (row, step) in [("HH", 15.), ("xx", 15.), (r"\nxx", 30.)] {
+        let code = format!(r#"p=text3d("HH\n{row}",10,1,font="test.ttf")"#);
+        eval_script(&mut scene, Dialect::Pipe, &code).expect(&code);
+        let mesh = scene.get_part("p").unwrap();
+        let baseline = |top: bool| mesh.verts.iter().map(|v| v.y).filter(|&y| (y > 0.) == top).fold(f64::INFINITY, f64::min);
+        near(baseline(true) - baseline(false), step, row);
+        near(mesh.aabb().min.y + mesh.aabb().max.y, 0., row);
+    }
+}
+
+#[test]
+fn the_nameplates_in_the_reference_keep_both_colors_and_the_letter_heights_in_3mf() {
+    let guide = include_str!("../../../docs/reference/language-and-formats.md");
+    let code = guide.split("```text\n").skip(1)
+        .filter_map(|block| block.split_once("```").map(|(code, _)| code))
+        .find(|code| code.contains("engraved ="))
+        .expect("two-color nameplate example");
+    alchemesh_app::made::invite();
+    let mut scene = Scene::new();
+    scene.strict_manifold = true;
+    eval_script(&mut scene, Dialect::Pipe, code).expect("nameplates");
+    let bytes = scene.export_scene_bytes("3mf").expect("3MF for both plates");
+    let (unit, parts) = alchemesh_core::import::read_3mf_parts(&bytes).expect("read back the 3MF");
+    assert_eq!(unit, alchemesh_core::Unit::Millimeter);
+    assert_eq!(parts.len(), 2);
+    for (name, bottom, top) in [("raised", 3.0, 3.8), ("engraved", 2.2, 3.0)] {
+        let (_, mesh) = parts.iter().find(|(n, _)| n == name).expect(name);
+        let mut levels = Vec::new();
+        let mut navy = false;
+        for face in &mesh.faces {
+            let [r, g, b, _] = mesh.materials[face.mat_id as usize].color;
+            let rgb = [r, g, b].map(|channel| (channel * 255.0).round() as u8);
+            match rgb {
+                [0x12, 0x34, 0x56] => navy = true,
+                [0xff, 0xb2, 0x30] => levels.extend(face.verts.iter().map(|&v| mesh.verts[v].z)),
+                _ => panic!("{name}: unexpected color {rgb:?}"),
+            }
+        }
+        assert!(navy, "{name}: missing plate color");
+        near(levels.iter().copied().fold(f64::INFINITY, f64::min), bottom, name);
+        near(levels.iter().copied().fold(f64::NEG_INFINITY, f64::max), top, name);
+    }
 }

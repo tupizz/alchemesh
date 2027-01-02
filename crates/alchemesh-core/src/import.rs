@@ -130,6 +130,104 @@ pub(crate) fn obj_maker_with_y_up(text: &str) -> Option<&'static str> {
     MAKERS.iter().find(|(start, _)| first.starts_with(start)).map(|(_, maker)| *maker)
 }
 
+/// Each material is one more piece to draw, in the page and in a GLB.
+const MOST_OBJ_MATERIALS: usize = 256;
+
+/// Both OBJ readers weld positions, but the RGB extension belongs to the original
+/// corners. Two colours at one vertex must stay separate across a paint boundary.
+#[derive(Default)]
+pub(crate) struct ObjVertices {
+    pub(crate) points: Vec<Vec3>,
+    colors: Vec<[f32; 4]>,
+    has_rgb: bool,
+}
+
+impl ObjVertices {
+    pub(crate) fn push<'a>(&mut self, mut words: impl Iterator<Item = &'a str>, yup: bool) -> Result<(), String> {
+        let mut coordinate = |axis| -> Result<f64, String> {
+            words.next().ok_or_else(|| format!("OBJ v missing {axis}"))?.parse().map_err(|e| format!("OBJ v {axis}: {e}"))
+        };
+        let (x, y, z) = (coordinate('x')?, coordinate('y')?, coordinate('z')?);
+        if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+            return Err("OBJ contains non-finite vertex coordinate".into());
+        }
+        // A fourth field alone is the homogeneous weight.
+        if let (Some(r), Some(g)) = (words.next(), words.next()) {
+            self.has_rgb = true;
+            if let Some(b) = words.next().filter(|_| self.colors.len() == self.points.len()) {
+                let channel = |v: &str| v.parse::<f32>().ok().filter(|x| (0.0..=1.0).contains(x));
+                if let [Some(r), Some(g), Some(b)] = [r, g, b].map(channel) {
+                    self.colors.push([r, g, b, 1.0]);
+                }
+            }
+        }
+        self.points.push(if yup { Vec3::new(x, -z, y) } else { Vec3::new(x, y, z) });
+        Ok(())
+    }
+
+    // Faces may precede the last vertex. Only trust the colours once the entire file is known.
+    pub(crate) fn paint(&self, mesh: &mut PolyMesh, left_out: &mut GlbImportWarnings) {
+        if !self.has_rgb {
+            return;
+        }
+        if self.colors.len() != self.points.len() {
+            left_out.record("vertex colors");
+            for face in &mut mesh.faces {
+                face.colors.clear();
+            }
+            return;
+        }
+        // Flat paint becomes materials, which color() and mat() replace. With a gradient or too many
+        // colours the whole part keeps its corners, so a later paint changes every face in the same way.
+        let mut looks: Vec<[f32; 4]> = Vec::new();
+        let mut slots = FastMap::default();
+        let mut of_faces = Vec::with_capacity(mesh.faces.len());
+        for face in &mesh.faces {
+            let first = face.colors[0];
+            if looks.len() > MOST_OBJ_MATERIALS || face.colors.iter().any(|&c| c != first) {
+                break;
+            }
+            let [r, g, b, _] = first.map(|v| i64::from(v.to_bits()));
+            of_faces.push(*slots.entry((r, g, b)).or_insert_with(|| {
+                looks.push(first);
+                looks.len() - 1
+            }) as u16);
+        }
+        let is_flat = of_faces.len() == mesh.faces.len() && looks.len() <= MOST_OBJ_MATERIALS;
+        if is_flat {
+            for (face, look) in mesh.faces.iter_mut().zip(of_faces) {
+                face.colors = Vec::new();
+                face.mat_id = look;
+            }
+        } else {
+            looks = vec![[1.0; 4]];
+        }
+        mesh.materials = looks.into_iter().map(|color| Material { color, ..Default::default() }).collect();
+    }
+
+    pub(crate) fn face(&self, raw: SmallVec<[usize; 4]>, mesh: &mut PolyMesh, weld: &mut VertexWeld, tags: &[crate::mesh::Tag]) {
+        let mut mapped = SmallVec::<[usize; 4]>::with_capacity(raw.len());
+        let mut colors = Vec::new();
+        for index in raw {
+            let vi = weld.vertex(mesh, self.points[index]);
+            if mapped.last() != Some(&vi) {
+                mapped.push(vi);
+                if let Some(&color) = self.colors.get(index) {
+                    colors.push(color);
+                }
+            }
+        }
+        if mapped.len() >= 3 && mapped.first() == mapped.last() {
+            mapped.pop();
+            colors.pop();
+        }
+        if mapped.len() >= 3 {
+            let fi = mesh.add_face_with_tags(mapped, 0, None, tags);
+            mesh.faces[fi].colors = colors;
+        }
+    }
+}
+
 /// Import a Wavefront `.obj` mesh from bytes (supports `v`, `f`, `v/vt/vn`, negative indices, n-gons).
 pub fn read_obj_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
     read_obj_bytes_with_opts(bytes, None)
@@ -140,13 +238,17 @@ pub fn read_obj_bytes(bytes: &[u8]) -> Result<PolyMesh, String> {
 /// Defaults to Z-up (`false`) unless `# up: Y` appears in the header comments or `yup = Some(true)`.
 /// When Y-up conversion is active, coordinates are mapped `(x, y, z) -> (x, -z, y)` to match GLB import.
 pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyMesh, String> {
+    read_obj_mesh(bytes, yup, &mut GlbImportWarnings::of("OBJ"))
+}
+
+pub(crate) fn read_obj_mesh(bytes: &[u8], yup: Option<bool>, left_out: &mut GlbImportWarnings) -> Result<PolyMesh, String> {
     let max_faces = max_import_faces();
     check_file_size("OBJ", bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|e| format!("OBJ invalid UTF-8: {e}"))?;
     let convert_yup = yup
         .or_else(|| detect_obj_yup_header(text))
         .unwrap_or(false);
-    let mut raw_verts: Vec<Vec3> = Vec::new();
+    let mut vertices = ObjVertices::default();
     let mut mesh = PolyMesh::new();
     let mut weld = VertexWeld::default();
     let imported_tag = [crate::mesh::Tag::from("imported")];
@@ -170,30 +272,7 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
         let mut parts = words(l);
         let Some(tag) = parts.next() else { continue };
         if tag == "v" {
-            let x: f64 = parts
-                .next()
-                .ok_or("OBJ v missing x")?
-                .parse()
-                .map_err(|e| format!("OBJ v x: {e}"))?;
-            let y: f64 = parts
-                .next()
-                .ok_or("OBJ v missing y")?
-                .parse()
-                .map_err(|e| format!("OBJ v y: {e}"))?;
-            let z: f64 = parts
-                .next()
-                .ok_or("OBJ v missing z")?
-                .parse()
-                .map_err(|e| format!("OBJ v z: {e}"))?;
-            if !x.is_finite() || !y.is_finite() || !z.is_finite() {
-                return Err("OBJ contains non-finite vertex coordinate".into());
-            }
-            let p = if convert_yup {
-                Vec3::new(x, -z, y)
-            } else {
-                Vec3::new(x, y, z)
-            };
-            raw_verts.push(p);
+            vertices.push(parts, convert_yup)?;
         } else if tag == "f" {
             if face_count >= max_faces {
                 return Err(too_many_faces("OBJ"));
@@ -211,14 +290,14 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
                     (raw_idx - 1) as usize
                 } else if raw_idx < 0 {
                     let abs = raw_idx.unsigned_abs();
-                    if abs > raw_verts.len() {
+                    if abs > vertices.points.len() {
                         return Err(format!("OBJ negative vertex index {raw_idx} out of range"));
                     }
-                    raw_verts.len() - abs
+                    vertices.points.len() - abs
                 } else {
                     return Err("OBJ vertex index 0 is invalid".into());
                 };
-                if vi >= raw_verts.len() {
+                if vi >= vertices.points.len() {
                     return Err(format!("OBJ vertex index {raw_idx} out of range"));
                 }
                 raw_face.push(vi);
@@ -227,25 +306,13 @@ pub fn read_obj_bytes_with_opts(bytes: &[u8], yup: Option<bool>) -> Result<PolyM
                 continue;
             }
             face_count += 1;
-            let mut face_verts: SmallVec<[usize; 4]> = SmallVec::with_capacity(raw_face.len());
-            for vi in raw_face {
-                let p = raw_verts[vi];
-                let mapped = weld.vertex(&mut mesh, p);
-                if face_verts.last().copied() != Some(mapped) {
-                    face_verts.push(mapped);
-                }
-            }
-            if face_verts.len() >= 3 && face_verts.first() == face_verts.last() {
-                face_verts.pop();
-            }
-            if face_verts.len() >= 3 {
-                mesh.add_face_with_tags(face_verts, 0, None, &imported_tag);
-            }
+            vertices.face(raw_face, &mut mesh, &mut weld, &imported_tag);
         }
     }
     if mesh.faces.is_empty() {
         return Err("OBJ contained no valid faces".into());
     }
+    vertices.paint(&mut mesh, left_out);
     ensure_outward_winding_if_closed(&mut mesh);
     Ok(mesh)
 }
@@ -1240,6 +1307,7 @@ fn read_texture(
         .unwrap_or("")
         .to_string();
     Some(Texture {
+        under: None,
         name,
         mime,
         data,
@@ -1247,7 +1315,7 @@ fn read_texture(
     })
 }
 
-pub(crate) type GroupFrames = std::collections::BTreeMap<String, crate::instancing::Trs>;
+pub(crate) type GroupFrames = HashMap<String, crate::instancing::Trs>;
 
 fn rigid_frame(m: [[f64; 4]; 4], yup: bool) -> Option<crate::instancing::Trs> {
     if m[3] != [0., 0., 0., 1.] {
@@ -1359,14 +1427,14 @@ impl GlbImportWarnings {
         }
     }
 
-    fn material(&mut self, mat: &Value) {
+    fn material(&mut self, mat: &Value, kept_finish: bool) {
         if mat.get("normalTexture").is_some() {
             self.record("normal maps");
         }
         if mat.get("occlusionTexture").is_some() {
             self.record("occlusion maps");
         }
-        if mat["pbrMetallicRoughness"]
+        if !kept_finish && mat["pbrMetallicRoughness"]
             .get("metallicRoughnessTexture")
             .is_some()
         {
@@ -2118,7 +2186,6 @@ fn read_gltf_document(
                     if out.materials.is_empty() {
                         out.materials.push(Material::default());
                     }
-                    warnings.material(mval);
                     let base_info = pbr.and_then(|p| p.get("baseColorTexture"));
                     let emissive_info = mval.get("emissiveTexture");
                     let base_color_tex = read_texture(
@@ -2134,6 +2201,22 @@ fn read_gltf_document(
                     let base_xf = base_color_tex
                         .as_ref()
                         .map(|_| texture_transform(base_info));
+                    // A label exports one finish map on the colour image's coordinates.
+                    // Do not read unrelated maps as a shared mask for glass.
+                    let finish_info = pbr.and_then(|p| p.get("metallicRoughnessTexture"));
+                    let glass_info = mval["extensions"]["KHR_materials_transmission"].get("transmissionTexture");
+                    let gaps = finish_info.and_then(|info| info["extras"][crate::export::INK_MAP].as_f64());
+                    let finish_tex = if gaps.is_some()
+                        && roughness == 1.0 && (transmission == 0.0 || glass_info == finish_info)
+                        && base_xf == Some(texture_transform(finish_info)) {
+                        read_texture(finish_info, gltf, buffer_views, buffers, folder, &mut images)
+                            .filter(|t| t.mime == "image/png" && base_color_tex.as_ref().is_some_and(|base| base.sampler == t.sampler))
+                            .map(Arc::new)
+                    } else {
+                        None
+                    };
+                    warnings.material(mval, finish_tex.is_some());
+                    let roughness = gaps.filter(|_| finish_tex.is_some()).map_or(roughness, |gaps| gaps.clamp(0.0, 1.0) as f32);
                     let emissive_xf = texture_transform(emissive_info);
                     let emissive_tex = if base_xf.is_none_or(|xf| xf == emissive_xf) {
                         read_texture(
@@ -2170,7 +2253,9 @@ fn read_gltf_document(
                         alpha_rule,
                         base_color_tex,
                         emissive_tex,
+                        finish_tex,
                         pattern: None,
+                        label: false,
                     });
                     mat_map.insert(mi, (slot, uv_xf));
                     Some((slot, uv_xf))

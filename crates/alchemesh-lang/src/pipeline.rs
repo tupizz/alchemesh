@@ -1086,7 +1086,7 @@ impl Evaluator<'_> {
                 }
             }
             for (mat, active) in materials.iter().zip(used) {
-                if !active {
+                if !active || mat.label {
                     continue;
                 }
                 let Some(check) = checks.get_mut(&mat.name) else {
@@ -2648,6 +2648,9 @@ impl Evaluator<'_> {
             }
             "text3d" | "text" => {
                 let txt = args.needed(&["text"], 0, "text string")?.as_str(&ctx)?;
+                // Interpret line breaks only in the label, never in paths or other strings.
+                let lines = txt.contains(r"\n").then(|| txt.replace(r"\n", "\n"));
+                let txt = lines.as_deref().unwrap_or(txt);
                 let h = get_num_any(1, &["size", "h", "height"], Some(0.5))?;
                 let d = get_num_any(2, &["depth", "d", "t"], Some(0.1))?;
                 let font_path = kw
@@ -3074,7 +3077,7 @@ impl Evaluator<'_> {
                         }
                         inst_bbs.push(ibb);
                     }
-                    combined.placement_count = inst_bbs.len();
+                    combined.placement_count = base.placement_count.max(1).saturating_mul(inst_bbs.len());
                     mesh = combined;
                 }
             }
@@ -4084,6 +4087,27 @@ impl Evaluator<'_> {
                 Ok(mesh)
             }
             "mat" | "material" => {
+                let painted = match kw.get_any(&["faces", "tag"]) {
+                    Some(v) => faces::select(&mesh, v.as_str(&ctx)?, &ctx)?,
+                    None => FaceSelector::All,
+                };
+                if let Some(file) = kw.get("label") {
+                    if !pos.is_empty() || kw.keys().any(|k| !matches!(k.as_str(), "label" | "color" | "faces" | "tag")) {
+                        return Err(refused(&ctx, "set the finish before mat(label=...)"));
+                    }
+                    let image = load_texture_asset(self.scene, file.as_str(&ctx)?, &ctx)?;
+                    let color = kw.get("color").map(|v| v.as_rgba(&ctx)).transpose()?;
+                    if let Some(rgb) = color {
+                        warn_if_outside_unit(self.scene, &ctx, "color", &rgb[..3]);
+                        if rgb[3] != 1.0 {
+                            return Err(refused(&ctx, "set alpha before mat(label=...)"));
+                        }
+                    }
+                    if look::label(&mut mesh, &painted, &image, color) {
+                        self.scene.push_warning(format!("{ctx}: the label replaces the image on this surface. Combine the two files first to show both."));
+                    }
+                    return Ok(mesh);
+                }
                 let mname = args.text(&["name"], 0, "mat")?.to_string();
                 let texture = kw.get_any(&["texture", "map", "base_color_texture"]);
                 // The pattern of a material by its name, unless there is an image with this name.
@@ -4144,13 +4168,13 @@ impl Evaluator<'_> {
                 let ior = args.number(&["ior"], BY_NAME, 1.5)? as f32;
                 warn_if_outside_range(self.scene, &ctx, "ior", &[ior], 1.0, 3.0, "");
                 let double_sided = args.yes(&["double_sided"], BY_NAME, false)?;
-                let painted = match kw.get_any(&["faces", "tag"]) {
-                    Some(v) => faces::select(&mesh, v.as_str(&ctx)?, &ctx)?,
-                    None => FaceSelector::All,
-                };
                 let base_color_tex = if let Some(tv) = texture {
                     let tp = tv.as_str(&ctx)?;
-                    Some(load_texture_asset(self.scene, tp, &ctx)?)
+                    let mut image = load_texture_asset(self.scene, tp, &ctx)?;
+                    if rgba[3] >= 1.0 && transmission <= 0.0 {
+                        look::paint_label(&mut image, &mesh, &painted, color.is_some());
+                    }
+                    Some(image)
                 } else {
                     None
                 };
@@ -4176,7 +4200,9 @@ impl Evaluator<'_> {
                     alpha_rule: None,
                     base_color_tex,
                     emissive_tex,
+                    finish_tex: None,
                     pattern: None,
+                    label: false,
                 };
                 let end = drawn.and_then(|name| look::draw_pattern(&mut mat, &name, self.scene.unit.meters_per_unit()));
                 if (pos.len() == 1 || (pos.is_empty() && kw.contains_key("name")))
@@ -4199,6 +4225,7 @@ impl Evaluator<'_> {
                 }
                 let (side, faces) = mesh.assign_material_selector(mat, &painted);
                 alchemesh_core::lay_pattern(&mut mesh, &faces, side, end);
+                look::keep_clear(&mut mesh);
                 Ok(mesh)
             }
             "color" => {
@@ -4547,6 +4574,7 @@ impl Evaluator<'_> {
                         face.colors = colors;
                         Ok(())
                     })?;
+                    look::keep_clear(&mut mesh);
                     return Ok(mesh);
                 }
                 let mut params = alchemesh_core::ops::VColorParams::default();
@@ -4626,7 +4654,9 @@ impl Evaluator<'_> {
                 if let Some(mv) = kw.get("multiply") {
                     params.multiply = mv.as_bool(&ctx)?;
                 }
-                alchemesh_core::ops::op_vcolor(&mesh, &params).map_err(|e| refused(&ctx, e))
+                let mut mesh = alchemesh_core::ops::op_vcolor(&mesh, &params).map_err(|e| refused(&ctx, e))?;
+                look::keep_clear(&mut mesh);
+                Ok(mesh)
             }
             "smooth_add" | "sadd" | "smooth_cut" | "scut" | "smooth_intersect" | "sintersect" => {
                 let other_val = pos.first().or(kw.get_any(&["other", "b"]))
@@ -5015,6 +5045,7 @@ fn load_texture_asset(
         .unwrap_or(path_or_key)
         .to_string();
     Ok(alchemesh_core::Texture {
+        under: None,
         name,
         mime,
         data: bytes,

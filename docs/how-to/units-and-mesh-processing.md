@@ -1,10 +1,12 @@
 # How to work with units and process existing meshes
 
-Use this guide to author dimensionally accurate parts in millimeters or imperial units and to import, normalize, bisect, heal, or decimate existing 3D meshes.
+Use the [command line](../tutorials/first-part.md#prerequisites) to set the unit of a model or clean up a mesh.
 
 ## Declare model units inside your script (portable across all surfaces)
 
-Alchemesh geometry is unitless internally (`1.0` equals one model unit, defaulting to meters). Add `units("mm")` (or `m`, `cm`, `um`, `in`, `ft`) at the top of your `Alchemesh-Pipe` script so the exact same script behaves identically across the native CLI, `alchemesh` WASM CLI, MCP server, JS/TS/Edge API, and `alchemesh-server`:
+The default unit is the meter.
+Start with `units("mm")` for millimeters, or choose `m`, `cm`, `um`, `in` or `ft`.
+Save this as `enclosure.alchemesh`.
 
 ```text
 units("mm")
@@ -30,8 +32,15 @@ npx -y alchemesh eval --unit mm --out enclosure.3mf enclosure.alchemesh
 
 ## Lay the parts flat for a 3D printer
 
-A scene has its parts where they stand: one on the other, some in the air, some on an edge.
-`--laid-flat` writes all of them on the bed, with their names and colors:
+Save this upright sign as `sign.alchemesh`.
+
+```text
+units("mm")
+board = box(80, 4, 30, z0=0) | mat("oak")
+sign = text3d("A", 20, 2) | rot(90, 0, 0) | move(0, -2, 15) | color(1, 0, 0)
+```
+
+The `--laid-flat` option puts both parts on the bed, with their names and colors.
 
 ```bash
 alchemesh eval --laid-flat --out sign.3mf --render bed.png sign.alchemesh
@@ -54,7 +63,13 @@ The rule looks at the shape alone. It does not know the direction in which a par
 
 ## Import, normalize, and decimate an existing mesh
 
-Load an existing `.glb`, `.obj`, or `.stl` mesh with `load(...)`, inspect its invariants, and chain standard modeling or mesh-processing operators:
+Save the script below as `cleanup.alchemesh` next to a small, closed mesh called `scan.obj`.
+The voxel size is in model units.
+To try it with a sample file, run this first.
+
+```bash
+echo 'block = box(1, 1, 1)' | alchemesh eval --out scan.obj -
+```
 
 ```text
 part = load("scan.obj")
@@ -124,6 +139,26 @@ If a script passes it for one of these formats and also turns the part by hand, 
 - **Reduce triangle count for real-time engines**: run `decimate(ratio=0.5)` or `decimate(faces=2000)` (Link-Condition QEM reduction that preserves `WT=ok NM=0`).
 - **Generate clean UVs and shading normals**: run `unwrap(angle=45, margin=0.01)` followed by `smooth(angle=35, weighted=true)`.
 
+## Twist a thin wall
+
+This vase starts with a 1.2 mm wall.
+The twist turns each horizontal slice a little more than the one below.
+With only three intervals along the height, the faces cross and strict mode rejects the part.
+Increase `subdivs` to reduce the angle between successive slices.
+
+```text
+units("mm")
+height = 110
+wall = 1.2
+vase = cyl(32, height, segs=8, z0=0)
+  | shell(wall, open_top=true)
+  | deform("twist", axis=z, angle=50, subdivs=12)
+```
+
+Save this as `vase.alchemesh` and run `alchemesh eval vase.alchemesh --out vase.3mf`.
+The twist can change the wall thickness.
+Check the thinnest part in your slicer before printing.
+
 ## Strict mode and open-mesh limits
 
 The CLI defaults to `--strict`, which rejects open meshes (boundary edges `B > 0`), non-manifold edges, inverted winding, or self-intersections with exit code `3` and rolls back the scene. Passing `--no-strict` relaxes that gate so you can inspect, transform, or export open meshes, while solid modeling operations still expect closed, consistently wound operands.
@@ -181,7 +216,7 @@ printf 'cup = load("open_box.obj") | solidify(0.1)\n' | alchemesh eval --strict 
 
 | Workflow step | Open mesh (`B > 0`) | Requirement / notes |
 | --- | --- | --- |
-| `alchemesh inspect file.obj\|stl\|glb` | Supported | Always exits `0` and reports `WT=BAD`, boundary edge count `B=`, and planar features. A `.glb` with several visual nodes is welded node by node and gets one line per visual node (`parts` in `--json`), so parts that only touch are not reported as one non-manifold mesh. |
+| `alchemesh inspect file.obj\|stl\|glb` | Supported | For the open box above, both CLIs exit `0` with `WT=BAD` and `B=4`. The native CLI also lists planar features. A `.glb` with several visual nodes is welded node by node and gets one line per visual node (`parts` in `--json`), so parts that only touch are not reported as one non-manifold mesh. |
 | `load(...)` with `--no-strict` | Supported | Loads the mesh, logs `WARN: ... invalid solid`, and allows transforms (`move`, `rot`, `scale`, `align`), `mat`/`smooth`/`unwrap`, and `.glb`/`.obj`/`.stl`/`.png`/`.svg` export. |
 | `load(...) \| solidify(t)` or `\| remesh(voxel_size=...)` | Supported (heals into a solid) | Produces a closed `WT=ok NM=0 B=0` solid that passes `--strict` (`remesh` requires enclosed 3D volume; use `solidify` on flat sheets). |
 | Default `alchemesh eval --strict` | Rejected (exit `3`) | Enforces `WT=ok NM=0 B=0`, consistent winding, positive volume, and no self-intersections. |

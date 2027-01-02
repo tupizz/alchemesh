@@ -34,6 +34,20 @@ fn usd_ident(raw: &str, used: &mut HashSet<String>) -> String {
     push_unique_name(&out, used)
 }
 
+/// The material that most faces wear. A part can keep a material that no face uses any more.
+fn main_material(mesh: &PolyMesh) -> usize {
+    if mesh.materials.len() < 2 {
+        return 0;
+    }
+    let mut faces = vec![0usize; mesh.materials.len()];
+    for face in &mesh.faces {
+        if let Some(count) = faces.get_mut(usize::from(face.mat_id)) {
+            *count += 1;
+        }
+    }
+    faces.iter().enumerate().rev().max_by_key(|(_, count)| *count).map_or(0, |(i, _)| i)
+}
+
 /// Export a multi-part scene to OpenUSD ASCII (`.usda`) bytes.
 ///
 /// `yup`: when `true`, converts Z-up vertices to Y-up `(x, z, -y)` and declares `upAxis = "Y"`.
@@ -78,18 +92,23 @@ pub fn write_scene_usda_bytes_with_unit(
 
     let _ = writeln!(out, "    def Scope \"Materials\"");
     let _ = writeln!(out, "    {{");
-    for (idx, &(_, mesh)) in non_empty.iter().enumerate() {
-        let mat = mesh.materials.first().cloned().unwrap_or_else(|| {
-            let col = representative_color(mesh);
-            Material {
-                color: col,
-                ..Default::default()
-            }
+    let materials: Vec<_> = non_empty.iter().map(|(_, mesh)| {
+        let slot = main_material(mesh);
+        let mut mat = mesh.materials.get(slot).cloned().unwrap_or_else(|| Material {
+            color: representative_color(mesh),
+            ..Default::default()
         });
+        // Take a corner of a face that actually wears this material. If they differ the caller names the loss.
+        if let Some(face) = mesh.faces.iter().find(|f| usize::from(f.mat_id) == slot).filter(|f| !f.colors.is_empty()) {
+            mat.color = crate::export::corner_color(mesh, face, 0);
+        }
+        mat
+    }).collect();
+    for (idx, mat) in materials.iter().enumerate() {
         let r = crate::export::srgb_to_linear(mat.color[0]);
         let g = crate::export::srgb_to_linear(mat.color[1]);
         let b = crate::export::srgb_to_linear(mat.color[2]);
-        let a = mat.color[3].clamp(0.0, 1.0);
+        let a = mat.display_opacity();
         let er = crate::export::srgb_to_linear(mat.emissive[0]);
         let eg = crate::export::srgb_to_linear(mat.emissive[1]);
         let eb = crate::export::srgb_to_linear(mat.emissive[2]);
@@ -133,7 +152,7 @@ pub fn write_scene_usda_bytes_with_unit(
     let _ = writeln!(out, "    }}");
 
     for (idx, (&(_, mesh), ident)) in non_empty.iter().zip(&part_idents).enumerate() {
-        let col = representative_color(mesh);
+        let col = materials[idx].color;
         let _ = writeln!(out, "    def Mesh \"{ident}\" (");
         let _ = writeln!(out, "        prepend apiSchemas = [\"MaterialBindingAPI\"]");
         let _ = writeln!(out, "    )");
@@ -150,6 +169,11 @@ pub fn write_scene_usda_bytes_with_unit(
             crate::export::srgb_to_linear(col[1]),
             crate::export::srgb_to_linear(col[2])
         );
+
+        let opacity = materials[idx].display_opacity();
+        if opacity < 1.0 {
+            let _ = writeln!(out, "        float[] primvars:displayOpacity = [{opacity:.5}]");
+        }
 
         let _ = write!(out, "        int[] faceVertexCounts = [");
         for (fi, f) in mesh.faces.iter().enumerate() {

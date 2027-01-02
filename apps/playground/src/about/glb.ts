@@ -1,4 +1,5 @@
 import { Bone, BufferAttribute, BufferGeometry, Color, Group, InterleavedBuffer, InterleavedBufferAttribute, Matrix4, Mesh, MeshStandardMaterial, type Object3D, Quaternion, Skeleton, SkinnedMesh } from "three";
+import { persist } from "../arrival.ts";
 
 interface File {
   scene: number;
@@ -118,10 +119,10 @@ export function readGlb(file: ArrayBuffer): Model {
   return { model, seconds, at };
 }
 
-export async function fetchGlb(id: string): Promise<ArrayBuffer> {
-  const answer = await fetch(`/about/objects/${id}.glb`);
+export async function fetchGlb(id: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const answer = await fetch(`/about/objects/${id}.glb`, { signal });
   if (!answer.ok) throw new Error(`No ${id}: ${answer.status}`);
   return answer.arrayBuffer();
 }
 
-export const loadGlb = async (id: string): Promise<Model> => readGlb(await fetchGlb(id));
+export const loadGlb = async (id: string, signal: AbortSignal): Promise<Model> => readGlb(await persist(() => fetchGlb(id, signal), signal));

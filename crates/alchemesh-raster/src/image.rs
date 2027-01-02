@@ -78,6 +78,20 @@ impl Image {
         Ok(Self::new(w, h, rgba, side))
     }
 
+    /// Put a linear glTF map in the same storage as a colour image, before filtering.
+    ///
+    /// # Errors
+    /// Returns the PNG reader's error for an invalid or oversized map.
+    pub fn read_finish(file: &[u8], side: usize) -> Result<Self, String> {
+        let (w, h, mut pixels) = png_read::read(file, Self::MOST_PIXELS)?;
+        let tones = Tones::get();
+        for pixel in &mut pixels {
+            let [r, g, b, _] = *pixel;
+            pixel[..3].copy_from_slice(&tones.write([r, g, b].map(|v| f32::from(v) / 255.0)));
+        }
+        Ok(Self::new(w, h, pixels, side))
+    }
+
     /// `rgba` has `w * h` pixels, first row at the top.
     pub fn new(w: usize, h: usize, rgba: Vec<[u8; 4]>, side: usize) -> Self {
         assert!(w > 0 && h > 0 && rgba.len() == w * h, "{w} x {h} is not {} pixels", rgba.len());
@@ -171,4 +185,87 @@ impl Wrap {
             }
         }) as usize
     }
+}
+
+/// A PNG label on paint or a repeating pattern, before filtering or shrinking can mix in the hidden RGB.
+/// Keep the original bytes when every pixel is opaque or the image cannot be read.
+pub fn png_over(file: &[u8], paint: [f32; 3], pattern: Option<&[u8]>) -> Option<Vec<u8>> {
+    let (w, h, pixels) = clear_pixels(file)?;
+    let tones = Tones::get();
+    let base = paint.map(to_linear);
+    let pattern = pattern.and_then(|file| png_read::read(file, Image::MOST_PIXELS).ok());
+    // A tiny logo must not shrink the joints of the wall to a single colour.
+    let (width, height) = pattern.as_ref()
+        .map(|(pw, ph, _)| (w.max(*pw), h.max(*ph)))
+        .filter(|(x, y)| x.saturating_mul(*y) <= Image::MOST_PIXELS)
+        .unwrap_or((w, h));
+    let mut rgb = Vec::with_capacity(width * height * 3);
+    for at in 0..width * height {
+        let (ink, base) = if let Some((pw, ph, ref brick)) = pattern {
+            let (x, y) = (at % width, at / width);
+            let along = |x: usize, w: usize, width: usize| ((x as u64 * w as u64) / width as u64) as usize;
+            let sample = |w, h| along(y, h, height) * w + along(x, w, width);
+            let ground: [u8; 4] = brick[sample(pw, ph)];
+            (pixels[sample(w, h)], std::array::from_fn(|i| base[i] * tones.linear[usize::from(ground[i])]))
+        } else {
+            (pixels[at], base)
+        };
+        let [r, g, b, alpha] = ink;
+        let a = f32::from(alpha) / 255.0;
+        let ink = [r, g, b];
+        rgb.extend(if alpha == 255 {
+            ink
+        } else {
+            tones.write(std::array::from_fn(|i| a * tones.linear[usize::from(ink[i])] + (1.0 - a) * base[i]))
+        });
+    }
+    Some(rgb_png(width, height, rgb))
+}
+
+fn rgb_png(w: usize, h: usize, rgb: Vec<u8>) -> Vec<u8> {
+    crate::Framebuffer { w, h, rgb, ..crate::Framebuffer::new() }.to_png()
+}
+
+/// glTF reads transmission from red, roughness from green and metalness from blue.
+/// Transmission and metalness multiply the surface factors. Roughness is absolute.
+pub fn ink_finish(file: &[u8], roughness: f32) -> (bool, Vec<u8>) {
+    // Keep the original factors for a later change of label.
+    let Some((w, h, pixels)) = clear_pixels(file) else {
+        return (false, rgb_png(1, 1, vec![0, 128, 0]));
+    };
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for [_, _, _, a] in pixels {
+        let gap = 255 - a;
+        let rough = f32::from(gap) * roughness + f32::from(a) * 0.5;
+        rgb.extend([gap, rough.round() as u8, gap]);
+    }
+    (true, rgb_png(w, h, rgb))
+}
+
+/// Whether something behind a PNG shows through it.
+pub fn png_has_clear(file: &[u8]) -> bool {
+    clear_pixels(file).is_some()
+}
+
+/// The pixels of a PNG, when one of them is not opaque.
+fn clear_pixels(file: &[u8]) -> Option<Pixels> {
+    if !matches!(file.get(25), Some(4 | 6)) {
+        // Other PNGs can mark a colour or palette entries transparent before the first IDAT.
+        let mut chunks = file.get(8..)?;
+        loop {
+            match chunks.get(4..8)? {
+                b"tRNS" => break,
+                b"IDAT" => return None,
+                _ => {
+                    let len = u32::from_be_bytes(chunks[..4].try_into().ok()?) as usize;
+                    chunks = chunks.get(12usize.checked_add(len)?..)?;
+                }
+            }
+        }
+    }
+    let (w, h, pixels) = png_read::read(file, Image::MOST_PIXELS).ok()?;
+    if pixels.iter().all(|p| p[3] == 255) {
+        return None;
+    }
+    Some((w, h, pixels))
 }

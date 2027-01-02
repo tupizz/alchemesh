@@ -9,6 +9,7 @@ const MOST = 8;
 /** Each one more draws the scene six times when it changes, and takes one of the 16 images that a material can have. */
 const WITH_SHADOW = 3;
 /** How bright one candela is beside the studio, set against Blender with the same scenes. */
+// Keep in sync with lamps() in crates/alchemesh-core/src/render/materials.rs.
 const CANDELA = 0.07;
 
 /**

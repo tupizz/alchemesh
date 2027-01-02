@@ -36,7 +36,7 @@ use crate::export_skin::Performer;
 use crate::units::Unit;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use thiserror::Error;
@@ -338,8 +338,8 @@ pub struct SceneLight {
 struct SceneSnapshot {
     boolean_approximate: bool,
     parts: BTreeMap<String, Arc<CachedPart>>,
-    part_groups: BTreeMap<String, String>,
-    group_pivots: BTreeMap<String, Pivot>,
+    part_groups: HashMap<String, String>,
+    group_pivots: HashMap<String, Pivot>,
     group_frames: Arc<crate::import::GroupFrames>,
     instances: BTreeMap<String, Copies>,
     scalars: BTreeMap<String, f64>,
@@ -353,16 +353,23 @@ struct SceneSnapshot {
     joints: Joints,
     /// How the scene moves with time, when it does
     timeline: Option<Arc<Timeline>>,
-    /// Monotonic checkpoint save order (0 for undo/tx snapshots; >0 for saved checkpoints).
-    saved_seq: u64,
 }
 
 #[derive(Debug, Clone, Default)]
 struct SceneHistory {
-    snapshots: BTreeMap<String, SceneSnapshot>,
+    /// At most 64 checkpoints, oldest first. Transactions share the saved scenes.
+    snapshots: Vec<(String, Arc<SceneSnapshot>)>,
+    /// Even overwriting the newest checkpoint invalidates a replay.
+    saves: u64,
     undo_stack: Vec<Step>,
     /// Large parts needed the room of older steps.
     has_forgotten: bool,
+}
+
+impl SceneHistory {
+    fn saved_scenes(&self) -> impl Iterator<Item = &SceneSnapshot> {
+        self.snapshots.iter().map(|(_, scene)| scene.as_ref())
+    }
 }
 
 /// A scene to go back to. A transaction has a copy of the history, so a step that makes room for a large part
@@ -447,7 +454,7 @@ pub struct ChordFeatureReport {
 #[derive(Debug, Clone)]
 pub struct PartStates {
     parts: BTreeMap<String, Arc<CachedPart>>,
-    motions: BTreeMap<String, Motion>,
+    motions: HashMap<String, Motion>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -472,8 +479,8 @@ pub struct Observation {
 
 #[derive(Debug, Clone, Default)]
 struct SceneMeta {
-    part_groups: BTreeMap<String, String>,
-    group_pivots: BTreeMap<String, Pivot>,
+    part_groups: HashMap<String, String>,
+    group_pivots: HashMap<String, Pivot>,
     group_frames: Arc<crate::import::GroupFrames>,
     scalars: BTreeMap<String, f64>,
     consumed_operands: BTreeSet<String>,
@@ -1184,15 +1191,17 @@ impl Scene {
         let parts = self
             .read_scene_parts(path, yup, keep_frames.then_some(&mut frames), warnings)
             .map_err(SceneError::OpFailed)?;
-        for (path, frame) in &mut frames {
+        for frame in frames.values_mut() {
             for t in &mut frame.translation {
                 *t /= self.unit.meters_per_unit();
             }
-            if self.meta.group_frames.get(path).is_some_and(|old| old != frame) {
-                return Err(SceneError::OpFailed(format!(
-                    "conflicting group frame '{path}'"
-                )));
-            }
+        }
+        // Report the first conflicting path in alphabetical order, even when several parents moved.
+        let conflicts = frames.iter().filter_map(|(path, frame)| {
+            self.meta.group_frames.get(path).is_some_and(|old| old != frame).then_some(path)
+        });
+        if let Some(path) = conflicts.min() {
+            return Err(SceneError::OpFailed(format!("conflicting group frame '{path}'")));
         }
         let tx = self.begin_transaction();
         let mut names = Vec::with_capacity(parts.len());
@@ -2081,8 +2090,8 @@ impl Scene {
     }
 
     /// The bodies of the people who move, before any pose, by the mesh that the scene has of them.
-    fn people_at_rest(&self, settings: &ExportSettings) -> BTreeMap<*const PolyMesh, AtRest> {
-        let mut people = BTreeMap::new();
+    fn people_at_rest(&self, settings: &ExportSettings) -> HashMap<*const PolyMesh, AtRest> {
+        let mut people = HashMap::new();
         let Some(timeline) = self.timeline() else { return people };
         for node in self.placed_nodes() {
             if people.contains_key(&Arc::as_ptr(node.mesh)) {
@@ -2112,7 +2121,7 @@ impl Scene {
     }
 
     /// The same file with the movement of the scene in it.
-    fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &BTreeMap<*const PolyMesh, AtRest>, files: &[Cast<'_>]) -> Result<Vec<u8>, String> {
+    fn add_motion(&self, glb: Vec<u8>, yup: bool, people: &HashMap<*const PolyMesh, AtRest>, files: &[Cast<'_>]) -> Result<Vec<u8>, String> {
         let Some(timeline) = self.timeline() else { return Ok(glb) };
         if timeline.near.is_some() {
             return Err("the scene knows only one second of its motion. Run the whole script first".to_string());
@@ -2122,7 +2131,7 @@ impl Scene {
         // A file has the nodes with a mesh in the order of the scene, between the ones of the groups.
         let with_mesh = |nodes: &[serde_json::Value]| -> Vec<usize> { (0..nodes.len()).filter(|at| nodes[*at].get("mesh").is_some()).collect() };
         let mut bones = Vec::new();
-        let mut carriers = BTreeMap::new();
+        let mut carriers = crate::fasthash::FastMap::default();
         let mut glb = glb;
         if !people.is_empty() {
             let mut performers = Vec::new();
@@ -2477,7 +2486,6 @@ impl Scene {
             lights: self.meta.lights.clone(),
             joints: self.meta.joints.clone(),
             timeline: self.meta.timeline.clone(),
-            saved_seq: 0,
         }
     }
 
@@ -2586,7 +2594,7 @@ impl Scene {
         let steps = &self.history.undo_stack;
         let most_of = |scene: &SceneSnapshot| most_worth(&scene.parts, &scene.instances);
         // Together they are worth no more than when a mesh counts each time that it is there.
-        let all = steps.iter().filter_map(scene_of).map(|scene| most_of(&scene)).sum::<usize>() + self.history.snapshots.values().map(most_of).sum::<usize>();
+        let all = steps.iter().filter_map(scene_of).map(|scene| most_of(&scene)).sum::<usize>() + self.history.saved_scenes().map(most_of).sum::<usize>();
         if all + most_worth(&self.parts, &self.instances) + self.before.as_deref().map_or(0, most_of) + more <= most {
             return;
         }
@@ -2605,7 +2613,7 @@ impl Scene {
     fn kept_faces(&self) -> FaceCount {
         let mut count = FaceCount::default();
         count.add(&self.parts, &self.instances);
-        for scene in self.history.snapshots.values().chain(self.before.as_deref()) {
+        for scene in self.history.saved_scenes().chain(self.before.as_deref()) {
             count.add(&scene.parts, &scene.instances);
         }
         count
@@ -2623,37 +2631,20 @@ impl Scene {
     }
 
     pub fn checkpoint(&mut self, name: &str) {
-        if !self.history.snapshots.contains_key(name) && self.history.snapshots.len() >= 64 {
-            if let Some(oldest) = self
-                .history
-                .snapshots
-                .iter()
-                .min_by_key(|(k, s)| (s.saved_seq, k.as_str()))
-                .map(|(k, _)| k.clone())
-            {
-                self.history.snapshots.remove(&oldest);
-            }
+        let scene = Arc::new(self.capture_snapshot());
+        let saved = &mut self.history.snapshots;
+        if let Some(at) = saved.iter().position(|(tag, _)| tag == name) {
+            saved.remove(at);
+        } else if saved.len() == 64 {
+            saved.remove(0);
         }
-        let next_seq = self
-            .history
-            .snapshots
-            .values()
-            .map(|s| s.saved_seq)
-            .max()
-            .unwrap_or(0)
-            + 1;
-        let mut snap = self.capture_snapshot();
-        snap.saved_seq = next_seq;
-        self.history.snapshots.insert(name.to_string(), snap);
+        saved.push((name.to_string(), scene));
+        self.history.saves += 1;
     }
 
     /// Tag of the most recently saved checkpoint, if any.
     pub fn latest_checkpoint_tag(&self) -> Option<&str> {
-        self.history
-            .snapshots
-            .iter()
-            .max_by_key(|(k, s)| (s.saved_seq, k.as_str()))
-            .map(|(k, _)| k.as_str())
+        self.history.snapshots.last().map(|(tag, _)| tag.as_str())
     }
 
     /// Roll back to the most recently saved checkpoint and return its tag name.
@@ -2666,16 +2657,25 @@ impl Scene {
         Ok(tag)
     }
 
+    /// Saved checkpoint names in alphabetical order, for transaction diagnostics.
+    pub fn checkpoint_tags(&self) -> Vec<&str> {
+        let mut names: Vec<_> = self.history.snapshots.iter().map(|(tag, _)| tag.as_str()).collect();
+        names.sort_shared();
+        names
+    }
+
     pub fn rollback(&mut self, name: &str) -> Result<(), SceneError> {
-        let snap = self.history.snapshots.get(name).cloned().ok_or_else(|| {
-            let avail = if self.history.snapshots.is_empty() {
+        let saved = &self.history.snapshots;
+        let Some((_, scene)) = saved.iter().find(|(tag, _)| tag == name) else {
+            let names = self.checkpoint_tags();
+            let avail = if names.is_empty() {
                 String::new()
             } else {
-                let names: Vec<&str> = self.history.snapshots.keys().map(String::as_str).collect();
                 format!(" (existing checkpoints: {})", names.join(", "))
             };
-            SceneError::UnknownCheckpoint(name.to_string(), avail)
-        })?;
+            return Err(SceneError::UnknownCheckpoint(name.to_string(), avail));
+        };
+        let snap = scene.as_ref().clone();
         self.push_undo();
         self.restore_snapshot(snap);
         self.revision += 1;
@@ -2828,7 +2828,7 @@ impl Scene {
                     .filter(|p| p.is_finite())
                     .map(|p| {
                         format!(
-                            " near ({:.3}, {:.3}, {:.3}); reduce bevel/shell/solidify thickness or widen overlap/clearance",
+                            " near ({:.3}, {:.3}, {:.3})",
                             p.x, p.y, p.z
                         )
                     })
@@ -2836,7 +2836,10 @@ impl Scene {
                 Err(SceneError::InvariantViolation {
                     part: name.to_string(),
                     reason: format!(
-                        "self-intersecting surface on {kind_label} (faces of one shell pass through each other){loc}"
+                        "self-intersecting surface on {kind_label} (faces of one shell pass through each other){loc}. \
+                         For a twist or bend, try more subdivs or a smaller angle. \
+                         For bevel, shell or solidify, try a smaller width or thickness. \
+                         For a cut or join, check the overlap and clearance"
                     ),
                 })
             }
@@ -2955,7 +2958,7 @@ impl Scene {
             return Ok(());
         }
         let mut count = FaceCount::default();
-        for scene in self.history.snapshots.values() {
+        for scene in self.history.saved_scenes() {
             count.add(&scene.parts, &scene.instances);
         }
         let held = count.faces;
@@ -3416,15 +3419,12 @@ impl Scene {
 
     // A rotated instance can have a tighter box than its transformed prototype AABB.
     // Visit its vertices once and share the result across all interested ancestors.
-    fn group_transforms(&self) -> BTreeMap<&str, Trs> {
-        let mut frames = BTreeMap::new();
-        for (path, frame) in self.meta.group_frames.iter() {
-            frames.insert(path.as_str(), *frame);
-        }
+    fn group_transforms(&self) -> HashMap<&str, Trs> {
+        let mut frames: HashMap<_, _> = self.meta.group_frames.iter().map(|(path, &frame)| (path.as_str(), frame)).collect();
         if self.meta.group_pivots.is_empty() {
             return frames;
         }
-        let mut bounds = BTreeMap::new();
+        let mut bounds = HashMap::new();
         for node in self.placed_nodes() {
             let mut group = node.group;
             let mut placed = None;
@@ -4476,6 +4476,85 @@ impl Scene {
         entries
     }
 
+    fn gap_message(gap: &str, intended: bool) -> String {
+        if intended {
+            format!("micro-gap (min_dist={gap}; intended: reveal)")
+        } else {
+            format!("unintended micro-gap (min_dist={gap}); seat flush with on()/align() or widen clearance")
+        }
+    }
+
+    /// Keep every pair in JSON. In the text, say once how many pairs of the same
+    /// copies have the same problem. A single clash still names the exact copy.
+    pub fn summarize_lint(&self, report: &mut crate::invariants::LintReport) {
+        use crate::spatial::ContactKind;
+        if self.instances.is_empty() || report.findings.len() < 2 {
+            return;
+        }
+        struct Group {
+            index: usize,
+            pair: String,
+            count: usize,
+            some: Vec<String>,
+            range: Option<(f64, f64)>,
+        }
+        // lint emits each gap contact and its finding together, in the same order.
+        let mut gaps = report.contacts.iter().filter(|c| c.kind == ContactKind::NearGap);
+        let before = report.findings.len();
+        let mut groups = HashMap::new();
+        let mut counts = Vec::new();
+        let mut kept = 0;
+        report.findings.retain(|finding| {
+            let index = kept;
+            kept += 1;
+            if !matches!(finding.code.as_str(), "PART_INTERSECTION" | "GRAZING_GAP") {
+                return true;
+            }
+            let distance = if finding.code == "GRAZING_GAP" { gaps.next().map(|c| c.min_distance) } else { None };
+            let Some((a, b)) = finding.part.split_once("<->") else { return true };
+            let (left, right) = (self.instance_set_with_node(a), self.instance_set_with_node(b));
+            if left.is_none() && right.is_none() {
+                return true;
+            }
+            let (a, b) = (left.unwrap_or(a), right.unwrap_or(b));
+            let pair = if a <= b { format!("{a}<->{b}") } else { format!("{b}<->{a}") };
+            let key = format!("{pair} {} {}", finding.code, finding.severity.as_str());
+            let slot = *groups.entry(key).or_insert(counts.len());
+            if slot == counts.len() {
+                counts.push(Group { index, pair, count: 1, some: vec![finding.part.clone()], range: distance.map(|d| (d, d)) });
+                true
+            } else {
+                let group = &mut counts[slot];
+                group.count += 1;
+                if group.some.len() < 3 {
+                    group.some.push(finding.part.clone());
+                }
+                if let (Some((lo, hi)), Some(d)) = (&mut group.range, distance) {
+                    *lo = lo.min(d);
+                    *hi = hi.max(d);
+                }
+                kept -= 1;
+                false
+            }
+        });
+        if kept == before {
+            return;
+        }
+        for Group { index, pair, count, some, range } in counts {
+            if count > 1 {
+                let finding = &mut report.findings[index];
+                let more = if count > some.len() { ", ..." } else { "" };
+                finding.part = format!("{pair} ({count} pairs: {}{more})", some.join(", "));
+                if let Some((lo, hi)) = range {
+                    let gap = format!("{}..{}", length_text(lo, lo, 5), length_text(hi, hi, 5));
+                    finding.message = Self::gap_message(&gap, finding.severity == crate::invariants::LintSeverity::Info);
+                }
+            }
+        }
+        // These pairs already have a finding. Keep flush and requested disjoint contacts.
+        report.contacts.retain(|c| !matches!(c.kind, ContactKind::Intersecting | ContactKind::NearGap));
+    }
+
     /// Run deterministic Layer A geometric craftsmanship lint & pairwise assembly contact graph.
     pub fn lint(&self, opts: crate::invariants::LintOptions) -> crate::invariants::LintReport {
         use crate::invariants::{lint_part, LintFinding, LintReport, LintSeverity};
@@ -4717,23 +4796,12 @@ impl Scene {
                     let gap = length_text(dist, dist, 5);
                     let intended = a.source.intents.contains("reveal")
                         || b.source.intents.contains("reveal");
-                    if intended {
-                        findings.push(LintFinding {
-                            severity: LintSeverity::Info,
-                            code: "GRAZING_GAP".into(),
-                            part: format!("{}<->{}", a.name, b.name),
-                            message: format!("micro-gap (min_dist={gap}; intended: reveal)"),
-                        });
-                    } else {
-                        findings.push(LintFinding {
-                            severity: LintSeverity::Warn,
-                            code: "GRAZING_GAP".into(),
-                            part: format!("{}<->{}", a.name, b.name),
-                            message: format!(
-                                "unintended micro-gap (min_dist={gap}); seat flush with on()/align() or widen clearance"
-                            ),
-                        });
-                    }
+                    findings.push(LintFinding {
+                        severity: if intended { LintSeverity::Info } else { LintSeverity::Warn },
+                        code: "GRAZING_GAP".into(),
+                        part: format!("{}<->{}", a.name, b.name),
+                        message: Self::gap_message(&gap, intended),
+                    });
                 }
                 ContactKind::FlushContact | ContactKind::Disjoint => {}
             }

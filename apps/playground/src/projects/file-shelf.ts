@@ -1,10 +1,10 @@
-import { openDatabase, whenDone } from "./database.ts";
+import { openDatabase, whenDone, writeWithBlobs } from "./database.ts";
 
 /** A file as the disk has it. A browser reads the bytes of a `Blob` only when somebody asks for them. */
 export interface KeptFile {
   project: string;
   name: string;
-  bytes: Blob;
+  bytes: Blob | ArrayBuffer;
 }
 
 const FILES = "files";
@@ -35,7 +35,12 @@ export class FileShelf {
   }
 
   async write(files: readonly KeptFile[]): Promise<void> {
-    if (files.length) await this.#do("readwrite", (store) => files.map((file) => store.put(file)).at(-1)!);
+    if (!files.length) return;
+    const put = (batch: readonly KeptFile[]) => this.#do("readwrite", (store) => batch.map((file) => store.put(file)).at(-1)!);
+    await writeWithBlobs(
+      () => put(files),
+      async () => put(await Promise.all(files.map(async (file) => file.bytes instanceof Blob ? { ...file, bytes: await file.bytes.arrayBuffer() } : file))),
+    );
   }
 
   /** Only those that the project does not have yet. */

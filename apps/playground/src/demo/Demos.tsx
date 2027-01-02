@@ -8,10 +8,13 @@ import { DEMOS, FIRST, type Listed } from "./demos.ts";
 const WIDE_PX = 240;
 
 /** Over the picture of a large card: it plays once in sight, and again under the pointer. Five seconds need no button to stop them. */
-function Clip({ id }: { id: string }) {
+function Clip({ id, ready }: { id: string; ready: boolean }) {
   const film = useRef<HTMLVideoElement>(null);
   const [isPlaying, setPlaying] = useState(false);
+  const wait = !ready && typeof window !== "undefined" && matchMedia("(pointer: coarse)").matches;
   useEffect(() => {
+    // The tablet has room for the large card. Give its first scene the connection first.
+    if (wait) return;
     const card = film.current!.closest("button")!;
     if (card.clientWidth < WIDE_PX || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const start = () => void film.current?.play().catch(() => {});
@@ -30,11 +33,11 @@ function Clip({ id }: { id: string }) {
       sight.disconnect();
       card.removeEventListener("pointerenter", start);
     };
-  }, []);
+  }, [wait]);
   return <video ref={film} src={`/demos/${id}.mp4`} preload="none" muted playsInline aria-hidden="true" data-playing={isPlaying} onPlaying={() => setPlaying(true)} onEnded={() => setPlaying(false)} />;
 }
 
-export function Demos({ play }: { play: (demo: Listed) => void }) {
+export function Demos({ play, ready }: { ready: boolean; play: (demo: Listed) => void }) {
   const [hasMore, setHasMore] = useState(false);
   const card = (demo: Listed, i: number, all: readonly Listed[]) => (
     <li key={demo.id}>
@@ -42,7 +45,7 @@ export function Demos({ play }: { play: (demo: Listed) => void }) {
       <button type="button" autoFocus={all !== FIRST && i === 0} onClick={() => play(demo)}>
         <span className="still">
           <img src={`/demos/${demo.id}.webp`} alt="" width={480} height={360} loading="lazy" decoding="async" />
-          {demo.hasClip && <Clip id={demo.id} />}
+          {demo.hasClip && <Clip id={demo.id} ready={ready} />}
           <Play />
         </span>
         {demo.ask}

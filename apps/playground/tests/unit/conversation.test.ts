@@ -541,3 +541,24 @@ test("the report of the last edit says what is in the air, and again only when t
   // Between the two last edits the mug was in the air as well, and that is over.
   assert.deepEqual(heard, [["mug"], [""], ["mug"], ["", ""]]);
 });
+
+test("the report says what the script left in the scene until the model takes it out, and again when a follow-up changes it", async () => {
+  const mug = 'body = cyl(4, 9, z0=0) | mat("ceramic")\ncavity = cyl(3.6, 9, z0=0.4)\nhandle = torus(2, 0.5, at=(5, 0, 5), rot=(90, 0, 0)) | mat("ceramic")\nmug = body | cut(cavity) | add(handle)\nspoon = box(1, 9, 0.3, z0=0, at=(9, 0, 0)) | mat("steel")\n';
+  const hide = (name: string, rest: string) => [edit(`${name} = `, `_${name} = `), edit(rest, rest.replace(name, `_${name}`))].flatMap(({ blocks }) => blocks);
+  const { page, ask } = visit([
+    write(mug),
+    edit("box(1, 9", "box(1, 10"),
+    { blocks: hide("cavity", "cut(cavity)") },
+    say("A mug."),
+    edit("torus(2,", "torus(2.4,"),
+    { blocks: [...hide("body", "mug = body"), ...hide("handle", "add(handle)")] },
+    say("A larger handle."),
+  ]);
+  await ask("A mug with a spoon");
+  await ask("Only a larger handle");
+  const reports = page.sent.map((messages) => messages.at(-1)!.content.map(({ content }) => String(content ?? "")));
+  const heard = reports.map((all) => all.map((report) => /left in the scene: (.*?)\. /.exec(report)?.[1]).filter(Boolean));
+  const twice = "body and handle are there twice, alone and in mug";
+  // Each message of the person begins with one request that answers no tool.
+  assert.deepEqual(heard, [[], [`cavity only cuts mug; ${twice}`], [], [twice], [], [twice], []]);
+});

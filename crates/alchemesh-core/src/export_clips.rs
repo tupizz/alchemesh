@@ -180,8 +180,9 @@ fn add_look(root: &mut Value, added: &mut Added, look: &Material, before: Option
         add_name(root, "extensionsUsed", name);
     }
     for (image, known, path) in [
-        (&look.base_color_tex, before.and_then(|before| before.base_color_tex.as_ref()), "/pbrMetallicRoughness/baseColorTexture"),
-        (&look.emissive_tex, before.and_then(|before| before.emissive_tex.as_ref()), "/emissiveTexture"),
+        (look.base_color_tex.as_ref(), before.and_then(|before| before.base_color_tex.as_ref()), "/pbrMetallicRoughness/baseColorTexture"),
+        (look.finish_tex.as_deref(), before.and_then(|before| before.finish_tex.as_deref()), "/pbrMetallicRoughness/metallicRoughnessTexture"),
+        (look.emissive_tex.as_ref(), before.and_then(|before| before.emissive_tex.as_ref()), "/emissiveTexture"),
     ] {
         let Some(image) = image else { continue };
         let mut texture = Value::Null;
@@ -189,13 +190,17 @@ fn add_look(root: &mut Value, added: &mut Added, look: &Material, before: Option
             texture = root["materials"][old.unwrap_or(usize::MAX)].pointer(path).cloned().unwrap_or_default();
         }
         if texture.is_null() {
-            let start = added.raw(&image.data);
-            let view = push(root, "bufferViews", &format!(r#"{{"buffer":0,"byteOffset":{start},"byteLength":{}}}"#, image.data.len()));
+            let data = crate::look::pixels(image);
+            let start = added.raw(&data);
+            let view = push(root, "bufferViews", &format!(r#"{{"buffer":0,"byteOffset":{start},"byteLength":{}}}"#, data.len()));
             let at = push(root, "images", &format!(r#"{{"bufferView":{view},"mimeType":"{}"}}"#, image.mime));
             texture["index"] = push(root, "textures", &format!(r#"{{"source":{at}}}"#)).into();
         }
-        let owner = if path == "/emissiveTexture" { &mut material } else { &mut material["pbrMetallicRoughness"] };
-        owner[path.rsplit('/').next().unwrap_or(path)] = texture;
+        match path {
+            "/emissiveTexture" => material["emissiveTexture"] = texture,
+            "/pbrMetallicRoughness/baseColorTexture" => material["pbrMetallicRoughness"]["baseColorTexture"] = texture,
+            _ => crate::export::attach_finish(&mut material, texture),
+        }
     }
     let all = array(root, "materials");
     all.push(material);

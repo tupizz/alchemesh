@@ -18,7 +18,7 @@ Only alchemesh.dev shows the presentation at `/`, and its editor is at editor.al
 
 ## Let an agent into the open scene
 
-Choose **Connect**, then **Claude Code, Codex or another agent**, and paste the line to an agent that has the npm server of this checkout.
+Choose **Connect**, then **Claude Code, Codex or another agent**, and paste the line to an agent that has the npm server of this checkout, or of the package from 0.4.10 on.
 No restart and no flag are needed: `inspect` takes the code as `editor`, and from then on its tools work in the open scene.
 What they do there is in the next section.
 The name beside the message box is the agent, and one click on it ends the pairing.
@@ -44,9 +44,8 @@ On a phone the name stands beside the tabs, and the cross ends it.
   Somebody there who asks for things that do not exist does not stop an agent that works.
   Somebody there who has the three pages, or opened all the connections, keeps the next page of the network out, but not one that works.
   Somebody there who works with an agent of their own all the time can use up the calls of the hour or the share of the day, and then the others wait too.
-- `IS_PUBLIC` in `src/pairing/limits.ts` is the switch.
-  While it is off, only a page on this computer offers the pairing, and the route of a public site answers 404.
-  Even when it is on, only the address of the editor offers it, and a preview does not.
+- The public editor offers it, and a page on this computer does. Another address, such as a preview, does not, and its route answers 404.
+- `IS_PUBLIC` in `src/pairing/limits.ts` is the switch. Off, only a page on this computer offers it.
 - Shared scenes, the native MCP server and the MCP server at mcp.alchemesh.dev do not have it.
 
 ## Edit one local project from MCP
@@ -241,7 +240,7 @@ These variables of the server turn it on:
 | --- | --- |
 | `NEXT_PUBLIC_FREE_TRIAL` | `on` |
 | `KV_REST_API_URL`, `KV_REST_API_TOKEN` | An Upstash Redis, which counts |
-| `FREE_TRIAL_PER_PERSON` | Messages a day from one address, 10 if not set |
+| `FREE_TRIAL_PER_PERSON` | Messages a day from one address. If not set, 10, or 30 on the days of `src/busy-days.ts` |
 | `FREE_TRIAL_PER_DAY` | Messages a day from everyone, 80 if not set |
 | `FREE_TRIAL_DOLLARS_PER_MONTH` | 18 if not set |
 
@@ -258,6 +257,7 @@ That keeps the most expensive request at 2 cents.
 The messages of a person in a day may cost as much as that for each one.
 The day of everyone may take one and a half times its even share of what the month has left, which is 0.87 dollars on the first of 31 days.
 So a few expensive days do not take the free messages from the rest of the month.
+On the days of `src/busy-days.ts` everyone together has more, from a purse of its own in `src/trial/meter.ts`, and the other days keep their shares.
 31 full days of 80 messages stay below what a month may cost.
 Each request reserves those 2 cents before it starts, and gives back what it did not spend.
 An answer whose price is not known keeps them, and so does one that the person stops.
@@ -291,7 +291,7 @@ Without either, the page has no "Invite".
 - **One internet address**, in `src/allowance.ts`: 120 connections in a minute and 1,500 in an hour, and in the store 15,000 commands and 150 MB in an hour, 30,000 commands and 400 MB in a day.
   Its new scenes and changes may add 20 MB to the store in a day.
   Of the count of visits it gets 150 in a day.
-  A school or an office can be one address, and does not reach that in a day of work.
+  A school or an office can be one address.
   Each server counts in its own memory, together for the shared scenes and the free trial, so a refusal costs the store nothing.
   A page that is turned away says so, keeps what is written and tries again every minute.
 - **Time**, in `src/room/server/hours.ts`: a server is paid for as long as one connection is open on it, so a day has so many hours for all shared scenes, and fewer for one address.

@@ -1,5 +1,6 @@
 /** The keyboard of a phone takes half of the screen, and what somebody writes about is in the other half. */
 import type { Page } from "@playwright/test";
+import { squares } from "./dropping.ts";
 import { expect, test } from "./playground.ts";
 
 /** What an iPhone 17 shows above its keyboard, as its Safari told: it moved the page up to the message box. */
@@ -96,3 +97,59 @@ for (const [width, height] of [[740, 340], [892, 360]])
     await show(page, { height, offsetTop: 0 });
     await expect(page.getByRole("tab", { name: "Parts" })).toBeVisible();
   });
+
+test.describe("a finger on the message box", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
+
+  test("the line being edited stays visible when the keyboard covers the rest of the draft", async ({ page }) => {
+    await page.goto("/");
+    const message = page.getByRole("textbox", { name: "Message" });
+    const draft = Array.from({ length: 10 }, (_, i) => `Line ${i + 1}`).join("\n");
+    await message.fill(draft);
+    const at = draft.indexOf("Line 5") + "Line 5".length;
+    await message.evaluate((field: HTMLTextAreaElement, at) => field.setSelectionRange(at, at), at);
+    await page.setViewportSize({ width: 844, height: 165 });
+    await expectInside(page, ".composer", 0, 165);
+    await expect.poll(() => message.evaluate((field) => {
+      const style = getComputedStyle(field);
+      const line = parseFloat(style.lineHeight);
+      const top = parseFloat(style.paddingTop) + 4 * line - field.scrollTop;
+      return top >= 0 && top + line <= field.clientHeight;
+    }), { timeout: 3000 }).toBe(true);
+    await message.press("!");
+    await expect(message).toHaveValue(draft.replace("Line 5", "Line 5!"));
+  });
+
+  test("a long draft about a part keeps the last line and Send above either keyboard", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("tab", { name: "Parts" }).tap();
+    await page.getByRole("button", { name: "shade", exact: true }).tap();
+    await page.getByRole("tab", { name: "Chat" }).tap();
+    const message = page.getByRole("textbox", { name: "Message" });
+    const picking = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Add a picture" }).tap();
+    await (await picking).setFiles({ name: "lamp.png", mimeType: "image/png", buffer: squares(80, 80) });
+    await expect(page.getByRole("img", { name: "Picture 1" })).toBeVisible();
+    const draft = "a long line\n".repeat(9) + "the last line";
+    await message.fill(draft);
+    await message.press("End");
+    const hiddenBelow = () => message.evaluate((field) => field.scrollHeight - field.scrollTop - field.clientHeight);
+    await page.setViewportSize({ width: 844, height: 165 });
+    await expectInside(page, ".composer", 0, 165);
+    await expect(message).toBeInViewport({ ratio: 1 });
+    await expect.poll(hiddenBelow, { timeout: 3000 }).toBeLessThanOrEqual(1);
+    await expect(page.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 844, height: 390 });
+    await show(page, { height: 165, offsetTop: 225 });
+    await expectInside(page, ".composer", 225, 390);
+    await expectInside(page, ".composer textarea", 225, 390);
+    await expectInside(page, ".composer .send", 225, 390);
+    await expect.poll(hiddenBelow, { timeout: 3000 }).toBeLessThanOrEqual(1);
+    await show(page, { height: 390, offsetTop: 0 });
+    await page.setViewportSize({ width: 360, height: 318 });
+    await show(page, { height: 318, offsetTop: 0 });
+    await expectInside(page, ".composer .send", 0, 318);
+    await expect(page.getByRole("button", { name: "Send" })).toBeInViewport({ ratio: 1 });
+    await expect(message).toHaveValue(draft);
+  });
+});

@@ -388,7 +388,8 @@ test("an invitation is offered again when that can help in a moment, and not at 
   const ana = await alone(browser);
   const tryAgain = ana.invitation.getByRole("button", { name: "Try again" });
   let answer = { status: 503, json: { message: "Shared scenes are out of reach right now. Try again." } };
-  await ana.page.route("**/api/rooms", (route) => route.fulfill(answer));
+  // Only the invitation. A slow page asks after this whether there are shared scenes at all.
+  await ana.page.route("**/api/rooms", (route) => (route.request().method() === "POST" ? route.fulfill(answer) : route.continue()));
   await ana.inviteButton.click();
   await expect(ana.invitation.getByRole("alert")).toHaveText("Shared scenes are out of reach right now. Try again.");
   answer = { status: 429, json: { message: "Too many new scenes today. Try again tomorrow." } };
@@ -1447,6 +1448,17 @@ test("a page that is turned away because of its network says so once, keeps what
   await same(ana, bo);
 });
 
+test("at the limit of the day whoever opens a link and wrote nothing reads when the scene opens", async ({ browser, claude }) => {
+  claude.willAnswer();
+  const { ana, bo } = await together(browser);
+  await ana.writeAtEndOf("top = box", " | move(0, 0, 5)");
+  await expect(bo.script).toContainText("move(0, 0, 5)");
+  await bo.turnAway(DAY);
+  await bo.page.reload();
+  await expect(bo.page.getByText("Shared scenes have reached their limit for today.")).toHaveText(/ for today\. This page opens the scene (tomorrow )?after \d+:00 [AP]M\.$/);
+  await expect(bo.page.getByText(/^(Offline|Reconnecting)$/)).toHaveCount(0);
+});
+
 for (const isReloaded of [false, true])
   test(`after the limit of the day a page that ${isReloaded ? "was reloaded meanwhile" : "stayed open"} comes back with what was written alone`, async ({ browser, claude }) => {
     claude.willAnswer();
@@ -1464,12 +1476,14 @@ for (const isReloaded of [false, true])
     await bo.turnAway(DAY);
     const sentence = bo.page.getByText("Shared scenes have reached their limit for today.");
     await expect(sentence).toHaveText(/ This page has your changes, and it connects again (tomorrow )?after \d+:00 [AP]M\.$/);
+    await expect(bo.page.getByText("Offline", { exact: true })).toBeVisible();
+    await expect(bo.page.getByText("Reconnecting")).toHaveCount(0);
     await bo.writeAtEndOf("leg = cyl", " | move(40, 20, 0)");
     await ana.writeAtEndOf("top = box", " | move(0, 0, 5)");
     if (isReloaded) {
       await bo.page.waitForTimeout(500);
       await bo.page.reload();
-      await expect(sentence).toHaveText(/ This page opens the scene (tomorrow )?after \d+:00 [AP]M\.$/);
+      await expect(sentence).toHaveText(/ for today\. Your changes are kept, and this page opens the scene (tomorrow )?after \d+:00 [AP]M\.$/);
       await bo.page.waitForTimeout(6000);
       await expect(bo.page.getByText("Opening the shared scene")).toHaveCount(0);
     }
@@ -1480,6 +1494,7 @@ for (const isReloaded of [false, true])
     bo.refused = null;
     await expect(sentence).toHaveCount(0, { timeout: 30_000 });
     expect(Date.now()).toBeGreaterThanOrEqual(end);
+    await expect(bo.page.getByText(/^(Offline|Reconnecting)$/)).toHaveCount(0);
     await expect(ana.script).toContainText("leg = cyl(5, 57) | move(40, 20, 0)");
     for (const one of [ana, bo]) await expect(one.script).toContainText("top = box(120, 80, 6, at=(0, 0, 60)) | move(0, 0, 5)");
     await same(ana, bo);

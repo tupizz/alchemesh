@@ -824,6 +824,23 @@ describe("making a room", () => {
     assert.equal((await createRoom(ask({ script: "" }, { "sec-fetch-site": "same-origin", "x-real-ip": "5.6.7.8" }), store)).status, 200);
   });
 
+  test("whoever is refused while an hour ends can make a room in the next one", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 0, 1, 12, 59, 59, 900) });
+    const store = new MemoryStore();
+    const mine = () => createRoom(ask({ script: "" }, { "sec-fetch-site": "same-origin", "x-real-ip": "5.6.7.9" }), store);
+    for (let i = 0; i < 30; i++) assert.equal((await mine()).status, 200);
+    const count = store.count.bind(store);
+    // The answer of the store takes a moment, and the hour ends in it.
+    store.count = async (...what) => {
+      const counted = await count(...what);
+      t.mock.timers.setTime(Date.UTC(2026, 0, 1, 13, 0, 0, 100));
+      return counted;
+    };
+    assert.equal((await mine()).status, 429);
+    t.mock.timers.setTime(Date.UTC(2026, 0, 1, 13, 0, 1));
+    assert.equal((await mine()).status, 200);
+  });
+
   test("many addresses together cannot fill it either", async (t) => {
     stopTime(t);
     const store = new MemoryStore();

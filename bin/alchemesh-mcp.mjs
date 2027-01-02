@@ -561,6 +561,11 @@ function consumedHelperExportNote(session, isScene) {
   return `note: scene includes ${helpers.length} consumed helper(s) [${helpers.join(", ")}]; prefix with '_' or del() to omit`;
 }
 
+function facetedNote(session, paths, { part, isScene }) {
+  const told = paths.some((path) => /\.(step|stp)$/i.test(path)) && session.facetedInStep({ part, scene: isScene });
+  return told ? `NOTE: ${told}` : null;
+}
+
 const renderViews = new Set(["quad", "all", "front", "f", "back", "b", "right", "r", "left", "l", "top", "t", "iso", "hero"]);
 const renderModes = new Map([
   ["shaded", "shaded"], ["default", "shaded"], ["studio", "shaded"],
@@ -634,9 +639,12 @@ async function exportPaths(engine, session, paths, options, lines) {
       return failed(path, err instanceof Error ? err.message : String(err));
     }
   }
+  const material = session.materialNote(paths, { part: options.part, scene: options.isScene });
   const notes = [
     multiPartSingleExportNote(session, options.part, options.isScene),
     consumedHelperExportNote(session, options.isScene),
+    facetedNote(session, paths, options),
+    material && `NOTE: ${material}`,
   ];
   return [false, [...lines, ...notes.filter(Boolean)].join("\n"), pngs];
 }

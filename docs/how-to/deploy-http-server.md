@@ -16,7 +16,7 @@ cargo build --profile static-release -p alchemesh-server
 You can also configure bind address and worker count through environment variables:
 
 ```bash
-ALCHEMESH_BIND=0.0.0.0:8080 ALCHEMESH_WORKERS=4 ./target/static-release/alchemesh-server
+ALCHEMESH_BIND=127.0.0.1:8080 ALCHEMESH_WORKERS=4 ./target/static-release/alchemesh-server
 ```
 
 The server keeps the terminal. From another one, verify that it is live:
@@ -25,22 +25,21 @@ The server keeps the terminal. From another one, verify that it is live:
 curl -s http://127.0.0.1:8080/health
 ```
 
-Expected response:
+The version matches the binary you started.
+For example, the 0.4.10 release with four workers returns this response.
 
 ```json
-{"status":"ok","version":"0.4.9","workers":4}
+{"status":"ok","version":"0.4.10","workers":4}
 ```
 
 ## Option B: Deploy the `FROM scratch` Docker image (AWS, Cloudflare, Cloud Run, Fly.io)
 
-The repository [`Dockerfile`](https://github.com/tupizz/alchemesh/blob/main/Dockerfile) builds static `musl` binaries (`alchemesh-server` and `alchemesh` using `--profile static-release`) and copies them into `FROM scratch` (about 8 MB on arm64 and 9.5 MB on x86_64) with `ALCHEMESH_BIND=0.0.0.0:8080` and port `8080` exposed:
+The repository [`Dockerfile`](https://github.com/tupizz/alchemesh/blob/main/Dockerfile) builds static `musl` binaries (`alchemesh-server` and `alchemesh` using `--profile static-release`) and copies them into `FROM scratch` alongside `person/` and `letters/` with `ALCHEMESH_BIND=0.0.0.0:8080` and port `8080` exposed:
 
 ```bash
 docker build -t alchemesh-server .
-docker run --rm -p 8080:8080 -e ALCHEMESH_WORKERS=4 alchemesh-server
+docker run --rm -p 127.0.0.1:8080:8080 -e ALCHEMESH_WORKERS=4 alchemesh-server
 ```
-
-Because the container requires zero GPU and ~15 MB RAM, it deploys directly to **AWS ECS/Fargate/App Runner**, **Cloudflare Containers**, **Google Cloud Run**, **Azure Container Apps**, **Fly.io**, **Railway**, and **Render**.
 
 ## Option C: Static Linux binaries & offline sandboxes (AWS Lambda, ChatGPT VM)
 
@@ -53,16 +52,17 @@ docker build --platform linux/amd64 --output dist .
 
 For AWS Lambda Graviton and other `aarch64` machines, write `linux/arm64`.
 
-The offline kit is one file with `alchemesh`, [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py) and `SKILL.md`:
+The offline kit is one file with `alchemesh`, [`sandbox/alchemesh.py`](https://github.com/tupizz/alchemesh/blob/main/sandbox/alchemesh.py), `SKILL.md`, the person and font files, and the license notices.
 
 ```bash
-zip -j alchemesh-sandbox-linux-x86_64.zip dist/alchemesh sandbox/alchemesh.py skills/alchemesh/SKILL.md
+cp sandbox/alchemesh.py skills/alchemesh/SKILL.md LICENSE NOTICE dist/
+(cd dist && zip -r ../alchemesh-sandbox-linux-x86_64.zip alchemesh alchemesh.py person letters SKILL.md LICENSE NOTICE)
 ```
 
 [`server-release.yml`](https://github.com/tupizz/alchemesh/blob/main/.github/workflows/server-release.yml) makes the same files, and a static `alchemesh-mcp`, for a release.
 
 For **AWS Lambda**:
-- *Node.js runtime:* [install the package](embed-wasm-js.md#install-the-package) (architecture-independent WASM, fits a 128 MB Lambda).
+- *Node.js runtime:* [install the package](embed-wasm-js.md#install-the-package).
 - *Python runtime:* bundle the offline kit (or place `alchemesh` in a Lambda Layer at `/opt/bin/alchemesh`) and `import alchemesh`.
 - *Container / Custom runtime:* deploy `Dockerfile` with AWS Lambda Web Adapter (`AWS_LWA_PORT=8080`).
 
@@ -73,7 +73,7 @@ For **agent VMs (`boat.dev`, Modal, E2B, Daytona, Colab)**: run `npx -y alchemes
 Send `POST /v1/eval` with `format` set to `"glb"`, `"obj"`, `"stl"`, `"3mf"`, `"step"`, `"png"`, or `"svg"` to receive binary output plus `X-Alchemesh-*` invariant headers:
 
 ```bash
-curl -sS -D - http://127.0.0.1:8080/v1/eval \
+curl -fsS -D - http://127.0.0.1:8080/v1/eval \
   -H 'Content-Type: application/json' \
   -d '{
     "code": "p = box(40, 20, 6) | cut(cyl(5, 10)) | bevel(vertical, 1.5)",
@@ -97,34 +97,37 @@ Set `"format": "json"` (the default) when you want the same JSON as `alchemesh e
 ## Pass external meshes safely without host disk access
 
 Because `alchemesh-server` sets `allow_fs_import = false`, `load("...")` only reads keys supplied in the request's `assets` base64 map.
-Here `input.glb` is any GLB of yours, or the `bracket.glb` from the previous request:
+Use `bracket.glb` from the previous request.
+The script refers to it by the key `input.glb` in the request.
 
 ```bash
-MESH_B64=$(base64 < input.glb | tr -d '\n')
-curl -sS http://127.0.0.1:8080/v1/eval \
+MESH_B64=$(base64 < bracket.glb | tr -d '\n')
+curl -fsS http://127.0.0.1:8080/v1/eval \
   -H 'Content-Type: application/json' \
-  -d "{
-    \"code\": \"p = load(\\\"input.glb\\\") | decimate(ratio=0.5)\",
-    \"format\": \"glb\",
-    \"assets\": { \"input.glb\": \"$MESH_B64\" }
-  }" \
-  -o lod.glb
+  --data-binary @- -o lod.glb <<EOF
+{
+  "code": "p = load(\"input.glb\") | decimate(ratio=0.5)",
+  "format": "glb",
+  "assets": { "input.glb": "$MESH_B64" }
+}
+EOF
 ```
 
-For single-asset cleanup without writing a script, call `POST /v1/process`:
+For cleanup without a script, reuse `MESH_B64` in the same terminal.
 
 ```bash
-curl -sS http://127.0.0.1:8080/v1/process \
+curl -fsS http://127.0.0.1:8080/v1/process \
   -H 'Content-Type: application/json' \
-  -d "{
-    \"asset_base64\": \"$MESH_B64\",
-    \"input_format\": \"glb\",
-    \"output_format\": \"glb\",
-    \"yup\": true,
-    \"center_z0\": true,
-    \"decimate\": 0.5
-  }" \
-  -o cleaned.glb
+  --data-binary @- -o cleaned.glb <<EOF
+{
+  "asset_base64": "$MESH_B64",
+  "input_format": "glb",
+  "output_format": "glb",
+  "yup": true,
+  "center_z0": true,
+  "decimate": 0.5
+}
+EOF
 ```
 
 ## Handle concurrency and backpressure in production

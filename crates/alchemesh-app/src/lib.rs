@@ -3,9 +3,11 @@
 //! An interface reads its flags, JSON or pointers, calls these functions on a [`Scene`] and words
 //! the result for its protocol. Exit codes, HTTP statuses, JSON-RPC and allowed folders stay there.
 
-use alchemesh_core::render::{render_view_png_with_options, PreviewOptions};
+pub use alchemesh_core::file_notes::{faceted_in_step, Selection};
+use alchemesh_core::file_notes::{in_words, MaterialFiles};
+use alchemesh_core::render::{render_view_png_with_lights, PreviewOptions};
 use alchemesh_core::scene::COMMON_BED_MM;
-use alchemesh_core::{MeshInvariants, Observation, PolyMesh, Scene, SceneError};
+use alchemesh_core::{MeshInvariants, Observation, Scene, SceneError};
 use std::borrow::Cow;
 use std::path::Path;
 
@@ -29,26 +31,6 @@ pub fn sandboxed_scene() -> Scene {
     scene
 }
 
-/// What to export or draw.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Selection<'a> {
-    /// The named part or instance, or the last modified part when there is no name.
-    Part(Option<&'a str>),
-    /// Every part and instance.
-    Scene,
-}
-
-impl Selection<'_> {
-    /// Its triangles, where the joints of the scene take them.
-    pub fn mesh(self, scene: &Scene) -> Result<PolyMesh, SceneError> {
-        let scene = scene.posed();
-        match self {
-            Self::Part(name) => scene.merged_mesh(name),
-            Self::Scene => scene.merged_scene_mesh(),
-        }
-    }
-}
-
 /// How to draw a PNG. Other formats ignore it.
 #[derive(Clone, Copy)]
 pub struct Preview<'a> {
@@ -61,7 +43,7 @@ pub struct Preview<'a> {
 pub fn render(scene: &Scene, what: Selection<'_>, preview: &Preview<'_>) -> Result<Vec<u8>, SceneError> {
     let mut options = preview.options;
     options.unit_label = options.unit_label.or(Some(scene.unit.symbol()));
-    render_view_png_with_options(&what.mesh(scene)?, preview.size, preview.view, options)
+    render_view_png_with_lights(&what.mesh(scene)?, preview.size, preview.view, options, Some(scene))
         .map_err(SceneError::OpFailed)
 }
 
@@ -100,14 +82,26 @@ pub fn laid_flat(scene: &Scene, without: &[String]) -> Result<Scene, SceneError>
 
 /// A sentence for the person who prints the scene, when one of these parts is larger, as it stands, than a common bed.
 pub fn larger_than_bed(scene: &Scene, without: &[String]) -> Result<Option<String>, SceneError> {
-    let who = match &posed_without(scene, without)?.larger_than_bed()[..] {
-        [] => return Ok(None),
-        [one] => format!("{one} is"),
-        [one, two] => format!("{one} and {two} are"),
-        [one, two, three] => format!("{one}, {two} and {three} are"),
-        [one, two, more @ ..] => format!("{one}, {two} and {} more are", more.len()),
-    };
-    Ok(Some(format!("{who} larger than a common bed ({COMMON_BED_MM} x {COMMON_BED_MM} mm)")))
+    let parts = posed_without(scene, without)?.larger_than_bed();
+    let are = if parts.len() == 1 { "is" } else { "are" };
+    Ok(in_words(parts).map(|who| format!("{who} {are} larger than a common bed ({COMMON_BED_MM} x {COMMON_BED_MM} mm)")))
+}
+
+/// The sentence of [`faceted_in_step`] when one of the files is a STEP file.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn faceted_in_files(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<Path>]) -> Option<String> {
+    let is_step = |path: &Path| has_extension(path, "step") || has_extension(path, "stp");
+    if paths.iter().any(|path| is_step(path.as_ref())) { faceted_in_step(scene, what, &[]) } else { None }
+}
+
+/// One note per batch about the materials on the selected faces.
+pub fn material_note(scene: &Scene, what: Selection<'_>, paths: &[impl AsRef<Path>]) -> Option<String> {
+    material_files(paths).note(scene, what, &[])
+}
+
+pub fn material_files(paths: &[impl AsRef<Path>]) -> MaterialFiles {
+    let has = |ext| paths.iter().any(|p| has_extension(p.as_ref(), ext));
+    MaterialFiles { obj: has("obj"), print: has("3mf"), usd: has("usda") || has("usdz") }
 }
 
 /// The joints of a part that stays can hang from one that goes, so everything is in its place before.
@@ -195,6 +189,15 @@ pub fn inspect(scene: &Scene) -> Observation {
 ///
 /// A reset keeps the rules of the host: which files the scene may read, and its cache.
 pub fn transaction(scene: &mut Scene, action: &str, tag: Option<&str>) -> Result<String, String> {
+    if let ("undo" | "reset", Some(tag)) = (action, tag) {
+        let names = scene.checkpoint_tags();
+        let saved = if names.is_empty() {
+            "no checkpoints saved".to_string()
+        } else {
+            format!("saved checkpoints: {}", names.join(", "))
+        };
+        return Err(format!("{action} takes no tag (got '{tag}'). Use rollback for a checkpoint ({saved})"));
+    }
     match action {
         "checkpoint" => {
             let tag = tag.unwrap_or("default");

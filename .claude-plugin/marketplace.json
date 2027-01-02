@@ -2,6 +2,17 @@
   "name": "alchemesh",
   "owner": { "name": "Tadeu Tupinambá" },
   "plugins": [
-    { "name": "alchemesh", "source": "./", "description": "Make 3D models from a sentence, and open each change in the online editor." }
+    {
+      "name": "alchemesh",
+      "version": "0.4.10",
+      "source": { "source": "npm", "package": "alchemesh", "version": "0.4.10" },
+      "description": "Make 3D models from a sentence, and open each change in the online editor.",
+      "homepage": "https://alchemesh.dev",
+      "repository": "https://github.com/tupizz/alchemesh",
+      "license": "GPL-3.0-or-later",
+      "mcpServers": {
+        "alchemesh": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/bin/alchemesh-mcp.mjs"] }
+      }
+    }
   ]
 }

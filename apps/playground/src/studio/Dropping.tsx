@@ -8,6 +8,20 @@ const isOverMessage = ({ target }: DragEvent) => target instanceof Element && ta
 export function Dropping({ studio }: { studio: Studio }) {
   const [words, setWords] = useState("");
   useEffect(() => {
+    // A drop belongs to this project. Keep each group together (a glTF may have files beside it).
+    const pending: File[][] = [];
+    const waiting = () => !studio.state.ready && !studio.state.room && !studio.state.opening && !studio.state.busy;
+    for (const { files, message } of window.takeFirstDrops?.() ?? []) {
+      if (studio.state.room || studio.state.opening) break;
+      if (message) void studio.attach(files);
+      else pending.push(files);
+    }
+    const open = () => {
+      if (!pending.length || !studio.state.ready || studio.takesNoFiles || studio.state.room) return;
+      for (const files of pending.splice(0)) void studio.take(files, null);
+    };
+    const unsubscribe = studio.subscribe(open);
+    open();
     const over = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
@@ -19,7 +33,7 @@ export function Dropping({ studio }: { studio: Studio }) {
         studio.viewer?.mark(null);
         return setWords("");
       }
-      const why = studio.takesNoFiles;
+      const why = waiting() ? null : studio.takesNoFiles;
       event.dataTransfer.dropEffect = why ? "none" : "copy";
       const items = [...event.dataTransfer.items];
       const isImage = items.length > 0 && items.every(({ type }) => type === "image/png" || type === "image/jpeg");
@@ -40,6 +54,7 @@ export function Dropping({ studio }: { studio: Studio }) {
       event.preventDefault();
       event.stopPropagation();
       if (isOverMessage(event)) void studio.attach(files);
+      else if (waiting()) pending.push(files);
       else if (!studio.takesNoFiles) void studio.take(files, studio.spotAt(event.clientX, event.clientY));
     };
     // Before the script, which would write a dropped text file in the middle of a line.
@@ -48,6 +63,7 @@ export function Dropping({ studio }: { studio: Studio }) {
     addEventListener("dragleave", left, options);
     addEventListener("drop", drop, options);
     return () => {
+      unsubscribe();
       removeEventListener("dragover", over, options);
       removeEventListener("dragleave", left, options);
       removeEventListener("drop", drop, options);

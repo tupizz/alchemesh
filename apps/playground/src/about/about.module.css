@@ -754,6 +754,17 @@
 
 /* A finger needs more room than a pointer. */
 @media (pointer: coarse) {
+  .page {
+    touch-action: manipulation;
+  }
+
+  /* The link follows the body, which can be only 20px across on a phone. */
+  .objects [data-object="walker"]::after {
+    content: "";
+    position: absolute;
+    inset: 0 min(0px, 50% - 22px);
+  }
+
   .objects span {
     left: clamp(116px - var(--left), 50%, 100cqw - 116px - var(--left));
     height: 44px;

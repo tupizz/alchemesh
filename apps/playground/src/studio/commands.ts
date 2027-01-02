@@ -39,6 +39,7 @@ const BUILDING = "The model is building";
 const building = ({ busy }: State) => (busy ? BUILDING : null);
 
 const switching = (state: State) => (state.opening ? "The shared scene is opening" : building(state));
+const changingProject = (state: State) => state.demoMissing ? null : switching(state);
 /** Whoever can only look has no scene of their own to go back to. */
 export const canGoBack = ({ room }: State): boolean => room?.canEdit ?? true;
 const unselected = ({ selected }: State) => (selected ? null : "Select a part first");
@@ -112,7 +113,7 @@ const table = {
     keys: "Mod+O",
     everywhere: true,
     offered: ({ project }) => project !== null,
-    blocked: switching,
+    blocked: changingProject,
     run: (studio) => studio.list("projects"),
   },
   versions: {
@@ -122,7 +123,7 @@ const table = {
     blocked: switching,
     run: (studio) => studio.list("versions"),
   },
-  "new-project": { name: "New project", words: "empty blank start over clear file scene", offered: ({ project }) => project !== null, blocked: switching, run: (studio) => studio.go("new") },
+  "new-project": { name: "New project", words: "empty blank start over clear file scene", offered: ({ project }) => project !== null, blocked: changingProject, run: (studio) => studio.go("new") },
   undo: {
     name: "Undo",
     words: "go back revert mistake",
@@ -270,7 +271,7 @@ const table = {
   "download-flat": download("3mf", "3D printing, laid flat", "print printer slicer bed plate arrange side by side", (studio) => studio.print(true)),
   "download-3mf": download("3mf", "3D printing, as in the scene", "print printer slicer in place assembled", (studio) => studio.print(false)),
   "download-stl": download("stl", "older 3D printers", "print printing slicer mesh"),
-  "download-step": download("step", "CAD", "stp fusion freecad solidworks"),
+  "download-step": download("step", "CAD", "stp fusion freecad solidworks", (studio) => studio.step()),
   "download-picture": picture("Download a picture", true, "wallpaper"),
   "download-cutout": picture("Download a picture without background", false, "transparent cutout alpha logo"),
   "download-video": {

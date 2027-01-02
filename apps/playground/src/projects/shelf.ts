@@ -1,7 +1,7 @@
 /** The projects that this browser keeps. Nothing of them goes to a server. */
 import type { Said } from "../agent/prompt.ts";
 import type { Given } from "../handover/words.ts";
-import { openDatabase, Opening, whenDone } from "./database.ts";
+import { asPicture, openDatabase, Opening, type StoredPicture, whenDone, writePicture } from "./database.ts";
 import { FileShelf, type KeptFile } from "./file-shelf.ts";
 import { whenFree } from "./locks.ts";
 import { NAME as VERSIONS, type NewVersion, type Version, VersionShelf } from "./versions.ts";
@@ -143,7 +143,7 @@ export class Shelf {
   }
 
   picture(id: string): Promise<Blob | undefined> {
-    return this.#do("readonly", (_, pictures) => pictures.get(id));
+    return this.#do<StoredPicture | undefined>("readonly", (_, pictures) => pictures.get(id)).then(asPicture);
   }
 
   /** What the script of a project can load, as far as it is here. Without a script, also what only its versions load. */
@@ -151,7 +151,9 @@ export class Shelf {
     const files = new Map<string, Uint8Array>();
     for (const { name, bytes } of (await this.#files.then((files) => files?.read(id)).catch(() => [])) ?? []) {
       // One that the disk lost is asked for again.
-      if (script?.includes(name) ?? true) await bytes.arrayBuffer().then((buffer) => files.set(name, new Uint8Array(buffer)), () => {});
+      if (script !== undefined && !script.includes(name)) continue;
+      if (bytes instanceof ArrayBuffer) files.set(name, new Uint8Array(bytes));
+      else await bytes.arrayBuffer().then((buffer) => files.set(name, new Uint8Array(buffer)), () => {});
     }
     return files;
   }
@@ -188,7 +190,7 @@ export class Shelf {
     if (script === undefined) return;
     const place = await this.#files;
     const files = (await place?.read(id)) ?? [];
-    const stay = await (await this.#earlier).trim(id, script, new Map(files.map(({ name, bytes }) => [name, bytes.size])));
+    const stay = await (await this.#earlier).trim(id, script, new Map(files.map(({ name, bytes }) => [name, bytes instanceof Blob ? bytes.size : bytes.byteLength])));
     // The person can have written more in the meantime.
     const isNamed = (name: string) => (opened?.script() ?? script).includes(name) || stay.some((version) => version.script.includes(name));
     const gone = files.map(({ name }) => name).filter((name) => !isNamed(name));
@@ -290,11 +292,11 @@ export class Shelf {
 
   /** Not when the project has another script by now, or is gone. */
   async paint(id: string, picture: Blob, script: string): Promise<void> {
-    await this.#do("readwrite", (projects, pictures) => {
+    await writePicture(picture, (value) => this.#do("readwrite", (projects, pictures) => {
       const request = projects.get(id);
-      request.onsuccess = () => request.result?.script === script && pictures.put(picture, id);
+      request.onsuccess = () => request.result?.script === script && pictures.put(value, id);
       return request;
-    });
+    }));
   }
 
   /** Another project with the script that the disk has now. Resolves with its id, or with `null` when the first one is gone. */
@@ -340,7 +342,7 @@ export class Shelf {
       const project = projects.get(id);
       const picture = pictures.get(id);
       // The second answer comes after the first.
-      picture.onsuccess = () => project.result && (removed = { project: complete(project.result)!, picture: picture.result });
+      picture.onsuccess = () => project.result && (removed = { project: complete(project.result)!, picture: asPicture(picture.result) });
       pictures.delete(id);
       return projects.delete(id);
     });

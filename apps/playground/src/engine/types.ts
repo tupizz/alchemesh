@@ -41,10 +41,14 @@ export interface Material {
   doubleSided: boolean;
   /** It multiplies `color`. */
   image: MaterialImage | null;
+  /** The engine assigned coordinates for a built-in drawing. */
+  patterned?: boolean;
   /** The colour of a material whose image has it already, such as bricks between grey joints. Its `color` is white. */
   tone?: Vec3;
   /** It multiplies `emissive`. */
   glow: MaterialImage | null;
+  /** Linear glTF map. Red scales transmission, green gives roughness and blue scales metalness. */
+  finish?: MaterialImage;
 }
 
 /** An image for a model to look at. */
@@ -186,6 +190,8 @@ export interface ScriptError {
   /** The file that the script waits for. */
   file?: string;
   trouble?: Trouble;
+  /** A person or a font can be tried again when the connection comes back. */
+  download?: boolean;
 }
 
 /** A place on the surface of a part, and the way that the surface looks there. */
@@ -254,8 +260,8 @@ export type View = "quad" | "front" | "back" | "left" | "right" | "top" | "iso";
 export const FORMATS = ["glb", "3mf", "stl", "step"] as const;
 export type Format = (typeof FORMATS)[number];
 
-/** A file for a 3D printer, and what the person has to know about it. */
-export interface PrintFile {
+/** A file for a 3D printer or a CAD program, and what the person has to know about it. */
+export interface ToldFile {
   bytes: Uint8Array<ArrayBuffer>;
   warning: string | null;
 }
@@ -285,7 +291,8 @@ export type Request =
   | { kind: "instant"; script: string; second: number; shown: string }
   | { kind: "cameras" }
   | { kind: "export"; format: Format; hidden: readonly string[] }
-  | { kind: "print"; hidden: readonly string[]; isFlat: boolean };
+  | { kind: "print"; hidden: readonly string[]; isFlat: boolean }
+  | { kind: "step"; hidden: readonly string[] };
 
 /** Someone who stands still in a scene */
 export type Standing = AlchemeshStanding;
@@ -347,8 +354,8 @@ export interface Tint {
   geometries: Geometry[];
 }
 
-/** What the changes did to the scene, and what nothing holds now. Each is empty when there is nothing to say. */
-export type Effects = [changes: string, inTheAir: string];
+/** What the changes did to the scene, what nothing holds now, and which pieces of another part stayed beside it. Each is empty when there is nothing to say. */
+export type Effects = [changes: string, inTheAir: string, leftovers: string];
 
 export interface Replies {
   run: RunResult;
@@ -379,7 +386,8 @@ export interface Replies {
   instant: Instant;
   cameras: ScriptCamera[];
   export: Uint8Array<ArrayBuffer>;
-  print: PrintFile;
+  print: ToldFile;
+  step: ToldFile;
 }
 
 /** Lets the scripts that come after it use a file. It has no answer. */
@@ -393,7 +401,7 @@ export interface Gift {
  * worker cannot take it again, and one that is broken by it cannot go on. While a request is
  * `isFetching`, it waits for the network and not for the engine.
  */
-export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string } | { id: number; isFetching: boolean };
+export type Reply = { isLoaded: true; reference: string } | { isLoaded: false } | { lost: string; why: string; isBroken: boolean } | { id: number; value: Replies[keyof Replies] } | { id: number; error: string } | { id: number; isFetching: boolean; needsPerson?: boolean };
 
 /** What a worker says when it broke because the engine could get no more memory. */
 export const NO_MEMORY = "The engine has no memory left";
