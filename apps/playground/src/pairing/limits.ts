@@ -2,6 +2,7 @@
 import { EDITOR } from "../addresses.ts";
 import type { Use } from "../budget.ts";
 import { isBusy } from "../busy-days.ts";
+import { pairingsOn } from "../store-plan.ts";
 
 /** Whether the public editor offers it. Off, it works only on the computer that serves the page. */
 export const IS_PUBLIC = true;
@@ -20,18 +21,11 @@ export const PLACES_EACH = 3;
  * it. Many can share a server, but nothing says how many do, so this holds when none does.
  */
 const HOURS = { usual: 47, busy: 235 };
-/**
- * What all pairings together use in a day before no `new` one starts, and before `all` of them stop. The free
- * plan has 500,000 commands and 10 GB in a month for everything. The count of visits can take 190,000 commands
- * (`src/visits/visits.ts`) and the second line, reached every day, 198,400 and 5 GB. The rest is for the shared
- * scenes and the free messages.
- */
+/** What all pairings together use in a day before no `new` one starts, and before `all` of them stop. */
 export function perDay(day: string): Record<"new" | "all", Use> {
-  const seconds = (isBusy(day) ? HOURS.busy : HOURS.usual) * 3600;
-  return {
-    new: { commands: 3_500, bytes: 80_000_000, seconds: seconds * 0.75 },
-    all: { commands: 6_400, bytes: 160_000_000, seconds },
-  };
+  const hours = isBusy(day) ? HOURS.busy : HOURS.usual;
+  const store = pairingsOn(day, hours);
+  return { new: { ...store.new, seconds: hours * 3600 * 0.75 }, all: { ...store.all, seconds: hours * 3600 } };
 }
 /**
  * And what one address uses of that before only its own pairings stop. It takes four addresses to reach the first

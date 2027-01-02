@@ -322,7 +322,7 @@ vercel env run -e production -- npm run visits -w apps/playground
 ```
 
 This prints the last 30 days, or as many as `DAYS` says.
-The list of names is in `src/visits/names.ts`, and the limit of a day is in `src/visits/visits.ts`.
+The list of names is in `src/visits/names.ts`, and the limit of a day is in `src/store-plan.ts`.
 
 [app/privacy/page.tsx](app/privacy/page.tsx) tells visitors what goes where.
 A change to what the server keeps, or to who gets a message, has to change that page too.

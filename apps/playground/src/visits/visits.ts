@@ -3,6 +3,7 @@
  * for a person and no time of day is kept.
  */
 import { allowanceOf, type Counters } from "../allowance.ts";
+import { visitsOn } from "../store-plan.ts";
 import { NAMES, type Name } from "./names.ts";
 import { dayOf, keyOf, run } from "./store.ts";
 
@@ -14,12 +15,6 @@ export interface VisitsEnv {
   VERCEL_ENV?: string;
 }
 
-/**
- * How often one name counts in a day, for the whole site. A script that never stops then uses about
- * 190,000 of the 500,000 commands that the free plan of Upstash has for a month. The rest is for the
- * rooms and the free trial.
- */
-export const MOST_PER_DAY = 1200;
 export const KEPT_DAYS = 400;
 const LONGEST = Math.max(...NAMES.map(({ length }) => length));
 
@@ -71,7 +66,7 @@ export class Visits {
     const today = this.#today;
     // Counted before the call, so the limit also holds while the answers are on their way.
     const mine = (today.counts.get(name) ?? 0) + 1;
-    if (mine > MOST_PER_DAY) return answer(204);
+    if (mine > visitsOn(day)) return answer(204);
     const allowance = allowanceOf(headers.get("x-real-ip"), this.#counters);
     if (allowance && !allowance.visits(name)) return answer(204);
     today.counts.set(name, mine);

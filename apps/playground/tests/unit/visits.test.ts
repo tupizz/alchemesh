@@ -4,9 +4,10 @@ import { spawnSync } from "node:child_process";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Counters } from "../../src/allowance.ts";
+import { visitsOn } from "../../src/store-plan.ts";
 import { NAMES } from "../../src/visits/names.ts";
 import { table } from "../../src/visits/table.ts";
-import { MOST_PER_DAY, Visits, type VisitsEnv } from "../../src/visits/visits.ts";
+import { Visits, type VisitsEnv } from "../../src/visits/visits.ts";
 import { FakeStore } from "../fakes/store.ts";
 
 const ENV = { VERCEL_ENV: "production", KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "store-token" };
@@ -41,7 +42,7 @@ function site(t: TestContext, env: VisitsEnv = ENV) {
   let visits = start();
   let sent = 0;
   /** Every hundred come from another address. */
-  const address = () => `203.0.113.${Math.floor(sent++ / 100)}`;
+  const address = () => `203.0.${Math.floor(sent / 25_000)}.${Math.floor((sent++ % 25_000) / 100)}`;
   const send = (body: string | ReadableStream, headers: Record<string, string> = {}) =>
     visits.count(new Request("https://alchemesh.test/api/visits", { method: "POST", body, duplex: "half", headers: { "sec-fetch-site": "same-origin", "x-real-ip": address(), "user-agent": "A browser", ...headers } } as RequestInit));
   return {
@@ -118,6 +119,7 @@ test("only the real site counts, and nobody can tell from the answer", async (t)
   }
 });
 
+const MOST_PER_DAY = visitsOn("2027-03-01");
 const MANY = Array.from({ length: MOST_PER_DAY + 500 });
 
 test("a script that never stops costs the store one command for each that counts, and the other names go on", async (t) => {
@@ -135,6 +137,23 @@ test("a script that never stops costs the store one command for each that counts
   later(A_DAY);
   await send("shared");
   assert.equal(store.values.get("production:visits:2027-03-02"), JSON.stringify({ shared: 1 }));
+});
+
+test("January 2027 counts a day with thousands of visits, and the days around it stop where every other day does", async (t) => {
+  const { store, send, later, newServer } = site(t);
+  later(Date.parse("2026-12-31T12:00:00Z") - NOON);
+  for (const [day, days] of [["2026-12-31", 1], ["2027-01-01", 4], ["2027-01-05", 26], ["2027-01-31", 1], ["2027-02-01", 0]] as const) {
+    newServer();
+    await Promise.all(Array.from({ length: 6000 }, () => send("visit")));
+    assert.deepEqual(JSON.parse(store.values.get(`production:visits:${day}`)!), { visit: day.startsWith("2027-01") ? 6000 : 1200 }, day);
+    later(days * A_DAY);
+  }
+});
+
+test("the table says that a day of January is full only when it is", () => {
+  const [, full, roomy] = table([{ day: "2027-02-01", counts: { visit: 1200 } }, { day: "2027-01-05", counts: { visit: 1200 } }]).split("\n");
+  assert.match(full, /full/);
+  assert.doesNotMatch(roomy, /full/);
 });
 
 test("one address does not use up the day of everybody, and a school of thirty counts in full", async (t) => {
