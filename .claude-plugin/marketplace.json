@@ -1,11 +1,12 @@
 {
   "name": "alchemesh",
+  "description": "Alchemesh for Claude Code: 3D models from a sentence, made on your computer.",
   "owner": { "name": "Tadeu Tupinambá" },
   "plugins": [
     {
       "name": "alchemesh",
-      "version": "0.4.10",
-      "source": { "source": "npm", "package": "alchemesh", "version": "0.4.10" },
+      "version": "0.4.11",
+      "source": { "source": "npm", "package": "alchemesh", "version": "0.4.11" },
       "description": "Make 3D models from a sentence, and open each change in the online editor.",
       "homepage": "https://alchemesh.dev",
       "repository": "https://github.com/tupizz/alchemesh",
