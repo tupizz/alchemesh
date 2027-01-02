@@ -4,7 +4,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/tupizz/alchemesh/main/scripts/install.sh | sh
 #
-# Env: ALCHEMESH_VERSION=v0.4.10 (default: latest), ALCHEMESH_INSTALL_DIR (default: ~/.local/bin).
+# Env: ALCHEMESH_VERSION=v0.4.11 (default: latest), ALCHEMESH_INSTALL_DIR (default: ~/.local/bin).
 # Windows: use scripts/install.ps1. Anywhere with Node 18+: run `npx -y alchemesh`.
 set -eu
 

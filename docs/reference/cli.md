@@ -1,6 +1,6 @@
 # CLI reference
 
-Both command lines in 0.4.10 use the same Rust engine.
+Both command lines in 0.4.11 use the same Rust engine.
 
 - `alchemesh`, native: Rust binary compiled from `crates/alchemesh-cli/src/main.rs`.
 - `alchemesh` of the npm package: Node.js (`>=18.0.0`) WebAssembly wrapper at `bin/alchemesh.mjs`.
@@ -20,7 +20,7 @@ Both command lines in 0.4.10 use the same Rust engine.
 | `ledger` | Yes | No | Summarize an MCP session journal, including token estimates. |
 | `spec` | Yes | Yes | Print the compiled `Alchemesh-Pipe` or `Alchemesh-DSL` specification, a progressive `--topic` spec, or the `--gbnf` grammar. |
 | `mcp` | Separate binary (`alchemesh-mcp`) | Yes (`alchemesh mcp` / `alchemesh-mcp`) | Start the stdio JSON-RPC 2.0 MCP server. |
-| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.10`). |
+| `version` / `--version` / `-V` | Yes | Yes | Print the CLI version string (`alchemesh 0.4.11`). |
 | `help` / `--help` / `-h` | Yes | Yes | Print usage summary. |
 
 Run `alchemesh help <subcommand>` or `alchemesh <subcommand> --help` (also `-h`) for focused usage.
@@ -53,7 +53,7 @@ For a misspelled operation, check the line number and any suggested correction a
 | `--editor-link` | Disabled | Yes | Yes | Print `editor: <link>`, which opens a copy of the scene in the online editor. The link has the whole script, with the options of this command, so it works on any computer. `drop in the editor: <names>` follows when the scene uses files. A scene that cannot travel gets a stderr `NOTE:` with the reason. With `--json`, the field `editor` has `link` and `files`, or `why`. |
 | `--scene` | Disabled | Yes | Yes | Export/render/draw ALL named parts together (`.glb`/`.blend` nodes, multi-object `.obj`/`.3mf`, multi-solid `.step`, combined `.stl`, and full-scene `.png`/`.svg`). Without `--scene`, only the last-modified part exports (a stderr `NOTE:` warns when `parts > 1`). |
 | `--laid-flat` | Disabled | Yes | Yes | For a 3D printer: ALL named parts, each on its best side, beside the others on z = 0. The files, the pictures and the drawings of the command show them there. A stderr `NOTE:` names a part that is larger than a common bed. [What it does with each kind of part](../how-to/units-and-mesh-processing.md#lay-the-parts-flat-for-a-3d-printer). |
-| `--out`, `-o <path>` | None | Yes | Yes | Export mesh (`.glb`, `.obj`, `.stl`, `.3mf`, `.step`, `.blend` via Blender bridge). After 0.4.10, a note names parts with faceted round faces in the `.step`. |
+| `--out`, `-o <path>` | None | Yes | Yes | Export mesh (`.glb`, `.obj`, `.stl`, `.3mf`, `.step`, `.blend` via Blender bridge). A note names parts with faceted round faces in the `.step`. |
 | `--render <path.png>` | None | Yes | Yes | Render PNG preview alongside `eval`. |
 | `--view <view>` | `quad` | Yes | Yes | Camera view for `--render` / `render`: `quad`, `front`, `back`, `right`, `left`, `top`, `iso`. |
 | `--size <px>` | `512` | Yes | Yes | Output PNG dimension in pixels (`quad` renders 4-view preview at `size`). |
@@ -78,7 +78,6 @@ The default `quad` shows front, right, top and isometric views. When a projected
 
 With the native CLI, `alchemesh render --turntable 36 --out frames scene.alchemesh` writes 36 numbered PNGs to the `frames` directory.
 The frame count can be 1 to 3,600.
-The 0.4.10 help omits this option and lists only SVG for drawings.
 
 ### `draw`
 

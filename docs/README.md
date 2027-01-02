@@ -5,8 +5,8 @@ You can use it from the command line, from an AI agent over MCP, over HTTP, from
 The [README](../README.md) shows how to make a mug and export it.
 
 These pages describe `main`.
-Features marked "after 0.4.10" are missing from the published package and binaries.
-For the exact list of arguments in 0.4.10, see the [operation table for that release](https://github.com/tupizz/alchemesh/blob/v0.4.10/docs/reference/operations.md).
+Features marked "after 0.4.11" are missing from the published package and binaries.
+For the exact list of arguments in 0.4.11, see the [operation table for that release](https://github.com/tupizz/alchemesh/blob/v0.4.11/docs/reference/operations.md).
 
 ```mermaid
 flowchart LR
